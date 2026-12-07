@@ -1,0 +1,413 @@
+# 03 — Screens: sitemap, navigation and per-screen spec
+
+> **Кратко (RU).** Это спецификация прототипа фазы A: какие экраны есть у каждой роли, как между ними ходить и что на каждом экране лежит, какие действия доступны и как выглядят пустое, загрузочное и ошибочное состояния.
+> Десять экранов с макетами (`docs/mockups/`) описаны по макетам, их цифры и тексты — эталон демо-данных.
+> Экраны без макетов (Финансы, Команда, Соцсети, Партнёры, Рассылки, расписание монтажей, кабинеты подрядчика и бухгалтера) описаны короче и помечены `GUESS`: это моё предложение, его надо подтвердить.
+> Решения, которые я принял без ответа владельца, помечены `ASSUMPTION` и сведены в раздел 10; ответы из `00_questions.md` (07/12) уже учтены: язык запоминается у пользователя, игровых терминов нет, ClickUp не нужен.
+> Порядок сборки экранов и задачи — в `06_roadmap.md`.
+
+Markers used in this file:
+
+| Marker | Meaning |
+|---|---|
+| `MOCKUP: X` | Layout, copy and demo numbers come from `docs/mockups/X.dc.html`. Match it. A rendered PDF of all mockups from the owner is in the project files (`planning/mockups.pdf`), not in the repo. |
+| `GUESS` | No mockup exists. Proposed content; confirm with the owner before or during the screen's task. |
+| `ASSUMPTION` | A product decision taken without the owner's answer. Listed in section 10. |
+| `PHASE A` / `LATER` | What the clickable prototype must show vs. what only the real build needs. |
+
+---
+
+## 1. Global rules for every screen
+
+- **Prototype only (Phase A):** no backend, no auth, no integrations. Data comes from a typed seed module (`src/demo/`) consistent with section 9. Every mutating action updates local state and shows a toast; nothing leaves the browser. A **"ДЕМО-ДАННЫЕ / DADOS DE DEMONSTRAÇÃO"** badge sits in the footer (it is in every mockup).
+- **i18n:** every string through a key, RU and PT-BR. Client-facing texts (quote message, PDF, review request, mailing templates) are always PT-BR regardless of UI language. Formats: `R$ 1.180`, `07/12/2026`, 24-hour time, `America/Sao_Paulo`.
+- **Plain view [V]:** every screen has a plain variant: no background map, no window chrome, cards become a single column, charts become tables with the same numbers. The plain view must render without waiting for the background image. The toggle persists per user (localStorage in Phase A).
+- **Small-n rule:** any percentage is shown with its counts (`5 из 14`) and greyed when n is below the metric's `min_n` (BACKEND §20).
+- **"Discuss with AI":** every KPI number and table row has this action (context menu / long-press). In Phase A it opens the chat panel with a prefilled question and a canned answer.
+- **States.** Each screen defines three states. Defaults unless the screen says otherwise:
+  - *Loading:* skeleton cards in the final layout (no spinners over the whole window). Phase A shows it for ~300 ms on first open of a section so the state is testable; a `?state=loading` query param forces it.
+  - *Empty:* one sentence saying why it is empty + one primary action (e.g. "Пока нет заявок · + Новая заявка"). `?state=empty` forces it.
+  - *Error:* inline card "Не удалось загрузить · Повторить" scoped to the failed block; the rest of the screen stays usable. `?state=error` forces it. `ASSUMPTION`: the `?state=` switch exists so the owner and Playwright can review states without code.
+- **Permissions:** blocks a role cannot see are not rendered (not blurred). Section 8 is the matrix.
+- **Tap targets:** ≥ 44 px everywhere, ≥ 48 px in the installer app.
+
+---
+
+## 2. Roles and entry points
+
+| Role | Default language | Lands on | Layout |
+|---|---|---|---|
+| Owner (Iurii) | RU (seed) | Goals (`/goals`) | Desktop shell; mobile shell with bottom bar |
+| Manager / attendant (future) | RU (seed) | Orders (`/orders`) | Same shell, fewer sections |
+| Installer | RU for the current installer (seed); PT-BR for future installers | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
+| Contractor (ads, content) | PT-BR (seed) | My results (`/partner-panel`) | Same shell, only Marketing-own, Social (content contractor), Reports-own |
+| Accountant | PT-BR (seed) | Finance (`/finance`) | Same shell, Finance read-only + exports |
+
+**Language (decided, `00_questions.md` Q4):** one permanent RU/PT switch in every layout; the choice is remembered per user (`users.locale`; localStorage + cookie in Phase A) and wins over any default. The "Default language" column is only the seeded value. Client-facing texts stay PT-BR whatever the UI language.
+
+**Phase A role switcher** `ASSUMPTION`: a small "Роль: Владелец ▾" select in the top bar next to the language switch (only when `NEXT_PUBLIC_DEMO=1`). Switching role reloads the landing route for that role and filters navigation exactly as section 8. There is no login screen in Phase A; the login, 2FA and password-reset screens are specified in 6.12 for Phase B and shown in the prototype as static pages.
+
+---
+
+## 3. Sitemap
+
+```mermaid
+flowchart LR
+  subgraph Shell[Desktop / mobile shell]
+    G[Goals /goals] --> G2[Weekly review /goals/review]
+    G --> G3[Plan draft /goals/plan]
+    O[Orders /orders] --> O1[Pipeline]
+    O --> O2[Clients]
+    O --> O3[Cases]
+    O --> O4[Price test]
+    O --> O5[To follow up today]
+    O1 --> OD[Client drawer]
+    OD --> Q[Quote /orders/quote/:id]
+    J[Jobs /jobs] --> J1[Schedule]
+    J --> J2[Job detail /jobs/:id]
+    J --> J3[Stock & tools]
+    F[Finance /finance] --> F1[Ledger]
+    F --> F2[P&L]
+    F --> F3[Payouts]
+    F --> F4[Taxes]
+    F --> F5[Pix inbox]
+    F --> F6[Accountant package]
+    T[Team /team] --> T1[Person card /team/:id]
+    M[Marketing /marketing] --> M1[Channels / Campaigns / Social]
+    MX[Metrics /metrics] --> MX1[Funnel & OMTM]
+    MX --> MX2[Channels]
+    MX --> MX3[Unit economics]
+    MX --> MX4[Alerts & thresholds]
+    MX --> MX5[Experiments]
+    MX --> MX6[AI visibility]
+    S[Social /social] --> S1[Calendar]
+    S --> S2[Composer]
+    S --> S3[Stats]
+    P[Partners /partners] --> P1[Partner card /partners/:id]
+    ML[Mailing /mailing] --> ML1[Templates]
+    ML --> ML2[Campaign queue]
+    ML --> ML3[Send log]
+    R[Reports /reports] --> R1[Journal & backups]
+    R --> R2[Report builder]
+    R --> R3[AI usage]
+    ST[Settings /settings] --> ST1[Company]
+    ST --> ST2[Users & permissions]
+    ST --> ST3[AI & notifications]
+    ST --> ST4[Integrations]
+    ST --> ST5[Server & updates]
+    ST --> ST6[Backups]
+  end
+  subgraph Installer[Installer app /m]
+    H[Hoje] --> HJ[Job flow /m/servico/:id]
+    A[Agenda]
+    E[Estoque]
+    PF[Perfil]
+  end
+  CP[Contractor panel /partner-panel]
+```
+
+Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale lives in a cookie, not in the URL, so links stay short on WhatsApp):
+
+| ID | Route | Screen | Source |
+|---|---|---|---|
+| S-01 | `/goals` | Goals — OKRs and weekly tasks (owner home) | MOCKUP: Main |
+| S-02 | `/goals/plan` | Planner weekly plan draft (approve tasks) | GUESS |
+| S-03 | `/goals/review` | Friday review | GUESS |
+| S-04 | `/orders` | Orders — KPI strip, pipeline, client drawer | MOCKUP: Market |
+| S-05 | `/orders?tab=clients` | Clients table + segments builder | GUESS |
+| S-06 | `/orders?tab=cases` | Cases (complaints, warranty) | GUESS |
+| S-07 | `/orders?tab=price-test` | Price test analytics | GUESS |
+| S-08 | `/orders?tab=follow-ups` | To follow up today | GUESS |
+| S-09 | `/orders/new` | New lead form (sheet) | GUESS |
+| S-10 | `/orders/quote/:id` | Quote calculator | MOCKUP: Quote |
+| S-11 | `/jobs` | Schedule by installer and city/day | GUESS |
+| S-12 | `/jobs/:id` | Job detail (owner view) | GUESS |
+| S-13 | `/jobs?tab=stock` | Stock, consumables, tools issued | GUESS |
+| S-14 | `/finance` | Finance — summary, ledger, P&L, payouts, taxes, Pix inbox, accountant package | GUESS |
+| S-15 | `/team`, `/team/:id` | Team list and person card | GUESS |
+| S-16 | `/marketing` | Marketing — city card, events, channels | MOCKUP: Billboard |
+| S-17 | `/metrics` | Metrics — Lean Metrics + AI visibility | MOCKUP: Metrics |
+| S-18 | `/social` | Social — calendar, composer, stats | GUESS |
+| S-19 | `/partners`, `/partners/:id` | Partners B2B | GUESS |
+| S-20 | `/mailing` | Mailing — templates, queue, log | GUESS |
+| S-21 | `/reports` | Reports — journal and backups | MOCKUP: Log |
+| S-22 | `/reports?tab=builder` | Report builder | GUESS |
+| S-23 | `/reports?tab=ai-usage` | AI usage per user/day | GUESS |
+| S-24 | `/settings/company` … `/settings/backups` | Settings tabs | MOCKUP: Settings (AI & notifications), Server (server & updates); rest GUESS |
+| S-25 | `/partner-panel` | Contractor panel | GUESS |
+| S-26 | `/m/hoje` | Installer — today's route and job flow | MOCKUP: Workshop |
+| S-27 | `/m/hoje?chat=1` | Installer — work-only AI chat | MOCKUP: WorkshopChat (+ Workshop chat sheet) |
+| S-28 | `/m/agenda`, `/m/estoque`, `/m/perfil` | Installer — agenda, stock, profile | GUESS |
+| S-29 | `/login`, `/login/2fa`, `/reset` | Auth screens (static in Phase A) | GUESS |
+| S-30 | `/offline` | PWA offline page | GUESS |
+
+---
+
+## 4. Navigation
+
+### 4.1 Desktop (≥ 1024 px) — MOCKUP: all desktop files
+
+- **Top bar** (dark `#26313B`; may become logo ink `#24302C` per `00_questions.md` Q9): left "CASA PRUMO" + section name; centre the section **dock** with 11 icons in this order: Цели, Заказы, Монтажи, Финансы, Команда, Маркетинг, Метрики, Соцсети, Партнёры, Рассылки, Отчёты (coloured rounded squares, label under, white dot under the active one); right: cash `R$ 8.430` + today's change `+R$ 980` (green/red), `Пн 07/12 · спринт, день 12 из 60`, clock, **gear** → Settings.
+  - Note: the brief (3.3) says "10 section icons", the mockups show 11 (Metrics added). Follow the mockups.
+- **City tabs** under the top bar: Все города · Блуменау · Балнеариу-Камбориу · then locked future cities (Итажаи, Итапема; Main.dc also shows Флорианополис) greyed with a lock and a tooltip with the launch condition (`OKR от 0,7 — сейчас 0,53 · прибыль за спринт > 0`). City selection is global and persists across sections. `ASSUMPTION`: show only the next stage's cities (Itajaí, Itapema) as locked; Florianópolis appears once they launch.
+- **RU | PT** switch at the right end of the city tab row.
+- **Footer:** ПОМОЩЬ [F1] · ЧАТ С ИИ [F2] · ПРОСТОЙ ВИД [V] · ДЕМО-ДАННЫЕ · ЗАКРЫТЬ [ESC]. Esc closes the topmost drawer/sheet/chat, then returns to Goals.
+- **"Обсудить цифры"** pill at bottom-right opens the AI chat panel (right side, ~380 px).
+- Keyboard: F1 help overlay, F2 chat, V plain view, Esc close, `/` focus search where a table has one.
+
+### 4.2 Owner/manager on mobile (< 768 px)
+
+- Window becomes full-screen; no background map (`ASSUMPTION`: map only ≥ 768 px, for speed on 4G).
+- **Bottom tab bar:** Цели · Заказы · Монтажи · Финансы · Ещё. "Ещё" opens a sheet with the other 7 sections + Settings + language + role switcher (demo).
+- Top bar compresses to: section name, cash, gear. Sprint day moves into the Goals screen. City tabs become a horizontally scrollable chip row.
+- Columns stack: **KPIs → main list → events/side cards**.
+- The chat pill becomes a round button above the bottom bar.
+- Tablet (768–1023 px): desktop shell, dock scrolls horizontally, side columns drop under the main column.
+
+### 4.3 Installer app (phone) — MOCKUP: Workshop
+
+- Own layout, language from the user's saved choice (the mockup copy is PT-BR; the current installer uses RU), light background, no dock, no city tabs.
+- Header: title "Meus serviços", date + city (`seg, 07/12 · Balneário Camboriú`), `PT · RU` switch.
+- **Bottom bar:** Hoje · Agenda · Estoque · Perfil. Round **Assistente** button above it, bottom-right.
+- On desktop width the installer app renders centred at 420 px max (it is only used on phones; 1440 px check = centred column).
+
+---
+
+## 5. Shared components (used by many screens)
+
+| Component | Spec | Seen in |
+|---|---|---|
+| Window | Light `rgba(238,241,244,0.9)` window over the blurred SC-coast map, rounded, subtle shadow | all desktop |
+| Card | White, rounded, small-caps header (`ФИНАНСЫ · НЕДЕЛЯ 30/11–06/12`), optional right action | all |
+| KPI tile | Label (small caps), big value, sub-line (target / delta) coloured by `good_direction` | Market, Billboard, Metrics |
+| Progress bar KR | Title, `now / target`, bar, score `0,64`, confidence | Main |
+| Event card | Coloured left border + type label + date + 1–2 lines + one action button. Types: НОВЫЙ ЛИД blue, ОПЛАТА PIX green, РИСК amber, ЖАЛОБА red, ОТЗЫВ 5★ gold | Billboard |
+| Tabbed table | Tabs above, sortable columns, totals row, trend arrows, footnote with the formula | Billboard, Metrics, Log |
+| Pipeline column / order card | Column title + count; card: `[BLU]`/`[BC]` (+ `· B2B`), client first name, job, quote R$, source/next step line | Market |
+| Drawer | Right side 420 px (desktop) / full-screen sheet (mobile) | Market |
+| Chat panel | Header "ИИ-помощник · Видит цифры этого экрана. Ничего не отправляет без вас", context line, Q/A bubbles, "Источник: …" line, 2–3 follow-up chips, input | all desktop |
+| Status chip | Neutral / green / amber / red pill (`в работе`, `готово`, `ждём пропуск`) | Main, Market |
+| Masked value | Phones `+55 47 9····-2218`, keys `••••a91f` | Quote, Settings |
+| Toast | Bottom-centre, 3 s, for every demo action ("Черновик сохранён") | — |
+
+---
+
+## 6. Owner / manager screens
+
+### S-01 Goals — OKRs and weekly tasks (owner home) · MOCKUP: Main · PHASE A
+
+**Layout** (checked against the rendered mockup PDF): two columns on top, tasks full-width below.
+- *Left — Sprint card:* `СПРИНТ 1 · 60 ДНЕЙ`, cities, day `12 из 60`, average OKR score `0,53` (target 0,7), the two launch conditions for Itajaí/Itapema with check/cross (`OKR от 0,7 — сейчас 0,53` ✗, `Прибыль за спринт — R$ 5.640` ✓), link "Карта городов". Below: *Finance week* card (revenue R$ 4.870, costs R$ 1.750, profit R$ 3.120).
+- *Right — Sprint objectives:* 4 objective cards in a 2×2 grid (ЦЕЛЬ 1 · ЗАКАЗЫ … ЦЕЛЬ 4 · ЭКОНОМИКА), each with score and KR progress bars exactly as the mockup (7/25 paid orders, R$ 812 / R$ 750, 31% / 25%, 4/15 reviews, 2/5 partners, 9/30 ad leads, unit economics "нет"). Subtitle "Обновлено из заказов, отзывов и рекламы".
+- *Below, full width — Tasks of the week `07–13/12`:* grouped by person (Iurii · владелец, Мастер · отец), each task with linked KR and status chip. Button **"План от Planner — черновик"** with sub-line "Planner готовит план по понедельникам в 07:30".
+
+**Actions:** click KR → check-in sheet (value, confidence 1–10, comment) `GUESS`; click task → toggle status / edit; "+ задача" per person `GUESS`; Planner button → S-02; "Карта городов" → launch-rules sheet (stages, thresholds, editable by owner) `GUESS`; "Discuss" on any KR.
+**Mobile order:** Sprint card → objectives → tasks → finance week.
+**Empty:** no active sprint → "Спринт не настроен · Создать спринт" (owner). **Error:** per card.
+**Roles:** owner full; manager sees objectives and own tasks, no finance card; installer/contractor/accountant: no access.
+
+### S-02 Planner plan draft · GUESS · PHASE A (static)
+List of draft tasks (assignee, KR, due day, reason one line) with ✓ approve / ✎ edit / ✗ reject per row and "Одобрить все". Approved tasks appear in S-01. Empty: "Planner ещё не подготовил план. Следующий — пн 07:30".
+
+### S-03 Friday review · GUESS · PHASE A (static)
+KR deltas for the week, 3 insights, one proposed experiment (links to S-17 Experiments), check-in form per KR in one list. Owner only.
+
+### S-04 Orders — pipeline and client drawer · MOCKUP: Market · PHASE A
+
+**KPI strip:** ЛИДЫ ЗА НЕДЕЛЮ 14 (+3 к прошлой) · КОНВЕРСИЯ В СМЕТУ 36% (цель 25%) · СРЕДНИЙ ЧЕК · СПРИНТ R$ 812 (цель R$ 750) · ОПЛАЧЕНО ЗА СПРИНТ 7 из 25.
+**Tabs:** Воронка · Клиенты · Кейсы · 1 · Тест цен · (`ASSUMPTION`) К дожиму сегодня (follow-ups) — the brief requires a "To follow up today" queue but the mockup has no tab; add it as the 5th tab with a count badge.
+**Pipeline:** 6 columns — Новая заявка (3) · Смета отправлена (2) · Выезд назначен (1) · Монтаж в графике (2) · Сдано и оплачено (7, collapsed "ещё 6 заказов") · Потерян (2). Cards as in the mockup (Marcos, Patrícia, Studio Linha, Ana Ribeiro, Carlos, Helena, Juliana, Roberto, Fernanda, Lucas). New-lead card shows "Составить смету →". Button **+ Новая заявка** → S-09.
+**Client drawer (Ana Ribeiro):** city · district; buttons WhatsApp · Смета · Pix-счёт; ЖК/адрес, пропуск в ЖК (status), стены/потолок, высота потолка, источник with campaign code, согласие на рассылки with date; order history (current order card with status, R$, "Новый клиент · первый заказ"); owner-only margin estimate `R$ 517 · 44%`; follow-up line "Напоминание клиенту: 08/12 в 10:00, если не ответит"; note.
+
+**Actions:** drag a card between columns (desktop) / "Переместить в…" menu (mobile, `ASSUMPTION`: no drag on touch); moving to *Потерян* asks the refusal reason (enum from Appendix A); moving to *Сдано и оплачено* without a payment shows the owner-override confirm (invariant 2). WhatsApp → opens `wa.me` link (Phase A: shows the link in a toast, does not navigate). Смета → S-10. Pix-счёт → sheet with a fake QR and copy-paste code.
+**Mobile:** KPI strip as a 2×2 grid; pipeline becomes a column selector (segmented control with counts) + vertical card list; drawer = full-screen sheet.
+**Empty:** "Пока нет заявок. Добавьте первую или проверьте ссылку wa.me в рекламе · + Новая заявка".
+**Roles:** owner full; manager full minus margin; others no access. Plain view: pipeline as one sortable table (status, city, client, job, R$, source, next step).
+
+### S-05 Clients + segments · GUESS · PHASE A
+Table: name, city, district, source, orders, LTV, last order, consent ✓/✗, tags. Filter bar = segments builder (last order month, birth month, city, service type, spend range, tags, consent). Selected segment → "WhatsApp-рассылка" (goes to S-20 with the segment; only consented clients counted, the rest shown as "без согласия: N"). Row → client drawer (same as S-04). LGPD actions in the drawer menu: "Экспорт данных клиента", "Удалить по запросу" (owner, confirm) — Phase A shows the confirm only.
+
+### S-06 Cases · GUESS · PHASE A
+List of complaints/warranty cases: client, order, type, opened, SLA due (red when overdue), owner, status. Case sheet: description, photos, timeline, resolution, one-tap "Написать в WhatsApp" (PT-BR template). Demo: Rafael "штора задевает подоконник", SLA 24 h (from Billboard).
+
+### S-07 Price test · GUESS · PHASE A
+Table per price step (Base, +20%, +40%, +60%, B2B): quotes sent, accepted, conversion, average ticket, "дорого" refusals %. Highlight the "ceiling" step (too-expensive > 50% with ≥ 30 quotes) — greyed with "мало данных" below n. Active step of the week selector (owner).
+
+### S-08 To follow up today · GUESS · PHASE A
+Queue of due follow-ups: client, quote R$, sent date, kind (+24 h retorno / +72 h último), prepared PT-BR text preview, button **Открыть WhatsApp** (marks as sent_marked) and "Клиент ответил" (cancels the rest). Empty: "На сегодня всё дожато".
+
+### S-09 New lead · GUESS · PHASE A
+Sheet form: phone (dedupe hint "Клиент уже есть: Ana Ribeiro"), name, city, district/condo, task, source, campaign code (auto-parsed from pasted wa.me text "(IG03)"), photos, consent checkbox with date. Save → card appears in "Новая заявка".
+
+### S-10 Quote calculator · MOCKUP: Quote · PHASE A
+
+**Header card:** `СМЕТА · ЧЕРНОВИК`, client + job, city · source · "действует 7 дней", chip "Ступень цены недели: База".
+**Items table:** service, qty, unit price, sum (TV + cable R$ 380, roller blind R$ 150, travel BC Monday R$ 0); "+ Добавить позицию" (service picker from the price list); modifier toggles: high ceiling > 3,2 m +30%, porcelain +R$ 80 per point, urgent +25%.
+**Total:** "Итого для клиента R$ 530"; amber warning "Чек R$ 530 ниже цели R$ 750 на R$ 220" + upsell chips (shelves & mirrors up to 5 points R$ 250 → R$ 780; combo Apartamento Novo R$ 1.190). Tapping a chip adds it and recalculates.
+**Message to client (PT-BR):** editable text from the template; toggle "Напомнить клиенту через 24 и 72 ч, если не ответит" (on by default).
+**Buttons:** PDF на португальском (Phase A: opens a static PDF preview page) · Отправить в WhatsApp (Phase A: shows the wa.me link) · Сохранить черновик.
+**Right column:** МАРЖА ЗАКАЗА "Видно только владельцу" (revenue, installer 40%, consumables, travel, ads channel, tax estimate, margin `R$ 253 · 48%`, and the margin with the upsell); client card (masked phone, city, source, consent).
+**Validation:** qty ≥ 1, at least one item to send; B2B client → B2B prices and no price-step chip.
+**Mobile:** items as stacked rows, total + warning sticky at the bottom with the two main buttons; margin card collapsed under "Маржа (только вы)".
+**Roles:** owner full; manager without margin card.
+
+### S-11 Jobs — schedule · GUESS · PHASE A
+Week grid: rows = installers, columns = days, cells = job chips (time, city code, client first name, building-access dot). Filter by city (global tabs). Day view on mobile (list by time). Click → S-12. Shows installer load `13 из 18 слотов` (matches Metrics). Empty day: "Свободно".
+
+### S-12 Job detail (owner) · GUESS · PHASE A
+Order summary, brief for the installer, checklist, timestamps (start 09:02, finish, duration 2 h 10 min), before/after photo thumbnails, consumables used, Pix status, review-request status. Actions: reassign installer, reschedule, open order.
+
+### S-13 Stock & tools · GUESS · PHASE A
+Two tabs: *Расходники* (item, unit, on hand, min, cost; low-stock rows amber) and *Инструменты* (tool, serial, issued to, issued/returned dates). Action "Выдать" / "Вернуть" sheet.
+
+### S-14 Finance · GUESS · PHASE A
+Tabs: **Сводка** (KPI strip: cash balance, revenue month, costs month, profit, taxes estimate; mini P&L) · **Операции** (ledger table: date, type, category, method, amount, order link, receipt clip; "+ Операция" sheet with receipt upload) · **P&L** (period selector; breakdown by city / channel / installer / service) · **Выплаты** (payouts: person, period, accrued, status due/paid, proof) · **Налоги** (regime card MEI → DAS fixed; every number labelled "оценка — уточнить у бухгалтера") · **Pix без заказа** (unmatched payments inbox → "Привязать к заказу") · **Пакет бухгалтеру** (month, PDF + CSV preview, "Отправить после проверки" → owner approval).
+Demo numbers must agree with S-01 (week revenue R$ 4.870) and the cash in the top bar (R$ 8.430).
+**Roles:** owner full; accountant read-only + exports; installer sees only own payouts in the installer app; manager none.
+
+### S-15 Team · GUESS · PHASE A
+List: photo, name, position, grade (Júnior/Pleno/Sênior), monthly target progress, status. Person card: skills matrix (confirmed by N paid 5★ jobs), monthly target, stats (orders, revenue, average ticket, rating, punctuality, rework), pay model, tools issued. Rankings hidden by default (setting). Owner only (person sees own card in the installer app → Perfil).
+
+### S-16 Marketing — channels and events · MOCKUP: Billboard · PHASE A
+Period chip "Прошлая неделя · 30/11–06/12".
+- *Left:* city card БЛУМЕНАУ · НЕДЕЛЯ (лиды 9, конверсия 33%, средний чек R$ 845, CAC R$ 100); САЙТ · GA4 (визиты 212, клики в WhatsApp 17, конверсия 8,0%); "Показать на карте".
+- *Centre — События:* the five events (new lead Marcos IG03; Pix R$ 980 Beatriz; risk KR reviews 4/15; 5★ Fernanda; complaint Rafael) each with one action.
+- *Right — tabs Каналы · Кампании · Соцсети:* channel table (spend, leads, в смету, orders, revenue, CAC, ROAS) with total row for Blumenau; footnote with the CAC formula and attribution rule.
+Actions: event button opens the related record; channel row → campaign drill-down; period selector (week / sprint / 30 days).
+Roles: owner, manager (no spend? `ASSUMPTION`: manager sees spend); contractor → S-25 instead.
+
+### S-17 Metrics — Lean Metrics · MOCKUP: Metrics · PHASE A
+**Tabs:** Воронка и главная метрика · Каналы · Юнит-экономика · Тревоги и пороги · Эксперименты. **Period:** Сегодня · 7 дней · Спринт · 30 дней · Период….
+Main tab blocks, all from the mockup: OMTM hero (Заявка → согласованная смета 36%, +7 п.п., `5 из 14`, target 25%, alert below 20%, split by channel, trend chart with target and alert lines); open alerts (3: CAC Meta threshold, Meta dialog cost anomaly, Direct bot anomaly) with Открыть / Обсудить / Создать эксперимент; funnel for 7 days (31 → 14 → 11 → 5 → 4 → 3) with the "biggest loss" sentence; leading indicators (6 tiles); channels table; AI visibility card (0 из 56, per assistant, competitors, readiness checklist, "План канала", "Ответы ассистентов"); experiment of the week (hypothesis, metric, guardrail, dates, Запустить / Изменить); unit economics; data-source freshness strip.
+**Note:** the mockup checks ChatGPT, Gemini, Perplexity, Claude; the brief (5.7) lists ChatGPT, Gemini, Perplexity, Copilot. Phase A follows the mockup; the engine list is a setting.
+**Mobile:** OMTM → alerts → funnel → leading → the rest; tables scroll horizontally with the first column sticky.
+**Roles:** owner, manager; contractor sees only their channels (S-25).
+
+### S-18 Social · GUESS · PHASE A
+Tabs: **Календарь** (month grid, post chips by network colour, drafts dashed) · **Новый пост** (networks multi-select: Instagram, Facebook, Google Business, TikTok, YouTube; text PT-BR; media; schedule; per-network warnings, e.g. "TikTok: только приватно до аудита") · **Статистика** (per post: views, likes, comments, saves, shares; followers trend). Connected accounts list with status ("Google Business: ждём доступ к API").
+
+### S-19 Partners · GUESS · PHASE A
+Table: partner (Studio Linha …), type (designer / architect / curtain shop / store / factory), status (prospect / active / paused), orders, revenue, commission. KR strip "Партнёры 2 / 5". Card: contacts, contract terms, B2B price list link, orders. Action "+ Партнёр".
+
+### S-20 Mailing · GUESS · PHASE A
+Tabs: **Шаблоны** (code, PT-BR body with `{nome}`, `{promo}`, preview) · **Очередь** (segment → prepared chats; bulk mode "Открыть следующий чат" one by one; counters prepared / opened / sent marked; non-consented clients excluded with a count) · **Журнал отправок**. Warning banner: "Только ссылки wa.me. Массовой автоматической отправки нет."
+
+### S-21 Reports — journal and backups · MOCKUP: Log · PHASE A
+Four backup cards (last full copy today 03:00 142 MB OK; WAL lag 2 min; last restore test 06/12, next 03/01; offsite copy encrypted, retention 7d/4w/12m). Journal for Monday 07/12/2026, 11 entries, filters (people, sections, action types), "Скачать журнал за день (.csv)", columns time / who / section / action / details / channel. Footnote about immutability and masking. Tabs `ASSUMPTION`: Журнал и копии · Отчёты (S-22) · Расход ИИ (S-23).
+**Roles:** owner only.
+
+### S-22 Report builder · GUESS · PHASE A (static)
+Type (P&L, orders, channels, contractors, installers), period, city → preview table → PDF / CSV. Optional "Комментарий Planner" (disabled until Phase E).
+
+### S-23 AI usage · GUESS · PHASE A
+Table per user per day: questions, tokens in/out, cost, refused by filter; month total vs daily cap.
+
+### S-24 Settings · MOCKUP: Settings, Server · PHASE A
+Opened from the gear. Tabs: Компания · Пользователи и права · ИИ и уведомления · Интеграции · Сервер и обновления · Резервные копии. Banner "Изменять может только владелец".
+- **ИИ и уведомления** (MOCKUP: Settings): AI connections table (DeepSeek Flash, DeepSeek Pro, Claude (отчёты)) + edit form (type, endpoint, write-only key, model, daily cap, Проверить подключение, Сохранить); routing table (use case → model → fallback); AI spend line; Telegram bot (token, recipients with link status, Отправить тест); notification rules table (14 events × recipients × frequency × time, urgent flags), timezone + quiet hours line.
+- **Сервер и обновления** (MOCKUP: Server): reboot-required banner; version card (v0.3.2 installed, v0.4.0 available, release notes, Проверить / Установить / Вернуть прошлую версию; password re-entry note); last update steps; health tiles (CPU, RAM, disk, latency); services table; update history; alerts footnote.
+- **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours, target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models.
+- **Пользователи и права** `GUESS`: users table (name, role, position, status, 2FA, last login), invite, deactivate (never delete); permission matrix role × module × view/edit/export; devices list.
+- **Интеграции** `GUESS`: one row per adapter (Banco Inter, Meta, Google Ads, GA4, Google Business, ManyChat, TikTok, YouTube, SMTP) with status "Мок · ждёт ключи" and the env variable name to set — never a secret field in Phase A.
+- **Резервные копии** `GUESS`: same cards as S-21 + schedule, retention, "Проверить восстановление сейчас".
+**Roles:** owner only.
+
+### S-25 Contractor panel · GUESS · PHASE A
+For an ad specialist: KPI strip (spend, leads, quotes, orders, revenue, CAC, ROAS for own campaigns), campaigns table, own tasks, "Скачать отчёт". No client names or phones, no company finance. Content contractor sees Social calendar for own posts.
+
+### S-29 Auth (static in Phase A) · GUESS
+Login (email, password), 2FA code (owner, manager), password reset, "Новое устройство" notice. Real in Phase B.
+
+### S-30 Offline · GUESS
+"Нет сети. Последние данные от 17:42" + cached Hoje for installers (`LATER`: real offline in Phase B).
+
+---
+
+## 7. Installer app (mockup copy in PT-BR; every string also in RU)
+
+### S-26 Hoje — route and job flow · MOCKUP: Workshop · PHASE A
+- Header "Hoje · 3 serviços", "rota por BC".
+- **Current job card** `09:00 · SERVIÇO 1 DE 3`: Beatriz · Ed. Mar Azul, apto 1204, Centro, Balneário Camboriú; access chip "Portaria liberada"; Serviço / Teto / Fixação lines; checklist (Aspirador ligado ao furar, Proteção no piso e propés, Fotos antes e depois).
+- **Flow (one big button at a time, ≥ 48 px):**
+  1. **Iniciar serviço** — "Registra o horário de início no seu cartão" → state "Em andamento · início 09:02"; before-photos prompt.
+  2. **Finalizar serviço** — requires ≥ 2 after photos (setting) and the checklist; consumables used (optional quick picker).
+  3. **Pix para Casa Prumo R$ 980,00** — QR + copy code, "Aguardando pagamento…". Phase A: button "Simular pagamento (protótipo)".
+  4. **Pago via Pix · R$ 980,00** — "Serviço concluído em 2 h 10 min · tempo registrado"; button **Pedir avaliação no WhatsApp** ("Mensagem pronta com o link da avaliação no Google"); "Próximo serviço".
+- **DEPOIS:** next jobs (14:00 Cláudia, persianas 3 janelas, Pioneiros, "Portaria pendente"; 16:30 Thiago, TV 55", Ariribá).
+- **Monthly target strip:** "Meta do mês · Pleno" + `11 / 30 serviços` (the mockup's `{{xpText}}` binding = this text; no XP wording).
+- States: *empty* "Sem serviços hoje. Veja a Agenda"; *error* "Sem conexão. Mostrando dados das 07:00" with retry; *Pix error* "Não foi possível gerar o Pix · Tentar de novo · Receber em dinheiro/cartão (avisar o dono)".
+
+### S-27 Assistente (work-only chat) · MOCKUP: Workshop + WorkshopChat · PHASE A
+Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços, agenda, meta, pagamentos e materiais"; demo Q/A (December payouts R$ 2.420, payout 05/01, 19 jobs left) with source line; off-topic question → fixed refusal; quick chips **Agenda de amanhã · Materiais do próximo serviço · Quanto falta para a meta** (deterministic answers); quota line "8 de 20 perguntas hoje". Note: `WorkshopChat.dc.html` is a 736-byte stub — the chat content lives in `Workshop.dc.html`.
+
+### S-28 Agenda · Estoque · Perfil · GUESS · PHASE A
+- **Agenda:** next 7 days list by day, job chips with time, district, access status.
+- **Estoque:** materials and tools issued to me; "Usei no serviço" quick log; low items flagged.
+- **Perfil:** grade, skills (confirmed ✓), monthly target, this month's stats, my payouts (accrued, next payout date), language, sign out. No other people's data, no company figures.
+
+---
+
+## 8. Role × screen visibility (Phase A must enforce it in navigation)
+
+| Screen | Owner | Manager | Installer | Contractor | Accountant |
+|---|---|---|---|---|---|
+| Goals S-01–03 | ✓ | own tasks | — | own tasks | — |
+| Orders S-04–09 | ✓ | ✓ (no margin) | — | — | — |
+| Quote S-10 | ✓ | ✓ (no margin) | — | — | — |
+| Jobs S-11–13 | ✓ | ✓ | own via /m | — | — |
+| Finance S-14 | ✓ | — | own payouts via /m | — | read + export |
+| Team S-15 | ✓ | — | own via Perfil | — | — |
+| Marketing S-16 | ✓ | ✓ | — | via S-25 | — |
+| Metrics S-17 | ✓ | ✓ | — | own channels via S-25 | — |
+| Social S-18 | ✓ | ✓ | — | content contractor: own posts | — |
+| Partners S-19 | ✓ | ✓ | — | — | — |
+| Mailing S-20 | ✓ | ✓ | — | — | — |
+| Reports S-21–23 | ✓ | — | — | own report | exports only |
+| Settings S-24 | ✓ | — | — | — | — |
+| Installer app S-26–28 | preview | — | ✓ | — | — |
+| AI chat panel | ✓ | ✓ | work-only S-27 | own campaigns | — `ASSUMPTION` |
+
+---
+
+## 9. Demo data set (single source for Phase A)
+
+All screens read from one seed so numbers agree. Anchor date **Mon 07/12/2026, 17:42**, sprint 1 day 12 of 60 (started 26/11/2026). Cities: BLU and BC launched; Itajaí, Itapema locked.
+
+| Entity | Demo values (invented, LGPD-safe) |
+|---|---|
+| People | Iurii (owner), "Мастер 1 / Mestre" (installer, father, Pleno, PJ 40%), one demo contractor "Ads freelancer", one demo accountant |
+| Clients / orders | Marcos, Patrícia, Studio Linha (B2B), Ana Ribeiro, Carlos, Helena, Juliana, Roberto, Fernanda, Lucas, Beatriz, Cláudia, Thiago, Rafael (+ 6 paid orders to reach 7 paid) · order numbers #0142, #0143 |
+| Money | Cash R$ 8.430 (+R$ 980 today); week 30/11–06/12 revenue 4.870 / costs 1.750 / profit 3.120; sprint profit 5.640; avg ticket 812 |
+| Funnel 7 days | 31 dialogs → 14 leads → 11 quotes → 5 agreed → 4 paid → 3 reviews |
+| OKRs | as S-01 |
+| Channels | as Billboard (Blumenau week) and Metrics (all cities, 7 days) — two different scopes; keep both |
+| Journal | the 11 entries of Log.dc for 07/12 |
+| Installer | 3 jobs today in BC; 11/30 jobs in December; R$ 2.420 to receive, payout 05/01 |
+
+Known inconsistency to keep or fix in the seed (`ASSUMPTION`: keep as in mockups, they are different periods/scopes): Market shows conversion 36% (sprint KPI) while Main shows 31% (since sprint start 49 leads, 15 agreed). Unit-economics margin `R$ 357 · 44%` vs Ana's order `R$ 517 · 44%` — both fine (average vs single order).
+
+Phones are fake and masked (`+55 47 9····-2218`); addresses are invented building names.
+
+---
+
+## 10. Assumptions and open points (reconcile with `00_questions.md`)
+
+| # | Assumption used here | Where |
+|---|---|---|
+| A1 | Screens without mockups are specified lighter and marked `GUESS` | S-02/03, 05–09, 11–15, 18–20, 22–25, 28–30 |
+| A2 | Phase A has a demo role switcher in the top bar, no login | §2 |
+| A3 | Installer app is a separate phone layout under `/m` | §4.3, §7 |
+| A4 | Seeded languages per role (§2); the user's saved choice always wins (decided, Q4) | §2 |
+| A5 | `?state=loading|empty|error` forces screen states in Phase A | §1 |
+| A6 | Locale in a cookie, not in the URL | §3 |
+| A7 | Background map only at ≥ 768 px | §4.2 |
+| A8 | "To follow up today" is a 5th Orders tab (no mockup) | S-04, S-08 |
+| A9 | Locked city tabs show only the next stage (Itajaí, Itapema) | §4.1 |
+| A10 | No drag-and-drop on touch; "Переместить в…" menu instead | S-04 |
+| A11 | Accountant has no AI chat | §8 |
+| A12 | Mockup demo numbers stay as they are even where scopes differ | §9 |
+
+Open points for the owner:
+1. Dock: 11 icons — resolved (Q8), the brief now says 11.
+2. AI visibility engines: Claude (mockup) vs Copilot (brief).
+3. Manager role: does it see ad spend and Metrics? (assumed yes)

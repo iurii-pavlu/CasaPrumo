@@ -211,6 +211,12 @@ Health endpoint, uptime monitor with Telegram alerts, job failure counters, webh
 
 ---
 
+## 15. Reserved
+
+Intentionally empty, kept so that references to sections 16–23 stay valid.
+
+---
+
 ## 16. Settings: AI connections, Telegram bot, notification rules
 
 Only the owner edits these screens; every change is written to the journal (never the secret itself).
