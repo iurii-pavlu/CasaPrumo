@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { scoreBand } from "./logic";
 
 interface Props {
   label: string;
@@ -42,14 +43,15 @@ export function KrProgress({ label, valueText, progress, tone }: Props) {
   );
 }
 
-/** OKR score chip "0,64", coloured by band (≥ 0.7 green, ≥ 0.3 amber, else red). */
+/** OKR score chip "0,64", coloured as in docs/mockups/Main.dc.html (see `scoreBand`). */
 export function ScoreChip({ score, locale }: { score: number; locale: string }) {
-  const band = score >= 0.7 ? "good" : score >= 0.3 ? "mid" : "low";
+  const band = scoreBand(score);
   return (
     <span
       className={cn(
         "rounded-md px-2 py-0.5 text-[13px] font-bold tabular-nums",
         band === "good" && "bg-success-soft text-success",
+        band === "onTrack" && "bg-accent-soft text-primary",
         band === "mid" && "bg-warning-soft text-warning",
         band === "low" && "bg-[#FDECEC] text-destructive",
       )}

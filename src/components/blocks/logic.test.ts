@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deltaTone, maskPhone, maskSecret, smallN, sortRows } from "./logic";
+import { deltaTone, maskPhone, maskSecret, smallN, scoreBand, sortRows } from "./logic";
 
 describe("sortRows", () => {
   const rows = [
@@ -56,5 +56,14 @@ describe("deltaTone", () => {
     expect(deltaTone(3, "down")).toBe("bad");
     expect(deltaTone(-2, "down")).toBe("good");
     expect(deltaTone(0, "up")).toBe("neutral");
+  });
+});
+
+describe("scoreBand", () => {
+  it("colours the Goals mockup scores", () => {
+    expect(scoreBand(1)).toBe("good");
+    expect(scoreBand(0.64)).toBe("onTrack");
+    expect(scoreBand(0.33)).toBe("mid");
+    expect(scoreBand(0.15)).toBe("low");
   });
 });

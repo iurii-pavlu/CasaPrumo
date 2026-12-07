@@ -53,3 +53,16 @@ export function deltaTone(delta: number, goodDirection: "up" | "down"): "good" |
   if (delta === 0) return "neutral";
   return delta > 0 === (goodDirection === "up") ? "good" : "bad";
 }
+
+export type ScoreBand = "good" | "onTrack" | "mid" | "low";
+
+/**
+ * OKR score colour band, as in the Goals mockup (owner decision 07/12):
+ * ≥ 0.7 green (target met), ≥ 0.5 blue (on track), ≥ 0.3 amber, else red.
+ */
+export function scoreBand(score: number): ScoreBand {
+  if (score >= 0.7) return "good";
+  if (score >= 0.5) return "onTrack";
+  if (score >= 0.3) return "mid";
+  return "low";
+}
