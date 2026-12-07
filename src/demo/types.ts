@@ -51,6 +51,8 @@ export interface Client {
   channel: Channel;
   /** Masked demo phone, never a real number. */
   phoneMasked: string;
+  /** `clients.marketing_consent`; absent means no consent (LGPD default). */
+  marketingConsent?: boolean;
 }
 
 /** Pipeline columns of S-04 (docs/mockups/Market.dc.html), in order. */

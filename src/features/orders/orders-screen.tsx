@@ -21,6 +21,7 @@ import { clientProfiles, defaultSelectedClientId, type RefusalReason } from "@/d
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
 import type { OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
+import { canSeeMargin } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { ClientPanel } from "./client-panel";
 import { applyMove, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
@@ -152,7 +153,7 @@ export function OrdersScreen() {
         order={selectedOrder}
         client={selectedClient}
         clientOrders={board.filter((o) => o.clientId === selectedClient.id)}
-        showMargin={role === "owner"}
+        showMargin={canSeeMargin(role)}
         onMove={(to) => requestMove(selectedOrder.number, to)}
         onPix={() => setPixFor(selectedOrder.number)}
         onClose={desktop ? () => setSelected(null) : undefined}
