@@ -59,7 +59,8 @@ for (const key of keysByLocale.get(base)!) {
     sources.includes(`"${leaf}"`) ||
     sources.includes(`'${leaf}'`) ||
     sources.includes(`\`${leaf}\``) ||
-    sources.includes(`"${key}"`) ||
+    // Any dotted tail of the key, e.g. t("dialog.confirm") under useTranslations("orders").
+    parts.some((_, i) => i < parts.length - 1 && sources.includes(`"${parts.slice(i).join(".")}"`)) ||
     sources.includes(`${parts.slice(-2, -1)[0] ?? ""}.\${`) ||
     new RegExp(`\\b${leaf}\\b\\s*[:,]`).test(sources);
   if (!used) problems.push(`unused: ${key}`);

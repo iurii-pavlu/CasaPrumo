@@ -3,12 +3,16 @@ import ptCommon from "./pt-BR/common.json";
 import ptInstaller from "./pt-BR/installer.json";
 import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
+import ptOrders from "./pt-BR/orders.json";
+import ptQuote from "./pt-BR/quote.json";
 import ptShell from "./pt-BR/shell.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
 import ruInstaller from "./ru/installer.json";
 import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
+import ruOrders from "./ru/orders.json";
+import ruQuote from "./ru/quote.json";
 import ruShell from "./ru/shell.json";
 
 /**
@@ -18,8 +22,26 @@ import ruShell from "./ru/shell.json";
  * verifies that both locales have the same keys and that every key is used.
  */
 export const messages = {
-  ru: { ...ruCommon, ...ruShell, ...ruBlocks, ...ruInstaller, ...ruMarketing, ...ruMetrics },
-  "pt-BR": { ...ptCommon, ...ptShell, ...ptBlocks, ...ptInstaller, ...ptMarketing, ...ptMetrics },
+  ru: {
+    ...ruCommon,
+    ...ruShell,
+    ...ruBlocks,
+    ...ruInstaller,
+    ...ruQuote,
+    ...ruOrders,
+    ...ruMarketing,
+    ...ruMetrics,
+  },
+  "pt-BR": {
+    ...ptCommon,
+    ...ptShell,
+    ...ptBlocks,
+    ...ptInstaller,
+    ...ptQuote,
+    ...ptOrders,
+    ...ptMarketing,
+    ...ptMetrics,
+  },
 };
 
 export type Messages = (typeof messages)["ru"];
