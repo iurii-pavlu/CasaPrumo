@@ -16,11 +16,13 @@ interface Props {
   /** Already formatted date/time, e.g. "07/12 · 16:20". */
   when: string;
   text: string;
+  /** Optional second line under the text (source, consequence). */
+  detail?: string;
   action?: { label: string; onClick?: () => void };
 }
 
 /** Events-feed card: coloured left border, type label, date, text, one action (docs/03_screens.md §5). */
-export function EventCard({ type, when, text, action }: Props) {
+export function EventCard({ type, when, text, detail, action }: Props) {
   const t = useTranslations("blocks.eventTypes");
   return (
     <article
@@ -33,7 +35,8 @@ export function EventCard({ type, when, text, action }: Props) {
         <span style={{ color: colours[type] }}>{t(type)}</span>
         <span className="font-normal tracking-normal text-muted-foreground normal-case">{when}</span>
       </div>
-      <p>{text}</p>
+      <p className="font-semibold">{text}</p>
+      {detail && <p className="text-muted-foreground">{detail}</p>}
       {action && (
         <Button variant="outline" size="sm" className="self-start" onClick={action.onClick}>
           {action.label}
