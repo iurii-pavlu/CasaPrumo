@@ -1,21 +1,19 @@
 import { notFound } from "next/navigation";
-import { InstallerTabSoon } from "@/features/installer/tab-soon";
+import { AgendaView } from "@/features/installer/agenda-view";
+import { ProfileView } from "@/features/installer/profile-view";
+import { StockView } from "@/features/installer/stock-view";
 
-/** URL slug (PT, as in docs/03_screens.md S-28) → message key. */
-const tabs = { agenda: "agenda", estoque: "stock", perfil: "profile" } as const;
-type Tab = keyof typeof tabs;
-
-function isTab(tab: string): tab is Tab {
-  return Object.hasOwn(tabs, tab);
-}
+/** URL slugs in PT, as in docs/03_screens.md S-28. */
+const views = { agenda: AgendaView, estoque: StockView, perfil: ProfileView } as const;
 
 export function generateStaticParams() {
-  return Object.keys(tabs).map((tab) => ({ tab }));
+  return Object.keys(views).map((tab) => ({ tab }));
 }
 
-/** Agenda, Estoque and Perfil arrive in A-14; until then a placeholder. */
+/** Installer tabs: Agenda, Estoque, Perfil (S-28). */
 export default async function InstallerTabPage({ params }: PageProps<"/m/[tab]">) {
   const { tab } = await params;
-  if (!isTab(tab)) notFound();
-  return <InstallerTabSoon tab={tabs[tab]} />;
+  if (!Object.hasOwn(views, tab)) notFound();
+  const View = views[tab as keyof typeof views];
+  return <View />;
 }

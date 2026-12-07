@@ -1,4 +1,4 @@
-import type { InstallerJob, InstallerProfile } from "./types";
+import type { InstallerAgendaJob, InstallerJob, InstallerProfile, InstallerStockItem } from "./types";
 
 /**
  * Installer "Hoje" (docs/mockups/Workshop.dc.html): three jobs in BC today.
@@ -11,6 +11,14 @@ export const installerProfile: InstallerProfile = {
   monthlyTarget: { done: 11, target: 30 },
   assistantQuota: { used: 8, limit: 20 },
   payout: { accruedCents: 242_000, nextPayoutDate: "2027-01-05" },
+  skills: [
+    { id: "curtains", confirmed: true },
+    { id: "blinds", confirmed: true },
+    { id: "tvMount", confirmed: true },
+    { id: "shelves", confirmed: true },
+    { id: "drywall", confirmed: false },
+  ],
+  month: { minutesWorked: 1_600, fiveStarReviews: 4, onTimeJobs: 10 },
 };
 
 export const installerJobsToday: readonly InstallerJob[] = [
@@ -67,5 +75,122 @@ export const installerJobsToday: readonly InstallerJob[] = [
     },
     checklist: ["vacuum", "floorProtection", "photos"],
     amountCents: 45_000,
+  },
+];
+
+/**
+ * Next 7 days after today (Tue 08/12 – Mon 14/12). Tomorrow matches the
+ * assistant's "График на завтра" answer.
+ */
+export const installerAgenda: readonly InstallerAgendaJob[] = [
+  {
+    id: "ag-1",
+    date: "2026-12-08",
+    time: "09:30",
+    district: "Centro",
+    cityId: "balneario-camboriu",
+    accessStatus: "cleared",
+    summary: "Trilho no cortineiro, sala",
+  },
+  {
+    id: "ag-2",
+    date: "2026-12-08",
+    time: "15:00",
+    district: "Pioneiros",
+    cityId: "balneario-camboriu",
+    accessStatus: "cleared",
+    summary: "Persianas, 2 janelas",
+  },
+  {
+    id: "ag-3",
+    date: "2026-12-09",
+    time: "10:00",
+    district: "Victor Konder",
+    cityId: "blumenau",
+    accessStatus: "pending",
+    summary: "Varão de cortina, 2 quartos",
+  },
+  {
+    id: "ag-4",
+    date: "2026-12-11",
+    time: "08:30",
+    district: "Barra Sul",
+    cityId: "balneario-camboriu",
+    accessStatus: "house",
+    summary: 'Suporte para TV 65"',
+  },
+  {
+    id: "ag-5",
+    date: "2026-12-12",
+    time: "09:00",
+    district: "Nações",
+    cityId: "balneario-camboriu",
+    accessStatus: "pending",
+    summary: "Prateleiras e nichos",
+  },
+];
+
+/** Materials and tools issued to the installer. Low items: screws and toggle anchors. */
+export const installerStock: readonly InstallerStockItem[] = [
+  {
+    id: "anchor-s6",
+    kind: "material",
+    name: { ru: "Дюбели S6", "pt-BR": "Buchas S6" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 120,
+    lowAt: 50,
+  },
+  {
+    id: "screw-42x40",
+    kind: "material",
+    name: { ru: "Саморезы 4,2 × 40", "pt-BR": "Parafusos 4,2 × 40" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 35,
+    lowAt: 50,
+  },
+  {
+    id: "anchor-duopower-6",
+    kind: "material",
+    name: { ru: "Дюбели Fischer Duopower 6 мм", "pt-BR": "Buchas Fischer Duopower 6 mm" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 40,
+    lowAt: 30,
+  },
+  {
+    id: "anchor-toggle-8",
+    kind: "material",
+    name: { ru: "Откидные дюбели 8 мм", "pt-BR": "Buchas basculantes 8 mm" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 6,
+    lowAt: 10,
+  },
+  {
+    id: "shoe-covers",
+    kind: "material",
+    name: { ru: "Бахилы", "pt-BR": "Propés" },
+    unit: { ru: "пар", "pt-BR": "pares" },
+    qty: 18,
+    lowAt: 10,
+  },
+  {
+    id: "drill",
+    kind: "tool",
+    name: { ru: "Перфоратор Bosch", "pt-BR": "Furadeira Bosch" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 1,
+  },
+  {
+    id: "vacuum",
+    kind: "tool",
+    name: { ru: "Пылесос", "pt-BR": "Aspirador" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 1,
+  },
+  {
+    id: "laser-level",
+    kind: "tool",
+    name: { ru: "Лазерный уровень", "pt-BR": "Nível a laser" },
+    unit: { ru: "шт.", "pt-BR": "un." },
+    qty: 1,
   },
 ];

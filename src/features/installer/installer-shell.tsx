@@ -1,13 +1,15 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { CalendarDays, Home, Package, User, Wrench } from "lucide-react";
+import { CalendarDays, Home, MessageSquare, Package, User, Wrench } from "lucide-react";
 import { MapBackground } from "@/components/common/map-background";
 import { useSwitchLocale } from "@/components/common/locale-switch";
 import { company } from "@/demo/company";
 import { installerJobsToday } from "@/demo/installer";
+import { InstallerChat } from "./installer-chat";
 import { WorkdayProvider } from "./workday-context";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -26,9 +28,14 @@ const tabs = [
 export function InstallerShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations("installer");
   const tCities = useTranslations("cities");
+  const tChat = useTranslations("installerChat");
   const locale = useLocale();
   const pathname = usePathname();
   const { switchTo, pending } = useSwitchLocale();
+  // S-27 deep link: /m?chat=1 opens the assistant.
+  const searchParams = useSearchParams();
+  const [chatOpen, setChatOpen] = useState(() => searchParams.get("chat") === "1");
+  const closeChat = useCallback(() => setChatOpen(false), []);
   const { weekday, date } = formatDayParts(company.today, locale);
   const city = tCities(installerJobsToday[0]?.cityId ?? "balneario-camboriu");
 
@@ -65,7 +72,7 @@ export function InstallerShell({ children }: { children: React.ReactNode }) {
             </button>
           </header>
 
-          <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-3.5 pb-6">{children}</main>
+          <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-3.5 pb-24">{children}</main>
 
           <nav
             aria-label={t("nav.label")}
@@ -89,6 +96,17 @@ export function InstallerShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            aria-label={tChat("open")}
+            data-testid="installer-chat-open"
+            className="absolute right-4 bottom-[88px] flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)]"
+          >
+            <MessageSquare className="size-6" aria-hidden="true" />
+          </button>
+          {chatOpen && <InstallerChat onClose={closeChat} />}
         </div>
       </div>
     </WorkdayProvider>

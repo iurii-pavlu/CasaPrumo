@@ -54,8 +54,7 @@
       "stock": "Estoque",
       "profile": "Perfil"
     },
-    "tabSoonBody": "Esta tela chega por uma tarefa do roadmap.",
-    "profileSwitchRole": "Ir para o painel do dono (protótipo)",
+    "profileSwitchRole": "Ir ao painel do dono (demo)",
     "languageToggle": "PT · RU",
     "photosBeforeHint": "Tire a foto do antes, antes de começar",
     "finishNeedsChecklist": "Falta marcar {count, plural, one {# item} other {# itens}} do checklist",
@@ -65,6 +64,64 @@
     "pixOtherNotified": "Iurii foi avisado (demo)",
     "askReviewDemo": "No protótipo o WhatsApp não abre",
     "emptyToday": "Nenhum serviço para hoje",
-    "offline": "Sem conexão. Os dados ficam no celular e são enviados quando a rede voltar."
+    "offline": "Sem conexão. Os dados ficam no celular e são enviados quando a rede voltar.",
+    "agenda": {
+      "title": "Agenda · 7 dias",
+      "count": "{count, plural, one {# serviço} other {# serviços}}",
+      "dayOff": "Sem serviços"
+    },
+    "stock": {
+      "title": "Estoque",
+      "lowCount": "Pouco: {count}",
+      "materials": "Materiais",
+      "tools": "Ferramentas com você",
+      "low": "Pouco",
+      "usedOne": "Usei 1",
+      "usedToast": "Registrado: {name} −1",
+      "hint": "Quando um material está acabando, o Iurii vê e repõe (protótipo: só neste celular)."
+    },
+    "profile": {
+      "title": "Mestre",
+      "skillsTitle": "Habilidades",
+      "skillPending": "em avaliação",
+      "skills": {
+        "curtains": "Cortineiros",
+        "blinds": "Persianas",
+        "tvMount": "Suportes de TV",
+        "shelves": "Prateleiras",
+        "drywall": "Drywall"
+      },
+      "monthTitle": "Dezembro",
+      "jobsDone": "Serviços concluídos",
+      "hoursWorked": "Tempo em serviço",
+      "hoursValue": "{hours} h {minutes} min",
+      "onTime": "No horário",
+      "onTimeValue": "{onTime} de {total}",
+      "reviews": "Avaliações 5★",
+      "payoutTitle": "A receber",
+      "nextPayout": "Pagamento em {date}",
+      "language": "Idioma"
+    }
+  },
+  "installerChat": {
+    "open": "Abrir assistente",
+    "close": "Fechar assistente",
+    "title": "Assistente",
+    "subtitle": "Só sobre o seu trabalho: serviços, agenda, meta, pagamentos e materiais",
+    "demoQuestion1": "Quanto já tenho a receber em dezembro?",
+    "demoAnswer1a": "Você concluiu 11 serviços em dezembro. Pelo seu modelo de pagamento, já tem R$ 2.420 a receber; o pagamento sai em 05/01.",
+    "demoAnswer1b": "Faltam 19 serviços para a meta de 30.",
+    "demoSource1": "Fonte: seus serviços e pagamentos, 01–07/12",
+    "demoQuestion2": "Me ajuda a escrever uma mensagem pro meu primo?",
+    "offTopic": "Aqui eu só ajudo com o seu trabalho na Casa Prumo: serviços, agenda, meta, pagamentos e materiais.",
+    "chipTomorrow": "Agenda de amanhã",
+    "chipMaterials": "Materiais do próximo serviço",
+    "chipTarget": "Quanto falta para a meta",
+    "answerTomorrow": "Amanhã são 2 serviços: 09:30 cortineiro no Centro e 15:00 persianas nos Pioneiros. Portaria liberada nos dois.",
+    "answerMaterials": "Para o próximo serviço: buchas S6, parafusos 4,2 × 40, nível e proteção de piso.",
+    "answerTarget": "Concluídos {done} de {target}. Faltam {left}.",
+    "inputLabel": "Pergunta para o assistente",
+    "inputPlaceholder": "Pergunte sobre seus serviços",
+    "quota": "{used} de {limit} perguntas hoje"
   }
 }
