@@ -55,10 +55,7 @@
     },
     "noAccessTitle": "Раздел недоступен",
     "noAccessBody": "Роль «{role}» не видит этот раздел.",
-    "noAccessHome": "На главную",
-    "installerAppTitle": "Приложение монтажника",
-    "installerAppSoon": "Экран «Сегодня» с маршрутом и оплатой Pix появится в задаче A-12.",
-    "backToDashboard": "Вернуться в панель"
+    "noAccessHome": "На главную"
   },
   "cities": {
     "all": "Все города",

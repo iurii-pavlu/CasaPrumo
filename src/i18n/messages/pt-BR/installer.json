@@ -1,0 +1,70 @@
+{
+  "installer": {
+    "appTitle": "Meus serviços",
+    "headerSubtitle": "{weekday}, {date} · {city}",
+    "todayTitle": "Hoje · {count, plural, one {# serviço} other {# serviços}}",
+    "routeHint": "rota por BC",
+    "jobOf": "{time} · serviço {n} de {total}",
+    "access": {
+      "cleared": "Portaria liberada",
+      "pending": "Portaria pendente",
+      "house": "Casa"
+    },
+    "details": {
+      "service": "Serviço:",
+      "surface": "Teto/parede:",
+      "anchors": "Fixação:"
+    },
+    "checklist": {
+      "vacuum": "Aspirador ligado ao furar",
+      "floorProtection": "Proteção no piso e propés",
+      "photos": "Fotos antes e depois"
+    },
+    "start": "Iniciar serviço",
+    "startHint": "Registra o horário de início no seu cartão",
+    "running": "Em andamento · início {time}",
+    "photosAfter": "Fotos depois: {count} de {min}",
+    "addPhoto": "Adicionar foto (demo)",
+    "finish": "Finalizar serviço",
+    "finishNeedsPhotos": "Precisa de pelo menos {min} fotos depois do serviço",
+    "pixTo": "Pix para Casa Prumo",
+    "pixQrLabel": "QR Code Pix (exemplo do protótipo)",
+    "awaitingPayment": "Aguardando pagamento…",
+    "simulatePayment": "Simular pagamento (protótipo)",
+    "paidTitle": "Pago via Pix · {amount}",
+    "paidDuration": "Serviço concluído em {hours, plural, =0 {} other {# h }}{minutes} min · tempo registrado",
+    "askReview": "Pedir avaliação no WhatsApp",
+    "askReviewHint": "Mensagem pronta com o link da avaliação no Google",
+    "nextJob": "Próximo serviço",
+    "dayDone": "Todos os serviços de hoje concluídos",
+    "dayDoneHint": "Bom trabalho. A rota de amanhã está na aba Agenda.",
+    "later": "Depois",
+    "done": "Concluídos",
+    "monthlyTarget": "Meta do mês · {grade}",
+    "monthlyTargetValue": "{done} / {target} serviços",
+    "grades": {
+      "junior": "Júnior",
+      "pleno": "Pleno",
+      "senior": "Sênior"
+    },
+    "nav": {
+      "label": "Navegação",
+      "today": "Hoje",
+      "agenda": "Agenda",
+      "stock": "Estoque",
+      "profile": "Perfil"
+    },
+    "tabSoonBody": "Esta tela chega por uma tarefa do roadmap.",
+    "profileSwitchRole": "Ir para o painel do dono (protótipo)",
+    "languageToggle": "PT · RU",
+    "photosBeforeHint": "Tire a foto do antes, antes de começar",
+    "finishNeedsChecklist": "Falta marcar {count, plural, one {# item} other {# itens}} do checklist",
+    "pixError": "Pix não confirmado · {amount}",
+    "pixRetry": "Tentar Pix de novo",
+    "pixOther": "Cliente paga de outro jeito",
+    "pixOtherNotified": "Iurii foi avisado (demo)",
+    "askReviewDemo": "No protótipo o WhatsApp não abre",
+    "emptyToday": "Nenhum serviço para hoje",
+    "offline": "Sem conexão. Os dados ficam no celular e são enviados quando a rede voltar."
+  }
+}

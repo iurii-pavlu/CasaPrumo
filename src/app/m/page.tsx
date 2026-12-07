@@ -1,6 +1,6 @@
-import { InstallerAppSoon } from "./installer-app-soon";
+import { TodayView } from "@/features/installer/today-view";
 
-/** Installer phone app entry. Replaced by the "Hoje" screen in A-12. */
-export default function InstallerPage() {
-  return <InstallerAppSoon />;
+/** Installer "Hoje": today's route and the current job flow (A-12). */
+export default function InstallerTodayPage() {
+  return <TodayView />;
 }
