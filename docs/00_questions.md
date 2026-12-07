@@ -5,9 +5,10 @@
 > Вопросы 1–5 влияют на объём и сроки Phase A и на то, успеет ли панель помочь текущему 60-дневному спринту.
 > Вопросы 6–9 закрывают противоречия в документах (путь к репозиторию, XP/unlock, нумерация разделов, цвета логотипа).
 > Вопросы 10–14 нужны позже (хостинг, домен, ClickUp, ревью), но дешевле решить их сейчас.
-> Ответить можно коротко: «1A, 2 ок, 3B…». Ответы записываются в раздел «Answers» в конце файла.
+> Iurii ответил 07/12/2026: Phase A делим на A1/A2, сроков нет, ClickUp не переносим, язык — постоянный переключатель RU/PT,
+> разработка локально, VPS в Бразилии позже. Ответы и решения — в разделе «Answers» в конце файла.
 
-Status: **waiting for the owner's answers.** Date: 2026-12-07.
+Status: **answered by the owner on 2026-12-07** (see "Answers" at the end).
 
 How to answer: reply with the question number and an option letter, or "ok" to accept the default.
 
@@ -127,8 +128,21 @@ The brief asks for one PR "docs: planning deliverables" with ~12 files (≈ 3–
 
 ## Answers
 
-_To be filled after the owner replies._
+Owner's answers, 2026-12-07. These decisions override the defaults above.
 
-| # | Answer | Date |
-|---|---|---|
-| | | |
+| # | Decision |
+|---|---|
+| 1 | **A.** Phase A in two slices: A1 (shell, Goals, Orders + Quote, installer phone, Metrics, Marketing), then A2 (remaining sections, plain-view quality, may overlap with Phase B). |
+| 2 | No deadline tied to the sprint. Goal: finish the product; it is connected to the real business later. Phases run in order A → B → … |
+| 3 | OK: screens without mockups are designed in `03_screens.md` from the existing components and demo data. |
+| 4 | The installer (father) uses **RU**. Every role, installer included, gets a **permanent RU/PT switch**; the choice is saved per user (`users.locale`) and kept. Seed locale for installers: PT-BR. Phone model not given: assume a mid-range Android (~2020) with Chrome. |
+| 5 | The owner provided a PDF render of the mockups (11 pages: Goals, Orders, Quote, Marketing + AI chat, installer phone, installer chat, Reports, Settings AI/Telegram/notifications, Settings server, Metrics ×2). Kept outside git in the project files as `planning/mockups.pdf`; the `.dc.html` markup stays the source of copy and data. |
+| 6 | `D:\PRUMO` is correct. Fixed in `PLANNER_DEV.md` §7. |
+| 7 | Remove all game concepts. Only the interface style comes from the game; the product is a real business tool. "XP rules, unlock rules" replaced in §5.1. |
+| 8 | OK. `PLANNER_DEV.md` §5 put in numeric order (5.16, 5.17 moved after 5.15); "11 section icons"; `BACKEND.md` got "15. Reserved". |
+| 9 | OK, option A: ink/top bar `#24302C`, tint `#C1E5FF`, action accent `#1F5FAE`. |
+| 10 | **A.** Phone testing over home Wi-Fi from the dev server. Hosting with a domain comes later, for the finished dashboard. |
+| 11 | Build and run locally for now. Later the owner buys a VPS in Brazil and deploys there. |
+| 12 | **ClickUp is dropped entirely:** no migration. `PLANNER_DEV.md` §5.15, Phase B and deliverable 5 updated; Appendix A stays as a reference for statuses and fields only. |
+| 13 | Yes: demo prices come from the `Quote` mockup. |
+| 14 | OK, option A: one PR, one commit per file; `06_roadmap.md` written right after `03_screens.md`. |
