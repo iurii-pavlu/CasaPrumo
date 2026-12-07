@@ -59,11 +59,27 @@ test("switches to Portuguese and keeps it", async ({ page }) => {
   await expect(page.getByTestId("section-title")).toHaveText("Pedidos e clientes");
 });
 
-test("opens the discuss-the-numbers chat", async ({ page }) => {
-  await page.goto("/goals");
+test("the chat answers per screen, with chips and a close button", async ({ page }) => {
+  await page.goto("/orders");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Обсудить цифры" }).click();
-  await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeVisible();
+  const chat = page.getByRole("region", { name: "ИИ-помощник" });
+  await expect(chat).toBeVisible();
+  await expect(page.getByTestId("chat-context")).toContainText("Заказы и клиенты");
+  await expect(chat).toContainText("Ana Ribeiro, R$ 1.180");
+  await chat.getByRole("button", { name: "Почему теряем заказы" }).click();
+  await expect(chat).toContainText("«дорого»");
+  await chat.getByRole("button", { name: "Закрыть" }).click();
+  await expect(chat).toBeHidden();
+});
+
+test("Discuss with AI opens the chat with the topic", async ({ page }) => {
+  await page.goto("/metrics");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Обсудить с ИИ: Метрики" }).click();
+  const chat = page.getByRole("region", { name: "ИИ-помощник" });
+  await expect(chat).toContainText("Обсудить: Метрики");
+  await expect(chat).toContainText("В прототипе я показываю готовый ответ");
 });
 
 test.describe("desktop keyboard and plain view", () => {

@@ -1,0 +1,172 @@
+/**
+ * Canned AI-chat scripts per screen for the Phase A prototype (A-08).
+ * Numbers come from the seed so the chat agrees with the screens.
+ * Phase E replaces this with the agent API; the panel stays the same.
+ */
+import type { ShellPage } from "@/lib/permissions";
+import type { LocalizedText } from "./types";
+
+export interface ChatAnswer {
+  lines: LocalizedText[];
+  source?: LocalizedText;
+}
+
+export interface ChatChip extends ChatAnswer {
+  label: LocalizedText;
+}
+
+export interface ChatScript {
+  /** Opening exchange shown when the panel opens on this screen. */
+  intro: { question: LocalizedText } & ChatAnswer;
+  /** 2–3 follow-up chips with deterministic answers. */
+  chips: ChatChip[];
+}
+
+const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });
+
+const goals: ChatScript = {
+  intro: {
+    question: t(
+      "Успеваем закрыть 25 заказов к концу спринта?",
+      "Conseguimos fechar 25 pedidos até o fim do sprint?",
+    ),
+    lines: [
+      t(
+        "Сейчас 7 оплаченных заказов за 12 дней, это 0,58 в день. Если темп сохранится, к 60-му дню будет около 35.",
+        "Agora são 7 pedidos pagos em 12 dias, 0,58 por dia. Mantendo o ritmo, serão cerca de 35 no dia 60.",
+      ),
+      t(
+        "Главный риск — отзывы: 4 из 15. Предлагаю просить отзыв в день оплаты, ссылкой в WhatsApp.",
+        "O maior risco são as avaliações: 4 de 15. Sugiro pedir a avaliação no dia do pagamento, com link no WhatsApp.",
+      ),
+    ],
+    source: t("Источник: заказы и отзывы, 26/11–07/12", "Fonte: pedidos e avaliações, 26/11–07/12"),
+  },
+  chips: [
+    {
+      label: t("Прогноз по неделям", "Previsão por semana"),
+      lines: [
+        t(
+          "При 0,58 заказа в день: неделя 3 — 11, неделя 4 — 15, неделя 8 — около 35. Цель 25 достигается на 6-й неделе.",
+          "Com 0,58 pedido por dia: semana 3 — 11, semana 4 — 15, semana 8 — cerca de 35. A meta de 25 chega na semana 6.",
+        ),
+      ],
+      source: t("Источник: оплаченные заказы спринта", "Fonte: pedidos pagos do sprint"),
+    },
+    {
+      label: t("Что тормозит отзывы", "O que trava as avaliações"),
+      lines: [
+        t(
+          "Из 7 оплаченных заказов отзыв оставили 4. Трое не получили ссылку в день оплаты.",
+          "Dos 7 pedidos pagos, 4 deixaram avaliação. Três não receberam o link no dia do pagamento.",
+        ),
+      ],
+      source: t("Источник: заказы и отзывы", "Fonte: pedidos e avaliações"),
+    },
+  ],
+};
+
+const orders: ChatScript = {
+  intro: {
+    question: t("Какие сметы дожать на этой неделе?", "Quais orçamentos fechar esta semana?"),
+    lines: [
+      t(
+        "Две сметы ждут ответа: Ana Ribeiro, R$ 1.180 (напоминание 08/12 в 10:00) и Carlos, R$ 960.",
+        "Dois orçamentos aguardam resposta: Ana Ribeiro, R$ 1.180 (lembrete 08/12 às 10:00) e Carlos, R$ 960.",
+      ),
+      t(
+        "У Ana маржа 44%, она хочет монтаж до 15/12. Предложите ближайший слот.",
+        "A margem da Ana é 44% e ela quer a instalação até 15/12. Ofereça o próximo horário livre.",
+      ),
+    ],
+    source: t("Источник: воронка заказов, 07/12", "Fonte: funil de pedidos, 07/12"),
+  },
+  chips: [
+    {
+      label: t("Почему теряем заказы", "Por que perdemos pedidos"),
+      lines: [
+        t(
+          "2 потерянных за спринт: «дорого» после ступени +40% и нет ответа. Малое n, вывод предварительный.",
+          "2 perdidos no sprint: «caro» após o degrau +40% e sem resposta. N pequeno, conclusão preliminar.",
+        ),
+      ],
+    },
+    {
+      label: t("Средний чек по городам", "Ticket médio por cidade"),
+      lines: [
+        t(
+          "Средний чек спринта R$ 812 при цели R$ 750. По городам выборка пока меньше 5 заказов.",
+          "Ticket médio do sprint R$ 812 para meta de R$ 750. Por cidade a amostra ainda tem menos de 5 pedidos.",
+        ),
+      ],
+    },
+  ],
+};
+
+const finance: ChatScript = {
+  intro: {
+    question: t("Сколько заработали за неделю?", "Quanto ganhamos na semana?"),
+    lines: [
+      t(
+        "Неделя 30/11–06/12: выручка R$ 4.870, расходы R$ 1.750, прибыль R$ 3.120.",
+        "Semana 30/11–06/12: receita R$ 4.870, despesas R$ 1.750, lucro R$ 3.120.",
+      ),
+      t(
+        "Прибыль за спринт R$ 5.640, условие запуска новых городов по прибыли выполнено.",
+        "Lucro do sprint R$ 5.640; a condição de lucro para novas cidades está cumprida.",
+      ),
+    ],
+    source: t("Источник: операции, 30/11–06/12", "Fonte: lançamentos, 30/11–06/12"),
+  },
+  chips: [
+    {
+      label: t("Что в расходах", "O que tem nas despesas"),
+      lines: [
+        t(
+          "Крупнее всего реклама и материалы. Детали появятся на экране «Финансы».",
+          "Os maiores itens são anúncios e materiais. Os detalhes chegam na tela Finanças.",
+        ),
+      ],
+    },
+  ],
+};
+
+const fallback: ChatScript = {
+  intro: {
+    question: t("Что важно на этом экране?", "O que importa nesta tela?"),
+    lines: [
+      t(
+        "Этот раздел ещё в работе. Главное сейчас: 7 из 25 оплаченных заказов и 4 из 15 отзывов.",
+        "Esta seção ainda está em construção. O principal agora: 7 de 25 pedidos pagos e 4 de 15 avaliações.",
+      ),
+    ],
+    source: t("Источник: цели спринта", "Fonte: metas do sprint"),
+  },
+  chips: [
+    {
+      label: t("Что сделать сегодня", "O que fazer hoje"),
+      lines: [
+        t(
+          "Ответить на 3 новые заявки и попросить отзыв у Beatriz после оплаты.",
+          "Responder 3 novos pedidos e pedir avaliação à Beatriz depois do pagamento.",
+        ),
+      ],
+    },
+  ],
+};
+
+const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance };
+
+export function chatScriptFor(page: ShellPage): ChatScript {
+  return scripts[page] ?? fallback;
+}
+
+/** Answer to a "Discuss with AI" action on a number or row. */
+export const discussAnswer: ChatAnswer = {
+  lines: [
+    t(
+      "В прототипе я показываю готовый ответ. В рабочей версии разберу это число: откуда оно, как менялось и что с ним сделать.",
+      "No protótipo mostro uma resposta pronta. Na versão real vou analisar este número: de onde vem, como mudou e o que fazer.",
+    ),
+  ],
+};
