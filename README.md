@@ -1,0 +1,33 @@
+# Casa Prumo — management dashboard
+
+Web app (PWA) to run Casa Prumo, an installation company in Blumenau and Balneário Camboriú (SC, Brazil).
+Current stage: **Phase A**, a clickable prototype with demo data. See `docs/06_roadmap.md` once merged, and `CLAUDE.md` for conventions.
+
+## Requirements
+
+- Node.js 24 LTS (`.nvmrc`; Node 22 also works) and npm
+- Windows 11, macOS or Linux; all scripts are cross-platform (no bash needed)
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm install` | Install dependencies |
+| `npm run dev` | Dev server on http://localhost:3000 |
+| `npm run dev:lan` | Dev server reachable from a phone on the same Wi-Fi (`http://<PC IP>:3000`) |
+| `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
+| `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
+| `npm run format` | Format code with Prettier |
+
+The first `npm run test:e2e` on a new machine needs the browser: `npx playwright install chromium`.
+
+## Layout
+
+```
+src/app/          routes (Next.js App Router)
+src/lib/          shared helpers
+tests/e2e/        Playwright smoke tests
+docs/             product brief, backend spec, mockups, planning deliverables
+```
+
+`AGENTS.md` is written by `next dev` with Next.js notes for coding agents; keep it committed.

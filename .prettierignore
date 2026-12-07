@@ -1,0 +1,10 @@
+.next/
+node_modules/
+coverage/
+test-results/
+playwright-report/
+package-lock.json
+next-env.d.ts
+# Owner-written docs and mockups keep their own formatting.
+docs/
+*.md
