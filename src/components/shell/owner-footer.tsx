@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { RoleSwitcher } from "./role-switcher";
 
 interface Props {
   plainView: boolean;
@@ -14,9 +16,10 @@ interface Props {
 /** Footer shortcuts (docs/03_screens.md §4.1). Each label is also a button. */
 export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView, onClose }: Props) {
   const t = useTranslations("shell");
+  const [rolesOpen, setRolesOpen] = useState(false);
   const item = "inline-flex min-h-8 items-center uppercase hover:text-ink";
   return (
-    <footer className="hidden flex-wrap justify-between gap-x-4 gap-y-2 border-t border-[#D5DCE2] bg-white/55 px-6 py-2 text-[11.5px] font-semibold tracking-[0.04em] text-ink-soft md:flex">
+    <footer className="relative hidden flex-wrap justify-between gap-x-4 gap-y-2 border-t border-[#D5DCE2] bg-white/55 px-6 py-2 text-[11.5px] font-semibold tracking-[0.04em] text-ink-soft md:flex">
       <span className="flex flex-wrap items-center gap-5">
         <button type="button" className={item} onClick={onHelp}>
           {t("footerHelp")}
@@ -34,11 +37,24 @@ export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView
         </button>
       </span>
       <span className="flex items-center gap-5">
-        <span className={item}>{t("demoData")}</span>
+        <button
+          type="button"
+          className={item}
+          aria-expanded={rolesOpen}
+          onClick={() => setRolesOpen((o) => !o)}
+          data-testid="demo-menu-button"
+        >
+          {t("demoData")}
+        </button>
         <button type="button" className={item} onClick={onClose}>
           {t("footerClose")}
         </button>
       </span>
+      {rolesOpen && (
+        <div className="absolute right-6 bottom-11 z-20 w-60 rounded-xl border border-border bg-card p-2 shadow-xl">
+          <RoleSwitcher onSwitched={() => setRolesOpen(false)} />
+        </div>
+      )}
     </footer>
   );
 }

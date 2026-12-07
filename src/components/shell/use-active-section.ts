@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { isSectionId, type SectionId } from "@/config/sections";
+import { isSectionId } from "@/config/sections";
+import type { ShellPage } from "@/lib/permissions";
 
-export type ShellPage = SectionId | "settings";
+export type { ShellPage };
 
 /** The section of the current URL; Goals when the path is unknown. */
 export function useActiveSection(): ShellPage {

@@ -42,7 +42,23 @@
     "helpChat": "Открыть или закрыть чат с ИИ",
     "helpPlainView": "Простой вид: без фона-карты",
     "helpClose": "Закрыть окно, затем вернуться к Целям",
-    "helpHelp": "Эта подсказка"
+    "helpHelp": "Эта подсказка",
+    "mobileNav": "Нижняя навигация",
+    "more": "Ещё",
+    "roleSwitcher": "Демо: смотреть как",
+    "roles": {
+      "owner": "Владелец",
+      "manager": "Менеджер",
+      "installer": "Монтажник",
+      "contractor": "Подрядчик",
+      "accountant": "Бухгалтер"
+    },
+    "noAccessTitle": "Раздел недоступен",
+    "noAccessBody": "Роль «{role}» не видит этот раздел.",
+    "noAccessHome": "На главную",
+    "installerAppTitle": "Приложение монтажника",
+    "installerAppSoon": "Экран «Сегодня» с маршрутом и оплатой Pix появится в задаче A-12.",
+    "backToDashboard": "Вернуться в панель"
   },
   "cities": {
     "all": "Все города",

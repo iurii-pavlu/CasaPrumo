@@ -33,7 +33,8 @@ test("opens Goals in the shell with the demo header numbers", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test("the dock navigates to every section", async ({ page }) => {
+test("the dock navigates to every section", async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 768, "phones use the bottom bar");
   await page.goto("/goals");
   const dock = page.getByRole("navigation", { name: "Разделы" });
   for (const [label, title, path] of sections) {
@@ -43,7 +44,8 @@ test("the dock navigates to every section", async ({ page }) => {
   }
 });
 
-test("the gear opens Settings", async ({ page }) => {
+test("the gear opens Settings", async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 768, "phones open Settings from Ещё");
   await page.goto("/goals");
   await page.getByRole("link", { name: "Настройки" }).click();
   await expect(page.getByTestId("section-title")).toHaveText("Настройки");
@@ -59,6 +61,7 @@ test("switches to Portuguese and keeps it", async ({ page }) => {
 
 test("opens the discuss-the-numbers chat", async ({ page }) => {
   await page.goto("/goals");
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Обсудить цифры" }).click();
   await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeVisible();
 });
@@ -92,5 +95,66 @@ test.describe("desktop keyboard and plain view", () => {
     await page.waitForLoadState("networkidle");
     await page.keyboard.press("F1");
     await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
+  });
+});
+
+test.describe("phone navigation and roles", () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) >= 768, "phone layout only");
+
+  async function switchRole(page: Page, role: string) {
+    await page.getByRole("button", { name: "Ещё" }).click();
+    await page.getByRole("group", { name: "Демо: смотреть как" }).getByRole("button", { name: role }).click();
+  }
+
+  function bottomBar(page: Page) {
+    return page.getByRole("navigation", { name: "Нижняя навигация" });
+  }
+
+  test("the bottom bar shows four sections and Ещё holds the rest", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    for (const label of ["Цели", "Заказы", "Монтажи", "Финансы", "Ещё"]) {
+      await expect(bottomBar(page).getByText(label, { exact: true })).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Ещё" }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Метрики" }).click();
+    await expect(page.getByTestId("section-title")).toHaveText("Метрики");
+  });
+
+  test("the manager does not see Finance, cash or Settings", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await switchRole(page, "Менеджер");
+    await expect(bottomBar(page).getByText("Финансы", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("R$ 8.430")).toHaveCount(0);
+    await page.goto("/finance");
+    await expect(page.getByTestId("no-access")).toBeVisible();
+  });
+
+  test("the accountant sees only Finance and Reports", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await switchRole(page, "Бухгалтер");
+    await expect(page).toHaveURL(/\/finance$/);
+    await expect(bottomBar(page).getByText("Финансы", { exact: true })).toBeVisible();
+    await expect(bottomBar(page).getByText("Цели", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Ещё" }).click();
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Отчёты" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Метрики" })).toHaveCount(0);
+  });
+
+  test("the contractor sees only Goals", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await switchRole(page, "Подрядчик");
+    await expect(bottomBar(page).getByText("Цели", { exact: true })).toBeVisible();
+    await expect(bottomBar(page).getByText("Заказы", { exact: true })).toHaveCount(0);
+  });
+
+  test("the installer goes to the phone app", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await switchRole(page, "Монтажник");
+    await expect(page).toHaveURL(/\/m$/);
   });
 });

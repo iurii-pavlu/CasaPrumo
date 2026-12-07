@@ -9,13 +9,16 @@ import { sections } from "@/config/sections";
 import { company } from "@/demo/company";
 import { formatDayParts } from "@/lib/dates";
 import { formatMoneyChange, formatMoneyWhole } from "@/lib/format";
+import { canAccess, canSeeCash } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { useDemoRole } from "./demo-role";
 import { useActiveSection } from "./use-active-section";
 
 export function OwnerHeader() {
   const t = useTranslations();
   const locale = useLocale();
   const active = useActiveSection();
+  const [role] = useDemoRole();
   const clock = useClock();
   const { weekday, date } = formatDayParts(company.today, locale);
   const change = company.cashChangeTodayCents;
@@ -29,43 +32,47 @@ export function OwnerHeader() {
         </span>
       </div>
 
-      {/* A-06 replaces the dock on phones with a bottom bar; until then it scrolls. */}
+      {/* On phones the bottom bar replaces the dock (MobileTabBar). */}
       <nav
         aria-label={t("shell.sectionsNav")}
-        className="order-last flex w-full gap-1 overflow-x-auto md:order-none md:w-auto md:flex-1 md:justify-center"
+        className="hidden flex-1 justify-center gap-1 overflow-x-auto md:flex"
       >
-        {sections.map((s) => {
-          const isActive = s.id === active;
-          return (
-            <Link
-              key={s.id}
-              href={`/${s.id}`}
-              aria-current={isActive ? "page" : undefined}
-              className="flex min-w-[60px] flex-col items-center gap-1 rounded-md p-0.5 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
-            >
-              <span className="text-[10.5px] whitespace-nowrap text-shell-muted">
-                {t(`sections.${s.id}`)}
-              </span>
-              <span
-                className="flex size-[34px] items-center justify-center rounded-[9px]"
-                style={{ backgroundColor: s.color }}
+        {sections
+          .filter((s) => canAccess(role, s.id))
+          .map((s) => {
+            const isActive = s.id === active;
+            return (
+              <Link
+                key={s.id}
+                href={`/${s.id}`}
+                aria-current={isActive ? "page" : undefined}
+                className="flex min-w-[60px] flex-col items-center gap-1 rounded-md p-0.5 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
               >
-                <PathIcon d={s.icon} />
-              </span>
-              <span className={cn("size-[5px] rounded-full", isActive ? "bg-white" : "bg-transparent")} />
-            </Link>
-          );
-        })}
+                <span className="text-[10.5px] whitespace-nowrap text-shell-muted">
+                  {t(`sections.${s.id}`)}
+                </span>
+                <span
+                  className="flex size-[34px] items-center justify-center rounded-[9px]"
+                  style={{ backgroundColor: s.color }}
+                >
+                  <PathIcon d={s.icon} />
+                </span>
+                <span className={cn("size-[5px] rounded-full", isActive ? "bg-white" : "bg-transparent")} />
+              </Link>
+            );
+          })}
       </nav>
 
       <div className="flex items-center gap-4 text-[13px] md:basis-full">
-        <span className="flex items-center gap-1.5" aria-label={t("shell.cash")}>
-          <Wallet className="size-4 text-shell-muted" aria-hidden="true" />
-          <b className="font-semibold">{formatMoneyWhole(company.cashCents)}</b>
-          <span className={change >= 0 ? "text-positive-on-dark" : "text-[#FF9C9C]"}>
-            {formatMoneyChange(change)}
+        {canSeeCash(role) && (
+          <span className="flex items-center gap-1.5" aria-label={t("shell.cash")}>
+            <Wallet className="size-4 text-shell-muted" aria-hidden="true" />
+            <b className="font-semibold">{formatMoneyWhole(company.cashCents)}</b>
+            <span className={change >= 0 ? "text-positive-on-dark" : "text-[#FF9C9C]"}>
+              {formatMoneyChange(change)}
+            </span>
           </span>
-        </span>
+        )}
         <span className="hidden items-center gap-1.5 md:flex">
           <CalendarDays className="size-4 text-shell-muted" aria-hidden="true" />
           {t("shell.sprintDay", { weekday, date, day: company.sprint.day, length: company.sprint.length })}
@@ -74,20 +81,18 @@ export function OwnerHeader() {
           <Clock className="size-4 text-shell-muted" aria-hidden="true" />
           {clock ?? "--:--"}
         </span>
-        <Link
-          href="/settings"
-          aria-label={t("shell.settings")}
-          title={t("shell.settings")}
-          aria-current={active === "settings" ? "page" : undefined}
-          className="flex size-8 items-center justify-center rounded-lg border border-shell-border md:ml-auto"
-        >
-          <Settings2 className="size-4 text-shell-muted" aria-hidden="true" />
-        </Link>
+        {canAccess(role, "settings") && (
+          <Link
+            href="/settings"
+            aria-label={t("shell.settings")}
+            title={t("shell.settings")}
+            aria-current={active === "settings" ? "page" : undefined}
+            className="flex size-8 items-center justify-center rounded-lg border border-shell-border md:ml-auto"
+          >
+            <Settings2 className="size-4 text-shell-muted" aria-hidden="true" />
+          </Link>
+        )}
       </div>
-
-      <span className="w-full text-xs text-shell-muted md:hidden">
-        {t("shell.sprintDay", { weekday, date, day: company.sprint.day, length: company.sprint.length })}
-      </span>
     </header>
   );
 }

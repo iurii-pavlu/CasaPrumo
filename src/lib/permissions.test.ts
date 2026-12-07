@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { canAccess, canSeeCash, homeFor, visiblePages } from "./permissions";
+
+describe("role matrix (docs/03_screens.md §8)", () => {
+  it("gives the owner every section and Settings", () => {
+    expect(visiblePages("owner")).toHaveLength(12);
+    expect(canAccess("owner", "settings")).toBe(true);
+  });
+
+  it("keeps the manager out of Finance, Team, Reports and Settings", () => {
+    for (const page of ["finance", "team", "reports", "settings"] as const) {
+      expect(canAccess("manager", page), page).toBe(false);
+    }
+    expect(canAccess("manager", "orders")).toBe(true);
+    expect(canSeeCash("manager")).toBe(false);
+  });
+
+  it("limits the accountant to Finance and Reports", () => {
+    expect(visiblePages("accountant")).toEqual(["finance", "reports"]);
+    expect(homeFor("accountant")).toBe("/finance");
+    expect(canSeeCash("accountant")).toBe(true);
+  });
+
+  it("gives the contractor no client or finance sections", () => {
+    for (const page of ["orders", "finance", "jobs", "reports"] as const) {
+      expect(canAccess("contractor", page), page).toBe(false);
+    }
+  });
+
+  it("sends the installer to the phone app", () => {
+    expect(visiblePages("installer")).toEqual([]);
+    expect(homeFor("installer")).toBe("/m");
+  });
+});

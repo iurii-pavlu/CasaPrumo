@@ -5,13 +5,17 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { MessageSquare } from "lucide-react";
 import { MapBackground } from "@/components/common/map-background";
+import { homeFor } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CityTabs } from "./city-tabs";
+import { useDemoRole } from "./demo-role";
 import { HelpDialog } from "./help-dialog";
+import { MobileTabBar } from "./mobile-tab-bar";
 import { OwnerChat } from "./owner-chat";
 import { OwnerFooter } from "./owner-footer";
 import { OwnerHeader } from "./owner-header";
 import { usePlainView } from "./plain-view";
+import { SectionGate } from "./section-gate";
 import { useActiveSection } from "./use-active-section";
 
 function isTyping(target: EventTarget | null): boolean {
@@ -31,14 +35,17 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations("shell");
   const router = useRouter();
   const active = useActiveSection();
+  const [role] = useDemoRole();
   const [chatOpen, setChatOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [plainView, togglePlainView] = usePlainView();
+  // Accountants have no AI chat (docs/03_screens.md §8).
+  const chatAllowed = role !== "accountant";
 
   const close = useCallback(() => {
     if (chatOpen) setChatOpen(false);
-    else if (active !== "goals") router.push("/goals");
-  }, [chatOpen, active, router]);
+    else if (`/${active}` !== homeFor(role)) router.push(homeFor(role));
+  }, [chatOpen, active, role, router]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -87,7 +94,9 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
         >
           <OwnerHeader />
           <CityTabs />
-          <main className="flex-1 px-4 pt-5 pb-24 md:px-6 md:pb-6">{children}</main>
+          <main className="flex-1 px-4 pt-5 pb-28 md:px-6 md:pb-6">
+            <SectionGate>{children}</SectionGate>
+          </main>
           <OwnerFooter
             plainView={plainView}
             onHelp={() => setHelpOpen(true)}
@@ -98,16 +107,20 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setChatOpen((o) => !o)}
-        aria-expanded={chatOpen}
-        className="fixed right-4 bottom-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)] md:right-8 md:bottom-20"
-      >
-        <MessageSquare className="size-4" aria-hidden="true" />
-        {t("discussNumbers")}
-      </button>
-      {chatOpen && <OwnerChat onClose={() => setChatOpen(false)} />}
+      {chatAllowed && (
+        <button
+          type="button"
+          onClick={() => setChatOpen((o) => !o)}
+          aria-expanded={chatOpen}
+          aria-label={t("discussNumbers")}
+          className="fixed right-4 bottom-[5.5rem] z-30 flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)] md:right-8 md:bottom-20 md:size-auto md:min-h-12 md:px-4"
+        >
+          <MessageSquare className="size-5 md:size-4" aria-hidden="true" />
+          <span className="hidden md:inline">{t("discussNumbers")}</span>
+        </button>
+      )}
+      {chatOpen && chatAllowed && <OwnerChat onClose={() => setChatOpen(false)} />}
+      <MobileTabBar />
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>
   );
