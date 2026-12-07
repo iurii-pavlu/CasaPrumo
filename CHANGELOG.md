@@ -5,8 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Changed
+
+- Top bar and text colour now use the logo ink #24302C and the logo sky blue #C1E5FF is available as a tint (owner decision Q9).
+
 ### Added
 
+- A-05: the dashboard frame from the mockups. Blurred coast map behind a light window; dark top bar with the section name, 11 section icons, cash R$ 8.430 (+R$ 980 today), "Пн 07/12 · спринт, день 12 из 60", clock and a gear for Settings; city tabs where Itajaí and Itapema are locked with their launch condition; footer shortcuts and the "Обсудить цифры" chat with demo answers. Keyboard: F1 help, F2 chat, V plain view (no map, remembered), Esc closes the chat and then returns to Goals. Sections show a "в работе" card until their screens are built.
 - A-04: one set of invented demo data for every prototype screen, anchored at Mon 07/12/2026 17:42, sprint day 12 of 60: cash R$ 8.430, 7 paid orders with an average ticket of R$ 812, the Orders pipeline, the 7-day funnel, the week's finances, the four sprint objectives and the installer's day. A test makes sure the numbers agree on every screen. No real names, phones or addresses.
 - A-03: Russian and Brazilian Portuguese. One RU/PT switch, remembered on the device; Russian by default for everyone. Money shows as R$ 1.180,00, dates as 07/12/2026, time in 24 h São Paulo time. A check in CI stops any text that exists in only one language. Decision recorded in `docs/adr/0002-locale-in-cookie.md`.
 - A-02: Casa Prumo look and feel as design tokens: dark top bar, light window, white cards, accent blue #1F5FAE (replaceable in one file once the logo colours are final), Inter font with Cyrillic, and the base UI pieces (buttons, cards, tabs, tables, drawers, dialogs, tooltips, toasts). Developers can see them all at `/dev/tokens` (not available in production). Text colours pass the WCAG AA contrast check; the success green is slightly darker than in the mockups for that reason.

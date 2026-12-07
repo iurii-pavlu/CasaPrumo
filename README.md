@@ -26,6 +26,9 @@ The first `npm run test:e2e` on a new machine needs the browser: `npx playwright
 
 ```
 src/app/          routes (Next.js App Router)
+src/app/(shell)/   owner dashboard routes inside the shell
+src/components/shell/  top bar, dock, city tabs, footer, chat panel
+src/config/       section list (dock order, colours, icons)
 src/components/ui/  shadcn/ui primitives (added by hand from upstream; see components.json)
 src/styles/       design-token helpers (contrast check)
 src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>.json
