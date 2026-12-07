@@ -1,0 +1,131 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { DiscussButton } from "@/components/shell/discuss-button";
+import { Card, CardLabel } from "@/components/ui/card";
+import type { Client, Order } from "@/demo/types";
+import { pricingSettings } from "@/demo/pricing";
+import type { Locale } from "@/i18n/config";
+import { formatMoneyWhole } from "@/lib/format";
+import { calculateQuote, estimateMargin } from "./calc";
+import type { useQuote } from "./use-quote";
+import { inputFor } from "./use-quote";
+
+type Quote = ReturnType<typeof useQuote>;
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-3 text-[13px]">
+      <span className={strong ? "font-semibold" : undefined}>{label}</span>
+      <b className="shrink-0 text-right font-semibold tabular-nums">{value}</b>
+    </div>
+  );
+}
+
+const minus = (cents: number) => (cents === 0 ? formatMoneyWhole(0) : `−${formatMoneyWhole(cents)}`);
+
+function MarginRows({ quote }: { quote: Quote }) {
+  const t = useTranslations("quote");
+  const { margin, ctx, locale, draft, upsells } = quote;
+  const addOn = upsells.find((u) => !u.service.combo);
+  const withAddOn =
+    addOn &&
+    estimateMargin({
+      totals: calculateQuote({ ...inputFor(ctx, draft), items: addOn.items }),
+      travelCostCents: ctx.seed.travel.costCents,
+      adCostCents: ctx.seed.adCostCents,
+    });
+  return (
+    <div className="flex flex-col gap-2" data-testid="margin-rows">
+      <Row label={t("revenue")} value={formatMoneyWhole(margin.revenueCents)} />
+      <Row
+        label={t("installerPay", { pct: pricingSettings.installerShareBp / 100 })}
+        value={minus(margin.installerCents)}
+      />
+      <Row label={t("consumables")} value={minus(margin.consumablesCents)} />
+      <Row label={t("travelCost")} value={minus(margin.travelCostCents)} />
+      <Row label={t("adCost", { channel: ctx.order.source[locale] })} value={minus(margin.adCostCents)} />
+      <Row label={t("tax")} value={minus(margin.taxCents)} />
+      <div className="mt-1 flex items-center justify-between border-t border-border pt-2.5">
+        <span className="text-sm font-semibold">{t("margin")}</span>
+        <b
+          className={
+            margin.marginCents >= 0 ? "text-xl font-bold text-success" : "text-xl font-bold text-destructive"
+          }
+          data-testid="margin-value"
+        >
+          {t("marginValue", { amount: formatMoneyWhole(margin.marginCents), pct: margin.marginPercent })}
+        </b>
+      </div>
+      <DiscussButton
+        className="-mt-1 self-end"
+        topic={t("discussMargin", {
+          amount: formatMoneyWhole(margin.marginCents),
+          pct: margin.marginPercent,
+        })}
+      />
+      {addOn && withAddOn && (
+        <span className="rounded-lg bg-surface px-2.5 py-2 text-xs text-ink-soft">
+          {t("marginWithUpsell", {
+            name: addOn.service.name[locale],
+            total: formatMoneyWhole(addOn.totalAfterCents),
+            amount: formatMoneyWhole(withAddOn.marginCents),
+            pct: withAddOn.marginPercent,
+          })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Owner-only order margin (docs/BACKEND.md §4.5); collapsed on phones. */
+export function MarginCard({ quote }: { quote: Quote }) {
+  const t = useTranslations("quote");
+  return (
+    <>
+      <Card className="hidden gap-3 px-4 py-4 lg:flex" data-testid="margin-card">
+        <div className="flex flex-col gap-0.5">
+          <CardLabel>{t("marginTitle")}</CardLabel>
+          <span className="text-xs text-muted-foreground">{t("ownerOnly")}</span>
+        </div>
+        <MarginRows quote={quote} />
+      </Card>
+      <details
+        className="group rounded-xl border bg-card px-4 py-3 shadow-sm lg:hidden"
+        data-testid="margin-collapsed"
+      >
+        <summary className="flex min-h-8 cursor-pointer items-center justify-between text-sm font-semibold">
+          {t("marginMobile")}
+          <span className="text-success">
+            {t("marginValue", {
+              amount: formatMoneyWhole(quote.margin.marginCents),
+              pct: quote.margin.marginPercent,
+            })}
+          </span>
+        </summary>
+        <div className="pt-3">
+          <MarginRows quote={quote} />
+        </div>
+      </details>
+    </>
+  );
+}
+
+export function ClientCard({ client, order, locale }: { client: Client; order: Order; locale: Locale }) {
+  const t = useTranslations("quote");
+  const tCities = useTranslations("cities");
+  return (
+    <Card className="gap-2 px-4 py-4" data-testid="client-card">
+      <CardLabel>{t("clientTitle")}</CardLabel>
+      <b className="text-[15px] font-semibold">{client.firstName}</b>
+      <div className="flex items-center justify-between gap-3 text-[13px]">
+        <span>{t("phone")}</span>
+        {/* The seed stores the phone already masked (LGPD). */}
+        <span className="font-mono text-[13px] tabular-nums">{client.phoneMasked}</span>
+      </div>
+      <Row label={t("city")} value={tCities(order.cityId)} />
+      <Row label={t("source")} value={order.source[locale]} />
+      <Row label={t("consent")} value={client.marketingConsent ? t("yes") : t("no")} />
+    </Card>
+  );
+}
