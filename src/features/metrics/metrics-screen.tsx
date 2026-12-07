@@ -1,22 +1,32 @@
 "use client";
 
+import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
-import { DiscussButton } from "@/components/shell/discuss-button";
-import { Card } from "@/components/ui/card";
+import { Drawer } from "@/components/blocks/drawer";
+import { Button } from "@/components/ui/button";
+import { experimentOfWeek, pastExperiments, type Experiment } from "@/demo/metrics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { AlertsTab } from "./alerts-tab";
 import { AlertsCard, ChannelsCard, FunnelCard, LeadingCard } from "./main-blocks";
+import { AiVisibilityCard, ExperimentCard, SourcesStrip, UnitEconomicsCard } from "./more-blocks";
 import { OmtmCard } from "./omtm-card";
 
 const tabIds = ["funnel", "channels", "unit", "alerts", "experiments"] as const;
 type TabId = (typeof tabIds)[number];
 const periods = ["today", "days7", "sprint", "days30", "custom"] as const;
 
-/** Metrics (S-17, docs/mockups/Metrics.dc.html). A-16 builds the main tab; A-17 the rest. */
+/** Metrics (S-17, docs/mockups/Metrics.dc.html): main tab and four more tabs. */
 export function MetricsScreen() {
   const t = useTranslations("metrics");
+  const tExp = useTranslations("metrics.experiment");
+  const locale = useLocale();
+  const [experiment, setExperiment] = useState<Experiment>(experimentOfWeek);
+  const [editingExperiment, setEditingExperiment] = useState(false);
+  const [hypothesisDraft, setHypothesisDraft] = useState("");
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -29,6 +39,16 @@ export function MetricsScreen() {
     const qs = sp.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
+
+  const launch = () => {
+    setExperiment((e) => ({ ...e, status: "running" }));
+    toast(tExp("launched"));
+  };
+  const edit = () => {
+    setHypothesisDraft(experiment.hypothesis[locale]);
+    setEditingExperiment(true);
+  };
+  const experimentCard = <ExperimentCard experiment={experiment} onLaunch={launch} onEdit={edit} />;
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="gap-4">
@@ -83,21 +103,66 @@ export function MetricsScreen() {
             <div className="lg:col-span-2">
               <ChannelsCard />
             </div>
+            <div className="lg:col-span-2">
+              <AiVisibilityCard />
+            </div>
+            {experimentCard}
+            <UnitEconomicsCard />
+            <div className="lg:col-span-2">
+              <SourcesStrip />
+            </div>
           </div>
         </ScreenState>
       </TabsContent>
 
-      {tabIds
-        .filter((id) => id !== "funnel")
-        .map((id) => (
-          <TabsContent key={id} value={id}>
-            <Card className="items-start gap-2 p-4" data-testid={`metrics-tab-${id}`}>
-              <h2 className="text-base font-semibold">{t(`tabs.${id}`)}</h2>
-              <p className="text-sm text-muted-foreground">{t("tabSoon")}</p>
-              <DiscussButton topic={t(`tabs.${id}`)} />
-            </Card>
-          </TabsContent>
+      <TabsContent value="channels" className="flex flex-col gap-4" data-testid="metrics-tab-channels">
+        <ChannelsCard />
+        <AiVisibilityCard />
+        <SourcesStrip />
+      </TabsContent>
+
+      <TabsContent value="unit" data-testid="metrics-tab-unit">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[480px_minmax(0,1fr)]">
+          <UnitEconomicsCard detailed />
+          <ChannelsCard />
+        </div>
+      </TabsContent>
+
+      <TabsContent value="alerts" data-testid="metrics-tab-alerts">
+        <AlertsTab onCreateExperiment={() => setTab("experiments")} />
+      </TabsContent>
+
+      <TabsContent value="experiments" className="flex flex-col gap-4" data-testid="metrics-tab-experiments">
+        {experimentCard}
+        <h2 className="text-base font-bold">{tExp("past")}</h2>
+        {pastExperiments.map((e) => (
+          <ExperimentCard key={e.id} experiment={e} />
         ))}
+      </TabsContent>
+
+      <Drawer open={editingExperiment} onOpenChange={setEditingExperiment} title={tExp("editTitle")}>
+        <form
+          className="flex flex-col gap-3 px-4 pb-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setExperiment((x) => ({ ...x, hypothesis: { ...x.hypothesis, [locale]: hypothesisDraft } }));
+            setEditingExperiment(false);
+          }}
+        >
+          <label className="flex flex-col gap-1 text-sm">
+            {tExp("hypothesis")}
+            <textarea
+              value={hypothesisDraft}
+              onChange={(e) => setHypothesisDraft(e.target.value)}
+              rows={4}
+              className="rounded-lg border border-border-strong px-3 py-2 text-base"
+            />
+          </label>
+          <Button type="submit" size="touch">
+            {tExp("save")}
+          </Button>
+        </form>
+      </Drawer>
     </Tabs>
   );
 }

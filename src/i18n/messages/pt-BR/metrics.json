@@ -16,7 +16,6 @@
       "custom": "Período…",
       "onlyDemo": "No protótipo só há dados de 7 dias"
     },
-    "tabSoon": "Esta aba chega na próxima tarefa (A-17).",
     "empty": "Sem conversas nem pedidos nos últimos 7 dias.",
     "error": "Não foi possível carregar as métricas. As fontes de dados estão no fim da tela.",
     "counts": "{n} de {d}",
@@ -133,6 +132,135 @@
       "paid": "Pagos",
       "revenue": "Receita",
       "total": "Total"
+    },
+    "ai": {
+      "title": "Visibilidade em IA · checagem seg {date} {time}",
+      "answers": "{n} de {d} respostas",
+      "scope": "{questions} perguntas sobre instalação em Blumenau e BC, {assistants} assistentes. Meta até {date}: {goal} de {questions} em pelo menos um.",
+      "apiNote": "As respostas da API podem diferir do app no celular: olhamos a tendência.",
+      "mentionedBy": "Citam a Casa Prumo",
+      "counts": "{n} de {d}",
+      "assistants": {
+        "chatgpt": "ChatGPT",
+        "gemini": "Gemini",
+        "perplexity": "Perplexity",
+        "claude": "Claude"
+      },
+      "competitors": "No nosso lugar recomendam {count} empresas: em geral lojas de cortinas com perfil no Google.",
+      "list": "Lista",
+      "readinessTitle": "O que falta para nos recomendarem",
+      "done": "pronto",
+      "notDone": "não pronto",
+      "readiness": {
+        "googleBusiness": {
+          "label": "Perfil no Google Business",
+          "state": "não criado",
+          "step": "Criar o perfil no Google Business para Blumenau e BC, com fotos de serviços e horários."
+        },
+        "site": {
+          "label": "Site em domínio próprio, aberto para IA",
+          "state": "não publicado",
+          "step": "Publicar o site em domínio próprio com páginas de serviços e liberar a leitura por bots de IA."
+        },
+        "reviews": {
+          "label": "Avaliações no Google",
+          "state": "0 de 15",
+          "step": "Pedir avaliação no Google no dia do pagamento, meta de 15 até o fim do sprint."
+        },
+        "bingPlaces": {
+          "label": "Bing Places",
+          "state": "não",
+          "step": "Importar o perfil do Google para o Bing Places (lido pelo ChatGPT e Copilot)."
+        },
+        "nap": {
+          "label": "Mesmo nome, telefone e horário",
+          "state": "Instagram, WhatsApp",
+          "step": ""
+        }
+      },
+      "plan": "Plano do canal",
+      "sampleAnswers": "Respostas dos assistentes",
+      "mentions": "{count, plural, one {# menção} other {# menções}}",
+      "drawer": {
+        "competitors": "Quem é recomendado no nosso lugar",
+        "plan": "Plano do canal «Assistentes de IA»",
+        "answers": "Exemplos de respostas dos assistentes"
+      },
+      "drawerNote": "No protótipo os nomes das empresas são fictícios."
+    },
+    "experiment": {
+      "label": "Experimento da semana · criar → medir → concluir",
+      "status": {
+        "draft": "rascunho da IA",
+        "running": "em andamento",
+        "done": "concluído"
+      },
+      "hypothesis": "Hipótese",
+      "metric": "Métrica",
+      "guardrail": "Controle",
+      "dates": "Prazo",
+      "result": "Conclusão",
+      "launch": "Iniciar experimento",
+      "edit": "Editar",
+      "launched": "Experimento iniciado (demo): resultado na sexta",
+      "past": "Experimentos anteriores",
+      "editTitle": "Editar experimento",
+      "save": "Salvar"
+    },
+    "unit": {
+      "title": "Economia unitária · sprint",
+      "avgTicket": "Ticket médio",
+      "target": "meta {value}",
+      "installer": "Montador, 40%",
+      "consumables": "Materiais",
+      "travel": "Deslocamento",
+      "tax": "Imposto",
+      "margin": "Margem do pedido",
+      "marginSub": "depois do montador, materiais, deslocamento e imposto",
+      "cacBlended": "CAC geral, todos os canais",
+      "cacMeta": "CAC Meta Ads",
+      "limit": "limite {value}",
+      "marginToCac": "Margem de um pedido ÷ CAC Meta",
+      "ratio": "{ratio}×, normal a partir de {norm}×",
+      "ltvNote": "Pedidos repetidos e indicações ainda não entram no LTV: menos de 90 dias de dados."
+    },
+    "sources": {
+      "title": "Fontes de dados",
+      "status": {
+        "ok": "atualizado",
+        "manual": "manual",
+        "waiting": "aguardando"
+      }
+    },
+    "thresholds": {
+      "title": "Seus limites",
+      "sentTo": "ao passar do limite — mensagem no Telegram",
+      "edit": "Editar",
+      "editAria": "Editar limite: {name}",
+      "editHint": "O limite é verificado toda manhã às 06:00 e quando chegam dados novos.",
+      "save": "Salvar",
+      "invalid": "Digite um número positivo",
+      "saved": "Limite «{name}»: {value}",
+      "history": "Alertas fechados no sprint",
+      "items": {
+        "cacMeta": "CAC Meta Ads acima de",
+        "omtmAlert": "Pedido → orçamento abaixo de",
+        "firstReply": "Primeira resposta ao cliente acima de",
+        "botToWhatsapp": "Bot levou ao WhatsApp menos de",
+        "pixWaiting": "Pix não chegou em mais de"
+      },
+      "unit": {
+        "brl": "R$ {value}",
+        "percent": "{value}%",
+        "minutes": "{value} min",
+        "hours": "{value} h"
+      },
+      "unitLabel": {
+        "brl": "Valor, R$",
+        "percent": "Percentual",
+        "minutes": "Minutos",
+        "hours": "Horas"
+      }
     }
   }
 }

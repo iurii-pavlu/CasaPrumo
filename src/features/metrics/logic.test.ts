@@ -34,3 +34,14 @@ describe("scaleY", () => {
     expect(scaleY(10, 10, 50, 200)).toBe(200);
   });
 });
+
+describe("unit economics", () => {
+  it("gives the mockup margin R$ 357 · 44% and 1,7× Meta CAC", async () => {
+    const { unitEconomics: u } = await import("@/demo/metrics");
+    const { marginCents } = await import("./logic");
+    const m = marginCents(u);
+    expect(m).toBe(35_700);
+    expect(pct(m, u.avgTicketCents)).toBe(44);
+    expect(Math.round((m / u.metaCacCents) * 10) / 10).toBe(1.7);
+  });
+});
