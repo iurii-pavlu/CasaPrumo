@@ -1,0 +1,81 @@
+{
+  "goals": {
+    "okrTitle": "Metas do sprint (OKR)",
+    "okrSubtitle": "Atualizado com pedidos, avaliações e anúncios",
+    "empty": "O sprint não está configurado.",
+    "createSprint": "Criar sprint",
+    "createSprintSoon": "A criação de sprint chega nas configurações",
+    "sprint": {
+      "label": "Sprint {number} · {length} dias",
+      "cities": "{first} e {second}",
+      "day": "Dia do sprint",
+      "dayValue": "{day} de {length}",
+      "score": "nota média do OKR · meta {target}",
+      "launchWhen": "Abrir {first} e {second} quando:",
+      "okrCondition": "OKR a partir de {target} — agora {score}",
+      "profitCondition": "Lucro do sprint — {value}",
+      "profitConditionHidden": "Lucro do sprint acima de zero",
+      "met": "cumprido",
+      "notMet": "ainda não cumprido",
+      "citiesMap": "Mapa de cidades"
+    },
+    "citiesMap": {
+      "title": "Mapa de cidades",
+      "description": "Etapas de abertura e a regra para a próxima",
+      "stage": {
+        "now": "em operação",
+        "next": "próxima etapa",
+        "later": "depois"
+      },
+      "rule": "Abrir quando o OKR médio for a partir de {target} (agora {score}) e o lucro do sprint for positivo (agora {profit}).",
+      "editNote": "Os limites poderão ser alterados em Configurações → Empresa."
+    },
+    "finance": {
+      "label": "Finanças · semana {range}",
+      "revenue": "Receita",
+      "costs": "Despesas",
+      "profit": "Lucro"
+    },
+    "kr": {
+      "yes": "sim",
+      "no": "não",
+      "checkInFor": "Registrar progresso: {kr}",
+      "funnelNote": "{contacts} contatos desde o início do sprint, {agreed} orçamentos aprovados"
+    },
+    "checkIn": {
+      "title": "Check-in do resultado-chave",
+      "now": "Agora: {value}",
+      "value": "Novo valor",
+      "valueMoney": "Novo valor, R$",
+      "done": "Feito",
+      "invalid": "Digite um número a partir de zero",
+      "confidence": "Confiança: {value} de 10",
+      "comment": "Comentário",
+      "commentPlaceholder": "O que ajudou ou atrapalha",
+      "save": "Salvar",
+      "saved": "Check-in salvo"
+    },
+    "tasks": {
+      "label": "Tarefas da semana · {range}",
+      "none": "Você não tem tarefas nesta semana.",
+      "kr": "KR: {kr}",
+      "toggle": "{task}: {status}. Toque para mudar o status",
+      "status": {
+        "todo": "não iniciada",
+        "in_progress": "em andamento",
+        "scheduled": "agendada",
+        "done": "feita"
+      },
+      "addTask": "tarefa",
+      "newTitle": "Nova tarefa",
+      "newPlaceholder": "O que fazer nesta semana",
+      "newKr": "Resultado-chave",
+      "add": "Adicionar",
+      "cancel": "Cancelar",
+      "added": "Tarefa adicionada",
+      "planner": "Plano do Planner — rascunho",
+      "plannerNote": "O Planner prepara o plano às segundas, 07:30",
+      "plannerSoon": "O rascunho do Planner chega em breve"
+    }
+  }
+}
