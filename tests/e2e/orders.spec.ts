@@ -93,3 +93,21 @@ test("?state=empty shows the empty pipeline", async ({ page }) => {
   await page.goto("/orders?state=empty");
   await expect(page.getByText("Пока нет заявок.")).toBeVisible();
 });
+
+test("the city tab filters the pipeline and is kept across sections", async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 1024, "desktop pipeline shows every column");
+  await openOrders(page);
+  await page.getByRole("button", { name: "Блуменау", exact: true }).click();
+  await expect(page.getByTestId("order-card-0150")).toBeVisible();
+  await expect(page.getByTestId("order-card-0142")).toHaveCount(0);
+  await expect(page.getByTestId("client-aside")).toHaveCount(0);
+  await page.goto("/goals");
+  await expect(page.getByRole("button", { name: "Блуменау", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await openOrders(page);
+  await expect(page.getByTestId("order-card-0142")).toHaveCount(0);
+  await page.getByRole("button", { name: "Все города" }).click();
+  await expect(page.getByTestId("order-card-0142")).toBeVisible();
+});

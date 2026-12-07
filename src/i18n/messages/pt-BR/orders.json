@@ -112,6 +112,7 @@
     "toast": {
       "moved": "Pedido {number} → {status}",
       "newLeadSoon": "O formulário de novo pedido chega em breve"
-    }
+    },
+    "kpiAllCities": "Os indicadores abaixo são de todas as cidades; o funil, da cidade escolhida."
   }
 }
