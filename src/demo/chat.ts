@@ -169,6 +169,45 @@ const marketing: ChatScript = {
   ],
 };
 
+const metrics: ChatScript = {
+  intro: {
+    question: t("Почему вырос CAC в Meta и что делать?", "Por que o CAC no Meta subiu e o que fazer?"),
+    lines: [
+      t(
+        "Цена диалога в Meta R$ 26 против нормы R$ 18: в декабре реклама дорожает перед Natal. Из 7 заявок Meta согласованы 2, оплачены 2 — CAC R$ 210 при лимите R$ 150.",
+        "O custo por conversa no Meta é R$ 26 contra R$ 18 normais: em dezembro os anúncios encarecem antes do Natal. Dos 7 pedidos do Meta, 2 foram aprovados e 2 pagos — CAC R$ 210 com limite de R$ 150.",
+      ),
+      t(
+        "Бюджет до 14/12 не поднимать. Сравнить креатив IG03 с IG01 по цене согласованной сметы и решить в пятницу.",
+        "Não aumentar o orçamento até 14/12. Comparar o criativo IG03 com o IG01 pelo custo por orçamento aprovado e decidir na sexta.",
+      ),
+    ],
+    source: t("Источник: Meta Ads и заказы, 01–07/12", "Fonte: Meta Ads e pedidos, 01–07/12"),
+  },
+  chips: [
+    {
+      label: t("Что делать с ботом в Direct", "O que fazer com o bot do Direct"),
+      lines: [
+        t(
+          "6 из 9 диалогов оборвались на просьбе прислать фото. Предлагаю эксперимент: фото по желанию, ждём 50% доведённых до WhatsApp, контроль — заявка → смета не ниже 25%.",
+          "6 de 9 conversas pararam no pedido de foto. Sugiro um experimento: foto opcional, esperamos 50% levados ao WhatsApp, controle — pedido → orçamento não abaixo de 25%.",
+        ),
+      ],
+      source: t("Источник: ManyChat, 01–07/12", "Fonte: ManyChat, 01–07/12"),
+    },
+    {
+      label: t("Сравнить с прошлой неделей", "Comparar com a semana anterior"),
+      lines: [
+        t(
+          "Заявка → смета выросла с 29% до 36%. Диалогов столько же, заявок на 3 больше, CAC смешанный R$ 128.",
+          "Pedido → orçamento subiu de 29% para 36%. O mesmo número de conversas, 3 pedidos a mais, CAC geral R$ 128.",
+        ),
+      ],
+      source: t("Источник: воронка, две последние недели", "Fonte: funil, últimas duas semanas"),
+    },
+  ],
+};
+
 const fallback: ChatScript = {
   intro: {
     question: t("Что важно на этом экране?", "O que importa nesta tela?"),
@@ -193,7 +232,7 @@ const fallback: ChatScript = {
   ],
 };
 
-const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance, marketing };
+const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance, marketing, metrics };
 
 export function chatScriptFor(page: ShellPage): ChatScript {
   return scripts[page] ?? fallback;

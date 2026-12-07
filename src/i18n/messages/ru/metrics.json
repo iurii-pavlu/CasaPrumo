@@ -1,0 +1,138 @@
+{
+  "metrics": {
+    "tabs": {
+      "funnel": "Воронка и главная метрика",
+      "channels": "Каналы",
+      "unit": "Юнит-экономика",
+      "alerts": "Тревоги и пороги",
+      "experiments": "Эксперименты"
+    },
+    "period": {
+      "label": "Период",
+      "today": "Сегодня",
+      "days7": "7 дней",
+      "sprint": "Спринт",
+      "days30": "30 дней",
+      "custom": "Период…",
+      "onlyDemo": "В прототипе есть данные только за 7 дней"
+    },
+    "tabSoon": "Эта вкладка появится в следующей задаче (A-17).",
+    "empty": "За 7 дней нет диалогов и заявок.",
+    "error": "Не удалось загрузить метрики. Источники данных — внизу экрана.",
+    "counts": "{n} из {d}",
+    "omtm": {
+      "label": "Главная метрика спринта · OKR 2",
+      "title": "Заявка → согласованная смета",
+      "change": "+{pp} п. п. к прошлой неделе",
+      "sub": "{agreed} из {leads} заявок за 7 дней · цель {target}% · тревога ниже {alert}%",
+      "byChannel": "По каналам",
+      "chartLabel": "Доля согласованных смет за скользящие 7 дней, 26/11–07/12",
+      "chartCaption": "Линия — доля согласованных смет за скользящие 7 дней. Пунктир зелёный — цель, красный — порог тревоги.",
+      "date": "Дата",
+      "share": "Доля"
+    },
+    "channelsShort": {
+      "metaWhatsapp": "Meta Ads → WhatsApp",
+      "instagramBot": "Instagram Direct · бот",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Рекомендации",
+      "aiAssistants": "ИИ-ассистенты",
+      "partnersB2b": "Партнёры B2B"
+    },
+    "channelsLong": {
+      "metaWhatsapp": "Meta Ads → WhatsApp",
+      "instagramBot": "Instagram Direct · бот ManyChat",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Рекомендации",
+      "aiAssistants": "ИИ-ассистенты (ChatGPT, Gemini…)",
+      "partnersB2b": "Партнёры B2B"
+    },
+    "alerts": {
+      "title": "Тревоги · {count} открыты",
+      "thresholds": "Пороги",
+      "kind": {
+        "threshold": "Ваш порог · отправлено в Telegram",
+        "anomaly": "ИИ · отклонение от нормы"
+      },
+      "openCampaign": "Открыть кампанию",
+      "discuss": "Обсудить",
+      "createExperiment": "Создать эксперимент"
+    },
+    "funnel": {
+      "title": "Воронка за 7 дней · все каналы",
+      "subtitle": "От первого сообщения до отзыва",
+      "steps": {
+        "dialogs": "Диалоги начаты",
+        "leads": "Заявка: город, задача, фото",
+        "quotes": "Смета отправлена",
+        "agreed": "Смета согласована",
+        "paid": "Оплачено, Pix получен",
+        "reviews": "Отзыв 5★ в Google"
+      },
+      "stepShort": {
+        "dialogs": "диалогом",
+        "leads": "заявкой",
+        "quotes": "отправкой сметы",
+        "agreed": "согласованием",
+        "paid": "оплатой",
+        "reviews": "отзывом"
+      },
+      "of": {
+        "dialogs": "{percent}% от диалогов",
+        "leads": "{percent}% от заявок",
+        "quotes": "{percent}% от смет",
+        "agreed": "{percent}% от согласованных",
+        "paid": "{percent}% от оплаченных"
+      },
+      "biggestLoss": "Самая большая потеря — между {from} и {to}: {lost} из {of} не дошли дальше. Это шаг бота и автоприветствия."
+    },
+    "leading": {
+      "title": "Опережающие метрики",
+      "firstReply": {
+        "label": "Первый ответ клиенту, медиана",
+        "sub": "цель до {target} мин, в рабочие часы",
+        "value": "{minutes} мин"
+      },
+      "quoteWithinHour": {
+        "label": "Смета отправлена за 1 час",
+        "sub": "{done} из {total} смет",
+        "value": "{percent}%"
+      },
+      "botToWhatsapp": {
+        "label": "Бот в Direct довёл до WhatsApp",
+        "sub": "норма {norm}%, {done} из {total} диалогов",
+        "value": "{percent}%"
+      },
+      "installerLoad": {
+        "label": "Загрузка мастера на неделю",
+        "sub": "{done} из {total} слотов заняты",
+        "value": "{percent}%"
+      },
+      "punctuality": {
+        "label": "Пунктуальность",
+        "sub": "{done} из {total} монтажей вовремя",
+        "value": "{percent}%"
+      },
+      "warrantyRedo": {
+        "label": "Переделки по гарантии",
+        "sub": "за 30 дней",
+        "value": "{count}"
+      }
+    },
+    "channels": {
+      "title": "Каналы за 7 дней · все города",
+      "formula": "CAC = расход на рекламу ÷ оплаченные заказы канала",
+      "channel": "Канал",
+      "spend": "Расход",
+      "dialogs": "Диалоги",
+      "leads": "Заявки",
+      "agreed": "Согласовано",
+      "share": "Заявка → смета",
+      "paid": "Оплачено",
+      "revenue": "Выручка",
+      "total": "Итого"
+    }
+  }
+}

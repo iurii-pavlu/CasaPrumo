@@ -1,0 +1,138 @@
+{
+  "metrics": {
+    "tabs": {
+      "funnel": "Funil e métrica principal",
+      "channels": "Canais",
+      "unit": "Economia unitária",
+      "alerts": "Alertas e limites",
+      "experiments": "Experimentos"
+    },
+    "period": {
+      "label": "Período",
+      "today": "Hoje",
+      "days7": "7 dias",
+      "sprint": "Sprint",
+      "days30": "30 dias",
+      "custom": "Período…",
+      "onlyDemo": "No protótipo só há dados de 7 dias"
+    },
+    "tabSoon": "Esta aba chega na próxima tarefa (A-17).",
+    "empty": "Sem conversas nem pedidos nos últimos 7 dias.",
+    "error": "Não foi possível carregar as métricas. As fontes de dados estão no fim da tela.",
+    "counts": "{n} de {d}",
+    "omtm": {
+      "label": "Métrica principal do sprint · OKR 2",
+      "title": "Pedido → orçamento aprovado",
+      "change": "+{pp} p.p. sobre a semana passada",
+      "sub": "{agreed} de {leads} pedidos em 7 dias · meta {target}% · alerta abaixo de {alert}%",
+      "byChannel": "Por canal",
+      "chartLabel": "Fração de orçamentos aprovados nos últimos 7 dias móveis, 26/11–07/12",
+      "chartCaption": "Linha: fração de orçamentos aprovados em 7 dias móveis. Tracejado verde: meta; vermelho: limite de alerta.",
+      "date": "Data",
+      "share": "Fração"
+    },
+    "channelsShort": {
+      "metaWhatsapp": "Meta Ads → WhatsApp",
+      "instagramBot": "Instagram Direct · bot",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Indicações",
+      "aiAssistants": "Assistentes de IA",
+      "partnersB2b": "Parceiros B2B"
+    },
+    "channelsLong": {
+      "metaWhatsapp": "Meta Ads → WhatsApp",
+      "instagramBot": "Instagram Direct · bot ManyChat",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Indicações",
+      "aiAssistants": "Assistentes de IA (ChatGPT, Gemini…)",
+      "partnersB2b": "Parceiros B2B"
+    },
+    "alerts": {
+      "title": "Alertas · {count} abertos",
+      "thresholds": "Limites",
+      "kind": {
+        "threshold": "Seu limite · enviado no Telegram",
+        "anomaly": "IA · fora do normal"
+      },
+      "openCampaign": "Abrir campanha",
+      "discuss": "Discutir",
+      "createExperiment": "Criar experimento"
+    },
+    "funnel": {
+      "title": "Funil de 7 dias · todos os canais",
+      "subtitle": "Da primeira mensagem à avaliação",
+      "steps": {
+        "dialogs": "Conversas iniciadas",
+        "leads": "Pedido: cidade, serviço, foto",
+        "quotes": "Orçamento enviado",
+        "agreed": "Orçamento aprovado",
+        "paid": "Pago, Pix recebido",
+        "reviews": "Avaliação 5★ no Google"
+      },
+      "stepShort": {
+        "dialogs": "a conversa",
+        "leads": "o pedido",
+        "quotes": "o envio do orçamento",
+        "agreed": "a aprovação",
+        "paid": "o pagamento",
+        "reviews": "a avaliação"
+      },
+      "of": {
+        "dialogs": "{percent}% das conversas",
+        "leads": "{percent}% dos pedidos",
+        "quotes": "{percent}% dos orçamentos",
+        "agreed": "{percent}% dos aprovados",
+        "paid": "{percent}% dos pagos"
+      },
+      "biggestLoss": "A maior perda é entre {from} e {to}: {lost} de {of} não avançaram. É a etapa do bot e da saudação automática."
+    },
+    "leading": {
+      "title": "Métricas antecedentes",
+      "firstReply": {
+        "label": "Primeira resposta ao cliente, mediana",
+        "sub": "meta até {target} min, no horário comercial",
+        "value": "{minutes} min"
+      },
+      "quoteWithinHour": {
+        "label": "Orçamento enviado em 1 hora",
+        "sub": "{done} de {total} orçamentos",
+        "value": "{percent}%"
+      },
+      "botToWhatsapp": {
+        "label": "Bot do Direct levou ao WhatsApp",
+        "sub": "normal {norm}%, {done} de {total} conversas",
+        "value": "{percent}%"
+      },
+      "installerLoad": {
+        "label": "Agenda do montador na semana",
+        "sub": "{done} de {total} horários ocupados",
+        "value": "{percent}%"
+      },
+      "punctuality": {
+        "label": "Pontualidade",
+        "sub": "{done} de {total} serviços no horário",
+        "value": "{percent}%"
+      },
+      "warrantyRedo": {
+        "label": "Retrabalhos na garantia",
+        "sub": "em 30 dias",
+        "value": "{count}"
+      }
+    },
+    "channels": {
+      "title": "Canais em 7 dias · todas as cidades",
+      "formula": "CAC = gasto com anúncios ÷ pedidos pagos do canal",
+      "channel": "Canal",
+      "spend": "Gasto",
+      "dialogs": "Conversas",
+      "leads": "Pedidos",
+      "agreed": "Aprovados",
+      "share": "Pedido → orçamento",
+      "paid": "Pagos",
+      "revenue": "Receita",
+      "total": "Total"
+    }
+  }
+}
