@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccess, canSeeCash, homeFor, visiblePages } from "./permissions";
+import { canAccess, canSeeCash, canSeeMargin, homeFor, visiblePages } from "./permissions";
 
 describe("role matrix (docs/03_screens.md §8)", () => {
   it("gives the owner every section and Settings", () => {
@@ -13,6 +13,8 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     }
     expect(canAccess("manager", "orders")).toBe(true);
     expect(canSeeCash("manager")).toBe(false);
+    expect(canSeeMargin("manager")).toBe(false);
+    expect(canSeeMargin("owner")).toBe(true);
   });
 
   it("limits the accountant to Finance and Reports", () => {
