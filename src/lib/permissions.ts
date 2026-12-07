@@ -1,0 +1,60 @@
+/**
+ * Role × screen visibility (docs/03_screens.md §8): the single matrix used by
+ * navigation and by screens. Phase B enforces the same rules on the server
+ * (docs/BACKEND.md §7); keep both in step.
+ */
+import type { SectionId } from "@/config/sections";
+import type { Role } from "@/demo/types";
+
+export const roles: readonly Role[] = ["owner", "manager", "installer", "contractor", "accountant"];
+
+/** Pages of the owner shell: the 11 sections plus Settings. */
+export type ShellPage = SectionId | "settings";
+
+const matrix: Record<Role, readonly ShellPage[]> = {
+  owner: [
+    "goals",
+    "orders",
+    "jobs",
+    "finance",
+    "team",
+    "marketing",
+    "metrics",
+    "social",
+    "partners",
+    "mailing",
+    "reports",
+    "settings",
+  ],
+  // Goals: own tasks only; Orders and Quote without margin.
+  manager: ["goals", "orders", "jobs", "marketing", "metrics", "social", "partners", "mailing"],
+  // Installers use the phone app (/m) only.
+  installer: [],
+  // Goals: own tasks; marketing figures come with the contractor panel (A-34).
+  contractor: ["goals"],
+  // Finance read + export, Reports exports only.
+  accountant: ["finance", "reports"],
+};
+
+export function canAccess(role: Role, page: ShellPage): boolean {
+  return matrix[role].includes(page);
+}
+
+export function visiblePages(role: Role): readonly ShellPage[] {
+  return matrix[role];
+}
+
+/** Cash in the top bar is a finance figure. */
+export function canSeeCash(role: Role): boolean {
+  return canAccess(role, "finance");
+}
+
+/** Where a role lands after switching to it. */
+export function homeFor(role: Role): string {
+  if (role === "installer") return "/m";
+  return `/${matrix[role][0] ?? "goals"}`;
+}
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === "string" && (roles as readonly string[]).includes(value);
+}

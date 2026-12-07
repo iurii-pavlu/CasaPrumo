@@ -42,7 +42,23 @@
     "helpChat": "Abrir ou fechar o chat com IA",
     "helpPlainView": "Visão simples: sem o mapa de fundo",
     "helpClose": "Fechar a janela e depois voltar às Metas",
-    "helpHelp": "Esta ajuda"
+    "helpHelp": "Esta ajuda",
+    "mobileNav": "Navegação inferior",
+    "more": "Mais",
+    "roleSwitcher": "Demonstração: ver como",
+    "roles": {
+      "owner": "Dono",
+      "manager": "Gerente",
+      "installer": "Montador",
+      "contractor": "Prestador",
+      "accountant": "Contador"
+    },
+    "noAccessTitle": "Seção indisponível",
+    "noAccessBody": "O perfil «{role}» não vê esta seção.",
+    "noAccessHome": "Ir para o início",
+    "installerAppTitle": "App do montador",
+    "installerAppSoon": "A tela «Hoje» com a rota e o pagamento Pix chega na tarefa A-12.",
+    "backToDashboard": "Voltar ao painel"
   },
   "cities": {
     "all": "Todas as cidades",
