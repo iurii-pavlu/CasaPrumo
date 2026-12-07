@@ -18,6 +18,7 @@ Current stage: **Phase A**, a clickable prototype with demo data. See `docs/06_r
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
 | `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
 | `npm run format` | Format code with Prettier |
+| `npm run i18n:check` | Fail on translation keys missing in RU or PT-BR, or unused |
 
 The first `npm run test:e2e` on a new machine needs the browser: `npx playwright install chromium`.
 
@@ -27,7 +28,8 @@ The first `npm run test:e2e` on a new machine needs the browser: `npx playwright
 src/app/          routes (Next.js App Router)
 src/components/ui/  shadcn/ui primitives (added by hand from upstream; see components.json)
 src/styles/       design-token helpers (contrast check)
-src/lib/          shared helpers
+src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>.json
+src/lib/          shared helpers (money, dates)
 tests/e2e/        Playwright smoke tests
 docs/             product brief, backend spec, mockups, planning deliverables
 ```
