@@ -8,6 +8,7 @@ import { MapBackground } from "@/components/common/map-background";
 import { homeFor } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CityTabs } from "./city-tabs";
+import { ChatProvider, useChat } from "./chat-context";
 import { useDemoRole } from "./demo-role";
 import { HelpDialog } from "./help-dialog";
 import { MobileTabBar } from "./mobile-tab-bar";
@@ -32,20 +33,29 @@ function isTyping(target: EventTarget | null): boolean {
  * Keyboard: F1 help, F2 chat, V plain view, Esc close then back to Goals.
  */
 export function OwnerShell({ children }: { children: React.ReactNode }) {
+  return (
+    <ChatProvider>
+      <ShellFrame>{children}</ShellFrame>
+    </ChatProvider>
+  );
+}
+
+function ShellFrame({ children }: { children: React.ReactNode }) {
   const t = useTranslations("shell");
   const router = useRouter();
   const active = useActiveSection();
   const [role] = useDemoRole();
-  const [chatOpen, setChatOpen] = useState(false);
+  const chat = useChat();
+  const chatOpen = chat.open;
   const [helpOpen, setHelpOpen] = useState(false);
   const [plainView, togglePlainView] = usePlainView();
   // Accountants have no AI chat (docs/03_screens.md §8).
   const chatAllowed = role !== "accountant";
 
   const close = useCallback(() => {
-    if (chatOpen) setChatOpen(false);
+    if (chatOpen) chat.close();
     else if (`/${active}` !== homeFor(role)) router.push(homeFor(role));
-  }, [chatOpen, active, role, router]);
+  }, [chatOpen, chat, active, role, router]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -56,7 +66,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
         setHelpOpen(true);
       } else if (e.key === "F2") {
         e.preventDefault();
-        setChatOpen((o) => !o);
+        if (chatAllowed) chat.toggle();
       } else if (e.key === "Escape") {
         close();
       } else if (
@@ -71,7 +81,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close, togglePlainView]);
+  }, [close, togglePlainView, chat, chatAllowed]);
 
   return (
     <div
@@ -100,7 +110,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
           <OwnerFooter
             plainView={plainView}
             onHelp={() => setHelpOpen(true)}
-            onToggleChat={() => setChatOpen((o) => !o)}
+            onToggleChat={chat.toggle}
             onTogglePlainView={togglePlainView}
             onClose={close}
           />
@@ -110,7 +120,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
       {chatAllowed && (
         <button
           type="button"
-          onClick={() => setChatOpen((o) => !o)}
+          onClick={chat.toggle}
           aria-expanded={chatOpen}
           aria-label={t("discussNumbers")}
           className="fixed right-4 bottom-[5.5rem] z-30 flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)] md:right-8 md:bottom-20 md:size-auto md:min-h-12 md:px-4"
@@ -119,7 +129,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
           <span className="hidden md:inline">{t("discussNumbers")}</span>
         </button>
       )}
-      {chatOpen && chatAllowed && <OwnerChat onClose={() => setChatOpen(false)} />}
+      {chatOpen && chatAllowed && <OwnerChat key={active} section={active} />}
       <MobileTabBar />
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>

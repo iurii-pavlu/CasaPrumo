@@ -73,6 +73,8 @@
     "addSheetDescription": "Serviços da tabela com os preços do degrau atual",
     "pdfPreviewNote": "Prévia do PDF para o cliente. No protótipo o arquivo não é gerado.",
     "pdfPrint": "Imprimir",
-    "pdfBack": "Voltar ao orçamento"
+    "pdfBack": "Voltar ao orçamento",
+    "discussTotal": "Total do orçamento {total}",
+    "discussMargin": "Margem do orçamento {amount} · {pct}%"
   }
 }

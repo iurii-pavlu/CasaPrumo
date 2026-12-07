@@ -73,6 +73,8 @@
     "addSheetDescription": "Услуги из прайс-листа по ценам текущей ступени",
     "pdfPreviewNote": "Предпросмотр PDF для клиента. В прототипе файл не создаётся.",
     "pdfPrint": "Печать",
-    "pdfBack": "Вернуться к смете"
+    "pdfBack": "Вернуться к смете",
+    "discussTotal": "Итог сметы {total}",
+    "discussMargin": "Маржа сметы {amount} · {pct}%"
   }
 }

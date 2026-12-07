@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { ChevronLeft, Minus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { pricingSettings } from "@/demo/pricing";
@@ -277,7 +278,10 @@ export function QuoteScreen({ id }: { id: string }) {
             </div>
 
             <div className="hidden items-center justify-between px-4 py-4 md:flex">
-              <span className="text-[15px] font-semibold">{t("totalForClient")}</span>
+              <span className="flex items-center gap-2 text-[15px] font-semibold">
+                {t("totalForClient")}
+                <DiscussButton topic={t("discussTotal", { total: money(totals.totalCents) })} />
+              </span>
               <span className="text-[28px] font-bold tabular-nums" data-testid="quote-total">
                 {money(totals.totalCents)}
               </span>

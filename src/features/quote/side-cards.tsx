@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { Client, Order } from "@/demo/types";
 import { pricingSettings } from "@/demo/pricing";
@@ -56,6 +57,13 @@ function MarginRows({ quote }: { quote: Quote }) {
           {t("marginValue", { amount: formatMoneyWhole(margin.marginCents), pct: margin.marginPercent })}
         </b>
       </div>
+      <DiscussButton
+        className="-mt-1 self-end"
+        topic={t("discussMargin", {
+          amount: formatMoneyWhole(margin.marginCents),
+          pct: margin.marginPercent,
+        })}
+      />
       {addOn && withAddOn && (
         <span className="rounded-lg bg-surface px-2.5 py-2 text-xs text-ink-soft">
           {t("marginWithUpsell", {

@@ -75,15 +75,13 @@
     "title": "Assistente de IA",
     "subtitle": "Vê os números desta tela. Não envia nada sem você",
     "context": "Contexto: {section} · sprint {sprint}, dia {day}",
-    "demoQuestion": "Conseguimos fechar 25 pedidos até o fim do sprint?",
-    "demoAnswer1": "Agora são 7 pedidos pagos em 12 dias, 0,58 por dia. Mantendo o ritmo, serão cerca de 35 no dia 60.",
-    "demoAnswer2": "O maior risco são as avaliações: 4 de 15. Sugiro pedir a avaliação no dia do pagamento, com link no WhatsApp.",
-    "demoSource": "Fonte: pedidos e avaliações, 26/11–07/12",
-    "chipForecast": "Previsão por semana",
-    "chipReviews": "O que trava as avaliações",
     "inputLabel": "Pergunta para o assistente",
     "inputPlaceholder": "Pergunte sobre os números",
-    "prototypeReply": "Isto é um protótipo: respostas reais chegam quando conectarmos a IA (fase E)."
+    "prototypeReply": "Isto é um protótipo: respostas reais chegam quando conectarmos a IA (fase E).",
+    "discussPrefix": "Discutir: {topic}",
+    "send": "Enviar",
+    "discussAction": "Discutir com a IA: {topic}",
+    "discussShort": "Discutir com a IA"
   },
   "placeholder": {
     "title": "Seção «{section}» em construção",
