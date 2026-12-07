@@ -63,7 +63,7 @@ Manual entry or forwarded chat → parse campaign code from the prefilled wa.me 
 
 ### 4.2 Quote calculator (feature 1)
 Pick services → apply active price step (B2C) or B2B price → modifiers (high ceiling +30%, porcelain +R$ 80/point, urgent +25%) → travel fee by city/day → **total vs target average ticket (default R$ 750, setting)**: below target → warning + upsell suggestions (services or combos from the price list that close the gap) → **internal margin preview** (4.5) visible to owner only → PDF in PT-BR (react-pdf, company data, validity 7 days) → wa.me link with prefilled PT-BR text + signed PDF link (valid 7 days) → `quotes.sent_at` → schedule follow-ups.
-Modifier base: high ceiling and urgent are percentages of the items subtotal (they add up, they do not compound); porcelain is a flat amount per point; the travel fee is added last and is never scaled. Rounding: half away from zero to whole centavos (`src/lib/money.ts`).
+Modifier base (owner decision 07/12/2026): high ceiling and urgent are percentages of the items subtotal (they add up, they do not compound); porcelain is a flat amount per point; the travel fee is added last and is never scaled. Rounding: half away from zero to whole centavos (`src/lib/money.ts`).
 
 ### 4.3 Follow-ups (feature 3)
 On quote sent: create `follow_ups` at +24 h (`/retorno` text) and +72 h (`/ultimo` text), only inside working hours (Mon–Fri 08–18, Sat 08–12; setting). Cancelled automatically when a response is recorded. Due follow-ups appear in a "To follow up today" queue in Orders and in the morning digest; sending = one-tap wa.me.
