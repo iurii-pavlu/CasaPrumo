@@ -29,6 +29,7 @@ src/app/          routes (Next.js App Router)
 src/components/ui/  shadcn/ui primitives (added by hand from upstream; see components.json)
 src/styles/       design-token helpers (contrast check)
 src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>.json
+src/demo/         Phase A demo seed + selectors (single source of numbers)
 src/lib/          shared helpers (money, dates)
 tests/e2e/        Playwright smoke tests
 docs/             product brief, backend spec, mockups, planning deliverables
