@@ -7,7 +7,7 @@
  * The accent stays #1F5FAE until the final logo colours are decided.
  */
 :root {
-  --cp-shell: #26313b;
+  --cp-shell: #24302c; /* logo ink (owner decision Q9) */
   --cp-shell-muted: #c9d2da;
   --cp-shell-border: #4a5866;
   --cp-window: rgb(238 241 244 / 0.9);
@@ -16,7 +16,8 @@
   --cp-surface: #f4f6f8;
   --cp-border: #e1e6ea;
   --cp-border-strong: #c8d0d7;
-  --cp-ink: #1c252d;
+  --cp-ink: #24302c; /* logo ink (owner decision Q9) */
+  --cp-tint: #c1e5ff; /* logo sky blue (owner decision Q9) */
   --cp-ink-soft: #4a5660;
   --cp-muted: #5b6670;
   --cp-accent: #1f5fae;
@@ -65,6 +66,7 @@
   --color-page: var(--cp-page);
   --color-surface: var(--cp-surface);
   --color-ink: var(--cp-ink);
+  --color-tint: var(--cp-tint);
   --color-ink-soft: var(--cp-ink-soft);
   --color-success: var(--cp-success);
   --color-success-soft: var(--cp-success-soft);

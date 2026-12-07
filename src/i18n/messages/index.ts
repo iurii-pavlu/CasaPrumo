@@ -1,7 +1,7 @@
 import ptCommon from "./pt-BR/common.json";
-import ptHome from "./pt-BR/home.json";
+import ptShell from "./pt-BR/shell.json";
 import ruCommon from "./ru/common.json";
-import ruHome from "./ru/home.json";
+import ruShell from "./ru/shell.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -10,8 +10,8 @@ import ruHome from "./ru/home.json";
  * verifies that both locales have the same keys and that every key is used.
  */
 export const messages = {
-  ru: { ...ruCommon, ...ruHome },
-  "pt-BR": { ...ptCommon, ...ptHome },
+  ru: { ...ruCommon, ...ruShell },
+  "pt-BR": { ...ptCommon, ...ptShell },
 };
 
 export type Messages = (typeof messages)["ru"];

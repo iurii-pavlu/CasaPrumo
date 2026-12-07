@@ -1,19 +1,96 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("home renders in Russian and remembers the switch to Portuguese", async ({ page }) => {
+const sections = [
+  ["Цели", "Цели и задачи", "/goals"],
+  ["Заказы", "Заказы и клиенты", "/orders"],
+  ["Монтажи", "Монтажи", "/jobs"],
+  ["Финансы", "Финансы", "/finance"],
+  ["Команда", "Команда", "/team"],
+  ["Маркетинг", "Маркетинг", "/marketing"],
+  ["Метрики", "Метрики", "/metrics"],
+  ["Соцсети", "Соцсети", "/social"],
+  ["Партнёры", "Партнёры", "/partners"],
+  ["Рассылки", "Рассылки", "/mailing"],
+  ["Отчёты", "Отчёты и журнал", "/reports"],
+] as const;
+
+function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Casa Prumo" })).toBeVisible();
-  await expect(page.getByTestId("home-subtitle")).toContainText("Прототип");
+  return errors;
+}
 
-  await page.getByRole("button", { name: "PT", exact: true }).click();
-  await expect(page.getByTestId("home-subtitle")).toContainText("Protótipo");
-  await page.reload();
-  await expect(page.getByTestId("home-subtitle")).toContainText("Protótipo");
-  await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+test("opens Goals in the shell with the demo header numbers", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/goals$/);
+  await expect(page.getByTestId("section-title")).toHaveText("Цели и задачи");
+  await expect(page.getByText("R$ 8.430")).toBeVisible();
+  await expect(page.getByText("+R$ 980")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the dock navigates to every section", async ({ page }) => {
+  await page.goto("/goals");
+  const dock = page.getByRole("navigation", { name: "Разделы" });
+  for (const [label, title, path] of sections) {
+    await dock.getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByTestId("section-title")).toHaveText(title);
+  }
+});
+
+test("the gear opens Settings", async ({ page }) => {
+  await page.goto("/goals");
+  await page.getByRole("link", { name: "Настройки" }).click();
+  await expect(page.getByTestId("section-title")).toHaveText("Настройки");
+});
+
+test("switches to Portuguese and keeps it", async ({ page }) => {
+  await page.goto("/orders");
+  await page.getByRole("button", { name: "PT", exact: true }).click();
+  await expect(page.getByTestId("section-title")).toHaveText("Pedidos e clientes");
+  await page.reload();
+  await expect(page.getByTestId("section-title")).toHaveText("Pedidos e clientes");
+});
+
+test("opens the discuss-the-numbers chat", async ({ page }) => {
+  await page.goto("/goals");
+  await page.getByRole("button", { name: "Обсудить цифры" }).click();
+  await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeVisible();
+});
+
+test.describe("desktop keyboard and plain view", () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) < 768, "footer and map are desktop-only");
+
+  test("F2 toggles chat, Esc closes it and then returns to Goals", async ({ page }) => {
+    await page.goto("/metrics");
+    await page.waitForLoadState("networkidle");
+    await page.keyboard.press("F2");
+    await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/goals$/);
+  });
+
+  test("V turns on plain view without the map and remembers it", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("map-background")).toHaveCount(1);
+    await page.keyboard.press("v");
+    await expect(page.getByTestId("map-background")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("map-background")).toHaveCount(0);
+  });
+
+  test("F1 shows the shortcuts", async ({ page }) => {
+    await page.goto("/goals");
+    await page.waitForLoadState("networkidle");
+    await page.keyboard.press("F1");
+    await expect(page.getByRole("dialog", { name: "Горячие клавиши" })).toBeVisible();
+  });
 });
