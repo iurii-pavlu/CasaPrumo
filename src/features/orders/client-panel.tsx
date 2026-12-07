@@ -92,7 +92,9 @@ export function ClientPanel({ order, client, clientOrders, showMargin, onMove, o
           {t("drawer.whatsApp")}
         </Button>
         <Button asChild variant="outline" className="min-h-11 font-semibold">
-          <Link href={quoteHref(order.number)}>{t("drawer.quote")}</Link>
+          <Link href={quoteHref(order.number)} prefetch={false}>
+            {t("drawer.quote")}
+          </Link>
         </Button>
         <Button
           onClick={onPix}

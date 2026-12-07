@@ -72,6 +72,7 @@ export function OrderCard({ order, client, selected, draggable, onOpen }: Props)
       {order.status === "new_lead" && (
         <Link
           href={quoteHref(order.number)}
+          prefetch={false}
           className="-mt-1 flex min-h-8 items-center px-2.5 pb-1.5 text-[13px] font-semibold text-primary hover:underline"
         >
           {t("card.makeQuote")}
