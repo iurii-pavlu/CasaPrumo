@@ -14,13 +14,23 @@ Current stage: **Phase A**, a clickable prototype with demo data. See `docs/06_r
 | --- | --- |
 | `npm install` | Install dependencies |
 | `npm run dev` | Dev server on http://localhost:3000 |
-| `npm run dev:lan` | Dev server reachable from a phone on the same Wi-Fi (`http://<PC IP>:3000`) |
+| `npm run preview:lan` | Build and serve on the home Wi-Fi; prints the address to open on a phone |
+| `npm run dev:lan` | Dev server on the home Wi-Fi (live reload) |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
 | `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
 | `npm run format` | Format code with Prettier |
 | `npm run i18n:check` | Fail on translation keys missing in RU or PT-BR, or unused |
 
 The first `npm run test:e2e` on a new machine needs the browser: `npx playwright install chromium`.
+
+## Test on a phone
+
+1. Phone and PC on the same Wi-Fi.
+2. `npm run preview:lan` and open the printed `http://192.168.x.x:3000` on the phone.
+3. Windows asks once to allow Node.js on private networks: allow it.
+4. Optional: browser menu → "Add to home screen" for an app icon.
+
+Details: `docs/adr/0001-phone-testing.md`.
 
 ## Layout
 

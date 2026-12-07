@@ -13,10 +13,12 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Casa Prumo",
   description: "Casa Prumo",
+  appleWebApp: { capable: true, title: "Casa Prumo", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#26313B",
+  themeColor: "#24302C",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
