@@ -1,0 +1,17 @@
+import ptCommon from "./pt-BR/common.json";
+import ptHome from "./pt-BR/home.json";
+import ruCommon from "./ru/common.json";
+import ruHome from "./ru/home.json";
+
+/**
+ * Message catalogs, one file per namespace and locale so that parallel screen
+ * tasks do not edit the same file. A new screen adds its own
+ * `<locale>/<namespace>.json` and spreads it here. `npm run i18n:check`
+ * verifies that both locales have the same keys and that every key is used.
+ */
+export const messages = {
+  ru: { ...ruCommon, ...ruHome },
+  "pt-BR": { ...ptCommon, ...ptHome },
+};
+
+export type Messages = (typeof messages)["ru"];
