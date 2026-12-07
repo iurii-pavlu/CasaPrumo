@@ -74,11 +74,11 @@ test("the chat answers per screen, with chips and a close button", async ({ page
 });
 
 test("Discuss with AI opens the chat with the topic", async ({ page }) => {
-  await page.goto("/metrics");
+  await page.goto("/finance");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Обсудить с ИИ: Метрики" }).click();
+  await page.getByRole("button", { name: "Обсудить с ИИ: Финансы" }).click();
   const chat = page.getByRole("region", { name: "ИИ-помощник" });
-  await expect(chat).toContainText("Обсудить: Метрики");
+  await expect(chat).toContainText("Обсудить: Финансы");
   await expect(chat).toContainText("В прототипе я показываю готовый ответ");
 });
 
