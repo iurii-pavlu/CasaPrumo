@@ -1,0 +1,117 @@
+{
+  "orders": {
+    "kpi": {
+      "leads": "Leads na semana",
+      "leadsDelta": "{delta, number, ::+!} vs. semana passada",
+      "conversion": "Conversão em orçamento",
+      "conversionSub": "meta {target}% · {agreed} de {leads}",
+      "ticket": "Ticket médio · sprint",
+      "target": "meta {value}",
+      "paid": "Pagos no sprint",
+      "paidSub": "de {target} pedidos"
+    },
+    "tabs": {
+      "pipeline": "Funil",
+      "clients": "Clientes",
+      "cases": "Casos · 1",
+      "price-test": "Teste de preço",
+      "follow-ups": "Retornos de hoje"
+    },
+    "tabSoon": "Esta aba ainda está em construção. Por enquanto, use o funil.",
+    "backToPipeline": "Voltar ao funil",
+    "search": "Buscar pedidos",
+    "searchPlaceholder": "Nome, telefone, prédio",
+    "newLead": "+ Novo pedido",
+    "empty": "Ainda não há pedidos. Adicione o primeiro ou confira o link wa.me nos anúncios.",
+    "status": {
+      "new_lead": "Novo pedido",
+      "quote_sent": "Orçamento enviado",
+      "visit_scheduled": "Visita agendada",
+      "job_scheduled": "Instalação agendada",
+      "paid": "Entregue e pago",
+      "lost": "Perdido"
+    },
+    "refusal": {
+      "too_expensive": "Caro",
+      "chose_another": "Escolheu outro",
+      "postponed": "Adiou",
+      "timing": "Prazo não serviu",
+      "not_our_profile": "Fora do nosso perfil",
+      "no_reply": "Sem resposta"
+    },
+    "access": {
+      "cleared": "acesso liberado",
+      "pending": "aguardando acesso",
+      "house": "casa"
+    },
+    "card": {
+      "open": "{client}, pedido {number}",
+      "makeQuote": "Fazer orçamento →"
+    },
+    "board": {
+      "morePaid": "{count, plural, one {mais # pedido} other {mais # pedidos}}",
+      "emptyColumn": "Nenhum pedido",
+      "columnSelector": "Etapa do funil"
+    },
+    "drawer": {
+      "label": "Cliente",
+      "whatsApp": "WhatsApp",
+      "quote": "Orçamento",
+      "pix": "Cobrança Pix",
+      "address": "Prédio / endereço",
+      "access": "Acesso ao prédio",
+      "walls": "Paredes / teto",
+      "ceiling": "Pé-direito",
+      "metres": "{value} m",
+      "phone": "Telefone",
+      "source": "Origem",
+      "consent": "Aceita mensagens",
+      "consentYes": "sim, desde {date}",
+      "consentNo": "não",
+      "orders": "Pedidos do cliente",
+      "firstOrder": "Cliente novo · primeiro pedido",
+      "margin": "Margem do pedido, estimativa",
+      "moveTo": "Mover para…",
+      "reminder": "Lembrete ao cliente: {date} às {time}, se não responder",
+      "note": "Nota:",
+      "whatsAppToast": "Demo: o link {link} não abre"
+    },
+    "dialog": {
+      "cancel": "Cancelar",
+      "ok": "Entendi"
+    },
+    "refusalDialog": {
+      "title": "Por que o pedido {number} foi perdido?",
+      "body": "O motivo alimenta o teste de preço e as métricas.",
+      "legend": "Motivo da recusa",
+      "confirm": "Marcar como perdido"
+    },
+    "paidDialog": {
+      "title": "Pagamento do pedido {number} não encontrado",
+      "ownerBody": "Nenhum Pix chegou para este pedido. Marcar como pago manualmente? A decisão fica registrada no histórico.",
+      "managerBody": "O pedido fica pago quando o Pix chegar. Só o dono pode marcar manualmente.",
+      "confirm": "Marcar como pago"
+    },
+    "pix": {
+      "title": "Cobrança Pix · pedido {number}",
+      "description": "O cliente escaneia o código ou cola no app do banco.",
+      "code": "Pix copia e cola",
+      "copy": "Copiar código",
+      "copied": "Código copiado",
+      "demoNote": "Demo: o código e o QR não são reais, não dá para pagar."
+    },
+    "table": {
+      "status": "Etapa",
+      "city": "Cidade",
+      "client": "Cliente",
+      "job": "Serviço",
+      "amount": "Valor",
+      "source": "Origem",
+      "next": "Próximo passo"
+    },
+    "toast": {
+      "moved": "Pedido {number} → {status}",
+      "newLeadSoon": "O formulário de novo pedido chega em breve"
+    }
+  }
+}

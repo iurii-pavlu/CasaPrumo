@@ -21,6 +21,8 @@ interface Props {
   empty: { text: string; action?: { label: string; onClick?: () => void } };
   /** True when the real data is empty. */
   isEmpty?: boolean;
+  /** Screen-specific error sentence; defaults to "Не удалось загрузить". */
+  errorText?: string;
   children: React.ReactNode;
 }
 
@@ -30,7 +32,7 @@ const FIRST_OPEN_MS = 300;
  * Loading / empty / error wrapper (docs/03_screens.md §1). Shows the skeleton
  * for ~300 ms on first open so the state is visible in the prototype.
  */
-export function ScreenState({ skeleton, empty, isEmpty = false, children }: Props) {
+export function ScreenState({ skeleton, empty, isEmpty = false, errorText, children }: Props) {
   const t = useTranslations("blocks.screenState");
   const forced = useForcedState();
   const [warmingUp, setWarmingUp] = useState(true);
@@ -51,7 +53,7 @@ export function ScreenState({ skeleton, empty, isEmpty = false, children }: Prop
   if (forced === "error" && !retried) {
     return (
       <Card role="alert" className="items-start p-4" data-state="error">
-        <p className="text-sm">{t("error")}</p>
+        <p className="text-sm">{errorText ?? t("error")}</p>
         <Button variant="outline" size="sm" onClick={() => setRetried(true)}>
           {t("retry")}
         </Button>
