@@ -1,0 +1,96 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { CalendarDays, Home, Package, User, Wrench } from "lucide-react";
+import { MapBackground } from "@/components/common/map-background";
+import { useSwitchLocale } from "@/components/common/locale-switch";
+import { company } from "@/demo/company";
+import { installerJobsToday } from "@/demo/installer";
+import { WorkdayProvider } from "./workday-context";
+import { formatDayParts } from "@/lib/dates";
+import { cn } from "@/lib/utils";
+
+const tabs = [
+  { href: "/m", key: "today", Icon: Home },
+  { href: "/m/agenda", key: "agenda", Icon: CalendarDays },
+  { href: "/m/estoque", key: "stock", Icon: Package },
+  { href: "/m/perfil", key: "profile", Icon: User },
+] as const;
+
+/**
+ * Installer phone app (docs/mockups/Workshop.dc.html): full-screen on a phone,
+ * a 390 px phone column over the map on a desktop. Big tap targets (≥ 48 px).
+ */
+export function InstallerShell({ children }: { children: React.ReactNode }) {
+  const t = useTranslations("installer");
+  const tCities = useTranslations("cities");
+  const locale = useLocale();
+  const pathname = usePathname();
+  const { switchTo, pending } = useSwitchLocale();
+  const { weekday, date } = formatDayParts(company.today, locale);
+  const city = tCities(installerJobsToday[0]?.cityId ?? "balneario-camboriu");
+
+  return (
+    <WorkdayProvider>
+      <div className="relative min-h-dvh bg-page md:flex md:items-center md:justify-center md:bg-[#8FB0C2] md:py-6">
+        <div className="hidden md:block">
+          <MapBackground />
+        </div>
+        <div className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden bg-page text-ink md:h-[min(844px,calc(100dvh-3rem))] md:w-[390px] md:rounded-[28px] md:shadow-[0_24px_64px_rgba(16,28,40,0.35)]">
+          <header className="flex shrink-0 items-center justify-between bg-shell px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] text-white">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-[34px] items-center justify-center rounded-[9px] bg-[#5F6B76]">
+                <Wrench className="size-[18px]" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col">
+                <span className="text-[17px] font-bold">{t("appTitle")}</span>
+                <span className="text-xs text-shell-muted">
+                  {t("headerSubtitle", { weekday, date, city })}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => switchTo(locale === "ru" ? "pt-BR" : "ru")}
+              aria-label={t("languageToggle")}
+              data-testid="installer-locale-toggle"
+              className="min-h-10 rounded-lg border border-[#5B6874] px-2.5 text-xs font-semibold"
+            >
+              <span className={locale === "pt-BR" ? "text-white" : "text-shell-muted"}>PT</span>
+              {" · "}
+              <span className={locale === "ru" ? "text-white" : "text-shell-muted"}>RU</span>
+            </button>
+          </header>
+
+          <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-3.5 pb-6">{children}</main>
+
+          <nav
+            aria-label={t("nav.label")}
+            className="flex shrink-0 justify-around border-t border-border bg-card px-2 pt-2 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[11px]"
+          >
+            {tabs.map(({ href, key, Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={key}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-12 min-w-16 flex-col items-center justify-center gap-1",
+                    active ? "font-semibold text-ink" : "text-muted-foreground",
+                  )}
+                >
+                  <Icon className="size-[22px]" aria-hidden="true" />
+                  {t(`nav.${key}`)}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+    </WorkdayProvider>
+  );
+}

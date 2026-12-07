@@ -1,0 +1,70 @@
+{
+  "installer": {
+    "appTitle": "Мои заказы",
+    "headerSubtitle": "{weekday}, {date} · {city}",
+    "todayTitle": "Сегодня · {count, plural, one {# заказ} few {# заказа} many {# заказов} other {# заказа}}",
+    "routeHint": "маршрут по BC",
+    "jobOf": "{time} · заказ {n} из {total}",
+    "access": {
+      "cleared": "Проход согласован",
+      "pending": "Проход не согласован",
+      "house": "Частный дом"
+    },
+    "details": {
+      "service": "Работа:",
+      "surface": "Потолок/стена:",
+      "anchors": "Крепёж:"
+    },
+    "checklist": {
+      "vacuum": "Пылесос включён при сверлении",
+      "floorProtection": "Защита пола и бахилы",
+      "photos": "Фото до и после"
+    },
+    "start": "Начать работу",
+    "startHint": "Записывает время начала в вашу карточку",
+    "running": "Идёт работа · начало {time}",
+    "photosAfter": "Фото после: {count} из {min}",
+    "addPhoto": "Добавить фото (демо)",
+    "finish": "Завершить работу",
+    "finishNeedsPhotos": "Нужно минимум {min} фото после работы",
+    "pixTo": "Pix для Casa Prumo",
+    "pixQrLabel": "QR-код Pix (заглушка прототипа)",
+    "awaitingPayment": "Ожидаем оплату…",
+    "simulatePayment": "Симулировать оплату (прототип)",
+    "paidTitle": "Оплачено по Pix · {amount}",
+    "paidDuration": "Работа заняла {hours, plural, =0 {} other {# ч }}{minutes} мин · время записано",
+    "askReview": "Попросить отзыв в WhatsApp",
+    "askReviewHint": "Готовое сообщение со ссылкой на отзыв в Google",
+    "nextJob": "Следующий заказ",
+    "dayDone": "Все заказы на сегодня выполнены",
+    "dayDoneHint": "Отличная работа. Завтрашний маршрут во вкладке «Agenda».",
+    "later": "Позже",
+    "done": "Выполнено",
+    "monthlyTarget": "Цель месяца · {grade}",
+    "monthlyTargetValue": "{done} / {target} заказов",
+    "grades": {
+      "junior": "Júnior",
+      "pleno": "Pleno",
+      "senior": "Sênior"
+    },
+    "nav": {
+      "label": "Навигация",
+      "today": "Сегодня",
+      "agenda": "Agenda",
+      "stock": "Склад",
+      "profile": "Профиль"
+    },
+    "tabSoonBody": "Этот экран появится по задаче из roadmap.",
+    "profileSwitchRole": "Перейти в панель владельца (прототип)",
+    "languageToggle": "PT · RU",
+    "photosBeforeHint": "Сделайте фото «до», прежде чем начать",
+    "finishNeedsChecklist": "Отметьте ещё {count, plural, one {# пункт} few {# пункта} many {# пунктов} other {# пункта}} чек-листа",
+    "pixError": "Pix не прошёл · {amount}",
+    "pixRetry": "Повторить Pix",
+    "pixOther": "Клиент платит иначе",
+    "pixOtherNotified": "Иурий получил уведомление (демо)",
+    "askReviewDemo": "В прототипе WhatsApp не открывается",
+    "emptyToday": "На сегодня заказов нет",
+    "offline": "Нет связи. Данные сохранены на телефоне, отправим, когда появится сеть."
+  }
+}
