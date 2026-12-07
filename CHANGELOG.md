@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ### Changed
 
+- City tabs now work: the chosen city is kept across sections and on this device, and the Orders pipeline shows only that city's orders (the KPI strip stays for all cities and says so).
 - Top bar and text colour now use the logo ink #24302C and the logo sky blue #C1E5FF is available as a tint (owner decision Q9).
 
 ### Added
