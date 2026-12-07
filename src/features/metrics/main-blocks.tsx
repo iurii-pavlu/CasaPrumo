@@ -1,0 +1,255 @@
+"use client";
+
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { DataTable, type Column } from "@/components/blocks/data-table";
+import { useChat } from "@/components/shell/chat-context";
+import { Button } from "@/components/ui/button";
+import { Card, CardLabel } from "@/components/ui/card";
+import { funnel7d } from "@/demo/company";
+import {
+  cacLimitsCents,
+  leadingIndicators,
+  metricsAlerts,
+  metricsChannels,
+  type MetricsChannel,
+} from "@/demo/metrics";
+import { formatMoneyWhole } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { biggestLoss, funnelRows, pct } from "./logic";
+
+const dash = "—";
+
+/** Open alerts: owner thresholds (sent to Telegram) and AI anomalies. */
+export function AlertsCard({ onCreateExperiment }: { onCreateExperiment: () => void }) {
+  const t = useTranslations("metrics.alerts");
+  const locale = useLocale();
+  const { discuss } = useChat();
+  return (
+    <Card className="gap-3 p-4" data-testid="alerts">
+      <div className="flex items-center justify-between">
+        <CardLabel>{t("title", { count: metricsAlerts.length })}</CardLabel>
+        <Link href="/metrics?tab=alerts" className="text-sm font-semibold text-primary">
+          {t("thresholds")}
+        </Link>
+      </div>
+      {metricsAlerts.map((a) => (
+        <article
+          key={a.id}
+          className={cn(
+            "flex flex-col gap-1.5 rounded-xl border p-3 text-[13px]",
+            a.kind === "threshold" ? "border-[#F1B4AE] bg-[#FDF3F2]" : "border-[#EBC57A] bg-[#FFF8EA]",
+          )}
+        >
+          <span
+            className={cn(
+              "text-[11px] font-semibold tracking-[0.06em] uppercase",
+              a.kind === "threshold" ? "text-destructive" : "text-warning",
+            )}
+          >
+            {t(`kind.${a.kind}`)}
+          </span>
+          <b className="text-sm">{a.title[locale]}</b>
+          <p className="text-ink-soft">{a.detail[locale]}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {a.actions.map((action) =>
+              action === "openCampaign" ? (
+                <Button key={action} asChild variant="outline" size="sm" className="bg-card">
+                  <Link href="/marketing">{t("openCampaign")}</Link>
+                </Button>
+              ) : (
+                <Button
+                  key={action}
+                  variant="outline"
+                  size="sm"
+                  className="bg-card"
+                  onClick={() => (action === "discuss" ? discuss(a.title[locale]) : onCreateExperiment())}
+                >
+                  {t(action)}
+                </Button>
+              ),
+            )}
+          </div>
+        </article>
+      ))}
+    </Card>
+  );
+}
+
+const barColours = ["#C9B1D9", "#B58BCB", "#A56BBD", "#94479F", "#7E2F84", "#5E1F63"];
+
+/** 7-day funnel from the first message to the review, with the biggest loss. */
+export function FunnelCard() {
+  const t = useTranslations("metrics.funnel");
+  const rows = funnelRows(funnel7d);
+  const loss = biggestLoss(funnel7d);
+  return (
+    <Card className="gap-3 p-5" data-testid="funnel">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <CardLabel>{t("title")}</CardLabel>
+        <span className="text-xs text-muted-foreground">{t("subtitle")}</span>
+      </div>
+      <ol className="flex flex-col gap-2.5">
+        {rows.map((r, i) => (
+          <li
+            key={r.step}
+            className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-1 text-sm md:grid-cols-[13rem_minmax(0,1fr)_2.5rem_9rem]"
+          >
+            <span className="md:order-1">{t(`steps.${r.step}`)}</span>
+            <span className="text-right font-semibold tabular-nums md:order-3">{r.value}</span>
+            <span className="col-span-2 h-4 rounded-full bg-[#EEF1F4] md:order-2 md:col-span-1">
+              <span
+                className="block h-4 rounded-full"
+                style={{ width: `${Math.max(r.share * 100, 4)}%`, background: barColours[i] }}
+              />
+            </span>
+            <span className="col-span-2 text-xs text-muted-foreground md:order-4 md:col-span-1">
+              {r.from && r.from !== "reviews" && r.percent !== null
+                ? t(`of.${r.from}`, { percent: r.percent })
+                : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="border-t border-border pt-2 text-[13px] text-ink-soft" data-testid="funnel-loss">
+        {t("biggestLoss", {
+          from: t(`stepShort.${loss.from}`),
+          to: t(`stepShort.${loss.to}`),
+          lost: loss.lost,
+          of: loss.of,
+        })}
+      </p>
+    </Card>
+  );
+}
+
+/** Six leading indicators. */
+export function LeadingCard() {
+  const t = useTranslations("metrics.leading");
+  return (
+    <Card className="gap-0 p-4" data-testid="leading">
+      <CardLabel className="pb-2">{t("title")}</CardLabel>
+      {leadingIndicators.map((l) => (
+        <div key={l.id} className="flex items-start justify-between gap-3 border-t border-border py-2.5">
+          <div className="flex flex-col">
+            <span className="text-sm">{t(`${l.id}.label`)}</span>
+            <span className="text-xs text-muted-foreground">{t(`${l.id}.sub`, l.values)}</span>
+          </div>
+          <b className={cn("text-sm tabular-nums", l.tone === "good" ? "text-success" : "text-warning")}>
+            {t(`${l.id}.value`, l.values)}
+          </b>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+/** Channels for 7 days, all cities. CAC above the owner's limit is red. */
+export function ChannelsCard() {
+  const t = useTranslations("metrics.channels");
+  const tShort = useTranslations("metrics.channelsLong");
+  const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
+  const cac = (c: Pick<MetricsChannel, "spendCents" | "paid">) =>
+    c.spendCents && c.paid > 0 ? Math.round(c.spendCents / c.paid) : null;
+  const total = metricsChannels.reduce(
+    (a, c) => ({
+      spendCents: a.spendCents + (c.spendCents ?? 0),
+      dialogs: a.dialogs + c.dialogs,
+      leads: a.leads + c.leads,
+      agreed: a.agreed + c.agreed,
+      paid: a.paid + c.paid,
+      revenueCents: a.revenueCents + c.revenueCents,
+    }),
+    { spendCents: 0, dialogs: 0, leads: 0, agreed: 0, paid: 0, revenueCents: 0 },
+  );
+  const share = (agreed: number, leads: number) => {
+    const p = pct(agreed, leads);
+    return p === null ? dash : `${p}%`;
+  };
+
+  const columns: Column<MetricsChannel>[] = [
+    {
+      id: "channel",
+      header: t("channel"),
+      cell: (c) => (
+        <span className="inline-block min-w-44 font-medium whitespace-normal">{tShort(c.channel)}</span>
+      ),
+    },
+    {
+      id: "spend",
+      header: t("spend"),
+      align: "right",
+      sortValue: (c) => c.spendCents,
+      cell: (c) => money(c.spendCents),
+    },
+    {
+      id: "dialogs",
+      header: t("dialogs"),
+      align: "right",
+      sortValue: (c) => c.dialogs,
+      cell: (c) => c.dialogs,
+    },
+    { id: "leads", header: t("leads"), align: "right", sortValue: (c) => c.leads, cell: (c) => c.leads },
+    { id: "agreed", header: t("agreed"), align: "right", sortValue: (c) => c.agreed, cell: (c) => c.agreed },
+    {
+      id: "share",
+      header: t("share"),
+      align: "right",
+      sortValue: (c) => pct(c.agreed, c.leads),
+      cell: (c) => share(c.agreed, c.leads),
+    },
+    { id: "paid", header: t("paid"), align: "right", sortValue: (c) => c.paid, cell: (c) => c.paid },
+    {
+      id: "revenue",
+      header: t("revenue"),
+      align: "right",
+      sortValue: (c) => c.revenueCents,
+      cell: (c) => money(c.revenueCents),
+    },
+    {
+      id: "cac",
+      header: "CAC",
+      align: "right",
+      cell: (c) => {
+        const value = cac(c);
+        const limit = cacLimitsCents[c.channel];
+        return (
+          <span
+            className={cn(
+              value !== null && limit !== undefined && value > limit && "font-semibold text-destructive",
+            )}
+          >
+            {money(value)}
+          </span>
+        );
+      },
+    },
+  ];
+
+  return (
+    <Card className="min-w-0 gap-2 p-4" data-testid="metrics-channels">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-bold">{t("title")}</h2>
+        <span className="text-xs text-muted-foreground">{t("formula")}</span>
+      </div>
+      <div className="overflow-x-auto text-[13px]">
+        <DataTable
+          columns={columns}
+          rows={metricsChannels}
+          rowKey={(c) => c.channel}
+          totals={{
+            channel: t("total"),
+            spend: money(total.spendCents),
+            dialogs: total.dialogs,
+            leads: total.leads,
+            agreed: total.agreed,
+            share: share(total.agreed, total.leads),
+            paid: total.paid,
+            revenue: money(total.revenueCents),
+            cac: money(cac(total)),
+          }}
+        />
+      </div>
+    </Card>
+  );
+}
