@@ -1,0 +1,184 @@
+"use client";
+
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { Clock, X } from "lucide-react";
+import { toast } from "sonner";
+import { StatusChip } from "@/components/blocks/status-chip";
+import { DiscussButton } from "@/components/shell/discuss-button";
+import { Button } from "@/components/ui/button";
+import { CardLabel } from "@/components/ui/card";
+import { clientProfiles } from "@/demo/orders-board";
+import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
+import type { Locale } from "@/i18n/config";
+import { formatDate } from "@/lib/dates";
+import { formatMoneyWhole } from "@/lib/format";
+import { quoteHref, type BoardOrder } from "./logic";
+
+interface Props {
+  order: BoardOrder;
+  client: Client;
+  /** All orders of this client, newest first. */
+  clientOrders: BoardOrder[];
+  showMargin: boolean;
+  onMove: (to: OrderStatus) => void;
+  onPix: () => void;
+  /** Close button; the mobile sheet has its own. */
+  onClose?: () => void;
+}
+
+const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
+
+/** Client drawer content (S-04): contacts, site details, orders, margin, reminder, note. */
+export function ClientPanel({ order, client, clientOrders, showMargin, onMove, onPix, onClose }: Props) {
+  const t = useTranslations("orders");
+  const tCities = useTranslations("cities");
+  const tCommon = useTranslations("common");
+  const locale = useLocale() as Locale;
+  const profile = clientProfiles[client.id] ?? {};
+  const place = [tCities(client.cityId), client.district].filter(Boolean).join(" · ");
+
+  const rows: { label: string; value: React.ReactNode }[] = [];
+  if (profile.address) rows.push({ label: t("drawer.address"), value: profile.address });
+  if (profile.accessStatus)
+    rows.push({
+      label: t("drawer.access"),
+      value: (
+        <StatusChip tone={accessTone[profile.accessStatus]}>{t(`access.${profile.accessStatus}`)}</StatusChip>
+      ),
+    });
+  if (profile.walls) rows.push({ label: t("drawer.walls"), value: profile.walls[locale] });
+  if (profile.ceilingCm)
+    rows.push({
+      label: t("drawer.ceiling"),
+      value: t("drawer.metres", {
+        value: (profile.ceilingCm / 100).toLocaleString(locale, { minimumFractionDigits: 2 }),
+      }),
+    });
+  rows.push({ label: t("drawer.phone"), value: <span className="tabular-nums">{client.phoneMasked}</span> });
+  rows.push({ label: t("drawer.source"), value: (profile.source ?? order.source)[locale] });
+  if (profile.consentSince !== undefined)
+    rows.push({
+      label: t("drawer.consent"),
+      value: profile.consentSince
+        ? t("drawer.consentYes", { date: formatDate(profile.consentSince) })
+        : t("drawer.consentNo"),
+    });
+
+  const whatsApp = () =>
+    toast(t("drawer.whatsAppToast", { link: `wa.me/${client.phoneMasked.replace(/[^\d·]/g, "")}` }));
+
+  return (
+    <div className="flex flex-col gap-3 text-[13px]" data-testid="client-panel">
+      <div className="flex items-start gap-2">
+        <div className="flex flex-1 flex-col gap-0.5">
+          {/* The phone sheet already says "Клиент" in its title. */}
+          {onClose && <CardLabel>{t("drawer.label")}</CardLabel>}
+          <h2 className="text-xl font-bold">{client.firstName}</h2>
+          <span className="text-ink-soft">{place}</span>
+        </div>
+        {onClose && (
+          <Button variant="outline" size="icon" onClick={onClose} aria-label={tCommon("close")}>
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          onClick={whatsApp}
+          className="min-h-11 bg-whatsapp font-semibold text-whatsapp-ink hover:bg-whatsapp/90"
+        >
+          {t("drawer.whatsApp")}
+        </Button>
+        <Button asChild variant="outline" className="min-h-11 font-semibold">
+          <Link href={quoteHref(order.number)} prefetch={false}>
+            {t("drawer.quote")}
+          </Link>
+        </Button>
+        <Button
+          onClick={onPix}
+          disabled={order.amountCents === null}
+          className="col-span-2 min-h-11 font-semibold"
+        >
+          {t("drawer.pix")}
+        </Button>
+      </div>
+
+      <dl className="flex flex-col gap-2">
+        {rows.map((r) => (
+          <div key={r.label} className="flex items-center justify-between gap-3">
+            <dt className="text-ink-soft">{r.label}</dt>
+            <dd className="text-right">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="flex flex-col gap-1.5 border-t border-border pt-3">
+        <CardLabel>{t("drawer.orders")}</CardLabel>
+        {clientOrders.map((o) => (
+          <div key={o.number} className="flex items-start justify-between gap-2">
+            <div className="flex flex-col">
+              <span>{o.title[locale]}</span>
+              <span className="text-[11.5px] text-muted-foreground">
+                {o.number} · {t(`status.${o.status}`)}
+                {o.number === order.number &&
+                  profile.statusSince &&
+                  ` ${formatDate(profile.statusSince).slice(0, 5)}`}
+              </span>
+            </div>
+            {o.amountCents !== null && (
+              <b className="font-semibold tabular-nums">{formatMoneyWhole(o.amountCents)}</b>
+            )}
+          </div>
+        ))}
+        {profile.firstOrder && <span className="text-xs text-ink-soft">{t("drawer.firstOrder")}</span>}
+      </div>
+
+      {showMargin && profile.margin && (
+        <div
+          className="flex items-center justify-between rounded-lg bg-success-soft px-3 py-2"
+          data-testid="order-margin"
+        >
+          <span>{t("drawer.margin")}</span>
+          <b className="font-bold text-success tabular-nums">
+            {formatMoneyWhole(profile.margin.cents)} · {profile.margin.percent}%
+          </b>
+        </div>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className="text-ink-soft">{t("drawer.moveTo")}</span>
+        <select
+          value={order.status}
+          onChange={(e) => onMove(e.target.value as OrderStatus)}
+          className="min-h-11 rounded-md border border-input bg-card px-2"
+        >
+          {orderStatuses.map((s) => (
+            <option key={s} value={s}>
+              {t(`status.${s}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {profile.reminderAt && (
+        <p className="flex items-start gap-2 text-ink-soft">
+          <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          {t("drawer.reminder", {
+            date: formatDate(profile.reminderAt).slice(0, 5),
+            time: profile.reminderAt.slice(11, 16),
+          })}
+        </p>
+      )}
+
+      {profile.note && (
+        <p className="rounded-lg bg-surface px-3 py-2">
+          <b>{t("drawer.note")}</b> {profile.note[locale]}
+        </p>
+      )}
+
+      <DiscussButton topic={client.firstName} className="self-start" />
+    </div>
+  );
+}
