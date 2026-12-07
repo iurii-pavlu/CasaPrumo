@@ -4,7 +4,7 @@
 > Фаза A: сначала общий фундамент (8 задач подряд), затем экраны волнами по 3 параллельных треда. Первая волна — экраны, которые работают на спринт: Заказы, Смета, телефон мастера, Цели.
 > Узкое место — твоё ревью: в фазе A около 35 PR. Предлагаю ревьюить пачками по волне, а не по одному.
 > Задачи про деньги, права, авторизацию, Pix, вебхуки, зарплату, налоги и бэкапы помечены 🔍: после них отдельный тред проверяет PR по `BACKEND.md`.
-> Допущения помечены `ASSUMPTION` и сведены в раздел 8.
+> Допущения помечены `ASSUMPTION` и сведены в раздел 8; они согласованы с вариантами по умолчанию в `00_questions.md` (Q1 — фаза A двумя срезами, Q10 — тест телефона по домашнему Wi-Fi).
 > Экраны и их ID (S-xx) описаны в `03_screens.md`.
 
 ---
@@ -69,7 +69,7 @@ Parallelism: A-01…A-08 run **sequentially** in one thread each (they touch the
 | A-06 | **Mobile shell + roles**: bottom bar (Цели, Заказы, Монтажи, Финансы, Ещё) + "Ещё" sheet; responsive rules from 03 §4.2; demo **role switcher**; navigation filtered by the role matrix (03 §8); `src/lib/permissions.ts` as the single matrix used by nav and by screens | A-05 | `src/components/shell/BottomBar.tsx`, `MoreSheet.tsx`, `RoleSwitcher.tsx`, `src/lib/permissions.ts` | Unit test of the matrix; e2e: each role sees only its sections at 390 px |
 | A-07 | **Shared blocks**: KPI tile, KR progress bar, event card (5 types), tabbed sortable table with totals and footnote, status chip, masked value, drawer/sheet, toast; `ScreenState` wrapper implementing `?state=loading|empty|error` and the small-n greying rule | A-02, A-03 | `src/components/blocks/*` | `/dev/blocks` page shows every block in all states; unit tests for sorting and small-n rule |
 | A-08 | **AI chat panel (demo)**: right panel / mobile sheet, context line from the current screen, canned Q/A per screen from the seed, follow-up chips, "Источник" line, "Discuss with AI" action helper | A-05, A-07 | `src/components/shell/ChatPanel.tsx`, `src/demo/chat.ts` | Opens via pill, F2 and the action; Esc closes; e2e at both widths |
-| A-09 ⏸ | **Free preview deploy** for phone testing (proposal: Vercel Hobby or Cloudflare Pages, private link; `ASSUMPTION`) + PWA manifest and icons from the logo | A-06 | `vercel.json` or `wrangler.toml`, `public/manifest.webmanifest`, `docs/adr/0001-preview-hosting.md` | Owner approved the option; every PR gets a preview URL; "Add to home screen" works on Android |
+| A-09 | **Phone testing + PWA**: `npm run dev:lan` (dev server on the LAN IP, cross-platform) and a short how-to; PWA manifest and icons from the logo. ⏸ Optional follow-up only after approval: private preview on Cloudflare Pages behind Cloudflare Access (free tier, `UNVERIFIED`); Vercel Hobby not proposed (non-commercial terms, see `00_questions.md` Q10) | A-06 | `package.json`, `scripts/dev-lan.ts`, `public/manifest.webmanifest`, `docs/adr/0001-phone-testing.md` | Owner opens the prototype on his phone over home Wi-Fi; "Add to home screen" works on Android |
 
 ### Epic A2 — Wave 1: sprint screens (3 parallel threads)
 
@@ -230,7 +230,7 @@ Order follows the gate: data and auth first, then the money path end to end (ord
 ```mermaid
 flowchart LR
   A01[A-01 Scaffold] --> A02[A-02 Tokens] --> A03[A-03 i18n] --> A04[A-04 Demo seed] --> A05[A-05 Desktop shell] --> A06[A-06 Mobile + roles] --> A07[A-07 Blocks] --> A08[A-08 Chat]
-  A06 --> A09[A-09 Preview ⏸]
+  A06 --> A09[A-09 Phone test + PWA]
   A08 --> W1[Wave 1: A-10..A-14]
   W1 --> W2[Wave 2: A-15..A-21]
   W2 --> W3[Wave 3: A-22..A-34]
@@ -252,7 +252,7 @@ Note: A-02, A-03 and A-04 only depend on A-01 and touch different folders; they 
 |---|---|---|
 | R1 | Phases A and B are broken into ≤ 1-day tasks; C–E stay at epic level until their phase starts | Re-planning effort before C |
 | R2 | Wave 1 = sprint screens (Orders, Quote, installer, Goals) | Order of waves changes |
-| R3 | Preview hosting on a free tier (Vercel Hobby or Cloudflare Pages), only after approval | A-09 replaced by local LAN testing |
+| R3 | Phone testing over home Wi-Fi first (00_questions Q10 default A); Cloudflare Pages + Access only after approval | Testing works only at home until a preview host is approved |
 | R4 | i18n messages split per namespace to avoid parallel PR conflicts | Merge conflicts in one big JSON |
 | R5 | Folder structure in §1 until `05_architecture.md` / `CLAUDE.md` fix it | Paths in "Files" shift |
 | R6 | Auth library decided in an ADR at B-08 (Better Auth preferred, smaller setup) | — |

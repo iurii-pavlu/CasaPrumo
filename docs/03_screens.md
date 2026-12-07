@@ -39,7 +39,7 @@ Markers used in this file:
 |---|---|---|---|
 | Owner (Iurii) | RU | Goals (`/goals`) | Desktop shell; mobile shell with bottom bar |
 | Manager / attendant (future) | RU `ASSUMPTION` | Orders (`/orders`) | Same shell, fewer sections |
-| Installer | PT-BR | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
+| Installer | PT-BR (user `locale`, RU switch available; `00_questions.md` Q4) | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
 | Contractor (ads, content) | PT-BR `ASSUMPTION` | My results (`/partner-panel`) | Same shell, only Marketing-own, Social (content contractor), Reports-own |
 | Accountant | PT-BR `ASSUMPTION` | Finance (`/finance`) | Same shell, Finance read-only + exports |
 
@@ -145,7 +145,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ### 4.1 Desktop (≥ 1024 px) — MOCKUP: all desktop files
 
-- **Top bar** (dark `#26313B`): left "CASA PRUMO" + section name; centre the section **dock** with 11 icons in this order: Цели, Заказы, Монтажи, Финансы, Команда, Маркетинг, Метрики, Соцсети, Партнёры, Рассылки, Отчёты (coloured rounded squares, label under, white dot under the active one); right: cash `R$ 8.430` + today's change `+R$ 980` (green/red), `Пн 07/12 · спринт, день 12 из 60`, clock, **gear** → Settings.
+- **Top bar** (dark `#26313B`; may become logo ink `#24302C` per `00_questions.md` Q9): left "CASA PRUMO" + section name; centre the section **dock** with 11 icons in this order: Цели, Заказы, Монтажи, Финансы, Команда, Маркетинг, Метрики, Соцсети, Партнёры, Рассылки, Отчёты (coloured rounded squares, label under, white dot under the active one); right: cash `R$ 8.430` + today's change `+R$ 980` (green/red), `Пн 07/12 · спринт, день 12 из 60`, clock, **gear** → Settings.
   - Note: the brief (3.3) says "10 section icons", the mockups show 11 (Metrics added). Follow the mockups.
 - **City tabs** under the top bar: Все города · Блуменау · Балнеариу-Камбориу · then locked future cities (Итажаи, Итапема; Main.dc also shows Флорианополис) greyed with a lock and a tooltip with the launch condition (`OKR от 0,7 — сейчас 0,53 · прибыль за спринт > 0`). City selection is global and persists across sections. `ASSUMPTION`: show only the next stage's cities (Itajaí, Itapema) as locked; Florianópolis appears once they launch.
 - **RU | PT** switch at the right end of the city tab row.
