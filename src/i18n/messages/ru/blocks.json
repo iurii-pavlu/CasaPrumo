@@ -1,0 +1,19 @@
+{
+  "blocks": {
+    "eventTypes": {
+      "lead": "Новый лид",
+      "pix": "Оплата Pix",
+      "risk": "Риск",
+      "complaint": "Жалоба",
+      "review": "Отзыв 5★"
+    },
+    "counts": "{numerator} из {denominator}",
+    "smallNHint": "Мало данных: меньше {minN}, вывод ненадёжен",
+    "sortBy": "Сортировать по столбцу «{column}»",
+    "screenState": {
+      "loading": "Загрузка",
+      "error": "Не удалось загрузить",
+      "retry": "Повторить"
+    }
+  }
+}

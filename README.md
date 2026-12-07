@@ -29,6 +29,7 @@ src/app/          routes (Next.js App Router)
 src/app/(shell)/   owner dashboard routes inside the shell
 src/components/shell/  top bar, dock, city tabs, footer, chat panel
 src/config/       section list (dock order, colours, icons)
+src/components/blocks/  shared business blocks (KPI tile, KR bar, event card, table, states); see /dev/blocks
 src/components/ui/  shadcn/ui primitives (added by hand from upstream; see components.json)
 src/styles/       design-token helpers (contrast check)
 src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>.json
@@ -38,6 +39,6 @@ tests/e2e/        Playwright smoke tests
 docs/             product brief, backend spec, mockups, planning deliverables
 ```
 
-Design tokens live in `src/app/globals.css` (`--cp-*`); open `/dev/tokens` in dev to see them.
+Design tokens live in `src/app/globals.css` (`--cp-*`); open `/dev/tokens` and `/dev/blocks` in dev to see them (production builds hide `/dev/*` unless `CP_DEV_PAGES=1`, which only the Playwright server sets).
 
 `AGENTS.md` is written by `next dev` with Next.js notes for coding agents; keep it committed.

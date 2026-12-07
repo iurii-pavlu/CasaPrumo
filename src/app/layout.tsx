@@ -27,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <I18nProvider>{children}</I18nProvider>
         </Suspense>
-        <Toaster />
+        <Toaster position="bottom-center" duration={3000} />
       </body>
     </html>
   );
