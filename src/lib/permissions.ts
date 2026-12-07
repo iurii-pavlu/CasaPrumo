@@ -49,6 +49,11 @@ export function canSeeCash(role: Role): boolean {
   return canAccess(role, "finance");
 }
 
+/** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
+export function canSeeMargin(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Where a role lands after switching to it. */
 export function homeFor(role: Role): string {
   if (role === "installer") return "/m";
