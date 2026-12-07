@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Цели и задачи</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1F5FAE}a:hover{color:#174A88}
+</style>
+</helmet>
+<div style="position:relative; min-height:900px; overflow:hidden; background:#8FB0C2; font-family:Inter, system-ui, sans-serif; color:#1C252D">
+<svg aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" style="position:absolute; left:-30px; top:-30px; width:calc(100% + 60px); height:calc(100% + 60px); filter:blur(6px)">
+<rect width="1440" height="900" fill="#8FB0C2"></rect>
+<path d="M0 0H900C880 120 960 200 930 320C905 430 990 520 960 640C935 760 1010 830 990 900H0Z" fill="#C9D6BE"></path>
+<path d="M0 0H560C520 220 610 420 540 900H0Z" fill="#B7C9AB"></path>
+<path d="M60 650C300 560 520 610 720 520C820 480 900 470 960 470" stroke="#F1ECE0" stroke-width="12" fill="none"></path>
+<path d="M880 0C870 300 900 600 940 900" stroke="#F1ECE0" stroke-width="9" fill="none"></path>
+<g fill="#ECE6D9"><rect x="250" y="560" width="40" height="34"></rect><rect x="300" y="590" width="56" height="40"></rect><rect x="240" y="610" width="44" height="52"></rect><rect x="350" y="640" width="38" height="30"></rect><rect x="880" y="400" width="26" height="70"></rect><rect x="912" y="430" width="22" height="90"></rect><rect x="890" y="500" width="30" height="60"></rect><rect x="860" y="470" width="18" height="44"></rect></g>
+</svg>
+<div style="position:relative; padding:24px 16px; display:flex; justify-content:center">
+<div style="width: 1037px; max-width: 1360px; border-radius: 16px; overflow: hidden; background: rgba(238,241,244,0.9); backdrop-filter: blur(8px); box-shadow: 0 24px 64px rgba(16,28,40,0.28); border: 1px solid rgba(255,255,255,0.6); height: 728px">
+
+<header style="display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:10px 20px; background:#26313B; color:#FFFFFF">
+<div style="flex:0 0 auto; display:flex; flex-direction:column; gap:2px">
+<span style="font-size:11px; color:#AAB6C0; letter-spacing:0.06em">CASA PRUMO</span>
+<span style="font-size:18px; font-weight:700">Цели и задачи</span>
+</div>
+<nav aria-label="Разделы" style="flex:1 1 560px; display:flex; justify-content:center; gap:4px; overflow-x:auto">
+<sc-for list="{{apps}}" as="app" hint-placeholder-count="11">
+<a href="{{app.href}}" style="display:flex; flex-direction:column; align-items:center; gap:4px; min-width:60px; padding:2px; text-decoration:none">
+<span style="font-size:10.5px; color:#C9D2DA; white-space:nowrap">{{app.label}}</span>
+<span style="width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; background:{{app.color}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{app.d}}"></path></svg></span>
+<span style="width:5px; height:5px; border-radius:3px; background:{{app.dot}}"></span>
+</a>
+</sc-for>
+</nav>
+<div style="flex:0 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:16px; font-size:13px">
+<span style="display:flex; align-items:center; gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C9D2DA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2"></path></svg><b style="font-weight:600">R$ 8.430</b><span style="color:#7EE2A8">+R$ 980</span></span>
+<span style="display:flex; align-items:center; gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C9D2DA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"></path></svg>Пн 07/12 · спринт, день 12 из 60</span>
+<span style="display:flex; align-items:center; gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C9D2DA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"></path></svg>17:42</span>
+<a href="Settings.dc.html" aria-label="Настройки" style="width:32px; height:32px; border-radius:8px; border:1px solid #4A5866; display:flex; align-items:center; justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C9D2DA" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M16 5v4M4 17h4M12 17h8M10 15v4"></path></svg></a>
+</div>
+</header>
+
+<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 22px; padding:0 24px; background:rgba(255,255,255,0.6); border-bottom:1px solid #D5DCE2; font-size:14px">
+<a href="#" style="padding:12px 0; font-weight:600; color:#1C252D; text-decoration:none; border-bottom:2px solid #1C252D">Все города</a>
+<a href="#" style="padding:12px 0; color:#4A5660; text-decoration:none">Блуменау</a>
+<a href="#" style="padding:12px 0; color:#4A5660; text-decoration:none">Балнеариу-Камбориу</a>
+<span title="Запуск при OKR от 0,7 и прибыли выше нуля" style="padding:12px 0; color:#6B7680; display:flex; align-items:center; gap:6px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6B7680" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4"></path></svg>Итажаи</span>
+<span title="Запуск при OKR от 0,7 и прибыли выше нуля" style="padding:12px 0; color:#6B7680; display:flex; align-items:center; gap:6px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6B7680" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4"></path></svg>Итапема</span>
+<span title="Запуск позже, цели ещё не заданы" style="padding:12px 0; color:#6B7680; display:flex; align-items:center; gap:6px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6B7680" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4"></path></svg>Флорианополис</span>
+<span style="margin-left:auto; display:flex; gap:4px; padding:8px 0">
+<button style="font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:6px; border:1px solid #1C252D; background:#1C252D; color:#FFFFFF">RU</button>
+<button style="font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:6px; border:1px solid #AEB8C1; background:#FFFFFF; color:#1C252D">PT</button>
+</span>
+</div>
+
+<div style="display:flex; flex-wrap:wrap; gap:16px; padding:20px 24px">
+
+<section style="flex:1 1 260px; display:flex; flex-direction:column; gap:16px">
+<div style="background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px">
+<span style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">СПРИНТ 1 · 60 ДНЕЙ</span>
+<span style="font-size:15px; font-weight:600">Блуменау и Балнеариу-Камбориу</span>
+<div>
+<div style="display:flex; justify-content:space-between; font-size:13px"><span>День спринта</span><b style="font-weight:600">12 из 60</b></div>
+<div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:20%; height:8px; border-radius:4px; background:{{accent}}"></div></div>
+</div>
+<div style="display:flex; align-items:baseline; gap:8px"><span style="font-size:32px; font-weight:700">0,53</span><span style="font-size:13px; color:#5B6670">средний балл OKR · цель 0,7</span></div>
+<span style="font-size:12px; font-weight:600; color:#5B6670">Запуск в Итажаи и Итапеме, когда:</span>
+<div style="display:flex; align-items:center; gap:8px; font-size:13px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B26A00" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle></svg><span>OKR от 0,7 — сейчас 0,53</span></div>
+<div style="display:flex; align-items:center; gap:8px; font-size:13px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E7F4F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg><span>Прибыль за спринт — R$ 5.640</span></div>
+<a href="#" style="display:block; text-align:center; padding:10px; border-radius:8px; font-size:13px; font-weight:600; color:#FFFFFF; text-decoration:none; background:{{accent}}">Карта городов</a>
+</div>
+<div style="background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; font-size:13px">
+<span style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ФИНАНСЫ · НЕДЕЛЯ 30/11–06/12</span>
+<div style="display:flex; justify-content:space-between"><span>Выручка</span><b style="font-weight:600">R$ 4.870</b></div>
+<div style="display:flex; justify-content:space-between"><span>Расходы</span><b style="font-weight:600">R$ 1.750</b></div>
+<div style="display:flex; justify-content:space-between; padding-top:8px; border-top:1px solid #E6EAEE"><span>Прибыль</span><b style="font-weight:700; color:#1E7F4F">R$ 3.120</b></div>
+</div>
+</section>
+
+<section style="flex:999 1 520px; min-width:0; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px">
+<h1 style="margin:0; font-size:20px; font-weight:700">Цели спринта (OKR)</h1>
+<span style="font-size:12px; color:#5B6670">Обновлено из заказов, отзывов и рекламы</span>
+</div>
+<div style="display:flex; flex-wrap:wrap; gap:12px">
+
+<article style="flex:1 1 300px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start">
+<div><div style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ЦЕЛЬ 1 · ЗАКАЗЫ</div><h2 style="margin:4px 0 0; font-size:15px; font-weight:600">25 оплаченных заказов со средним чеком от R$ 750</h2></div>
+<span style="font-size:13px; font-weight:700; padding:4px 8px; border-radius:8px; background:#EAF1FB; color:#1F5FAE">0,64</span>
+</div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Оплаченные заказы</span><b style="font-weight:600">7 / 25</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:28%; height:8px; border-radius:4px; background:{{accent}}"></div></div></div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Средний чек</span><b style="font-weight:600">R$ 812 / R$ 750</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:100%; height:8px; border-radius:4px; background:#1E7F4F"></div></div></div>
+</article>
+
+<article style="flex:1 1 300px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start">
+<div><div style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ЦЕЛЬ 2 · ВОРОНКА</div><h2 style="margin:4px 0 0; font-size:15px; font-weight:600">Конверсия из WhatsApp в смету от 25%</h2></div>
+<span style="font-size:13px; font-weight:700; padding:4px 8px; border-radius:8px; background:#E6F4EC; color:#1E7F4F">1,0</span>
+</div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Обращение → смета</span><b style="font-weight:600">31% / 25%</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:100%; height:8px; border-radius:4px; background:#1E7F4F"></div></div></div>
+<span style="font-size:12px; color:#5B6670">49 обращений с начала спринта, 15 смет согласовано</span>
+</article>
+
+<article style="flex:1 1 300px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start">
+<div><div style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ЦЕЛЬ 3 · РЕПУТАЦИЯ</div><h2 style="margin:4px 0 0; font-size:15px; font-weight:600">15 отзывов 5.0 в Google и 5 партнёров</h2></div>
+<span style="font-size:13px; font-weight:700; padding:4px 8px; border-radius:8px; background:#FFF4E0; color:#8A5200">0,33</span>
+</div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Отзывы 5★</span><b style="font-weight:600">4 / 15</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:27%; height:8px; border-radius:4px; background:#C77A00"></div></div></div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Партнёры: дизайнеры и салоны</span><b style="font-weight:600">2 / 5</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:40%; height:8px; border-radius:4px; background:{{accent}}"></div></div></div>
+</article>
+
+<article style="flex:1 1 300px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start">
+<div><div style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ЦЕЛЬ 4 · ЭКОНОМИКА</div><h2 style="margin:4px 0 0; font-size:15px; font-weight:600">CAC в Instagram Ads и юнит-экономика до найма</h2></div>
+<span style="font-size:13px; font-weight:700; padding:4px 8px; border-radius:8px; background:#FDECEA; color:#A8322A">0,15</span>
+</div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Лиды из рекламы для расчёта CAC</span><b style="font-weight:600">9 / 30</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"><div style="width:30%; height:8px; border-radius:4px; background:{{accent}}"></div></div></div>
+<div><div style="display:flex; justify-content:space-between; font-size:13px"><span>Юнит-экономика заказа посчитана</span><b style="font-weight:600">нет</b></div><div style="height:8px; background:#E6EAEE; border-radius:4px; margin-top:6px"></div></div>
+</article>
+
+</div>
+</section>
+
+<section style="flex:1 1 280px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px; align-self:flex-start; font-size:13px">
+<span style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">ЗАДАЧИ НЕДЕЛИ · 07–13/12</span>
+<div style="display:flex; align-items:center; gap:8px"><span style="width:28px; height:28px; border-radius:14px; background:#DCE6F2; color:#1F3B5C; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center">IU</span><b style="font-weight:600">Iurii · владелец</b></div>
+<div style="display:flex; justify-content:space-between; gap:8px"><span>Отправить портфолио 5 архитекторам<br><span style="font-size:11.5px; color:#5B6670">KR: партнёры</span></span><span style="flex:0 0 auto; height:22px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:11px; background:#EAF1FB; color:#1F5FAE">в работе</span></div>
+<div style="display:flex; justify-content:space-between; gap:8px"><span>Запустить креатив IG03<br><span style="font-size:11.5px; color:#5B6670">KR: CAC</span></span><span style="flex:0 0 auto; height:22px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:11px; background:#E6F4EC; color:#1E7F4F">готово</span></div>
+<div style="display:flex; justify-content:space-between; gap:8px"><span>Попросить отзыв у 4 клиентов недели<br><span style="font-size:11.5px; color:#5B6670">KR: отзывы 5★</span></span><span style="flex:0 0 auto; height:22px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:11px; background:#EEF0F2; color:#4A5660">не начато</span></div>
+<div style="display:flex; align-items:center; gap:8px; padding-top:8px; border-top:1px solid #E6EAEE"><span style="width:28px; height:28px; border-radius:14px; background:#E9E1F5; color:#4B2F7A; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center">M1</span><b style="font-weight:600">Мастер · отец</b></div>
+<div style="display:flex; justify-content:space-between; gap:8px"><span>Пт: 3 монтажа в Балнеариу-Камбориу<br><span style="font-size:11.5px; color:#5B6670">KR: оплаченные заказы</span></span><span style="flex:0 0 auto; height:22px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:11px; background:#EEF0F2; color:#4A5660">в графике</span></div>
+<div style="display:flex; justify-content:space-between; gap:8px"><span>Фото до и после на каждом заказе<br><span style="font-size:11.5px; color:#5B6670">KR: отзывы 5★</span></span><span style="flex:0 0 auto; height:22px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:11px; background:#EAF1FB; color:#1F5FAE">в работе</span></div>
+<a href="#" style="display:block; text-align:center; padding:10px; border-radius:8px; font-weight:600; color:#FFFFFF; text-decoration:none; background:{{accent}}">План от Planner — черновик</a>
+<span style="font-size:11.5px; color:#5B6670; text-align:center">Planner готовит план по понедельникам в 07:30</span>
+</section>
+
+</div>
+
+<footer style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 18px; padding:10px 24px; font-size:11.5px; font-weight:600; letter-spacing:0.04em; color:#4A5660; border-top:1px solid #D5DCE2; background:rgba(255,255,255,0.55)">
+<span style="display:flex; flex-wrap:wrap; gap:18px"><span>ПОМОЩЬ [F1]</span><span>ЧАТ С ИИ [F2]</span><span>ПРОСТОЙ ВИД [V]</span></span>
+<span style="display:flex; gap:18px"><span>ДЕМО-ДАННЫЕ</span><span>ЗАКРЫТЬ [ESC]</span></span>
+</footer>
+
+</div>
+</div>
+<sc-if value="{{chatOpen}}" hint-placeholder-val="{{ false }}">
+<section aria-label="Чат с ИИ-помощником" style="position:absolute; right:24px; bottom:92px; width:380px; max-width:calc(100% - 48px); background:#FFFFFF; border-radius:14px; border:1px solid #D5DCE2; box-shadow:0 18px 48px rgba(16,28,40,0.3); display:flex; flex-direction:column; overflow:hidden; font-size:13px">
+<div style="display:flex; align-items:center; gap:10px; padding:12px 14px; background:#26313B; color:#FFFFFF">
+<span style="flex:0 0 auto; width:32px; height:32px; border-radius:16px; background:#3B6FD8; display:flex; align-items:center; justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M5 9h14v10H5zM9 13h.01M15 13h.01M9 16h6"></path></svg></span>
+<div style="flex:1 1 auto; display:flex; flex-direction:column"><b style="font-weight:600">ИИ-помощник</b><span style="font-size:11.5px; color:#C9D2DA">Видит цифры этого экрана. Ничего не отправляет без вас</span></div>
+<button onClick="{{toggleChat}}" aria-label="Свернуть чат" style="flex:0 0 auto; width:32px; height:32px; border-radius:8px; border:1px solid #5B6874; background:transparent; display:flex; align-items:center; justify-content:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div style="padding:8px 14px; background:#F4F6F8; border-bottom:1px solid #E6EAEE; font-size:12px; color:#4A5660">Контекст: Цели и задачи · спринт 1, день 12</div>
+<div style="display:flex; flex-direction:column; gap:10px; padding:14px; max-height:340px; overflow-y:auto">
+<div style="align-self:flex-end; max-width:85%; padding:8px 12px; border-radius:12px 12px 4px 12px; background:#EAF1FB; color:#1C252D">Успеваем закрыть 25 заказов к концу спринта?</div>
+<div style="align-self:flex-start; max-width:90%; padding:10px 12px; border-radius:12px 12px 12px 4px; background:#F4F6F8; display:flex; flex-direction:column; gap:8px"><span>Сейчас 7 оплаченных заказов за 12 дней, это 0,58 в день. Если темп сохранится, к 60-му дню будет около 35.</span><span>Главный риск — отзывы: 4 из 15. Предлагаю просить отзыв в день оплаты, ссылкой в WhatsApp.</span><span style="font-size:11.5px; color:#5B6670">Источник: заказы и отзывы, 26/11–07/12</span></div>
+</div>
+<div style="display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 10px">
+<button style="font:inherit; font-size:12px; padding:6px 10px; border-radius:14px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Прогноз по неделям</button>
+<button style="font:inherit; font-size:12px; padding:6px 10px; border-radius:14px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Что тормозит отзывы</button>
+<button style="font:inherit; font-size:12px; padding:6px 10px; border-radius:14px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Черновик задач на неделю</button>
+</div>
+<div style="display:flex; gap:8px; padding:10px 14px; border-top:1px solid #E6EAEE">
+<input aria-label="Сообщение для ИИ-помощника" placeholder="Спросите про любую цифру на экране" style="flex:1 1 auto; min-width:0; font:inherit; font-size:13px; padding:10px 12px; border-radius:10px; border:1px solid #C8D0D7">
+<button aria-label="Отправить" style="flex:0 0 auto; width:42px; height:42px; border-radius:10px; border:0; display:flex; align-items:center; justify-content:center; background:{{accent}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"></path></svg></button>
+</div>
+</section>
+</sc-if>
+<button onClick="{{toggleChat}}" aria-expanded="{{chatOpen}}" style="position:absolute; right:24px; bottom:28px; display:flex; align-items:center; gap:8px; padding:12px 18px; border-radius:24px; border:0; font:inherit; font-size:14px; font-weight:600; color:#FFFFFF; background:{{accent}}; box-shadow:0 8px 24px rgba(16,28,40,0.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg>Обсудить цифры</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"chatOpen":{"editor":"boolean","default":false},"accent":{"editor":"color","default":"#1F5FAE","options":["#1F5FAE","#B7791F","#26313B","#2F7A6B"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { chatOpen: null };
+  }
+  renderVals() {
+    const open = this.state.chatOpen ?? (this.props.chatOpen ?? false);
+    const active = 'goals';
+    const apps = [
+      { id: 'goals', label: 'Цели', color: '#3B6FD8', href: 'Main.dc.html', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z' },
+      { id: 'orders', label: 'Заказы', color: '#D9692A', href: 'Market.dc.html', d: 'M9 3h6v3H9zM7 4H5v17h14V4h-2M8 11h8M8 15h6' },
+      { id: 'jobs', label: 'Монтажи', color: '#5F6B76', href: 'Workshop.dc.html', d: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z' },
+      { id: 'finance', label: 'Финансы', color: '#23895A', href: '#', d: 'M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5' },
+      { id: 'team', label: 'Команда', color: '#8152C2', href: '#', d: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14c2.4.7 4 2.9 4 6' },
+      { id: 'marketing', label: 'Маркетинг', color: '#CC3F57', href: 'Billboard.dc.html', d: 'M3 20h18M6 16v-5M11 16V6M16 16v-8' },
+      { id: 'metrics', label: 'Метрики', color: '#9B3F96', href: 'Metrics.dc.html', d: 'M3 12h4l3-8 4 16 3-8h4' },
+      { id: 'social', label: 'Соцсети', color: '#C98A12', href: '#', d: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4' },
+      { id: 'partners', label: 'Партнёры', color: '#178C99', href: '#', d: 'M3 8h18v12H3zM8 8V5h8v3M3 13h18' },
+      { id: 'mailing', label: 'Рассылки', color: '#3F86BA', href: '#', d: 'M22 2L11 13M22 2l-7 20-4-9-9-4z' },
+      { id: 'reports', label: 'Отчёты', color: '#4B5563', href: 'Log.dc.html', d: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6' }
+    ];
+    return {
+      accent: this.props.accent ?? '#1F5FAE',
+      chatOpen: open,
+      toggleChat: () => this.setState({ chatOpen: !open }),
+      apps: apps.map((a) => ({ ...a, dot: a.id === active ? '#FFFFFF' : 'transparent' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

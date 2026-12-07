@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Meus serviços — telefone do montador</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position:relative; width:390px; height:844px; box-sizing:border-box; display:flex; flex-direction:column; background:#EEF1F4; font-family:Inter, system-ui, sans-serif; color:#1C252D; overflow:hidden">
+
+<header style="flex:0 0 auto; display:flex; justify-content:space-between; align-items:center; padding:14px 16px; background:#26313B; color:#FFFFFF">
+<div style="display:flex; align-items:center; gap:10px">
+<span style="width:34px; height:34px; border-radius:9px; background:#5F6B76; display:flex; align-items:center; justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"></path></svg></span>
+<div style="display:flex; flex-direction:column"><span style="font-size:17px; font-weight:700">Meus serviços</span><span style="font-size:12px; color:#C9D2DA">seg, 07/12 · Balneário Camboriú</span></div>
+</div>
+<button style="font:inherit; font-size:12px; font-weight:600; padding:6px 10px; border-radius:8px; border:1px solid #5B6874; background:transparent; color:#FFFFFF">PT · RU</button>
+</header>
+
+<main style="flex:1 1 auto; overflow-y:auto; padding:14px 14px 8px; display:flex; flex-direction:column; gap:12px">
+<div style="display:flex; justify-content:space-between; align-items:baseline"><h1 style="margin:0; font-size:18px; font-weight:700">Hoje · 3 serviços</h1><span style="font-size:12px; color:#5B6670">rota por BC</span></div>
+
+<article style="background:#FFFFFF; border:1px solid #E1E6EA; border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; font-size:13.5px">
+<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px">
+<div><div style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">09:00 · SERVIÇO 1 DE 3</div><h2 style="margin:3px 0 0; font-size:16px; font-weight:700">Beatriz · Ed. Mar Azul, apto 1204</h2><span style="font-size:12.5px; color:#5B6670">Centro, Balneário Camboriú</span></div>
+<span style="flex:0 0 auto; font-size:11px; font-weight:600; padding:3px 8px; border-radius:10px; background:#E6F4EC; color:#1E7F4F">Portaria liberada</span>
+</div>
+<div style="display:flex; flex-direction:column; gap:4px; padding:10px; border-radius:10px; background:#F4F6F8">
+<span><b style="font-weight:600">Serviço:</b> 2 trilhos no cortineiro, 3,2 m cada</span>
+<span><b style="font-weight:600">Teto:</b> forro de gesso com cortineiro</span>
+<span><b style="font-weight:600">Fixação:</b> buchas Fischer Duopower 6 mm</span>
+</div>
+<label style="display:flex; align-items:center; gap:10px; min-height:32px"><input type="checkbox" checked style="width:20px; height:20px">Aspirador ligado ao furar</label>
+<label style="display:flex; align-items:center; gap:10px; min-height:32px"><input type="checkbox" checked style="width:20px; height:20px">Proteção no piso e propés</label>
+<label style="display:flex; align-items:center; gap:10px; min-height:32px"><input type="checkbox" style="width:20px; height:20px">Fotos antes e depois</label>
+
+<sc-if value="{{ isReady }}" hint-placeholder-val="{{ true }}">
+<button onClick="{{ start }}" style="font:inherit; font-size:16px; font-weight:700; padding:15px; border-radius:12px; border:0; color:#FFFFFF; background:{{accent}}">Iniciar serviço</button>
+<span style="font-size:12px; color:#5B6670; text-align:center">Registra o horário de início no seu cartão</span>
+</sc-if>
+
+<sc-if value="{{ isRunning }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:10px; background:#EAF1FB; color:#1F3B5C; font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1F5FAE" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"></path></svg>Em andamento · início 09:02</div>
+<button onClick="{{ finish }}" style="font:inherit; font-size:16px; font-weight:700; padding:15px; border-radius:12px; border:0; color:#FFFFFF; background:#1E7F4F">Finalizar serviço</button>
+</sc-if>
+
+<sc-if value="{{ isPix }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex; gap:12px; align-items:center; padding:12px; border:1px solid #E1E6EA; border-radius:12px">
+<svg role="img" aria-label="QR-код Pix, заглушка" width="96" height="96" viewBox="0 0 24 24" style="flex:0 0 auto"><rect width="24" height="24" fill="#FFFFFF"></rect><path d="M1 1h7v7H1zM16 1h7v7h-7zM1 16h7v7H1z" fill="none" stroke="#1C252D" stroke-width="1.4"></path><path d="M3 3h3v3H3zM18 3h3v3h-3zM3 18h3v3H3zM10 2h2v2h-2zM12 6h2v2h-2zM10 10h4v2h-4zM16 10h2v4h-2zM20 12h2v2h-2zM10 14h2v4h-2zM14 16h4v2h-4zM18 20h4v2h-4zM12 20h2v2h-2z" fill="#1C252D"></path></svg>
+<div style="display:flex; flex-direction:column; gap:4px"><span style="font-size:12px; color:#5B6670">Pix para Casa Prumo</span><b style="font-size:22px; font-weight:700">R$ 980,00</b><span style="font-size:12.5px; color:#8A5200">Aguardando pagamento…</span></div>
+</div>
+<button onClick="{{ pay }}" style="font:inherit; font-size:13px; font-weight:600; padding:10px; border-radius:10px; border:1px dashed #AEB8C1; background:#FFFFFF; color:#4A5660">Simular pagamento (protótipo)</button>
+</sc-if>
+
+<sc-if value="{{ isPaid }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex; flex-direction:column; gap:4px; padding:12px; border-radius:12px; background:#E6F4EC; color:#14532D">
+<b style="font-size:16px; font-weight:700">Pago via Pix · R$ 980,00</b>
+<span style="font-size:13px">Serviço concluído em 2 h 10 min · tempo registrado</span>
+</div>
+<a href="#" style="display:block; text-align:center; font-size:15px; font-weight:700; padding:13px; border-radius:12px; text-decoration:none; background:#25D366; color:#0B2E17">Pedir avaliação no WhatsApp</a>
+<span style="font-size:12px; color:#5B6670; text-align:center">Mensagem pronta com o link da avaliação no Google</span>
+<button onClick="{{ reset }}" style="font:inherit; font-size:15px; font-weight:700; padding:13px; border-radius:12px; border:0; color:#FFFFFF; background:{{accent}}">Próximo serviço</button>
+</sc-if>
+</article>
+
+<span style="font-size:11px; font-weight:600; letter-spacing:0.06em; color:#5B6670">DEPOIS</span>
+<div style="display:flex; justify-content:space-between; gap:8px; padding:12px 14px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; font-size:13px"><span><b style="font-weight:600">14:00 · Cláudia</b><br><span style="color:#5B6670">Persianas, 3 janelas · Pioneiros</span></span><span style="flex:0 0 auto; align-self:center; font-size:11px; font-weight:600; padding:3px 8px; border-radius:10px; background:#FFF4E0; color:#8A5200">Portaria pendente</span></div>
+<div style="display:flex; justify-content:space-between; gap:8px; padding:12px 14px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; font-size:13px"><span><b style="font-weight:600">16:30 · Thiago</b><br><span style="color:#5B6670">TV 55" na parede · Ariribá</span></span><span style="flex:0 0 auto; align-self:center; font-size:11px; font-weight:600; padding:3px 8px; border-radius:10px; background:#EEF0F2; color:#4A5660">Casa</span></div>
+
+<div style="padding:12px 14px; background:#FFFFFF; border:1px solid #E1E6EA; border-radius:12px; display:flex; flex-direction:column; gap:6px; font-size:13px">
+<div style="display:flex; justify-content:space-between"><b style="font-weight:600">Meta do mês · Pleno</b><span style="color:#5B6670">{{xpText}}</span></div>
+<div style="height:8px; background:#E6EAEE; border-radius:4px"><div style="height:8px; border-radius:4px; background:#C98A12; width:{{xpWidth}}"></div></div>
+</div>
+</main>
+
+<nav aria-label="Navegação" style="flex:0 0 auto; display:flex; justify-content:space-around; padding:8px 8px 14px; background:#FFFFFF; border-top:1px solid #E1E6EA; font-size:11px">
+<a href="#" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:64px; min-height:44px; text-decoration:none; color:#1C252D; font-weight:600"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C252D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3zM9 20v-6h6v6"></path></svg>Hoje</a>
+<a href="#" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:64px; min-height:44px; text-decoration:none; color:#5B6670"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5B6670" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"></path></svg>Agenda</a>
+<a href="#" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:64px; min-height:44px; text-decoration:none; color:#5B6670"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5B6670" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"></path></svg>Estoque</a>
+<a href="#" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:64px; min-height:44px; text-decoration:none; color:#5B6670"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5B6670" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-7 8-7s8 3 8 7"></path></svg>Perfil</a>
+</nav>
+
+<button onClick="{{toggleChat}}" aria-label="Abrir assistente" style="position:absolute; right:16px; bottom:88px; width:56px; height:56px; border-radius:28px; border:0; display:flex; align-items:center; justify-content:center; background:{{accent}}; box-shadow:0 8px 20px rgba(16,28,40,0.3)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg></button>
+<sc-if value="{{chatOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(16,28,40,0.45)"></div>
+<section aria-label="Assistente da Casa Prumo" style="position:absolute; left:0; right:0; bottom:0; height:660px; background:#FFFFFF; border-radius:18px 18px 0 0; display:flex; flex-direction:column; font-size:14px">
+<div style="display:flex; justify-content:center; padding-top:8px"><span style="width:40px; height:4px; border-radius:2px; background:#C8D0D7"></span></div>
+<div style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px 12px; border-bottom:1px solid #E6EAEE">
+<div style="flex:1 1 auto; display:flex; flex-direction:column; gap:2px"><b style="font-size:16px; font-weight:700">Assistente</b><span style="font-size:12.5px; color:#5B6670">Só sobre o seu trabalho: serviços, agenda, meta, pagamentos e materiais</span></div>
+<button onClick="{{toggleChat}}" aria-label="Fechar assistente" style="flex:0 0 auto; width:40px; height:40px; border-radius:10px; border:1px solid #D5DCE2; background:#FFFFFF; display:flex; align-items:center; justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A5660" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div style="flex:1 1 auto; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:14px 16px">
+<div style="align-self:flex-end; max-width:85%; padding:9px 12px; border-radius:14px 14px 4px 14px; background:#EAF1FB">Quanto já tenho a receber em dezembro?</div>
+<div style="align-self:flex-start; max-width:90%; padding:10px 12px; border-radius:14px 14px 14px 4px; background:#F4F6F8; display:flex; flex-direction:column; gap:6px"><span>Você concluiu 11 serviços em dezembro. Pelo seu modelo de pagamento, já tem R$ 2.420 a receber; o pagamento sai em 05/01.</span><span>Faltam 19 serviços para a meta de 30.</span><span style="font-size:12px; color:#5B6670">Fonte: seus serviços e pagamentos, 01–07/12</span></div>
+<div style="align-self:flex-end; max-width:85%; padding:9px 12px; border-radius:14px 14px 4px 14px; background:#EAF1FB">Me ajuda a escrever uma mensagem pro meu primo?</div>
+<div style="align-self:flex-start; max-width:90%; padding:10px 12px; border-radius:14px 14px 14px 4px; background:#FFF4E0; color:#5C3B00">Aqui eu só ajudo com o seu trabalho na Casa Prumo: serviços, agenda, meta, pagamentos e materiais.</div>
+</div>
+<div style="display:flex; flex-wrap:wrap; gap:6px; padding:0 16px 10px">
+<button style="font:inherit; font-size:13px; min-height:36px; padding:6px 12px; border-radius:18px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Agenda de amanhã</button>
+<button style="font:inherit; font-size:13px; min-height:36px; padding:6px 12px; border-radius:18px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Materiais do próximo serviço</button>
+<button style="font:inherit; font-size:13px; min-height:36px; padding:6px 12px; border-radius:18px; border:1px solid #C8D0D7; background:#FFFFFF; color:#1C252D">Quanto falta para a meta</button>
+</div>
+<div style="display:flex; gap:8px; padding:10px 16px 6px; border-top:1px solid #E6EAEE">
+<input aria-label="Pergunta para o assistente" placeholder="Pergunte sobre seus serviços" style="flex:1 1 auto; min-width:0; font:inherit; font-size:15px; padding:11px 12px; border-radius:12px; border:1px solid #C8D0D7">
+<button aria-label="Enviar" style="flex:0 0 auto; width:46px; height:46px; border-radius:12px; border:0; display:flex; align-items:center; justify-content:center; background:{{accent}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"></path></svg></button>
+</div>
+<span style="font-size:11.5px; color:#5B6670; text-align:center; padding:0 16px 14px">8 de 20 perguntas hoje</span>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"chatOpen":{"editor":"boolean","default":false},"accent":{"editor":"color","default":"#1F5FAE","options":["#1F5FAE","#B7791F","#26313B","#2F7A6B"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 'ready', chatOpen: null };
+  }
+  renderVals() {
+    const step = this.state.step;
+    const paid = step === 'paid';
+    const open = this.state.chatOpen ?? (this.props.chatOpen ?? false);
+    return {
+      accent: this.props.accent ?? '#1F5FAE',
+      isReady: step === 'ready',
+      isRunning: step === 'running',
+      isPix: step === 'pix',
+      isPaid: paid,
+      xpText: paid ? '12 / 30 serviços' : '11 / 30 serviços',
+      xpWidth: paid ? '40%' : '37%',
+      chatOpen: open,
+      toggleChat: () => this.setState({ chatOpen: !open }),
+      start: () => this.setState({ step: 'running' }),
+      finish: () => this.setState({ step: 'pix' }),
+      pay: () => this.setState({ step: 'paid' }),
+      reset: () => this.setState({ step: 'ready' })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+# dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# tests
+playwright-report/
+test-results/
+blob-report/
+
+# env and secrets (keep only .env.example in git)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+secrets/
+
+# local data
+backups/
+*.dump
+*.sql.gz
+docker-data/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json

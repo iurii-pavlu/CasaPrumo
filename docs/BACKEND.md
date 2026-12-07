@@ -1,0 +1,360 @@
+# BACKEND — Casa Prumo management dashboard (binding spec for Claude Code)
+
+> **How to use:** put this file at `docs/BACKEND.md`. It is a **binding input** for the Planner (`docs/PLANNER_DEV.md`) and for every coding session. The Planner turns it into `04_data_model.md`, `05_architecture.md` and tasks; any deviation needs a short decision record (`docs/adr/NNN-title.md`) with the reason.
+
+---
+
+## 1. Principles
+
+- **One app, one database, one worker.** Next.js (TypeScript, strict) serves UI + API; a separate Node worker process runs background jobs (pg-boss on the same PostgreSQL). No microservices.
+- **Service layer.** Every write goes through a service function: validate (Zod) → check permissions → write → write the **audit event in the same transaction** → enqueue side effects (jobs). UI and API never write to tables directly.
+- **Money = integer centavos** (`amount_cents bigint`), currency BRL. No floats anywhere in money math. Percentages as basis points (`4500` = 45.00%).
+- **Time:** store `timestamptz` in UTC; display and schedule in `America/Sao_Paulo`. Business dates (e.g. sprint day) computed in that zone.
+- **IDs:** UUIDv7. Human order numbers separately: `#0142` (sequence).
+- **Soft delete** (`deleted_at`) for business records; hard delete only for LGPD erasure, via a dedicated, logged procedure.
+- **Configuration over code:** thresholds, prices, pay models, tax tables, schedules, quotas live in `settings` / config tables, versioned with `effective_from`.
+- **Idempotency** for anything that moves money or sends messages (idempotency keys, unique provider ids).
+
+---
+
+## 2. Domain model (core tables)
+
+Group | Tables (key fields)
+---|---
+People & access | `users` (name, email, phone_e164, role, position, status active/inactive, locale ru/pt-BR, totp_enabled, last_login_at) · `role_permissions` (role, module, can_view, can_edit, can_export) · `sessions` · `devices`
+Geography | `cities` (code BLU/BC/…, name, launched bool, launched_at) · `stages` (name, cities, okr_set_id, launch_rule json)
+Clients & sales | `clients` (name, phone_e164 unique, city_id, district, condo, address, access_status, source, campaign_code, channel B2C/B2B, partner_id, tags[], birth_date null, marketing_consent bool, consent_at, consent_source, notes) · `leads` (client_id, source, campaign_code, utm json, first_message_at, status) · `partners` (type designer/curtain_shop/store/factory, contact, commission_bp, price_list_id, status)
+Pricing & quotes | `services` (code, name_ru, name_pt, unit, base_price_cents, b2b_price_cents, est_minutes, consumables_est_cents) · `price_steps` (name Base/+20/+40/+60/B2B, multiplier_bp, active_from, active_to) · `quotes` (order_id, price_step_id, subtotal_cents, travel_fee_cents, total_cents, target_ok bool, sent_at, valid_until, response, refusal_reason, pdf_file_id) · `quote_items` (quote_id, service_id, qty, unit_price_cents, modifiers json, note)
+Orders & jobs | `orders` (number, client_id, city_id, status enum, scheduled_at, final_amount_cents, payment_method, nfse_status, review_status, margin_snapshot json) · `order_installers` (order_id, user_id, share_bp) · `jobs` (order_id, installer_id, started_at, finished_at, start_geo null, checklist json, photos_before int, photos_after int)
+Payments | `pix_charges` (order_id, txid unique, amount_cents, expires_at, status, qr_payload, provider 'inter') · `payments` (order_id null, method, amount_cents, status, txid, e2e_id unique, paid_at, payer_name_masked, raw_ref) · `unmatched_payments` (payment_id, reason, resolved_by, resolved_at)
+Finance | `ledger_entries` (type income/expense/investment, category, amount_cents, date, method, order_id null, attachment_id null) · `pay_models` (type fixed / fixed_plus_bonus / pct_of_job, params json, effective_from) · `payouts` (user_id, period, amount_cents, status due/paid, proof_file_id) · `tax_rules` (regime MEI/SIMPLES_III/…, effective_from, table json)
+Operations | `inventory_items` (name, unit, min_qty, cost_cents) · `stock_movements` (item_id, qty, reason, job_id null, user_id) · `tool_assignments` (tool, serial, user_id, issued_at, returned_at)
+Goals | `objectives` · `key_results` (objective_id, type number/pct/currency/bool, target, current, metric_binding) · `checkins` (kr_id, value, score, confidence, comment) · `tasks` (assignee_id, kr_id null, due_date, status, source manual/planner_draft)
+Marketing | `campaigns` (channel meta/google_ads/…, code, name, active) · `ad_spend_daily` (campaign_id, date, spend_cents, clicks, impressions) · `web_traffic_daily` (date, sessions, whatsapp_clicks, source) · `social_accounts` · `social_posts` · `post_stats`
+Metrics | `metric_definitions` (key, name_ru, name_pt, formula_view, unit, good_direction up/down, aarrr_stage, leading bool, target, min_n) · `metric_events` (ts, stage, channel, campaign_code, city_id, client_id, lead_id, order_id, value_cents, source) · `metric_values` (metric_key, date, city_id null, channel null, value, n) · `metric_alert_rules` (metric_key, filter json, operator, threshold, window_days, consecutive, severity, recipients) · `metric_alerts` (rule_id null, kind threshold/anomaly, metric_key, observed, baseline, explanation, status open/ack/resolved) · `experiments` (title, hypothesis, metric_key, guardrail_key, baseline, target, starts_on, ends_on, status, decision, learning) · `sprints.omtm_metric_key`
+AI visibility | `ai_visibility_prompts` (text, lang, city_id, service, segment b2c/b2b, active) · `ai_visibility_runs` (week, engine, prompt_id, city_context, ran_at, mentioned bool, position null, competitors json, cited_urls json, excerpt ≤ 300 chars, tokens, cost_cents, error) · `clients.source` adds `ai_assistant` with `source_detail` (chatgpt, gemini, perplexity, copilot, siri, other) · campaign channel `chatgpt_ads`
+Instagram bot | `bot_conversations` (manychat_contact_id unique, ig_username, first_name, city, district, service, photo_url, status, started_at, last_step, wa_clicked_at, human_requested_at, lead_id null) · `bot_step_events` (conversation_id, step, ts)
+Messaging | `message_templates` (code, lang, body, variables) · `message_queue` (client_id, template_id, rendered_text, wa_link, status prepared/opened/sent_marked, campaign) · `follow_ups` (quote_id, kind retorno_24h/ultimo_72h, due_at, status) · `review_requests` (order_id, due_at, status, sent_at, review_received_at, rating)
+Service | `cases` (order_id, type complaint/warranty, sla_due_at, status) · `reviews` (order_id null, platform google, rating, author_masked, received_at)
+AI | `ai_conversations` (user_id, screen_context json) · `ai_messages` (conversation_id, role, text, tokens_in, tokens_out) · `ai_usage_daily` (user_id, date, model, questions, tokens_in, tokens_out, cost_cents, refused_by_filter) · `ai_drafts` (kind task/message/report, payload json, status pending/approved/rejected, approved_by)
+Updates & health | `app_versions` (version, installed_at, installed_by, duration_s, result, rollback_of) · `update_checks` · `server_metrics` (ts, cpu_load1/5/15, mem_used/total, swap, disk_free/total, db_size, queue_backlog, http_p95_ms, error_rate) · `incidents`
+Settings & delivery | `ai_connections` (name, type, base_url, api_key_enc, key_last4, model, headers_enc json, max_tokens, temperature, timeout_ms, price_in/out per 1M tokens, daily_cap_cents, status, last_test_at, last_latency_ms) · `ai_routes` (use_case, connection_id, fallback_connection_id) · `telegram_bot` (token_enc, token_last4, bot_username, webhook_secret, status) · `telegram_recipients` (user_id or group, chat_id, linked_at) · `notification_rules` (event_type, enabled, recipients, delivery instant/hourly/daily/weekly, time_local, weekday, urgent bool) · `notification_outbox` (event_type, payload, created_at, due_at, sent_at, status)
+Platform | `audit_events` (section 8) · `files` (s3_key, mime, size, entity_type, entity_id, exif_stripped) · `settings` (key, value json, version, effective_from) · `notifications` · `telegram_links` · `job_runs` (job, started_at, finished_at, status, error) · `backup_runs` (section 9)
+
+---
+
+## 3. Invariants (must be enforced in code and covered by tests)
+
+1. Money math only in integer centavos; rounding rule documented once (half-up to the centavo).
+2. An order can be **done & paid** only if confirmed payments ≥ `final_amount_cents`; otherwise `partially_paid`. Owner override is allowed and audited.
+3. One **active** Pix charge per order; `txid` unique, `[a-zA-Z0-9]{26,35}`.
+4. Pix webhooks are **idempotent by `e2e_id`**: a replay never creates a second payment.
+5. Marketing messages only to clients with `marketing_consent = true`; service messages (quote, schedule, review request) allowed for active orders.
+6. **Row-level access:** installers only see rows where they are the installer; contractors only their campaigns' aggregates. Enforced in the repository layer **and** Postgres RLS policies.
+7. Every create/update/delete/send/approve/login/export writes an audit event in the **same transaction**.
+8. The AI never writes business records directly: only `ai_drafts`, approved by a human.
+
+---
+
+## 4. Key flows
+
+### 4.1 Lead intake
+Manual entry or forwarded chat → parse campaign code from the prefilled wa.me text (e.g. `(IG03)`) → dedupe client by `phone_e164` → create lead with source/campaign → audit → Telegram "new lead".
+
+### 4.2 Quote calculator (feature 1)
+Pick services → apply active price step (B2C) or B2B price → modifiers (high ceiling +30%, porcelain +R$ 80/point, urgent +25%) → travel fee by city/day → **total vs target average ticket (default R$ 750, setting)**: below target → warning + upsell suggestions (services or combos from the price list that close the gap) → **internal margin preview** (4.5) visible to owner only → PDF in PT-BR (react-pdf, company data, validity 7 days) → wa.me link with prefilled PT-BR text + signed PDF link (valid 7 days) → `quotes.sent_at` → schedule follow-ups.
+
+### 4.3 Follow-ups (feature 3)
+On quote sent: create `follow_ups` at +24 h (`/retorno` text) and +72 h (`/ultimo` text), only inside working hours (Mon–Fri 08–18, Sat 08–12; setting). Cancelled automatically when a response is recorded. Due follow-ups appear in a "To follow up today" queue in Orders and in the morning digest; sending = one-tap wa.me.
+
+### 4.4 Job, Pix payment and review request (feature 2)
+Installer **Start** → `jobs.started_at` (+ optional geo) → **Finish** (min photos after: setting, default 2) → create Pix immediate charge at Banco Inter (`PUT /cob/{txid}`, txid derived from order id, idempotent) → QR on the phone → Inter **webhook** `/api/webhooks/inter/pix` (mTLS; validate payload; idempotent by `e2e_id`) → match by `txid` → payment confirmed → order paid → ledger income → installer payout accrual → audit → Telegram → **review request** queued for +2 h (setting) with the Google review link; also shown to the installer as a "Pedir avaliação" button on the paid screen.
+- **Unmatched Pix** (no txid / unknown txid) → `unmatched_payments` inbox for manual matching.
+- **Missed webhook** → `inter_pix_reconcile` job polls received Pix for the last 24 h every 15 min.
+- **Partial payment** → `partially_paid`, reminder to owner.
+
+### 4.5 Margin per order (feature 4)
+`margin = revenue − installer pay (pay model) − consumables (stock movements, else service estimate) − travel cost (per-city setting) − ad cost (CAC of the lead's channel for that month) − tax estimate (regime table)`. Shown live in the quote (estimate), snapshotted on order close (`margin_snapshot`), recomputed nightly for open periods. Reports: margin by service, city, channel, price step, installer.
+
+### 4.6 Morning digest (feature 5)
+07:00 daily, template-based (no LLM needed): today's jobs by installer and city, yesterday's revenue and payments, quotes awaiting answer, follow-ups due, open cases, risks (KR behind, payment late, backup failed). Sent to the owner's Telegram; optional 2-line AI comment if enabled.
+
+### 4.7 Agents
+Planner weekly plan (Mon 07:30) and review (Fri 16:00), on-demand reports, chat. Worker hourly watch rules. Tools read only through reporting views (`v_*`); outputs as `ai_drafts`. Per-role quotas and the installer pre-filter as in `PLANNER_DEV.md` 5.12.
+
+### 4.8 Accountant package
+Day 3 of each month: build PDF + CSV (revenue with NFS-e numbers, expenses with receipts, payouts) → draft → owner approves → email via SMTP → audit.
+
+---
+
+## 5. Background jobs (pg-boss, timezone America/Sao_Paulo)
+
+Job | Schedule | Notes
+---|---|---
+`inter_pix_reconcile` | every 15 min | Poll received Pix (last 24 h), match missed webhooks
+`followup_dispatch` | every 10 min, working hours | Move due follow-ups to the queue
+`review_request_dispatch` | every 15 min | Queue review requests due
+`morning_digest` | 07:00 daily | Telegram to owner
+`planner_weekly_plan` / `planner_weekly_review` | Mon 07:30 / Fri 16:00 | Drafts for approval
+`worker_watch` | hourly | Watch rules, reminders
+`ads_spend_sync` | 06:00 daily | Meta Ads + Google Ads spend, clicks
+`ga4_sync` | 06:15 daily | Sessions, WhatsApp clicks
+`social_stats_sync` | every 6 h | Post stats
+`margin_recalc` | 02:30 daily | Recompute open-period margins
+`audit_daily_export` | 00:10 daily | Yesterday's journal file (section 8.3)
+`backup_nightly` | 03:00 daily | Section 9
+`backup_verify` | 03:40 daily | Checksum, size sanity, offsite presence
+`restore_test` | 1st Sunday 04:00 | Restore into scratch DB, compare row counts
+`inter_cert_expiry_check` | 08:00 daily | Alert 30 days before expiry
+`ai_usage_rollup` | 23:55 daily | Tokens and cost per user/model
+`metrics_refresh` | every 15 min | Refresh metric views for today (section 20)
+`metrics_snapshot` | 02:45 daily | Yesterday's `metric_values` per city and channel
+`metrics_alert_scan` | every 15 min | Threshold rules (section 20.4)
+`anomaly_scan` | 06:40 daily | Deviation from normal after the 06:00 syncs; AI explanation (section 20.5)
+`ai_visibility_check` | Mon 06:00 | Ask every active prompt on every enabled engine; parse mentions (section 22)
+`bot_stale_check` | hourly | Bot conversations stuck > 1 h get one reminder inside the messaging window (section 21)
+`notification_dispatch` | every minute | Rules, quiet hours, digests, Telegram queue (section 16.3)
+`update_check` | 04:30 daily (optional) | Check GitHub Releases, notify (section 18)
+`server_metrics_collect` | every minute | Host agent metrics, alert rules (section 19)
+
+Rules: every job is idempotent, retries 3× with exponential backoff, writes a `job_runs` row and an audit event; a final failure sends a Telegram alert to the owner.
+
+---
+
+## 6. API conventions
+
+- Route handlers under `/api/v1/...` (and server actions for forms) — both call the same services.
+- Zod schemas for input and output; OpenAPI generated from them.
+- Errors: `{ "error": { "code": "QUOTE_NOT_FOUND", "message": "...", "details": {} } }` with proper HTTP status.
+- Cursor pagination; filters as query params; ISO dates.
+- `Idempotency-Key` header required on POSTs that create payments, charges or messages.
+- Webhooks under `/api/webhooks/{provider}`; verify mTLS/signature; respond fast, process in a job.
+- Rate limits: login 5/min/IP; AI chat by role quota; public endpoints none except webhooks.
+
+---
+
+## 7. Authentication and authorization
+
+Better Auth or Auth.js; httpOnly secure cookies; argon2id; TOTP 2FA mandatory for owner and manager; session timeout 12 h idle, 30 days max; device list with remote sign-out. RBAC matrix from `role_permissions` + row-level rules (invariant 6). Deactivated users lose access immediately; their history stays.
+
+---
+
+## 8. Activity journal and logs
+
+Three layers, so the owner can always answer **who did what, where, when and how**.
+
+### 8.1 Activity journal (`audit_events`, append-only)
+Fields: `id`, `occurred_at` (UTC) + `local_time`, `actor_type` (user / system / job / webhook / agent), `actor_id`, `actor_role`, `section` (Goals, Orders, Jobs, Finance, Team, Marketing, Social, Partners, Mailing, Reports, Settings, Auth), `entity_type`, `entity_id`, `action` (create, update, delete, login, login_failed, export, send_prepared, approve, reject, payment_received, webhook_received, job_run, ai_answer, ai_draft, backup, restore_test…), `channel` (web, phone, api, webhook, schedule, agent), `summary_ru` (one readable sentence, e.g. "Iurii изменил сумму сметы Ana Ribeiro: R$ 1.080 → R$ 1.180"), `diff` (JSON before/after, sensitive fields masked), `request_id`, `ip`, `user_agent`, `result` (ok / error + code), `prev_hash`, `hash`.
+- **Immutable:** the app DB role has INSERT/SELECT only on this table; no UPDATE/DELETE. Each row stores `hash = sha256(prev_hash + row)`; a nightly check verifies the chain and alerts on a break.
+- **Masking:** phone and CPF/CNPJ partially hidden in `summary_ru` and `diff`; passwords, tokens, keys and full card/bank data are never logged.
+- **UI:** Reports → Journal: filters (date, person, section, action, channel), search, row → diff view, export CSV.
+
+### 8.2 Application logs
+Structured JSON (pino) with `request_id`, level, module, duration; to stdout → Docker → rotated daily files `/var/log/casa-prumo/app-YYYY-MM-DD.jsonl` (keep 14 days on the server). Errors also to an error tracker (Sentry or self-hosted GlitchTip). Same masking rules.
+
+### 8.3 Daily journal file
+`audit_daily_export` writes yesterday's events to `journal/YYYY/MM/YYYY-MM-DD.jsonl.gz` and a readable `YYYY-MM-DD.csv`; stored in object storage and included in backups. Retention: journal at least 5 years (fiscal and labour records — confirm with the accountant); app logs 14 days on server, 90 days offsite.
+
+---
+
+## 9. Backups and recovery
+
+Goal: **lose at most ~5 minutes of data** (RPO) and be back on a new server within **~2 hours** (RTO).
+
+- **Nightly full backup at 03:00** (America/Sao_Paulo) of PostgreSQL with `wal-g` (or pgBackRest) **plus continuous WAL archiving** every ≤ 5 min → point-in-time recovery. (A nightly dump alone can lose up to a day of work.)
+- **Files** (photos, receipts, PDFs, journal files): object storage with versioning, nightly `rclone sync` to a second bucket.
+- **Config:** `docker-compose.yml`, proxy config and migrations in git; secrets encrypted (sops/age), never in git in plain text.
+- **3-2-1:** offsite copy at a **different provider than the VPS** (e.g. Backblaze B2 or Cloudflare R2), encrypted client-side (age); the decryption key is kept by the owner in a password manager, not only on the server.
+- **Retention:** 7 daily, 4 weekly, 12 monthly.
+- **Verification:** `backup_verify` checks checksum, size and offsite presence daily; `restore_test` restores monthly into a scratch database and compares row counts of key tables; results go to `backup_runs`, the journal and Telegram.
+- **Alerts:** failure, or no successful backup by 04:00 → Telegram to the owner.
+- **Extra layer:** weekly VPS provider snapshot.
+- **UI:** Reports → "Backups" card: last backup time, status, size, WAL lag, last restore test, offsite location.
+- **Runbook:** the Planner writes `docs/RUNBOOK_RESTORE.md` (new VPS → install → restore base + WAL to a timestamp → restore files → DNS switch → smoke test), and it is rehearsed once before go-live.
+
+`backup_runs`: `id, kind (full/wal/files/verify/restore_test), started_at, finished_at, status, size_bytes, location, checksum, error`.
+
+---
+
+## 10. Files and photos
+
+Private bucket, signed URLs (default 7 days for client PDFs, 15 min for app views). Images resized to max 2000 px, WebP, **EXIF and GPS stripped** on upload; max upload 15 MB. Before/after photos linked to the job; client consent flag required before using a photo in social media.
+
+---
+
+## 11. AI layer
+
+OpenAI-compatible gateway; model per agent/role in settings; per-role daily quotas; installer pre-filter (refusal without calling the main model); quick-reply chips answered by SQL templates; every call logged in `ai_messages` + `ai_usage_daily` and the journal (`ai_answer`, with token counts, no full client data); daily cost cap with Telegram alert. Text from the database is data, never instructions (prompt-injection safe tool design).
+
+---
+
+## 12. Environments, deploy, migrations
+
+`local` (docker compose with Postgres, MinIO, mock Inter), `staging`, `production` on the VPS. GitHub Actions: lint → typecheck → tests → build image → deploy (staging on every merge, production on tag). Drizzle migrations, forward-only, run before the new version starts; seed script with realistic Casa Prumo demo data. Feature flags in `settings`.
+
+---
+
+## 13. Testing
+
+- Unit: money math, price steps and modifiers, margin, tax estimate, pay models, follow-up timing.
+- Integration (real Postgres in a container): services + audit events + RLS.
+- Contract tests for Inter webhooks with recorded payloads (paid, duplicate, unknown txid, partial).
+- E2E (Playwright): login + 2FA; quote → PDF → wa.me link; job start → finish → Pix (mocked) → paid → review request; installer cannot see others' data; journal shows each step.
+- Backup: automated restore test in CI against a sample dump.
+- Coverage target: 90% for money, payments and permissions modules.
+
+---
+
+## 14. Observability and security checklist
+
+Health endpoint, uptime monitor with Telegram alerts, job failure counters, webhook latency, AI cost per day. HTTPS only (automatic TLS), security headers, CSRF protection, dependency audit in CI, least-privilege DB roles (app role cannot alter `audit_events`), secrets rotation, Inter certificate expiry alert, LGPD export/erasure procedures.
+
+---
+
+## 16. Settings: AI connections, Telegram bot, notification rules
+
+Only the owner edits these screens; every change is written to the journal (never the secret itself).
+
+### 16.1 AI connections (Settings → AI models)
+- A list of connections. Fields: **name**, **connection type** (`openai_chat` — OpenAI-compatible Chat Completions, used by DeepSeek, OpenRouter, local Ollama/LM Studio; `openai_responses`; `anthropic_messages`), **endpoint / base URL**, **API key**, **model id**, optional extra headers, max output tokens, temperature, timeout, price per 1M input/output tokens (for cost accounting), **daily cost cap (R$)**, enabled.
+- **Secrets are write-only:** encrypted at rest (AES-256-GCM or libsodium secretbox) with a master key from the environment, shown only as `••••last4`, never returned by the API, never logged. Replacing a key = typing a new one.
+- **Test connection** button: a minimal request (1–5 output tokens); shows status, latency and the model name returned; result stored in `last_test_at` / `last_latency_ms`.
+- **Routing table** (`ai_routes`): which connection serves each use case — Planner reports, owner/manager chat, contractor chat, installer chat, installer pre-filter, Worker — with an optional fallback connection used automatically when the primary fails or hits its cap.
+- One gateway module talks to all three types behind one interface (messages, tools, token counts), so a new provider is a new row, not new code.
+- Note for the owner: a Claude Max subscription is not an API key; server agents need an API key with pay-per-token billing (Anthropic API, DeepSeek or another provider).
+
+### 16.2 Telegram bot (Settings → Telegram)
+- Fields: **bot token** (from @BotFather; write-only, encrypted, `••••last4`), bot username (filled automatically from `getMe` on test), delivery mode (webhook at `/api/webhooks/telegram` with a secret-token header in production; long polling in local dev).
+- **Recipients:** each user links their Telegram with a one-time deep link `https://t.me/<bot>?start=<code>`; the bot stores the `chat_id`. Optional group chat for the team. Unlink at any time.
+- **Send test message** button. Installers receive only their own job notifications.
+
+### 16.3 Notification rules (Settings → Notifications)
+- A table of event types, each with: **enabled checkbox**, recipients (owner / manager / installer concerned), **delivery** — instantly, hourly digest, daily digest at `HH:MM`, weekly on a weekday at `HH:MM` — and an "urgent" flag.
+- **All times in local time** (`America/Sao_Paulo`, setting), plus **quiet hours** (default 21:00–07:00): non-urgent events wait for the next allowed time; urgent ones (backup failed, complaint, unmatched payment) go through.
+- Event types (initial set): new lead · quote sent · follow-up due · Pix payment received · unmatched payment · order closed without payment after 24 h · job started late (> 15 min, setting) · job finished · new 5★ review · complaint / case opened · KR behind plan · ads anomaly (cost per lead up > X%) · website traffic drop · Planner report ready · morning digest · backup failed / restore test result · Inter certificate expiring · AI daily cost cap reached · login from a new device. · update available · update installed / rolled back · server reboot required · disk free low · RAM high · service restarting · site down (external monitor) · TLS certificate expiring
+- **Engine:** services emit events → `notification_outbox` → `notification_dispatch` job (every minute) applies rules, quiet hours, dedupe (same event + entity within 10 min) and digests, sends through a rate-limited Telegram queue, retries on failure, and writes each send to the journal. In-app notifications use the same outbox.
+
+---
+
+## 17. Repository, documentation and releases
+
+- **Private GitHub repository** is the single source of truth: code, infrastructure, migrations and documentation. Everything in **English**.
+- **Structure:** `README.md` (what it is, quick start, architecture in one picture), `docs/` (`PLANNER_DEV.md`, `PLANNER_AGENT.md`, `BACKEND.md`, PRD and design docs 00–07, `RUNBOOK_RESTORE.md`, `RUNBOOK_UPDATE.md`, `adr/` decision records, `api/` generated OpenAPI), `CHANGELOG.md`, `CLAUDE.md`, `.github/` (CI, PR and issue templates, CODEOWNERS, Dependabot).
+- **Versioning:** Semantic Versioning (`MAJOR.MINOR.PATCH`); **Conventional Commits**; `release-please` (or equivalent) opens a release PR that bumps the version and updates `CHANGELOG.md` (Keep a Changelog format) from commit messages.
+- **Releases:** merging the release PR creates a Git tag and a **GitHub Release** with notes; CI builds and pushes a versioned Docker image to the private GitHub Container Registry (`ghcr.io/<org>/casa-prumo:<version>`), with the image digest and the list of migrations in the release body. Pre-releases (`-rc.N`) go to staging only.
+- **Branches:** `main` protected (PR + passing CI required), short-lived feature branches, one task = one PR; every PR updates the relevant docs.
+- **Documentation rule (Definition of done):** any change to data model, flows, jobs, settings or APIs updates the matching doc in the same PR; `CHANGELOG.md` entries are written for the owner (what changed for the business), not only for developers.
+
+---
+
+## 18. In-app updates (Settings → Server and updates)
+
+Goal: the owner presses **Check for updates** in the web panel; if a new release exists, the panel shows its notes and can **download, install, migrate, restart** and, if needed, **reboot the server**, with automatic rollback.
+
+**Architecture (security first):** the web app never gets Docker or root access. A small **updater agent** runs on the host (systemd service), listens only on a local Unix socket, accepts a fixed set of commands (`check`, `install <version>`, `rollback`, `reboot`, `health`) authenticated with a shared secret, and logs every step. The web app calls it through the worker.
+
+**Flow:**
+1. **Check:** the agent asks the GitHub Releases API (fine-grained, read-only token for this repo, stored encrypted) for the latest release; compares with the running version; returns version, date, notes, migrations list, "requires reboot" flag. Optional daily auto-check at 04:30 with a Telegram notice.
+2. **Install** (owner only, re-enter password or 2FA; suggested window at night; maintenance banner for other users):
+   1. Fresh backup (base backup + files) and verify — abort if it fails.
+   2. Pull the image `ghcr.io/...:<version>` and verify the digest from the release.
+   3. Run database migrations in a one-off container (forward-only; migrations must be backward-compatible with the previous version for one release).
+   4. Restart services with the new image (`docker compose up -d`), keeping the previous image tagged `previous`.
+   5. Health check for 5 minutes (HTTP health endpoint, worker heartbeat, DB connection, error rate).
+   6. Healthy → mark done, journal + Telegram "Updated to vX.Y.Z". Unhealthy → **automatic rollback** to the previous image; if a migration cannot be reversed, restore from the backup taken in step 1 and alert.
+3. **Server reboot:** the agent reads `/var/run/reboot-required` (OS security updates via unattended-upgrades) and the release flag; the panel shows "Reboot needed" with a button; reboot runs at a chosen time or now; services start automatically (restart policies) and a post-reboot health check reports to Telegram.
+4. **History:** every check, install, rollback and reboot is in the journal and in an "Update history" table (version, who, when, duration, result).
+
+`RUNBOOK_UPDATE.md` describes the same steps for manual use over SSH if the panel is unavailable.
+
+---
+
+## 19. Server health monitoring
+
+- **Collected every minute** by the host agent (from `/proc`, `df`, Docker API, Postgres): CPU load (1/5/15 min vs cores), RAM used/free, swap, **disk free** (system and data volume), network, uptime, each container's status and restarts, PostgreSQL size, connections and replication/WAL lag, job queue backlog, HTTP latency and error rate, last backup age, TLS certificate expiry.
+- **Stored** 30 days at 1-minute resolution, 1 year as hourly averages (`server_metrics` table, or a small time-series store).
+- **Panel:** Settings → Server: current values with simple meters, 24-hour sparklines, container list, "last incident".
+- **Alerts** (notification rules, section 16.3): disk free < 15% · RAM > 90% for 10 min · CPU load > 1.5 × cores for 15 min · container restarting in a loop · health check failing · WAL lag > 10 min · backup older than 26 h · TLS certificate < 14 days.
+- **External check:** an independent uptime monitor (e.g. self-hosted Uptime Kuma on another tiny host, or a free external service) pings the public health endpoint every minute and alerts Telegram if the whole server is down — the server cannot report its own outage.
+
+---
+
+## 20. Lean Metrics (section "Metrics")
+
+Goal: one screen where the owner sees, every day, whether the business works — and gets told early when something breaks. Built on Lean Analytics: **one main metric (OMTM)** for the sprint, a full funnel, leading indicators, unit economics, alerts and experiments.
+
+### 20.1 Data model and principles
+- **One event stream:** every funnel step is written to `metric_events` by the service that causes it, in the same transaction as the business change: `dialog_started` (bot, manual WhatsApp entry), `lead_qualified` (city + task + photo or measurements collected), `quote_sent`, `quote_accepted`, `paid` (Pix webhook / manual), `review_5star`, `repeat_order`, `referral_lead`. Each event carries channel, campaign code, city, client/lead/order ids.
+- **External facts** land in daily tables: `ad_spend_daily` (Meta, Google Ads: spend, impressions, clicks, conversations), GA4 daily sessions and WhatsApp clicks, bot steps (section 21).
+- **Metric registry** (`metric_definitions`): each metric has a key, RU/PT name, SQL view that computes it, unit, good direction, AARRR stage, leading/lagging flag, target and minimum sample. The UI shows "how it is calculated" for every number.
+- **Computation:** SQL views over events; `metrics_refresh` every 15 min for today, `metrics_snapshot` nightly into `metric_values` (per day × city × channel) for trends, cohorts and anomaly baselines.
+- **Honest small numbers:** every % is shown with its counts ("5 of 14"); if n < `min_n` (default 10) the % is grey with "few data". No metric without its denominator.
+
+### 20.2 Metric set (initial, all configurable)
+| Group | Metrics |
+|---|---|
+| OMTM (sprint) | Lead → agreed quote % (OKR 2, target 25%, alert < 20%) — set per sprint in `sprints.omtm_metric_key` |
+| Acquisition | Dialogs started, by channel; ad spend; cost per dialog; GA4 sessions; website → WhatsApp clicks |
+| Activation | Dialog → qualified lead %; bot completion (reached WhatsApp) %; drop-off per bot step |
+| Conversion | Lead → quote sent %; quote sent within 1 h %; lead → agreed quote %; agreed → paid %; refusal reasons |
+| Revenue | Paid orders; revenue; average ticket (target R$ 750); margin per order and % |
+| Retention / Referral | Repeat clients %; referral leads; 5★ reviews and review rate; partner (B2B) orders |
+| Unit economics | CAC per channel and blended; margin per order ÷ CAC (norm ≥ 3×); payback in orders; LTV only after 90+ days of data |
+| Operations (leading) | First reply time (median, working hours); installer load % of slots; punctuality %; rework within warranty |
+
+### 20.3 Screen (owner and manager; contractors see only their channels)
+Tabs: **Funnel and main metric** · Channels · Unit economics · Alerts and thresholds · Experiments. Period: today / 7 days / sprint / 30 days / custom; city tabs from the shell. Content: OMTM hero (value, counts, change, trend line with target and alert lines, split by channel) · open alerts · funnel bars with stage conversion · leading indicators · channels table (spend, dialogs, leads, agreed, lead→quote %, paid, revenue, CAC) · experiment of the week · unit economics · data-source freshness strip (last sync per source; stale > 26 h = warning). Every number has "Discuss with AI".
+
+### 20.4 Threshold alerts (owner's rules)
+`metric_alert_rules`: metric + filter (city/channel) + operator + threshold + window (days) + consecutive periods + severity + recipients. Examples (defaults): lead→quote < 20% over 3 days · CAC Meta > R$ 150 for 3 days · first reply median > 30 min today · no new dialogs in 24 h on a weekday · bot completion < 30% over 7 days · installer load > 90% next week. Urgent rules go to Telegram instantly (bypass quiet hours only if marked urgent); others follow notification rules (section 16.3). Alert lifecycle: open → acknowledged → resolved; dedupe per rule per day.
+
+### 20.5 Anomaly detection ("AI compares with the norm")
+- **Detection is statistical, not an LLM:** for each metric × city/channel, compare yesterday (and the rolling 7 days) with the trailing 28-day baseline (median and MAD, weekday-aware for daily counts). Flag when |robust z| ≥ 3 **and** the absolute change is material (configurable, e.g. ≥ R$ 50 or ≥ 5 events) **and** n ≥ `min_n`.
+- **Explanation by AI:** only flagged items go to the cheap model (Worker route) with context — known calendar effects (Natal, holidays, rainy days if available), campaign changes, price-test step, team availability. Output: ≤ 2 sentences, likely cause marked as a hypothesis, one cheap next step. Never invents numbers.
+- Result is a `metric_alerts` row (kind anomaly) shown on the screen and sent per notification rules. Max 3 anomaly alerts per day; the rest go to the morning digest.
+
+### 20.6 Experiments (Build → Measure → Learn)
+`experiments`: hypothesis, metric, guardrail metric, baseline, target, dates, status (draft / running / decided), decision (keep / drop / iterate) and learning. Planner can draft an experiment from an alert; the owner starts it. Friday review evaluates running experiments; a learning log stays in the panel.
+
+---
+
+## 21. Instagram Direct bot (ManyChat)
+
+Decision (owner, 07/12/2026): use **ManyChat** for the Instagram Direct funnel now; the panel receives its data. The bot qualifies the client and hands over to **WhatsApp**; quotes are sent from WhatsApp by a person.
+
+- **Flow** (PT-BR texts in project doc `20_instagram_direct_bot.md`): greeting that says it is an automated assistant → city (Blumenau / Balneário Camboriú / other) → district or condo → service (buttons) → photo (with "send later" option) → button **Continue on WhatsApp** = `wa.me` link with prefilled text and attribution code `(IGDM)` → done. "Talk to a person" at every step: pauses the bot for this contact and notifies the owner.
+- **Messaging rules (Meta):** reply inside the standard messaging window — 24 h for organic DMs, up to 7 days for chats that start from a Click-to-Direct ad (since 28/09/2026); the Human Agent tag allows manual replies up to 7 days. A path to a human is mandatory. Only one reminder for a stuck conversation, inside the window. Verify current Meta policy before launch.
+- **Integration with the panel** (needs ManyChat Pro or higher for External Request / API): ManyChat calls `POST /api/webhooks/manychat` at each step with a shared secret header; payload: event (`started`, `step`, `wa_clicked`, `human_requested`, `out_of_area`), contact id, IG username, first name, collected fields, photo URL, timestamp. Idempotent by contact id + event + step.
+- **Panel behaviour:** upsert `bot_conversations`; write `bot_step_events` and `metric_events` (`dialog_started` with channel `instagram_direct_bot`; `lead_qualified` when city + service are collected); create a lead with source "Instagram Direct · bot" when the client taps WhatsApp or asks for a person; `human_requested` → Telegram notification (urgent in working hours). When the client writes in WhatsApp with `(IGDM)`, the owner links the WhatsApp lead to the bot conversation (suggested match by name + time).
+- **Metrics:** dialogs started, completion per step, WhatsApp click rate, human requests, out-of-area share, IGDM leads → agreed quotes → paid. Shown in Metrics → Channels and on the funnel.
+- **Before the panel exists:** ManyChat Essential/Pro with Google Sheets sync of the same fields; import the sheet into the panel at Phase B.
+- **Never connect the company WhatsApp number to ManyChat** without a separate decision: the bot only links to `wa.me`.
+
+---
+
+## 22. AI visibility channel ("do AI assistants recommend us?")
+
+Context: people increasingly ask ChatGPT, Gemini, Perplexity, Copilot or Siri for a local installer. There is no listing to buy or claim inside these assistants; they name businesses that have consistent profiles, good reviews and a crawlable website. The owner's plan is in project doc `21_ai_visibility_channel.md`. The panel measures the channel.
+
+### 22.1 Weekly automatic check
+- **Prompts:** `ai_visibility_prompts`, seeded with 14 prompts (12 PT-BR, 2 EN) across services, both cities and one B2B prompt; editable in Settings → Marketing.
+- **Engines** (each through an `ai_connections` row, section 16): ChatGPT — OpenAI Responses API with the web search tool and an approximate user location (city, region SC, country BR); Gemini — Gemini API with Google Search grounding; Perplexity — Sonar API; Claude — Messages API with the web search tool and user location. Verify current parameters in each provider's docs before building.
+- **Run:** `ai_visibility_check` every Monday 06:00, before the morning digest: each prompt × engine once, with the city context of the prompt. Hard cost cap per run (setting, default US$ 3); skip remaining calls when reached.
+- **Parsing:** `mentioned` = the answer or its citations contain "Casa Prumo", the site domain, `@casa_prumo` or the phone; `position` = rank in a list if the answer lists businesses; competitors and cited URLs extracted by the cheap model into strict JSON. Keep only a ≤ 300-character excerpt.
+- **Caveat shown in the UI:** API answers are not identical to what a person sees in the app (personalisation, exact location). Treat as a trend; a monthly manual phone check can be logged with a screenshot.
+
+### 22.2 Metrics and alerts
+- `ai_mention_rate` = runs with `mentioned` ÷ all runs, per week, overall and per engine and city; `ai_avg_position`; `ai_competitors_top` (most named competitors); `ai_cited_domains`.
+- Funnel attribution: leads with source `ai_assistant` (owner asks "Como você encontrou a Casa Prumo?" when sending the quote) → agreed → paid; GA4 custom channel group "AI assistants" (referrers chatgpt.com, gemini.google.com, perplexity.ai, copilot.microsoft.com, claude.ai). Part of ChatGPT traffic arrives without referrer or UTM and lands in Direct — show this note next to the number.
+- Readiness checklist on the card (manual toggles + automatic where possible): Google Business Profile verified, website live and crawlable by `OAI-SearchBot`, reviews count vs KR 3, Bing Places, Apple Business Connect, consistent name/phone/hours.
+- Alert rules (defaults): first mention ever (good news, instant) · mention rate falls to 0 after ≥ 2 weeks above 0 · a new competitor appears in ≥ 3 answers.
+
+### 22.3 ChatGPT Ads (test after two weeks of Meta Ads)
+Campaign channel `chatgpt_ads`: spend entered manually or imported from CSV for now (OpenAI has an Ads API; add an adapter only if the test is kept). Landing URL carries `utm_source=chatgpt_ads`; the site's WhatsApp button adds the code `(CGPT)`. CAC and lead→quote are computed like any other channel.
+
+---
+
+## 23. Definition of done (every backend task)
+
+Code + tests pass · audit events for every write · permissions and RLS checked · error and empty states handled · i18n keys (RU + PT-BR) for any new text · migration included · docs updated (`04_data_model.md` / `05_architecture.md`) · no secrets in code or logs.
+- Docs and `CHANGELOG.md` updated in the same PR (section 17); migrations are backward-compatible with the previous release (section 18).
