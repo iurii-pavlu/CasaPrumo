@@ -18,18 +18,14 @@ function subscribe(listener: () => void) {
   };
 }
 
-function isActiveCity(value: string | null): value is CityId {
-  return cities.some((c) => c.id === value && c.status === "active");
-}
-
 function read(): CityFilter {
   const value = window.localStorage.getItem(KEY);
-  return isActiveCity(value) ? value : "all";
+  return cities.some((c) => c.id === value && c.status === "active") ? (value as CityId) : "all";
 }
 
 /**
- * City filter from the tabs under the top bar. Global across sections and
- * remembered on this device (docs/03_screens.md §4.1).
+ * City selected in the city tabs. Global across sections and remembered on
+ * this device (docs/03_screens.md §4.1); screens filter their lists by it.
  */
 export function useCityFilter(): [CityFilter, (city: CityFilter) => void] {
   const city = useSyncExternalStore(subscribe, read, () => "all" as CityFilter);
@@ -38,4 +34,9 @@ export function useCityFilter(): [CityFilter, (city: CityFilter) => void] {
     listeners.forEach((l) => l());
   };
   return [city, setCity];
+}
+
+/** True when an item of `cityId` passes the filter. */
+export function inCity(filter: CityFilter, cityId: CityId): boolean {
+  return filter === "all" || filter === cityId;
 }
