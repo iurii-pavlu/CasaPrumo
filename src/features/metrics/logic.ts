@@ -45,3 +45,14 @@ export const MIN_N_CHANNEL = 3;
 export function scaleY(value: number, min: number, max: number, height: number): number {
   return height - ((value - min) / (max - min)) * height;
 }
+
+/** Order margin after installer, consumables, travel and tax. */
+export function marginCents(u: {
+  avgTicketCents: number;
+  installerCents: number;
+  consumablesCents: number;
+  travelCents: number;
+  taxCents: number;
+}): number {
+  return u.avgTicketCents - u.installerCents - u.consumablesCents - u.travelCents - u.taxCents;
+}

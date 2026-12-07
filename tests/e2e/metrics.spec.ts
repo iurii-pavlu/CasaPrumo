@@ -57,3 +57,52 @@ test("plain view shows the trend as a table", async ({ page, viewport }) => {
   await page.keyboard.press("v");
   await expect(page.getByTestId("omtm-trend-chart")).toBeVisible();
 });
+
+test("every metrics tab renders with seed data", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openMetrics(page);
+  await expect(page.getByTestId("ai-visibility")).toContainText("0 из 56 ответов");
+  await expect(page.getByTestId("unit-economics")).toContainText("R$ 357 · 44%");
+  await expect(page.getByTestId("data-sources")).toContainText("ждём доступ к API");
+
+  const tabs = [
+    ["Каналы", "metrics-tab-channels", "R$ 3.380"],
+    ["Юнит-экономика", "metrics-tab-unit", "Мастер, 40%"],
+    ["Тревоги и пороги", "metrics-tab-alerts", "Ваши пороги"],
+    ["Эксперименты", "metrics-tab-experiments", "Смета в течение часа по шаблону"],
+  ] as const;
+  for (const [name, testId, text] of tabs) {
+    await page.getByRole("tab", { name }).click();
+    await expect(page.getByTestId(testId)).toContainText(text);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("a threshold can be edited locally", async ({ page }) => {
+  await page.goto("/metrics?tab=alerts");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByTestId("threshold-cacMeta")).toHaveText("R$ 150");
+  await page.getByRole("button", { name: "Изменить порог: CAC Meta Ads выше" }).click();
+  const dialog = page.getByRole("dialog", { name: "CAC Meta Ads выше" });
+  await dialog.getByLabel("Сумма, R$").fill("180");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByTestId("threshold-cacMeta")).toHaveText("R$ 180");
+});
+
+test("the experiment of the week can be launched", async ({ page }) => {
+  await openMetrics(page);
+  const card = page.getByTestId("experiment-exp-direct-photo");
+  await expect(card).toContainText("черновик ИИ");
+  await card.getByRole("button", { name: "Запустить эксперимент" }).click();
+  await expect(card).toContainText("идёт");
+  await page.getByRole("tab", { name: "Эксперименты" }).click();
+  await expect(
+    page.getByTestId("metrics-tab-experiments").getByTestId("experiment-exp-direct-photo"),
+  ).toContainText("идёт");
+});
+
+test("AI visibility lists who is recommended instead", async ({ page }) => {
+  await openMetrics(page);
+  await page.getByTestId("ai-visibility").getByRole("button", { name: "Список" }).click();
+  await expect(page.getByTestId("ai-drawer")).toContainText("Cortinas Exemplo A");
+});

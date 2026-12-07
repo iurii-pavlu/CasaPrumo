@@ -126,3 +126,184 @@ export const leadingIndicators: readonly {
   { id: "punctuality", values: { done: 12, total: 12, percent: 100 }, tone: "good" },
   { id: "warrantyRedo", values: { count: 0 }, tone: "good" },
 ];
+
+/* ---------- A-17: AI visibility, experiment, unit economics, sources, thresholds ---------- */
+
+export type AssistantId = "chatgpt" | "gemini" | "perplexity" | "claude";
+
+/**
+ * Weekly check of AI assistants (Mon 06:00): 14 questions about installation
+ * in Blumenau and BC, asked to each assistant. The engine list is a setting.
+ */
+export const aiVisibility = {
+  checkedAt: "2026-12-07T06:00:00-03:00",
+  questions: 14,
+  perAssistant: [
+    { id: "chatgpt", mentions: 0 },
+    { id: "gemini", mentions: 0 },
+    { id: "perplexity", mentions: 0 },
+    { id: "claude", mentions: 0 },
+  ] as { id: AssistantId; mentions: number }[],
+  goal: { questions: 2, by: "2027-01-24" },
+  /** Invented example names, not real companies. */
+  competitors: [
+    { name: "Cortinas Exemplo A", mentions: 9 },
+    { name: "Persianas Exemplo B", mentions: 7 },
+    { name: "Decor Exemplo C", mentions: 5 },
+    { name: "Instalações Exemplo D", mentions: 4 },
+    { name: "Marido de Aluguel Exemplo E", mentions: 3 },
+    { name: "Cortinas Exemplo F", mentions: 2 },
+    { name: "Home Exemplo G", mentions: 1 },
+  ],
+  readiness: [
+    { id: "googleBusiness", done: false },
+    { id: "site", done: false },
+    { id: "reviews", done: false },
+    { id: "bingPlaces", done: false },
+    { id: "nap", done: true },
+  ] as { id: "googleBusiness" | "site" | "reviews" | "bingPlaces" | "nap"; done: boolean }[],
+  sampleAnswers: [
+    {
+      assistant: "chatgpt",
+      question: "Quem instala cortineiro em Blumenau?",
+      answer:
+        "Algumas opções na região: Cortinas Exemplo A e Decor Exemplo C, ambas com avaliações no Google…",
+    },
+    {
+      assistant: "perplexity",
+      question: "Instalação de suporte de TV em Balneário Camboriú com nota fiscal",
+      answer: "Persianas Exemplo B e Instalações Exemplo D aparecem com bons comentários no Google Maps…",
+    },
+  ] as { assistant: AssistantId; question: string; answer: string }[],
+};
+
+export interface Experiment {
+  id: string;
+  status: "draft" | "running" | "done";
+  title: LocalizedText;
+  hypothesis: LocalizedText;
+  metric: LocalizedText;
+  guardrail: LocalizedText;
+  dates: LocalizedText;
+  result?: LocalizedText;
+}
+
+export const experimentOfWeek: Experiment = {
+  id: "exp-direct-photo",
+  status: "draft",
+  title: t(
+    "Фото в боте Direct — по желанию, а не обязательно",
+    "Foto no bot do Direct — opcional, não obrigatória",
+  ),
+  hypothesis: t(
+    "Если не требовать фото в Direct, до WhatsApp дойдёт больше людей, а фото они пришлют уже там.",
+    "Se não exigirmos foto no Direct, mais pessoas chegam ao WhatsApp e mandam a foto por lá.",
+  ),
+  metric: t(
+    "Бот довёл до WhatsApp: сейчас 33%, ждём 50% и выше",
+    "Bot levou ao WhatsApp: hoje 33%, esperamos 50% ou mais",
+  ),
+  guardrail: t("Заявка → смета не падает ниже 25%", "Pedido → orçamento não cai abaixo de 25%"),
+  dates: t(
+    "08/12–14/12, решение в пятницу на разборе недели",
+    "08/12–14/12, decisão na sexta, na revisão da semana",
+  ),
+};
+
+export const pastExperiments: readonly Experiment[] = [
+  {
+    id: "exp-quote-hour",
+    status: "done",
+    title: t("Смета в течение часа по шаблону", "Orçamento em até 1 hora com modelo"),
+    hypothesis: t(
+      "Если отправлять смету по шаблону в течение часа, согласований станет больше.",
+      "Se o orçamento sair por modelo em até 1 hora, haverá mais aprovações.",
+    ),
+    metric: t("Заявка → смета: было 22%, стало 29%", "Pedido → orçamento: era 22%, ficou 29%"),
+    guardrail: t("Средний чек не ниже R$ 750: R$ 812", "Ticket médio não abaixo de R$ 750: R$ 812"),
+    dates: t("26/11–02/12", "26/11–02/12"),
+    result: t("Оставили: шаблон стал правилом", "Mantido: o modelo virou regra"),
+  },
+];
+
+/** Sprint unit economics of one order (S-17). Margin = ticket − installer − consumables − travel − tax. */
+export const unitEconomics = {
+  avgTicketCents: 81_200,
+  targetTicketCents: 75_000,
+  installerCents: 32_500,
+  consumablesCents: 6_000,
+  travelCents: 5_800,
+  taxCents: 1_200,
+  blendedCacCents: 12_750,
+  metaCacCents: 21_000,
+  metaCacLimitCents: 15_000,
+  marginToCacNorm: 3,
+};
+
+export type SourceStatus = "ok" | "manual" | "waiting";
+
+/** Data-source freshness strip. */
+export const dataSources: readonly {
+  id: string;
+  label: string;
+  freshness: LocalizedText;
+  status: SourceStatus;
+}[] = [
+  { id: "meta", label: "Meta Ads", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
+  { id: "googleAds", label: "Google Ads", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
+  { id: "ga4", label: "GA4", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
+  {
+    id: "manychat",
+    label: "ManyChat · Instagram Direct",
+    freshness: t("2 мин назад", "há 2 min"),
+    status: "ok",
+  },
+  {
+    id: "ai",
+    label: "ChatGPT · Gemini · Perplexity · Claude",
+    freshness: t("пн 06:00", "seg 06:00"),
+    status: "ok",
+  },
+  { id: "pix", label: "Banco Inter Pix", freshness: t("11:15", "11:15"), status: "ok" },
+  {
+    id: "whatsapp",
+    label: "WhatsApp",
+    freshness: t("заявки вносятся вручную", "pedidos lançados à mão"),
+    status: "manual",
+  },
+  {
+    id: "gbp",
+    label: "Google Business Profile",
+    freshness: t("ждём доступ к API", "aguardando acesso à API"),
+    status: "waiting",
+  },
+];
+
+export type ThresholdId = "cacMeta" | "omtmAlert" | "firstReply" | "botToWhatsapp" | "pixWaiting";
+
+/** Owner thresholds behind alerts; edited in «Тревоги и пороги». */
+export const thresholds: readonly {
+  id: ThresholdId;
+  value: number;
+  unit: "brl" | "percent" | "minutes" | "hours";
+}[] = [
+  { id: "cacMeta", value: 150, unit: "brl" },
+  { id: "omtmAlert", value: 20, unit: "percent" },
+  { id: "firstReply", value: 15, unit: "minutes" },
+  { id: "botToWhatsapp", value: 50, unit: "percent" },
+  { id: "pixWaiting", value: 24, unit: "hours" },
+];
+
+/** Closed alerts of the sprint, for the history list. */
+export const closedAlerts: readonly { date: string; title: LocalizedText; resolution: LocalizedText }[] = [
+  {
+    date: "2026-12-02",
+    title: t("Первый ответ 41 мин в субботу", "Primeira resposta 41 min no sábado"),
+    resolution: t("Включили автоответ в выходные", "Ativada a resposta automática no fim de semana"),
+  },
+  {
+    date: "2026-11-29",
+    title: t("Pix не пришёл 26 ч, заказ #0139", "Pix não chegou em 26 h, pedido #0139"),
+    resolution: t("Клиент оплатил после напоминания", "Cliente pagou após o lembrete"),
+  },
+];
