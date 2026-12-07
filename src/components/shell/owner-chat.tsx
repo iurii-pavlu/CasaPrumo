@@ -1,30 +1,45 @@
 "use client";
 
-import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Bot, Send, X } from "lucide-react";
-import { useDemoChat } from "@/components/common/use-demo-chat";
+import { useDemoChat, type ChatMessage } from "@/components/common/use-demo-chat";
+import { chatScriptFor, discussAnswer, type ChatAnswer } from "@/demo/chat";
 import { company } from "@/demo/company";
+import type { ShellPage } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { useActiveSection } from "./use-active-section";
+import { useChat } from "./chat-context";
 
-/** "Discuss the numbers" panel with canned demo answers (real agent in Phase E). */
-export function OwnerChat({ onClose }: { onClose: () => void }) {
+/**
+ * "Discuss the numbers" panel (docs/03_screens.md §5): right panel on
+ * desktop, bottom sheet on phones. Canned answers per screen from
+ * src/demo/chat.ts; the real agent arrives in Phase E.
+ */
+export function OwnerChat({ section }: { section: ShellPage }) {
   const t = useTranslations("ownerChat");
   const tTitles = useTranslations("sectionTitles");
   const tCommon = useTranslations("common");
-  const section = useActiveSection();
+  const locale = useLocale();
+  const { close, pending, consumePending } = useChat();
+  const script = chatScriptFor(section);
   const [draft, setDraft] = useState("");
-  const { messages, ask } = useDemoChat([
-    { id: 1, from: "user", lines: [t("demoQuestion")] },
-    { id: 2, from: "assistant", lines: [t("demoAnswer1"), t("demoAnswer2")], source: t("demoSource") },
-  ]);
-  const prototypeAnswer = { lines: [t("prototypeReply")], tone: "notice" as const };
+  const toMessage = (a: ChatAnswer) => ({ lines: a.lines.map((l) => l[locale]), source: a.source?.[locale] });
+  const intro: ChatMessage[] = [
+    { id: 1, from: "user", lines: [script.intro.question[locale]] },
+    { id: 2, from: "assistant", ...toMessage(script.intro) },
+  ];
+  const { messages, ask } = useDemoChat(intro);
+
+  useEffect(() => {
+    if (!pending) return;
+    const topic = consumePending();
+    if (topic) ask(t("discussPrefix", { topic }), toMessage(discussAnswer));
+  });
 
   return (
     <section
       aria-label={t("title")}
-      className="fixed inset-x-2 bottom-20 z-40 flex max-h-[75vh] flex-col overflow-hidden rounded-[14px] border border-[#D5DCE2] bg-card text-[13px] shadow-[0_18px_48px_rgba(16,28,40,0.3)] md:inset-x-auto md:right-8 md:bottom-36 md:w-[380px]"
+      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-[#D5DCE2] bg-card text-[13px] shadow-[0_18px_48px_rgba(16,28,40,0.3)] md:inset-x-auto md:right-8 md:bottom-36 md:max-h-[70vh] md:w-[380px] md:rounded-[14px]"
     >
       <div className="flex items-center gap-2.5 bg-shell px-3.5 py-3 text-white">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#3B6FD8]">
@@ -36,17 +51,20 @@ export function OwnerChat({ onClose }: { onClose: () => void }) {
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           aria-label={tCommon("close")}
           className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#5B6874]"
         >
           <X className="size-3.5" aria-hidden="true" />
         </button>
       </div>
-      <div className="border-b border-[#E6EAEE] bg-surface px-3.5 py-2 text-xs text-ink-soft">
+      <div
+        className="border-b border-[#E6EAEE] bg-surface px-3.5 py-2 text-xs text-ink-soft"
+        data-testid="chat-context"
+      >
         {t("context", { section: tTitles(section), sprint: company.sprint.number, day: company.sprint.day })}
       </div>
-      <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3.5">
+      <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3.5" aria-live="polite">
         {messages.map((m) => (
           <div
             key={m.id}
@@ -67,22 +85,22 @@ export function OwnerChat({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <div className="flex flex-wrap gap-1.5 px-3.5 pb-2.5">
-        {(["chipForecast", "chipReviews"] as const).map((key) => (
+        {script.chips.map((chip) => (
           <button
-            key={key}
+            key={chip.label.ru}
             type="button"
-            onClick={() => ask(t(key), prototypeAnswer)}
-            className="min-h-8 rounded-full border border-border-strong bg-card px-2.5 text-xs"
+            onClick={() => ask(chip.label[locale], toMessage(chip))}
+            className="min-h-9 rounded-full border border-border-strong bg-card px-3 text-xs"
           >
-            {t(key)}
+            {chip.label[locale]}
           </button>
         ))}
       </div>
       <form
-        className="flex gap-2 border-t border-[#E6EAEE] p-3"
+        className="flex gap-2 border-t border-[#E6EAEE] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(draft, prototypeAnswer);
+          ask(draft, { lines: [t("prototypeReply")], tone: "notice" });
           setDraft("");
         }}
       >
@@ -95,7 +113,7 @@ export function OwnerChat({ onClose }: { onClose: () => void }) {
         />
         <button
           type="submit"
-          aria-label={t("inputLabel")}
+          aria-label={t("send")}
           className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-white"
         >
           <Send className="size-4" aria-hidden="true" />
