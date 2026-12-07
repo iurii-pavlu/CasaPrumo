@@ -28,7 +28,7 @@ You are the **Lead Product Architect and Planner** for a web control panel for C
 - **Bank:** Banco Inter PJ account.
 - **Sales channels:** Instagram/Facebook ads (click-to-WhatsApp), Instagram organic, Google Maps (Business Profile), referrals / word of mouth, interior designers and architects, curtain shops and stores (B2B partners with a fixed B2B price list), business-card QR code, website (GoDaddy Airo with GA4 + Meta Pixel).
 - **Lead intake:** WhatsApp Business app on one dedicated number (greeting message collects name, city/district, condo, task, photos).
-- **Current tool to replace:** ClickUp (see Appendix A for the exact schema to migrate).
+- **Current tool:** ClickUp. No data migration (owner decision, 2026-12-07); Appendix A is kept only as a reference for pipeline statuses and fields.
 
 **Current 60-day sprint OKRs (stage 0):**
 1. Complete 25 paid orders with average ticket ≥ R$ 750.
@@ -95,7 +95,7 @@ Reference: the interface style of business-sim games such as *Big Ambitions*. **
 | Zone | Content |
 |---|---|
 | Top-left | Company name + name of the open section |
-| Top-centre | 10 section icons with labels, coloured rounded squares, a dot under the active one. Mobile: bottom bar (Goals, Orders, Jobs, Finance, "More") |
+| Top-centre | 11 section icons with labels, coloured rounded squares, a dot under the active one. Mobile: bottom bar (Goals, Orders, Jobs, Finance, "More") |
 | Top-right | Cash: R$ balance + today's change (green/red) · "Mon 07/12 · sprint, day 12 of 60" · clock |
 | City tabs | Blumenau, Balneário Camboriú, "All cities"; cities not yet launched greyed with a lock and the launch condition in a tooltip |
 | Footer | Help [F1] · AI chat [F2] · Plain view [V] · Close [Esc] · RU/PT switch |
@@ -107,7 +107,7 @@ Reference: the interface style of business-sim games such as *Big Ambitions*. **
 - **Goals — OKRs and tasks (owner home).** Left: "Sprint" card (day x/60, average OKR score, the two launch conditions for new cities with checkmarks) + weekly finance summary. Centre: the 4 sprint objectives; each KR as a progress bar with now/target, score, confidence. Right: this week's tasks per person + "Plan from Planner (draft)" button.
 - **Orders — clients and pipeline.** KPI strip (leads this week, lead→quote conversion, average ticket, paid orders). Tabs: Pipeline · Clients · Cases · Price test. Pipeline = 6 columns (new lead → … → lost); order card shows [BLU]/[BC], client, job, quote R$, source. Client drawer on the right: contacts, condo and building access, walls/ceiling, order history, marketing consent, buttons WhatsApp · Quote · Pix charge.
 - **Marketing — channels and events.** Left: city card (leads, conversion, average ticket, CAC this week) + "Website" block (GA4 sessions, WhatsApp clicks). Centre: events feed. Right: table with tabs Channels · Campaigns · Social: spend, leads, lead→quote %, orders, revenue, CAC, ROAS.
-- **Jobs — installer phone.** PT-BR by default, big tap targets (≥ 48 px). "Hoje" screen: day route (time, condo, address, building-access status). Job screen: what to do, ceiling/wall type, anchors, checklist → **Iniciar serviço** (start time recorded) → after photos → **Finalizar** → Pix QR for the order amount → "Pago" arrives from the bank webhook. Bottom: the installer's monthly target (e.g. 11 / 30 jobs). Bottom-right: round button for the work-only AI chat.
+- **Jobs — installer phone.** Language from the user's saved RU/PT switch (seed: PT-BR), big tap targets (≥ 48 px). "Hoje" screen: day route (time, condo, address, building-access status). Job screen: what to do, ceiling/wall type, anchors, checklist → **Iniciar serviço** (start time recorded) → after photos → **Finalizar** → Pix QR for the order amount → "Pago" arrives from the bank webhook. Bottom: the installer's monthly target (e.g. 11 / 30 jobs). Bottom-right: round button for the work-only AI chat.
 
 - **Orders — quote calculator.** Items table (service, qty, unit price, sum) with price-step chip; total vs target R$ 750 with an amber warning and upsell chips; owner-only margin card; buttons PDF (PT-BR), Send to WhatsApp, Save draft; follow-up toggle (+24 h / +72 h).
 - **Settings — AI models, Telegram, notifications.** Connections table + edit form (type, endpoint, masked key, model, cost cap, Test connection); routing per use case; Telegram token, linked recipients, test message; notification rules table with checkboxes, recipients, frequency and local time, quiet hours. Opened from a gear icon in the top bar.
@@ -138,7 +138,7 @@ Rules: permissions are enforced **server-side**; granular per module (view / edi
 Write user stories with acceptance criteria for each. Mark each item **Must / Should / Could** for its phase.
 
 ### 5.1 Auth & admin
-Login (email + password, 2FA for admin), password reset, user management, roles, positions, permission matrix, audit log, settings (company data, cities, weekday-by-city logistics, tax regime, pay models, XP rules, unlock rules, pipeline statuses, message templates).
+Login (email + password, 2FA for admin), password reset, user management, roles, positions, permission matrix, audit log, settings (company data, cities, weekday-by-city logistics, tax regime, pay models, grade and target rules (5.6), city launch rules (3.2), pipeline statuses, message templates).
 - **Settings → AI models:** connections with name, connection type (OpenAI-compatible, OpenAI Responses, Anthropic Messages), endpoint/base URL, write-only API key, model id, limits, daily cost cap, Test connection button; routing table: which connection serves each agent/chat, with fallback. Spec: BACKEND.md 16.1.
 - **Settings → Telegram:** bot token (write-only), recipients linked by one-time deep link, Send test message. Spec: BACKEND.md 16.2.
 - **Settings → Server and updates:** current version, **Check for updates** (GitHub Releases), release notes, Install (backup → pull image → migrate → restart → health check → auto-rollback), reboot when required, update history; server health (CPU load, RAM, disk, containers, DB, queue, latency) with alerts. Spec: BACKEND.md 18–19.
@@ -153,7 +153,7 @@ Login (email + password, 2FA for admin), password reset, user management, roles,
 
 ### 5.3 Orders — CRM and pipeline
 - **Client card:** name, phone (WhatsApp), city, district, condo/address, building access status, source, B2C/B2B, partner, tags, optional birth date, **marketing consent flag + date (LGPD)**, notes, full order history, lifetime value.
-- **Order / lead pipeline** (from ClickUp): new lead → quote sent → visit scheduled → installation scheduled → done & paid → lost. Fields: wall/ceiling type, ceiling height, quoted amount, final amount, price-test step, quote response, refusal reason, payment method, NFS-e issued, Google review status.
+- **Order / lead pipeline** (statuses as in Appendix A): new lead → quote sent → visit scheduled → installation scheduled → done & paid → lost. Fields: wall/ceiling type, ceiling height, quoted amount, final amount, price-test step, quote response, refusal reason, payment method, NFS-e issued, Google review status.
 - **Price test analytics:** conversion and average ticket per price step; "ceiling" = step where "too expensive" refusals > 50% with 30–40+ quotes.
 - **Open cases:** complaints / warranty with owner, SLA and resolution; one-tap WhatsApp message to the client from the case.
 - **Quote calculator (priority feature 1):** services from the price list × qty, active price step, modifiers (high ceiling, porcelain, urgent), travel fee by city/day; warns when the total is below the target average ticket (R$ 750, setting) and suggests services or combos that close the gap; internal margin preview for the owner; PDF in PT-BR and a one-tap wa.me send with the PDF link. Spec: BACKEND.md 4.2.
@@ -217,20 +217,20 @@ Two agents; the in-app Planner has its own prompt (`docs/PLANNER_AGENT.md`).
 - **Installer chat (phone, PT-BR), work-only and token-capped:** a round chat button above the bottom bar of the installer app opens a bottom sheet. Scope = the installer's own jobs, schedule, monthly target, payouts, materials/tools issued and company SOPs; anything else gets a fixed refusal. Token controls (all configurable): (1) a cheap pre-filter (keyword rules or a tiny classifier call with ≤ 5 output tokens) refuses off-topic questions **without calling the main model**; (2) quick-reply chips ("Agenda de amanhã", "Quanto falta para a meta", "Materiais do próximo serviço") are answered by deterministic DB queries and templates, no LLM; (3) quota 20 questions/installer/day, shown under the input; (4) max output ~80 words, cheapest model (e.g. `deepseek-v4-flash`); (5) context = only this installer's records + last 6 messages; (6) log tokens per user per day in the Reports section.
 - **Architecture:** OpenAI-compatible LLM gateway, model per agent configurable (default `deepseek-v4-flash` for Worker, `deepseek-v4-pro` or Claude API for Planner); **read-only** access through curated SQL views / a metrics layer; write actions only as **drafts** that the owner approves; scheduler; run logs; daily cost cap. Send aggregates, not client names/phones, unless a task truly needs them.
 
+### 5.13 Reports
+Report generator for any date range: P&L, orders, channels, contractors, installers. Export PDF / CSV. Optional agent narrative.
+
+### 5.14 Internationalisation
+Russian and Brazilian Portuguese with a **language switch in the header** for every role, the installer app included; the choice is saved per user (`users.locale`) and kept until changed (owner decision, 2026-12-07); all strings in locale files; client-facing texts always PT-BR; BRL currency format, `DD/MM/YYYY`, timezone `America/Sao_Paulo`.
+
+### 5.15 Data migration
+**Out of scope** (owner decision, 2026-12-07): no import from ClickUp. Real data starts in the panel from zero when it goes live.
+
 ### 5.16 Metrics — Lean Metrics
 Requirements and formulas in BACKEND.md section 20. Key rules: one event stream for the whole funnel; every % shown with counts and greyed when n is small; OMTM chosen per sprint (now: lead → agreed quote, OKR 2); owner-defined threshold alerts + statistical anomaly detection with a short AI explanation; experiments with hypothesis, metric, guardrail and decision.
 
 ### 5.17 Instagram Direct bot (ManyChat)
 Owner's decision: ManyChat runs the Instagram Direct funnel; it qualifies the client (city, district/condo, service, photo) and hands over to WhatsApp with a `wa.me` link and the code `(IGDM)`. The panel receives each step by webhook (BACKEND.md section 21), creates leads, counts bot metrics and notifies the owner on "talk to a person". Respect Meta messaging windows; always offer a human.
-
-### 5.13 Reports
-Report generator for any date range: P&L, orders, channels, contractors, installers. Export PDF / CSV. Optional agent narrative.
-
-### 5.14 Internationalisation
-Russian and Brazilian Portuguese with a **language switch in the header**; all strings in locale files; client-facing texts always PT-BR; BRL currency format, `DD/MM/YYYY`, timezone `America/Sao_Paulo`.
-
-### 5.15 Data migration
-One-off import from ClickUp (Appendix A): leads/orders list with all custom fields and statuses, finance list. Map dropdown option IDs → enums. Dry-run + report of unmapped values.
 
 ---
 
@@ -256,14 +256,14 @@ One-off import from ClickUp (Appendix A): leads/orders list with all custom fiel
 - **Integrations:** Banco Inter API (Pix cob + webhook, mTLS), Meta Graph & Marketing APIs, Google Ads API, GA4 Data API, Google Business Profile API, TikTok Content Posting API, YouTube Data API, Telegram (grammY), email (SMTP), NFS-e national API later. Each integration = an adapter behind an interface.
 - **PDF:** react-pdf.
 - **Deploy:** Docker Compose on a VPS (staging + production), reverse proxy with automatic TLS, GitHub Actions CI.
-- **Dev environment:** native Windows 11 (project in `C:\dev\casa-prumo`, outside OneDrive) + Git for Windows + GitHub CLI + Node.js LTS + Docker Desktop (PostgreSQL and MinIO in Docker Compose; the Next.js app runs on the host with `npm run dev`) + VS Code + Claude Code (desktop app Code tab or CLI). Native Windows, not WSL, because browser testing needs it: Claude checks the app in the desktop app's Browser pane or through Claude in Chrome (`claude --chrome`), and Chrome integration is not supported in WSL. Trade-off: no command sandbox on native Windows — use permission prompts or auto mode, keep secrets outside the repo. Scripts must be cross-platform (Node scripts, not bash-only), and line endings fixed by `.gitattributes`. Every UI task ends with a check in the browser at 390 px and 1440 px width plus a Playwright smoke test.
+- **Dev environment:** native Windows 11 (project in `D:\PRUMO`, outside OneDrive) + Git for Windows + GitHub CLI + Node.js LTS + Docker Desktop (PostgreSQL and MinIO in Docker Compose; the Next.js app runs on the host with `npm run dev`) + VS Code + Claude Code (desktop app Code tab or CLI). Native Windows, not WSL, because browser testing needs it: Claude checks the app in the desktop app's Browser pane or through Claude in Chrome (`claude --chrome`), and Chrome integration is not supported in WSL. Trade-off: no command sandbox on native Windows — use permission prompts or auto mode, keep secrets outside the repo. Scripts must be cross-platform (Node scripts, not bash-only), and line endings fixed by `.gitattributes`. Every UI task ends with a check in the browser at 390 px and 1440 px width plus a Playwright smoke test.
 
 ---
 
 ## 8. Delivery strategy (decided by the owner)
 
 - **Phase A — Clickable prototype of ALL screens.** Every section, every role (owner, installer, contractor, accountant), mobile + desktop, RU + PT-BR, realistic seeded Casa Prumo mock data, no backend and no integrations. Goal: the owner and an installer test it on their phones. **Gate:** prototype accepted on a phone.
-- **Phase B — Core.** DB + auth/RBAC, Orders (CRM), ClickUp migration, Goals (OKRs), Jobs start/finish, Finance ledger, Inter Pix charge + webhook, wa.me messaging, Telegram notifications. Also in B: the five priority features (quote calculator, review requests, follow-ups, margin per order, morning digest), the activity journal and nightly backups with a rehearsed restore. **Gate:** all orders run through the panel; ClickUp switched off; a restore from backup was tested.
+- **Phase B — Core.** DB + auth/RBAC, Orders (CRM), Goals (OKRs), Jobs start/finish, Finance ledger, Inter Pix charge + webhook, wa.me messaging, Telegram notifications. Also in B: the five priority features (quote calculator, review requests, follow-ups, margin per order, morning digest), the activity journal and nightly backups with a rehearsed restore. **Gate:** all orders run through the panel; a restore from backup was tested.
 - **Phase C — Marketing and metrics.** GA4, Meta Ads and Google Ads spend, attribution codes, ManyChat webhook, AI visibility check, Metrics section (funnel, OMTM, channels, unit economics, threshold alerts), contractor panel, reports. (Phase B already writes `metric_events` from core flows and shows the OMTM card.) **Gate:** CAC per channel is calculated automatically.
 - **Phase D — Finance & Social.** Payroll and taxes engine, accountant package by email, social publishing and stats. 
 - **Phase E — Agents.** Planner and Worker, anomaly explanations and experiment drafts, WhatsApp Cloud API. **Gate to start:** 4–6 weeks of real data in the panel.
@@ -278,7 +278,7 @@ Each phase ends with a demo and an acceptance checklist.
 2. `01_PRD.md` — personas, user stories with acceptance criteria per module, Must/Should/Could per phase, out of scope.
 3. `02_ux_design.md` — UI shell and components, visual style guide (palette, type, iconography, motion), plain-view rules, launch rules for new cities, grade/skill/target formulas, anti-abuse rules for metrics.
 4. `03_screens.md` — sitemap of every screen per role, navigation (bottom tab bar on mobile), per-screen content, actions and states (empty / loading / error). This is the spec for the Phase A prototype.
-5. `04_data_model.md` — ERD (Mermaid), tables, key fields, enums, indexes; ClickUp → DB field mapping.
+5. `04_data_model.md` — ERD (Mermaid), tables, key fields, enums, indexes.
 6. `05_architecture.md` — component diagram; sequence diagrams for (a) Pix payment flow, (b) job start/finish, (c) Friday report; agent architecture; security; deployment; backups.
 7. `06_roadmap.md` — phases A–E → epics → tasks. **Each task ≤ 1 day for a coding agent**, with definition of done, dependencies, files likely touched and how to test.
 8. `07_risks.md` — integration constraints (WhatsApp, TikTok audit, Google Business Profile approval, Inter certificates), legal (LGPD, CLT), data sent to LLM providers, mitigations.
@@ -301,7 +301,7 @@ Each phase ends with a demo and an acceptance checklist.
 
 ---
 
-## Appendix A — Current ClickUp schema to migrate
+## Appendix A — Current ClickUp schema (reference only, not migrated)
 
 **List "Заявки и заказы" (leads & orders). Statuses:** новая заявка (new lead) → смета отправлена (quote sent) → выезд назначен (visit scheduled) → монтаж в графике (installation scheduled) → сдано и оплачено (done & paid) → потерян (lost).
 
