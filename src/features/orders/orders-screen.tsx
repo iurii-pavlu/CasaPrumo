@@ -7,6 +7,7 @@ import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { KpiTile } from "@/components/blocks/kpi-tile";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
+import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
@@ -46,6 +47,7 @@ export function OrdersScreen() {
   const params = useSearchParams();
   const [role] = useDemoRole();
   const [plainView] = usePlainView();
+  const [city] = useCityFilter();
   const desktop = useDesktop();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -83,13 +85,16 @@ export function OrdersScreen() {
 
   const visible = useMemo(
     () =>
-      board.filter((o) =>
-        matchesQuery(o, clientById.get(o.clientId), query, clientProfiles[o.clientId]?.address ?? ""),
+      board.filter(
+        (o) =>
+          inCity(city, o.cityId) &&
+          matchesQuery(o, clientById.get(o.clientId), query, clientProfiles[o.clientId]?.address ?? ""),
       ),
-    [board, query],
+    [board, query, city],
   );
 
-  const selectedOrder = board.find((o) => o.number === selected) ?? null;
+  // The panel follows the filters: a client outside the selected city is not shown.
+  const selectedOrder = visible.find((o) => o.number === selected) ?? null;
   const selectedClient = selectedOrder ? clientById.get(selectedOrder.clientId) : undefined;
   const pixOrder = board.find((o) => o.number === pixFor) ?? null;
 
@@ -182,6 +187,7 @@ export function OrdersScreen() {
       empty={{ text: t("empty"), action: { label: t("newLead"), onClick: newLead } }}
     >
       <div className="flex flex-col gap-4" data-testid="orders-screen">
+        {city !== "all" && <p className="-mb-2 text-xs text-muted-foreground">{t("kpiAllCities")}</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {kpis.map((k) => (
             <div key={k.id} className="group relative">
