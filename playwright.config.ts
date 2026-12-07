@@ -22,6 +22,7 @@ export default defineConfig({
     command: `npm run build && npm run start -- --port ${PORT}`,
     url: `http://localhost:${PORT}/goals`,
     reuseExistingServer: !process.env.CI,
+    env: { CP_DEV_PAGES: "1" },
     timeout: 240_000,
   },
 });

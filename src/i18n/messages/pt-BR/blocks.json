@@ -1,0 +1,19 @@
+{
+  "blocks": {
+    "eventTypes": {
+      "lead": "Novo lead",
+      "pix": "Pagamento Pix",
+      "risk": "Risco",
+      "complaint": "Reclamação",
+      "review": "Avaliação 5★"
+    },
+    "counts": "{numerator} de {denominator}",
+    "smallNHint": "Poucos dados: menos de {minN}, conclusão pouco confiável",
+    "sortBy": "Ordenar pela coluna «{column}»",
+    "screenState": {
+      "loading": "Carregando",
+      "error": "Não foi possível carregar",
+      "retry": "Tentar de novo"
+    }
+  }
+}
