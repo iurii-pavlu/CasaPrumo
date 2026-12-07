@@ -1,1 +1,114 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Design tokens. Values from docs/mockups and docs/PLANNER_DEV.md 3.3.
+ * Change brand colours here only; components use the Tailwind names below.
+ * The accent stays #1F5FAE until the final logo colours are decided.
+ */
+:root {
+  --cp-shell: #26313b;
+  --cp-shell-muted: #c9d2da;
+  --cp-shell-border: #4a5866;
+  --cp-window: rgb(238 241 244 / 0.9);
+  --cp-page: #eef1f4;
+  --cp-card: #ffffff;
+  --cp-surface: #f4f6f8;
+  --cp-border: #e1e6ea;
+  --cp-border-strong: #c8d0d7;
+  --cp-ink: #1c252d;
+  --cp-ink-soft: #4a5660;
+  --cp-muted: #5b6670;
+  --cp-accent: #1f5fae;
+  --cp-accent-hover: #174a88;
+  --cp-accent-soft: #eaf1fb;
+  --cp-success: #1c7a4c; /* mockup #1E7F4F, darkened for AA on success-soft */
+  --cp-success-soft: #e6f4ec;
+  --cp-success-ink: #14532d;
+  --cp-warning: #8a5200;
+  --cp-warning-soft: #fff4e0;
+  --cp-danger: #b42318;
+  --cp-gold: #c98a12;
+  --cp-whatsapp: #25d366;
+  --cp-whatsapp-ink: #0b2e17;
+  --cp-positive-on-dark: #7ee2a8;
+  --radius: 0.75rem;
+
+  /* shadcn/ui semantic tokens mapped to the brand palette */
+  --background: var(--cp-page);
+  --foreground: var(--cp-ink);
+  --card: var(--cp-card);
+  --card-foreground: var(--cp-ink);
+  --popover: var(--cp-card);
+  --popover-foreground: var(--cp-ink);
+  --primary: var(--cp-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--cp-surface);
+  --secondary-foreground: var(--cp-ink);
+  --muted: var(--cp-surface);
+  --muted-foreground: var(--cp-muted);
+  --accent: var(--cp-accent-soft);
+  --accent-foreground: var(--cp-ink);
+  --destructive: var(--cp-danger);
+  --border: var(--cp-border);
+  --input: var(--cp-border-strong);
+  --ring: var(--cp-accent);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+
+  --color-shell: var(--cp-shell);
+  --color-shell-muted: var(--cp-shell-muted);
+  --color-shell-border: var(--cp-shell-border);
+  --color-window: var(--cp-window);
+  --color-page: var(--cp-page);
+  --color-surface: var(--cp-surface);
+  --color-ink: var(--cp-ink);
+  --color-ink-soft: var(--cp-ink-soft);
+  --color-success: var(--cp-success);
+  --color-success-soft: var(--cp-success-soft);
+  --color-success-ink: var(--cp-success-ink);
+  --color-warning: var(--cp-warning);
+  --color-warning-soft: var(--cp-warning-soft);
+  --color-gold: var(--cp-gold);
+  --color-whatsapp: var(--cp-whatsapp);
+  --color-whatsapp-ink: var(--cp-whatsapp-ink);
+  --color-positive-on-dark: var(--cp-positive-on-dark);
+  --color-accent-hover: var(--cp-accent-hover);
+  --color-accent-soft: var(--cp-accent-soft);
+  --color-border-strong: var(--cp-border-strong);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

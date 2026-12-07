@@ -25,9 +25,13 @@ The first `npm run test:e2e` on a new machine needs the browser: `npx playwright
 
 ```
 src/app/          routes (Next.js App Router)
+src/components/ui/  shadcn/ui primitives (added by hand from upstream; see components.json)
+src/styles/       design-token helpers (contrast check)
 src/lib/          shared helpers
 tests/e2e/        Playwright smoke tests
 docs/             product brief, backend spec, mockups, planning deliverables
 ```
+
+Design tokens live in `src/app/globals.css` (`--cp-*`); open `/dev/tokens` in dev to see them.
 
 `AGENTS.md` is written by `next dev` with Next.js notes for coding agents; keep it committed.
