@@ -1,5 +1,6 @@
 import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
+import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
 import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
@@ -8,6 +9,7 @@ import ptQuote from "./pt-BR/quote.json";
 import ptShell from "./pt-BR/shell.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
+import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
 import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
@@ -20,6 +22,7 @@ import ruShell from "./ru/shell.json";
  * tasks do not edit the same file. A new screen adds its own
  * `<locale>/<namespace>.json` and spreads it here. `npm run i18n:check`
  * verifies that both locales have the same keys and that every key is used.
+ * One namespace per line, so that parallel branches merge without conflicts.
  */
 export const messages = {
   ru: {
@@ -29,6 +32,7 @@ export const messages = {
     ...ruInstaller,
     ...ruQuote,
     ...ruOrders,
+    ...ruGoals,
     ...ruMarketing,
     ...ruMetrics,
   },
@@ -39,6 +43,7 @@ export const messages = {
     ...ptInstaller,
     ...ptQuote,
     ...ptOrders,
+    ...ptGoals,
     ...ptMarketing,
     ...ptMetrics,
   },
