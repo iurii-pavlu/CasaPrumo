@@ -1,9 +1,11 @@
 import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
+import ptInstaller from "./pt-BR/installer.json";
 import ptOrders from "./pt-BR/orders.json";
 import ptShell from "./pt-BR/shell.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
+import ruInstaller from "./ru/installer.json";
 import ruOrders from "./ru/orders.json";
 import ruShell from "./ru/shell.json";
 
@@ -14,8 +16,8 @@ import ruShell from "./ru/shell.json";
  * verifies that both locales have the same keys and that every key is used.
  */
 export const messages = {
-  ru: { ...ruCommon, ...ruShell, ...ruBlocks, ...ruOrders },
-  "pt-BR": { ...ptCommon, ...ptShell, ...ptBlocks, ...ptOrders },
+  ru: { ...ruCommon, ...ruShell, ...ruBlocks, ...ruInstaller, ...ruOrders },
+  "pt-BR": { ...ptCommon, ...ptShell, ...ptBlocks, ...ptInstaller, ...ptOrders },
 };
 
 export type Messages = (typeof messages)["ru"];

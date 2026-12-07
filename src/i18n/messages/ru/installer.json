@@ -1,0 +1,127 @@
+{
+  "installer": {
+    "appTitle": "Мои заказы",
+    "headerSubtitle": "{weekday}, {date} · {city}",
+    "todayTitle": "Сегодня · {count, plural, one {# заказ} few {# заказа} many {# заказов} other {# заказа}}",
+    "routeHint": "маршрут по BC",
+    "jobOf": "{time} · заказ {n} из {total}",
+    "access": {
+      "cleared": "Проход согласован",
+      "pending": "Проход не согласован",
+      "house": "Частный дом"
+    },
+    "details": {
+      "service": "Работа:",
+      "surface": "Потолок/стена:",
+      "anchors": "Крепёж:"
+    },
+    "checklist": {
+      "vacuum": "Пылесос включён при сверлении",
+      "floorProtection": "Защита пола и бахилы",
+      "photos": "Фото до и после"
+    },
+    "start": "Начать работу",
+    "startHint": "Записывает время начала в вашу карточку",
+    "running": "Идёт работа · начало {time}",
+    "photosAfter": "Фото после: {count} из {min}",
+    "addPhoto": "Добавить фото (демо)",
+    "finish": "Завершить работу",
+    "finishNeedsPhotos": "Нужно минимум {min} фото после работы",
+    "pixTo": "Pix для Casa Prumo",
+    "pixQrLabel": "QR-код Pix (заглушка прототипа)",
+    "awaitingPayment": "Ожидаем оплату…",
+    "simulatePayment": "Симулировать оплату (прототип)",
+    "paidTitle": "Оплачено по Pix · {amount}",
+    "paidDuration": "Работа заняла {hours, plural, =0 {} other {# ч }}{minutes} мин · время записано",
+    "askReview": "Попросить отзыв в WhatsApp",
+    "askReviewHint": "Готовое сообщение со ссылкой на отзыв в Google",
+    "nextJob": "Следующий заказ",
+    "dayDone": "Все заказы на сегодня выполнены",
+    "dayDoneHint": "Отличная работа. Завтрашний маршрут во вкладке «Agenda».",
+    "later": "Позже",
+    "done": "Выполнено",
+    "monthlyTarget": "Цель месяца · {grade}",
+    "monthlyTargetValue": "{done} / {target} заказов",
+    "grades": {
+      "junior": "Júnior",
+      "pleno": "Pleno",
+      "senior": "Sênior"
+    },
+    "nav": {
+      "label": "Навигация",
+      "today": "Сегодня",
+      "agenda": "Agenda",
+      "stock": "Склад",
+      "profile": "Профиль"
+    },
+    "profileSwitchRole": "В панель владельца (демо)",
+    "languageToggle": "PT · RU",
+    "photosBeforeHint": "Сделайте фото «до», прежде чем начать",
+    "finishNeedsChecklist": "Отметьте ещё {count, plural, one {# пункт} few {# пункта} many {# пунктов} other {# пункта}} чек-листа",
+    "pixError": "Pix не прошёл · {amount}",
+    "pixRetry": "Повторить Pix",
+    "pixOther": "Клиент платит иначе",
+    "pixOtherNotified": "Иурий получил уведомление (демо)",
+    "askReviewDemo": "В прототипе WhatsApp не открывается",
+    "emptyToday": "На сегодня заказов нет",
+    "offline": "Нет связи. Данные сохранены на телефоне, отправим, когда появится сеть.",
+    "agenda": {
+      "title": "Agenda · 7 дней",
+      "count": "{count, plural, one {# заказ} few {# заказа} many {# заказов} other {# заказа}}",
+      "dayOff": "Заказов нет"
+    },
+    "stock": {
+      "title": "Склад",
+      "lowCount": "Мало: {count}",
+      "materials": "Материалы",
+      "tools": "Инструмент у вас",
+      "low": "Мало",
+      "usedOne": "Использовал 1",
+      "usedToast": "Записано: {name} −1",
+      "hint": "Когда материала мало, Иурий видит это и докупает (прототип: только на этом телефоне)."
+    },
+    "profile": {
+      "title": "Мастер 1",
+      "skillsTitle": "Навыки",
+      "skillPending": "на проверке",
+      "skills": {
+        "curtains": "Карнизы",
+        "blinds": "Жалюзи",
+        "tvMount": "Кронштейны ТВ",
+        "shelves": "Полки",
+        "drywall": "Гипсокартон"
+      },
+      "monthTitle": "Декабрь",
+      "jobsDone": "Выполнено заказов",
+      "hoursWorked": "Время на заказах",
+      "hoursValue": "{hours} ч {minutes} мин",
+      "onTime": "Вовремя",
+      "onTimeValue": "{onTime} из {total}",
+      "reviews": "Отзывы 5★",
+      "payoutTitle": "К выплате",
+      "nextPayout": "Выплата {date}",
+      "language": "Язык"
+    }
+  },
+  "installerChat": {
+    "open": "Открыть ассистента",
+    "close": "Закрыть ассистента",
+    "title": "Ассистент",
+    "subtitle": "Только о вашей работе: заказы, график, цель, оплаты и материалы",
+    "demoQuestion1": "Сколько мне уже причитается за декабрь?",
+    "demoAnswer1a": "В декабре вы выполнили 11 заказов. По вашей схеме оплаты к получению уже R$ 2.420; выплата 05/01.",
+    "demoAnswer1b": "До цели 30 осталось 19 заказов.",
+    "demoSource1": "Источник: ваши заказы и оплаты, 01–07/12",
+    "demoQuestion2": "Поможешь написать сообщение моему брату?",
+    "offTopic": "Здесь я помогаю только с вашей работой в Casa Prumo: заказы, график, цель, оплаты и материалы.",
+    "chipTomorrow": "График на завтра",
+    "chipMaterials": "Материалы для следующего заказа",
+    "chipTarget": "Сколько осталось до цели",
+    "answerTomorrow": "Завтра 2 заказа: 09:30 карниз в Центре и 15:00 жалюзи в Pioneiros. Проход согласован в обоих.",
+    "answerMaterials": "Для следующего заказа: дюбели S6, саморезы 4,2 × 40, уровень, защита пола.",
+    "answerTarget": "Выполнено {done} из {target}. Осталось {left}.",
+    "inputLabel": "Вопрос ассистенту",
+    "inputPlaceholder": "Спросите о своих заказах",
+    "quota": "{used} из {limit} вопросов сегодня"
+  }
+}

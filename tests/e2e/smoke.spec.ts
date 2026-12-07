@@ -174,3 +174,16 @@ test.describe("phone navigation and roles", () => {
     await expect(page).toHaveURL(/\/m$/);
   });
 });
+
+test("serves the PWA manifest and icons", async ({ page, request }) => {
+  const manifest = await request.get("/manifest.webmanifest");
+  expect(manifest.ok()).toBe(true);
+  const body = await manifest.json();
+  expect(body).toMatchObject({ name: "Casa Prumo", display: "standalone", start_url: "/goals" });
+  for (const icon of body.icons as { src: string }[]) {
+    expect((await request.get(icon.src)).ok(), icon.src).toBe(true);
+  }
+  await page.goto("/goals");
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+});
