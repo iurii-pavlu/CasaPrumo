@@ -3,14 +3,14 @@
 > **Кратко (RU).** Это спецификация прототипа фазы A: какие экраны есть у каждой роли, как между ними ходить и что на каждом экране лежит, какие действия доступны и как выглядят пустое, загрузочное и ошибочное состояния.
 > Десять экранов с макетами (`docs/mockups/`) описаны по макетам, их цифры и тексты — эталон демо-данных.
 > Экраны без макетов (Финансы, Команда, Соцсети, Партнёры, Рассылки, расписание монтажей, кабинеты подрядчика и бухгалтера) описаны короче и помечены `GUESS`: это моё предложение, его надо подтвердить.
-> Решения, которые я принял без ответа владельца, помечены `ASSUMPTION` и сведены в раздел 10, чтобы сверить их с `00_questions.md`.
+> Решения, которые я принял без ответа владельца, помечены `ASSUMPTION` и сведены в раздел 10; ответы из `00_questions.md` (07/12) уже учтены: язык запоминается у пользователя, игровых терминов нет, ClickUp не нужен.
 > Порядок сборки экранов и задачи — в `06_roadmap.md`.
 
 Markers used in this file:
 
 | Marker | Meaning |
 |---|---|
-| `MOCKUP: X` | Layout, copy and demo numbers come from `docs/mockups/X.dc.html`. Match it. |
+| `MOCKUP: X` | Layout, copy and demo numbers come from `docs/mockups/X.dc.html`. Match it. A rendered PDF of all mockups from the owner is in the project files (`planning/mockups.pdf`), not in the repo. |
 | `GUESS` | No mockup exists. Proposed content; confirm with the owner before or during the screen's task. |
 | `ASSUMPTION` | A product decision taken without the owner's answer. Listed in section 10. |
 | `PHASE A` / `LATER` | What the clickable prototype must show vs. what only the real build needs. |
@@ -37,11 +37,13 @@ Markers used in this file:
 
 | Role | Default language | Lands on | Layout |
 |---|---|---|---|
-| Owner (Iurii) | RU | Goals (`/goals`) | Desktop shell; mobile shell with bottom bar |
-| Manager / attendant (future) | RU `ASSUMPTION` | Orders (`/orders`) | Same shell, fewer sections |
-| Installer | PT-BR (user `locale`, RU switch available; `00_questions.md` Q4) | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
-| Contractor (ads, content) | PT-BR `ASSUMPTION` | My results (`/partner-panel`) | Same shell, only Marketing-own, Social (content contractor), Reports-own |
-| Accountant | PT-BR `ASSUMPTION` | Finance (`/finance`) | Same shell, Finance read-only + exports |
+| Owner (Iurii) | RU (seed) | Goals (`/goals`) | Desktop shell; mobile shell with bottom bar |
+| Manager / attendant (future) | RU (seed) | Orders (`/orders`) | Same shell, fewer sections |
+| Installer | RU for the current installer (seed); PT-BR for future installers | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
+| Contractor (ads, content) | PT-BR (seed) | My results (`/partner-panel`) | Same shell, only Marketing-own, Social (content contractor), Reports-own |
+| Accountant | PT-BR (seed) | Finance (`/finance`) | Same shell, Finance read-only + exports |
+
+**Language (decided, `00_questions.md` Q4):** one permanent RU/PT switch in every layout; the choice is remembered per user (`users.locale`; localStorage + cookie in Phase A) and wins over any default. The "Default language" column is only the seeded value. Client-facing texts stay PT-BR whatever the UI language.
 
 **Phase A role switcher** `ASSUMPTION`: a small "Роль: Владелец ▾" select in the top bar next to the language switch (only when `NEXT_PUBLIC_DEMO=1`). Switching role reloads the landing route for that role and filters navigation exactly as section 8. There is no login screen in Phase A; the login, 2FA and password-reset screens are specified in 6.12 for Phase B and shown in the prototype as static pages.
 
@@ -164,7 +166,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ### 4.3 Installer app (phone) — MOCKUP: Workshop
 
-- Own layout, PT-BR default, light background, no dock, no city tabs.
+- Own layout, language from the user's saved choice (the mockup copy is PT-BR; the current installer uses RU), light background, no dock, no city tabs.
 - Header: title "Meus serviços", date + city (`seg, 07/12 · Balneário Camboriú`), `PT · RU` switch.
 - **Bottom bar:** Hoje · Agenda · Estoque · Perfil. Round **Assistente** button above it, bottom-right.
 - On desktop width the installer app renders centred at 420 px max (it is only used on phones; 1440 px check = centred column).
@@ -194,10 +196,10 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ### S-01 Goals — OKRs and weekly tasks (owner home) · MOCKUP: Main · PHASE A
 
-**Layout:** three columns.
+**Layout** (checked against the rendered mockup PDF): two columns on top, tasks full-width below.
 - *Left — Sprint card:* `СПРИНТ 1 · 60 ДНЕЙ`, cities, day `12 из 60`, average OKR score `0,53` (target 0,7), the two launch conditions for Itajaí/Itapema with check/cross (`OKR от 0,7 — сейчас 0,53` ✗, `Прибыль за спринт — R$ 5.640` ✓), link "Карта городов". Below: *Finance week* card (revenue R$ 4.870, costs R$ 1.750, profit R$ 3.120).
-- *Centre — Sprint objectives:* 4 objective cards (ЦЕЛЬ 1 · ЗАКАЗЫ … ЦЕЛЬ 4 · ЭКОНОМИКА), each with score and KR progress bars exactly as the mockup (7/25 paid orders, R$ 812 / R$ 750, 31% / 25%, 4/15 reviews, 2/5 partners, 9/30 ad leads, unit economics "нет"). Subtitle "Обновлено из заказов, отзывов и рекламы".
-- *Right — Tasks of the week `07–13/12`:* grouped by person (Iurii · владелец, Мастер · отец), each task with linked KR and status chip. Button **"План от Planner — черновик"** with sub-line "Planner готовит план по понедельникам в 07:30".
+- *Right — Sprint objectives:* 4 objective cards in a 2×2 grid (ЦЕЛЬ 1 · ЗАКАЗЫ … ЦЕЛЬ 4 · ЭКОНОМИКА), each with score and KR progress bars exactly as the mockup (7/25 paid orders, R$ 812 / R$ 750, 31% / 25%, 4/15 reviews, 2/5 partners, 9/30 ad leads, unit economics "нет"). Subtitle "Обновлено из заказов, отзывов и рекламы".
+- *Below, full width — Tasks of the week `07–13/12`:* grouped by person (Iurii · владелец, Мастер · отец), each task with linked KR and status chip. Button **"План от Planner — черновик"** with sub-line "Planner готовит план по понедельникам в 07:30".
 
 **Actions:** click KR → check-in sheet (value, confidence 1–10, comment) `GUESS`; click task → toggle status / edit; "+ задача" per person `GUESS`; Planner button → S-02; "Карта городов" → launch-rules sheet (stages, thresholds, editable by owner) `GUESS`; "Discuss" on any KR.
 **Mobile order:** Sprint card → objectives → tasks → finance week.
@@ -321,7 +323,7 @@ Login (email, password), 2FA code (owner, manager), password reset, "Новое 
 
 ---
 
-## 7. Installer app (PT-BR)
+## 7. Installer app (mockup copy in PT-BR; every string also in RU)
 
 ### S-26 Hoje — route and job flow · MOCKUP: Workshop · PHASE A
 - Header "Hoje · 3 serviços", "rota por BC".
@@ -394,8 +396,8 @@ Phones are fake and masked (`+55 47 9····-2218`); addresses are invented bui
 |---|---|---|
 | A1 | Screens without mockups are specified lighter and marked `GUESS` | S-02/03, 05–09, 11–15, 18–20, 22–25, 28–30 |
 | A2 | Phase A has a demo role switcher in the top bar, no login | §2 |
-| A3 | Installer app is a separate phone layout under `/m`, PT-BR default | §4.3, §7 |
-| A4 | Manager defaults RU; contractor and accountant default PT-BR | §2 |
+| A3 | Installer app is a separate phone layout under `/m` | §4.3, §7 |
+| A4 | Seeded languages per role (§2); the user's saved choice always wins (decided, Q4) | §2 |
 | A5 | `?state=loading|empty|error` forces screen states in Phase A | §1 |
 | A6 | Locale in a cookie, not in the URL | §3 |
 | A7 | Background map only at ≥ 768 px | §4.2 |
@@ -406,6 +408,6 @@ Phones are fake and masked (`+55 47 9····-2218`); addresses are invented bui
 | A12 | Mockup demo numbers stay as they are even where scopes differ | §9 |
 
 Open points for the owner:
-1. Dock: 11 icons (mockups) vs "10 section icons" (brief) — this spec follows the mockups.
+1. Dock: 11 icons — resolved (Q8), the brief now says 11.
 2. AI visibility engines: Claude (mockup) vs Copilot (brief).
 3. Manager role: does it see ad spend and Metrics? (assumed yes)

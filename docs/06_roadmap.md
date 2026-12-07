@@ -1,10 +1,11 @@
 # 06 — Roadmap: phases A–E → epics → tasks
 
 > **Кратко (RU).** Роадмап от прототипа до агентов. Фаза A и фаза B разбиты на задачи не больше одного дня для агента: у каждой есть зависимости, файлы и как проверить. Фазы C–E пока на уровне эпиков, детализирую их перед стартом каждой фазы.
-> Фаза A: сначала общий фундамент (8 задач подряд), затем экраны волнами по 3 параллельных треда. Первая волна — экраны, которые работают на спринт: Заказы, Смета, телефон мастера, Цели.
-> Узкое место — твоё ревью: в фазе A около 35 PR. Предлагаю ревьюить пачками по волне, а не по одному.
+> Фаза A делится на два среза (твой ответ на Q1). A1: фундамент и экраны с макетами (Цели, Заказы + Смета, телефон мастера, Маркетинг, Метрики), затем проверка на телефоне. A2: остальные разделы. Экраны идут по 3 параллельных треда.
+> Сроков нет, порядок строго A → B → C → D → E. Всё работает локально (D:\PRUMO, Docker), VPS в Бразилии и домен — в конце фазы B. ClickUp не переносим.
+> Узкое место — твоё ревью: в фазе A около 36 PR. Предлагаю ревьюить пачками по эпику, а не по одному.
 > Задачи про деньги, права, авторизацию, Pix, вебхуки, зарплату, налоги и бэкапы помечены 🔍: после них отдельный тред проверяет PR по `BACKEND.md`.
-> Допущения помечены `ASSUMPTION` и сведены в раздел 8; они согласованы с вариантами по умолчанию в `00_questions.md` (Q1 — фаза A двумя срезами, Q10 — тест телефона по домашнему Wi-Fi).
+> Допущения помечены `ASSUMPTION` и сведены в раздел 8; они согласованы с вариантами по умолчанию в `00_questions.md` (ответы получены 07/12: Q1 — A1 и A2, Q2 — без привязки к сроку, Q4 — язык запоминается у пользователя, Q10 — тест по Wi-Fi, Q11 — локально, Q12 — без ClickUp).
 > Экраны и их ID (S-xx) описаны в `03_screens.md`.
 
 ---
@@ -43,21 +44,21 @@ tests/e2e/                       Playwright smoke tests
 
 | Phase | Goal | Size (tasks) | Gate (from PLANNER_DEV §8) |
 |---|---|---|---|
-| **A** Clickable prototype | All screens, all roles, RU + PT-BR, mobile + desktop, demo data, no backend | 35 | Owner and installer accept the prototype on their phones |
-| **B** Core | DB, auth/RBAC, Orders, ClickUp migration, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups | 42 | All orders run through the panel; ClickUp off; restore from backup tested |
+| **A** Clickable prototype | Slice A1 (A-01…A-18): foundation + screens with mockups; slice A2 (A-19…A-36): all remaining screens and roles. RU + PT-BR, mobile + desktop, demo data, no backend | 36 | A1: owner and installer tried it on their phones (A-18). Phase A: full checklist signed (A-36) |
+| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups; production VPS in Brazil at the end | 40 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
 | **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | ~25 (epics) | CAC per channel calculated automatically |
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
 
-**Sprint warning.** The 60-day sales sprint is on day 12. Phase A adds no business value by itself; the first paying-off features (quote calculator, follow-ups, review requests, Pix) arrive in Phase B. Recommendation, `ASSUMPTION`: build Phase A wave 1 (the sprint screens), let the owner test it on the phone, then decide whether waves 2–3 run before Phase B or in parallel with Phase B's first epics. Section 7 shows this alternative order.
+**No deadline** (owner, Q2): the dashboard is finished first and connected to the live business later. Phases run in order A → B → C → D → E; the sprint OKRs only shape the demo data and the metrics. Everything runs locally on the owner's PC (`D:\PRUMO`, PostgreSQL and MinIO in Docker Compose) until the production VPS in Brazil is set up in B-38.
 
 ---
 
 ## 3. Phase A — clickable prototype
 
-Parallelism: A-01…A-08 run **sequentially** in one thread each (they touch the shell and shared files). From A-10 on, at most **3 screen threads at a time**; each screen owns its `src/features/<section>/` folder and its own i18n namespace file to avoid merge conflicts (`ASSUMPTION`: messages split per namespace, `src/i18n/messages/<locale>/<namespace>.json`).
+Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the shell and shared files). From A-10 on, at most **3 screen threads at a time**; each screen owns its `src/features/<section>/` folder and its own i18n namespace file to avoid merge conflicts (`ASSUMPTION`: messages split per namespace, `src/i18n/messages/<locale>/<namespace>.json`).
 
-### Epic A1 — Foundation (sequential)
+### Slice A1 · Epic A1 — Foundation (sequential)
 
 | ID | Task | Depends | Files | Done when |
 |---|---|---|---|---|
@@ -71,7 +72,7 @@ Parallelism: A-01…A-08 run **sequentially** in one thread each (they touch the
 | A-08 | **AI chat panel (demo)**: right panel / mobile sheet, context line from the current screen, canned Q/A per screen from the seed, follow-up chips, "Источник" line, "Discuss with AI" action helper | A-05, A-07 | `src/components/shell/ChatPanel.tsx`, `src/demo/chat.ts` | Opens via pill, F2 and the action; Esc closes; e2e at both widths |
 | A-09 | **Phone testing + PWA**: `npm run dev:lan` (dev server on the LAN IP, cross-platform) and a short how-to; PWA manifest and icons from the logo. ⏸ Optional follow-up only after approval: private preview on Cloudflare Pages behind Cloudflare Access (free tier, `UNVERIFIED`); Vercel Hobby not proposed (non-commercial terms, see `00_questions.md` Q10) | A-06 | `package.json`, `scripts/dev-lan.ts`, `public/manifest.webmanifest`, `docs/adr/0001-phone-testing.md` | Owner opens the prototype on his phone over home Wi-Fi; "Add to home screen" works on Android |
 
-### Epic A2 — Wave 1: sprint screens (3 parallel threads)
+### Slice A1 · Epic A2 — Screens with mockups: Goals, Orders + Quote, installer phone (≤ 3 parallel threads)
 
 | ID | Task | Screens | Depends | Files | Done when |
 |---|---|---|---|---|---|
@@ -81,53 +82,64 @@ Parallelism: A-01…A-08 run **sequentially** in one thread each (they touch the
 | A-13 | **Goals home**: sprint card with launch conditions, finance week, 4 objectives with KRs, tasks of the week per person, check-in sheet, Planner draft button | S-01 | A-07, A-08 | `src/features/goals/*` | Matches `Main.dc.html`; mobile order per spec |
 | A-14 | **Installer chat + Agenda / Estoque / Perfil**: work-only chat sheet with chips, refusal, quota line; three tabs | S-27, S-28 | A-12 | `src/features/installer/*` | Chips answer from the seed without "LLM"; off-topic → fixed refusal; quota counter decrements |
 
-### Epic A3 — Wave 2: rest of Orders, Jobs, Marketing, Metrics
+### Slice A1 · Epic A3 — Marketing and Metrics
+
+| ID | Task | Screens | Depends | Files | Done when |
+|---|---|---|---|---|---|
+| A-15 | Marketing — city card, GA4 card, events feed, Channels/Campaigns/Social tabs | S-16 | A-07 | `src/features/marketing/*` | Matches `Billboard.dc.html`; events open their records |
+| A-16 | Metrics — OMTM hero with trend chart, alerts, funnel, leading indicators, channels table, period selector | S-17 (main tab) | A-07 | `src/features/metrics/*` | Matches `Metrics.dc.html` main area; chart has a table equivalent in plain view |
+| A-17 | Metrics — AI visibility card, experiment of the week, unit economics, data freshness strip, other tabs (Каналы, Юнит-экономика, Тревоги и пороги, Эксперименты) | S-17 | A-16 | `src/features/metrics/*` | Every tab renders with seed data; threshold edit sheet works locally |
+
+### Slice A1 · Epic A4 — Check A1 on the phone
+
+| ID | Task | Screens | Depends | Files | Done when |
+|---|---|---|---|---|---|
+| A-18 | **Slice A1 check**: e2e per role for A1 screens at 390/1440, RU/PT key coverage for A1, phone-test checklist (`docs/acceptance/phase-a1.md`) for the owner and the installer (both RU; PT checked via the switch), feedback → backlog | — | A-09…A-17 | `docs/acceptance/phase-a1.md`, `tests/e2e/*` | Owner tried A1 on both phones over home Wi-Fi and listed fixes |
+
+### Slice A2 · Epic A5 — Remaining Orders tabs and Jobs desktop
 
 | ID | Task | Screens | Depends | Done when |
 |---|---|---|---|---|
-| A-15 | Orders → New lead sheet (campaign code parsing from pasted wa.me text, phone dedupe hint) + To follow up today tab | S-08, S-09 | A-10 | New lead appears in the pipeline; follow-up "Открыть WhatsApp" marks the item |
-| A-16 | Orders → Clients table + segments builder + LGPD export/delete confirms | S-05 | A-10 | Segment count excludes non-consented clients and shows how many |
-| A-17 | Orders → Cases + Price test | S-06, S-07 | A-10 | Overdue SLA red; price-step table greys small n |
-| A-18 | Jobs → schedule week grid / day list + job detail + stock & tools | S-11, S-12, S-13 | A-07 | Load "13 из 18" consistent with Metrics |
-| A-19 | Marketing — city card, GA4 card, events feed, Channels/Campaigns/Social tabs | S-16 | A-07 | Matches `Billboard.dc.html`; events open their records |
-| A-20 | Metrics — OMTM hero with trend chart, alerts, funnel, leading indicators, channels table, period selector | S-17 (main tab) | A-07 | Matches `Metrics.dc.html` main area; chart has a table equivalent in plain view |
-| A-21 | Metrics — AI visibility card, experiment of the week, unit economics, data freshness strip, other tabs (Каналы, Юнит-экономика, Тревоги и пороги, Эксперименты) | S-17 | A-20 | Every tab renders with seed data; threshold edit sheet works locally |
+| A-19 | Orders → New lead sheet (campaign code parsing from pasted wa.me text, phone dedupe hint) + To follow up today tab | S-08, S-09 | A-10 | New lead appears in the pipeline; follow-up "Открыть WhatsApp" marks the item |
+| A-20 | Orders → Clients table + segments builder + LGPD export/delete confirms | S-05 | A-10 | Segment count excludes non-consented clients and shows how many |
+| A-21 | Orders → Cases + Price test | S-06, S-07 | A-10 | Overdue SLA red; price-step table greys small n |
+| A-22 | Jobs → schedule week grid / day list + job detail + stock & tools | S-11, S-12, S-13 | A-07 | Load "13 из 18" consistent with Metrics |
 
-### Epic A4 — Wave 3: Finance, Reports, Settings, the remaining sections
+### Slice A2 · Epic A6 — Finance, Reports, Settings, Team, Partners, Mailing, Social, Planner screens, contractor and accountant views
 
 | ID | Task | Screens | Depends | Done when |
 |---|---|---|---|---|
-| A-22 | Finance — Сводка, Операции (ledger + add entry with receipt stub), P&L | S-14 | A-07 | Numbers agree with Goals and top bar |
-| A-23 | Finance — Выплаты, Налоги ("оценка" labels), Pix без заказа, Пакет бухгалтеру; accountant read-only mode | S-14 | A-22 | Accountant role cannot edit; export buttons produce demo CSV |
-| A-24 | Reports — backup cards, journal with filters and CSV download, Report builder (static), AI usage | S-21, S-22, S-23 | A-07 | Matches `Log.dc.html`; filters combine |
-| A-25 | Settings — tabs shell + ИИ и уведомления (AI connections, routing, Telegram, notification rules) | S-24 | A-07 | Matches `Settings.dc.html`; key fields write-only (masked after save) |
-| A-26 | Settings — Сервер и обновления + Резервные копии (update flow simulated step by step) | S-24 | A-25 | Matches `Server.dc.html`; "Установить" plays the 5 steps |
-| A-27 | Settings — Компания (cities, stages and launch rule, price list, steps, modifiers, travel fees, statuses, working hours), Пользователи и права (matrix), Интеграции (adapter rows with env var names, no secret fields) | S-24 | A-25 | Changing target ticket R$ 750 updates the quote warning (shared seed state) |
-| A-28 | Team — list + person card (grade, skills matrix, target, stats, pay model, tools) | S-15 | A-07 | Rankings hidden by default |
-| A-29 | Partners — table + partner card | S-19 | A-07 | KR "2 / 5" agrees with Goals |
-| A-30 | Mailing — templates, queue with one-by-one bulk mode, send log, consent rule | S-20 | A-16 | Non-consented clients never enter the queue |
-| A-31 | Social — calendar, composer with per-network warnings, stats, connected accounts | S-18 | A-07 | TikTok/GBP warnings shown |
-| A-32 | Goals — Planner plan draft (approve/edit/reject) + Friday review | S-02, S-03 | A-13 | Approved draft tasks appear on Goals |
-| A-33 | Contractor panel + content-contractor Social view | S-25 | A-19, A-31 | Contractor role sees no client names/phones and no finance |
-| A-34 | Auth screens (static), offline page, PWA install prompt | S-29, S-30 | A-09 | Offline page shown with network off in Playwright |
+| A-23 | Finance — Сводка, Операции (ledger + add entry with receipt stub), P&L | S-14 | A-07 | Numbers agree with Goals and top bar |
+| A-24 | Finance — Выплаты, Налоги ("оценка" labels), Pix без заказа, Пакет бухгалтеру; accountant read-only mode | S-14 | A-23 | Accountant role cannot edit; export buttons produce demo CSV |
+| A-25 | Reports — backup cards, journal with filters and CSV download, Report builder (static), AI usage | S-21, S-22, S-23 | A-07 | Matches `Log.dc.html`; filters combine |
+| A-26 | Settings — tabs shell + ИИ и уведомления (AI connections, routing, Telegram, notification rules) | S-24 | A-07 | Matches `Settings.dc.html`; key fields write-only (masked after save) |
+| A-27 | Settings — Сервер и обновления + Резервные копии (update flow simulated step by step) | S-24 | A-26 | Matches `Server.dc.html`; "Установить" plays the 5 steps |
+| A-28 | Settings — Компания (cities, stages and launch rule, price list, steps, modifiers, travel fees, statuses, working hours), Пользователи и права (matrix), Интеграции (adapter rows with env var names, no secret fields) | S-24 | A-26 | Changing target ticket R$ 750 updates the quote warning (shared seed state) |
+| A-29 | Team — list + person card (grade, skills matrix, target, stats, pay model, tools) | S-15 | A-07 | Rankings hidden by default |
+| A-30 | Partners — table + partner card | S-19 | A-07 | KR "2 / 5" agrees with Goals |
+| A-31 | Mailing — templates, queue with one-by-one bulk mode, send log, consent rule | S-20 | A-20 | Non-consented clients never enter the queue |
+| A-32 | Social — calendar, composer with per-network warnings, stats, connected accounts | S-18 | A-07 | TikTok/GBP warnings shown |
+| A-33 | Goals — Planner plan draft (approve/edit/reject) + Friday review | S-02, S-03 | A-13 | Approved draft tasks appear on Goals |
+| A-34 | Contractor panel + content-contractor Social view | S-25 | A-15, A-32 | Contractor role sees no client names/phones and no finance |
+| A-35 | Auth screens (static), offline page, PWA install prompt | S-29, S-30 | A-09 | Offline page shown with network off in Playwright |
 
-### Epic A5 — Acceptance
+### Epic A7 — Phase A acceptance
 
 | ID | Task | Depends | Done when |
 |---|---|---|---|
-| A-35 | **Phase A acceptance**: full e2e run per role at 390/1440, RU/PT key coverage 100%, Lighthouse mobile on Hoje and Orders (LCP < 2.5 s on throttled 4G), phone-test checklist for the owner and the installer (`docs/acceptance/phase-a.md`), list of feedback → backlog | all A | Owner signs off the checklist (gate) |
+| A-36 | **Phase A acceptance**: full e2e run per role at 390/1440, RU/PT key coverage 100%, Lighthouse mobile on Hoje and Orders (LCP < 2.5 s on throttled 4G), phone-test checklist for the owner and the installer (`docs/acceptance/phase-a.md`), list of feedback → backlog | all A | Owner signs off the checklist (gate) |
 
 ---
 
 ## 4. Phase B — core
 
-Order follows the gate: data and auth first, then the money path end to end (orders → quote → job → Pix → paid → review), then ops (Telegram, digest, backups), then migration and switch-off of ClickUp. Real credentials for Banco Inter / Telegram are needed only at B-25 and B-31; until then adapters run on mocks (owner puts values in local `.env`; variables listed in `.env.example`).
+Order: data and auth first, then the money path end to end (orders → quote → job → Pix → paid → review), then ops (Telegram, digest, backups), then the production VPS. Everything before B-38 runs locally. Adapters run on mocks until credentials exist: the Telegram bot works locally with long polling (B-31); Banco Inter needs a public HTTPS endpoint with mTLS, so the real Pix test waits for the VPS (B-25). The owner puts real values in the local or server `.env`; variables are listed in `.env.example`. No ClickUp import (owner, Q12): Appendix A only informs enums and categories.
 
 ### Epic B1 — Platform
 
 | ID | Task | Depends | Files | Done when |
 |---|---|---|---|---|
-| B-01 | Docker Compose (PostgreSQL, MinIO) for dev, `.env.example`, `npm run db:up` cross-platform | A-35 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
+| B-01 | Docker Compose (PostgreSQL, MinIO) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
 | B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migration up/down on a clean DB in CI |
 | B-03 🔍 | Audit journal service: `audit_events` append-only, hash chain, masking, same-transaction helper; DB role cannot alter it | B-02 | `src/server/audit/*` | Integration tests (BACKEND §3.7, §8) |
 | B-04 | Schema part 2: clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs | B-02 | `src/db/schema/*` | Seed script loads the Phase A demo set into the DB |
@@ -166,9 +178,9 @@ Order follows the gate: data and auth first, then the money path end to end (ord
 | B-22 🔍 | Banco Inter adapter interface + mock (cob create, webhook payloads recorded) | B-05 | Contract tests with recorded payloads |
 | B-23 🔍 | Pix immediate charge on Finish (txid rule, one active charge per order, QR on phone) | B-21, B-22 | Invariant 3 tested |
 | B-24 🔍 | Pix webhook endpoint: validation, idempotency by `e2e_id`, txid matching, order paid / partially paid, ledger income, payout accrual, audit | B-23 | Tests: paid, duplicate, unknown txid, partial |
-| B-25 🔍⏸ | Real Inter credentials and mTLS in staging (owner sets env vars and certificate path outside repo); reconcile job every 15 min; unmatched inbox screen wired | B-24, B-38 | One real R$ 1 Pix in staging confirmed end to end |
+| B-25 🔍⏸ | Reconcile job every 15 min + unmatched inbox screen wired (mock); then, on the VPS, real Inter credentials and mTLS (owner sets env vars and certificate path outside the repo) | B-24, B-38 | One real R$ 1 Pix in staging confirmed end to end |
 | B-26 | Review request: queued +2 h after payment, "Pedir avaliação" on the paid screen, status asked/received feeds the KR | B-24 | e2e job → Pix (mocked) → paid → review request |
-| B-27 🔍 | Ledger CRUD with receipts, categories from ClickUp, P&L view wired | B-05, B-10 | Totals tested in centavos |
+| B-27 🔍 | Ledger CRUD with receipts, categories from PLANNER_DEV Appendix A, P&L view wired | B-05, B-10 | Totals tested in centavos |
 
 ### Epic B5 — Goals, notifications, metrics
 
@@ -176,24 +188,22 @@ Order follows the gate: data and auth first, then the money path end to end (ord
 |---|---|---|---|
 | B-28 | OKRs: objectives, KRs with metric binding (paid orders, reviews, conversion), scoring, check-ins | B-14, B-26 | KR values match order and review data |
 | B-29 | Weekly tasks per person linked to KRs | B-28 | Monday board and Friday review screens wired |
-| B-30 | Telegram adapter (grammY) + mock, bot token write-only setting, recipient deep-link linking, test message | B-07 | Mock mode logs messages; owner links his chat in staging |
-| B-31 ⏸ | Real Telegram bot token in staging (owner creates bot, sets env var) | B-30, B-38 | Test message received |
+| B-30 | Telegram adapter (grammY) + mock, bot token write-only setting, recipient deep-link linking, test message | B-07 | Mock mode logs messages; deep-link linking tested with the mock |
+| B-31 ⏸ | Real Telegram bot token on the local machine (owner creates the bot, sets the env var; long polling, no public URL needed) | B-30 | Test message received |
 | B-32 | Notification rules + outbox (instant/hourly/daily/weekly, quiet hours, urgent) | B-30 | Unit tests for scheduling and quiet hours |
 | B-33 | Morning digest 07:00 (template, no LLM) | B-32, B-18, B-24 | Snapshot test of the message |
 | B-34 | `metric_events` written from core flows + OMTM card on real data | B-14, B-24 | Funnel counts match orders |
 | B-35 | wa.me message templates (PT-BR, variables) + mailing queue wired, consent rule | B-13 | Invariant 5 tested |
 
-### Epic B6 — Operations, migration, go-live
+### Epic B6 — Operations and production
 
 | ID | Task | Depends | Done when |
 |---|---|---|---|
-| B-36 🔍 | Nightly full backup 03:00 + WAL archiving + encryption + offsite copy (adapter; provider choice ⏸) | B-38 | Backup run recorded; Telegram on failure |
-| B-37 🔍 | Automated restore test (CI against sample dump + monthly job) + `RUNBOOK_RESTORE.md` rehearsal on a fresh VPS | B-36 | Restore rehearsed and timed (gate) |
-| B-38 ⏸ | Staging + production on one VPS (Docker Compose, reverse proxy with TLS, GHCR images, deploy workflow); hosting choice approved by owner | B-08 | Staging reachable over HTTPS |
+| B-36 🔍 | Nightly full backup 03:00 + WAL archiving + encryption, local target first; offsite copy adapter (provider choice ⏸ at B-38) | B-01, B-07 | Backup run recorded; Telegram on failure |
+| B-37 🔍 | Automated restore test (CI against sample dump + monthly job) + `RUNBOOK_RESTORE.md` rehearsal on a clean Docker host (repeated on the VPS after B-38) | B-36 | Restore rehearsed and timed (gate) |
+| B-38 ⏸ | Production VPS in Brazil (owner buys it; `05_architecture.md` compares options) + domain: Docker Compose, reverse proxy with TLS, GHCR images, deploy workflow, offsite backup target | B-37 | Panel reachable over HTTPS on the owner's domain; backups run there |
 | B-39 | Daily journal file + Reports journal/backups screen wired | B-03, B-36 | CSV download matches DB |
-| B-40 | ClickUp import dry-run: mapping of statuses and dropdowns, report of unmapped values | B-05 | Report reviewed by owner |
-| B-41 ⏸ | ClickUp import apply on production (owner approves the dry-run report) | B-40, B-38 | Counts match ClickUp; spot check of 10 orders |
-| B-42 | Phase B acceptance: checklist, demo, ClickUp read-only | all B | Gate met |
+| B-40 | Phase B acceptance: checklist, demo on the VPS, one real Pix end to end | all B | Gate met |
 
 ---
 
@@ -229,20 +239,21 @@ Order follows the gate: data and auth first, then the money path end to end (ord
 
 ```mermaid
 flowchart LR
-  A01[A-01 Scaffold] --> A02[A-02 Tokens] --> A03[A-03 i18n] --> A04[A-04 Demo seed] --> A05[A-05 Desktop shell] --> A06[A-06 Mobile + roles] --> A07[A-07 Blocks] --> A08[A-08 Chat]
-  A06 --> A09[A-09 Phone test + PWA]
-  A08 --> W1[Wave 1: A-10..A-14]
-  W1 --> W2[Wave 2: A-15..A-21]
-  W2 --> W3[Wave 3: A-22..A-34]
-  W3 --> A35[A-35 Acceptance]
-  A35 --> B[Phase B]
+  A01[A-01 Scaffold] --> A02[A-02 Tokens] --> A03[A-03 i18n] --> A04[A-04 Demo seed] --> A05[A-05 Desktop shell] --> A06[A-06 Mobile + roles] --> A07[A-07 Blocks] --> A08[A-08 Chat] --> A09[A-09 Phone test + PWA]
+  A09 --> E2[A-10..A-14 Goals, Orders, Quote, installer]
+  A09 --> E3[A-15..A-17 Marketing, Metrics]
+  E2 --> A18[A-18 Slice A1 check]
+  E3 --> A18
+  A18 --> E5[A-19..A-22 Orders tabs, Jobs]
+  A18 --> E6[A-23..A-35 Remaining sections]
+  E5 --> A36[A-36 Phase A acceptance]
+  E6 --> A36
+  A36 --> B[Phase B, local] --> B38[B-38 VPS in Brazil] --> B40[B-40 Phase B gate]
 ```
 
-Note: A-02, A-03 and A-04 only depend on A-01 and touch different folders; they can run in parallel if the owner wants faster progress (`ASSUMPTION`: kept sequential, as the stage plan says "foundation sequentially").
+Note: A-02, A-03 and A-04 only depend on A-01 and touch different folders; they could run in parallel (`ASSUMPTION`: kept sequential, as the stage plan says "foundation sequentially").
 
-**Alternative order to protect the sprint** (recommended, `ASSUMPTION`): Foundation → Wave 1 → phone test of Wave 1 → **Phase B epics B1–B4** (real orders, quote, Pix, follow-ups, reviews) → Waves 2–3 of the prototype interleaved with Phase B. Rationale: the five priority features move OKRs 1–3 during the sprint; prototype screens for Social, Partners, Mailing do not.
-
-**Owner review load:** Phase A ≈ 35 PRs. Proposal: one review session per wave (≤ 5–13 PRs), each PR ≤ ~400 changed lines excluding generated files and screenshots.
+**Owner review load:** Phase A ≈ 36 PRs. Proposal: one review session per epic (1–13 PRs), each PR ≤ ~400 changed lines excluding generated files and screenshots. Slice A1 is 18 PRs.
 
 ---
 
@@ -251,11 +262,11 @@ Note: A-02, A-03 and A-04 only depend on A-01 and touch different folders; they 
 | # | Assumption | Impact if wrong |
 |---|---|---|
 | R1 | Phases A and B are broken into ≤ 1-day tasks; C–E stay at epic level until their phase starts | Re-planning effort before C |
-| R2 | Wave 1 = sprint screens (Orders, Quote, installer, Goals) | Order of waves changes |
-| R3 | Phone testing over home Wi-Fi first (00_questions Q10 default A); Cloudflare Pages + Access only after approval | Testing works only at home until a preview host is approved |
+| R2 | Slice A1 = screens with mockups (decided, Q1 A); inside A1, Epic A2 runs before A3 | — |
+| R3 | Phone testing over home Wi-Fi (decided, Q10); hosting only with the production VPS (B-38) | — |
 | R4 | i18n messages split per namespace to avoid parallel PR conflicts | Merge conflicts in one big JSON |
 | R5 | Folder structure in §1 until `05_architecture.md` / `CLAUDE.md` fix it | Paths in "Files" shift |
 | R6 | Auth library decided in an ADR at B-08 (Better Auth preferred, smaller setup) | — |
-| R7 | Real credentials enter only at B-25 (Inter) and B-31 (Telegram), via local `.env` and staging env | Mock-only longer |
-| R8 | Backup offsite provider and VPS provider are owner decisions (⏸) at B-36/B-38 | Phase B gate slips |
-| R9 | The alternative order in §7 is preferred over "all of A before B" | Sprint gets no tool support until Phase B |
+| R7 | Real credentials enter only at B-31 (Telegram, local) and B-25 (Inter, on the VPS) | Mock-only longer |
+| R8 | VPS in Brazil and offsite backup provider are owner purchases (⏸) at B-38 (decided: local first, Q11) | Phase B gate waits for the purchase |
+| R9 | No staging environment: local dev + one production VPS (cost; owner can add staging later) | Releases are tested locally before install |
