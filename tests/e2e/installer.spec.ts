@@ -69,12 +69,66 @@ test.describe("installer app", () => {
     await expect(page.getByText("Сегодня · 3 заказа")).toBeVisible();
   });
 
-  test("opens the placeholder tabs", async ({ page }) => {
+  test("goes back to the owner dashboard from the profile", async ({ page }) => {
     await page.goto("/m");
     await page.getByRole("link", { name: "Профиль" }).click();
     await expect(page).toHaveURL(/\/m\/perfil$/);
-    await page.getByRole("link", { name: "Перейти в панель владельца (прототип)" }).click();
+    await page.getByRole("link", { name: "В панель владельца (демо)" }).click();
     await expect(page).toHaveURL(/\/goals$/);
+  });
+});
+
+test.describe("installer assistant and tabs", () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) > 500, "phone-first screen, checked at 390 px");
+
+  test("answers work questions, refuses others and counts the quota", async ({ page }) => {
+    await page.goto("/m");
+    await page.waitForLoadState("networkidle");
+    await page.getByTestId("installer-chat-open").click();
+    const chat = page.getByRole("dialog", { name: "Ассистент" });
+    await expect(chat.getByTestId("assistant-quota")).toHaveText("8 из 20 вопросов сегодня");
+
+    await chat.getByRole("button", { name: "График на завтра" }).click();
+    await expect(chat.getByTestId("assistant-messages")).toContainText("Завтра 2 заказа");
+    await expect(chat.getByTestId("assistant-quota")).toHaveText("9 из 20 вопросов сегодня");
+
+    await chat.getByLabel("Вопрос ассистенту").first().fill("Какая прибыль у компании?");
+    await chat.getByLabel("Вопрос ассистенту").first().press("Enter");
+    await expect(chat.getByTestId("assistant-messages").locator("div").last()).toContainText(
+      "Здесь я помогаю только с вашей работой",
+    );
+    await expect(chat.getByTestId("assistant-quota")).toHaveText("10 из 20 вопросов сегодня");
+
+    await page.keyboard.press("Escape");
+    await expect(chat).toHaveCount(0);
+  });
+
+  test("opens the assistant from a link", async ({ page }) => {
+    await page.goto("/m?chat=1");
+    await expect(page.getByRole("dialog", { name: "Ассистент" })).toBeVisible();
+  });
+
+  test("shows the 7-day agenda", async ({ page }) => {
+    await page.goto("/m/agenda");
+    await expect(page.getByTestId("agenda-day")).toHaveCount(7);
+    await expect(page.getByTestId("agenda-day").first()).toContainText("09:30 · Trilho no cortineiro");
+  });
+
+  test("logs a used material and flags low stock", async ({ page }) => {
+    await page.goto("/m/estoque");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Мало: 2")).toBeVisible();
+    const shoeCovers = page.getByTestId("stock-item").filter({ hasText: "Бахилы" });
+    await expect(shoeCovers.getByTestId("stock-qty")).toHaveText("18 пар");
+    await shoeCovers.getByRole("button", { name: "Использовал 1" }).click();
+    await expect(shoeCovers.getByTestId("stock-qty")).toHaveText("17 пар");
+  });
+
+  test("shows only the installer's own figures in the profile", async ({ page }) => {
+    await page.goto("/m/perfil");
+    await expect(page.getByTestId("profile-payout")).toContainText("R$ 2.420");
+    await expect(page.getByTestId("profile-payout")).toContainText("05/01/2027");
+    await expect(page.getByText("R$ 8.430")).toHaveCount(0);
   });
 });
 

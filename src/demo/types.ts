@@ -143,4 +143,39 @@ export interface InstallerProfile {
   /** Assistant questions per day. */
   assistantQuota: { used: number; limit: number };
   payout: { accruedCents: number; nextPayoutDate: string };
+  skills: { id: InstallerSkillId; confirmed: boolean }[];
+  month: InstallerMonthStats;
+}
+
+/** One job on the installer's 7-day agenda (S-28). */
+export interface InstallerAgendaJob {
+  id: string;
+  /** ISO date "2026-12-08". */
+  date: string;
+  /** Local time HH:mm. */
+  time: string;
+  district: string;
+  cityId: CityId;
+  accessStatus: AccessStatus;
+  summary: string;
+}
+
+/** Material or tool issued to the installer (S-28 Estoque). */
+export interface InstallerStockItem {
+  id: string;
+  kind: "material" | "tool";
+  name: LocalizedText;
+  unit: LocalizedText;
+  qty: number;
+  /** Flag as low at or below this quantity; tools have none. */
+  lowAt?: number;
+}
+
+export type InstallerSkillId = "curtains" | "blinds" | "tvMount" | "shelves" | "drywall";
+
+/** The installer's own month (S-28 Perfil). No company figures. */
+export interface InstallerMonthStats {
+  minutesWorked: number;
+  fiveStarReviews: number;
+  onTimeJobs: number;
 }
