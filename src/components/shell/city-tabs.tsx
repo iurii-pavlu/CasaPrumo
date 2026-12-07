@@ -1,22 +1,19 @@
 "use client";
 
-import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Lock } from "lucide-react";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 import { cities } from "@/demo/company";
 import { averageOkrScore } from "@/demo/selectors";
-import type { CityId } from "@/demo/types";
 import { cn } from "@/lib/utils";
-
-type CityFilter = CityId | "all";
+import { useCityFilter, type CityFilter } from "./city-filter";
 
 /** City filter tabs; cities not launched yet are locked with their launch condition. */
 export function CityTabs() {
   const t = useTranslations("cities");
   const locale = useLocale();
   const tShell = useTranslations("shell");
-  const [selected, setSelected] = useState<CityFilter>("all");
+  const [selected, setSelected] = useCityFilter();
 
   const tabs: { id: CityFilter; label: string }[] = [
     { id: "all", label: t("all") },
