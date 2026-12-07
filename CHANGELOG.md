@@ -7,4 +7,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ### Added
 
+- A-02: Casa Prumo look and feel as design tokens: dark top bar, light window, white cards, accent blue #1F5FAE (replaceable in one file once the logo colours are final), Inter font with Cyrillic, and the base UI pieces (buttons, cards, tabs, tables, drawers, dialogs, tooltips, toasts). Developers can see them all at `/dev/tokens` (not available in production). Text colours pass the WCAG AA contrast check; the success green is slightly darker than in the mockups for that reason.
 - A-01: project scaffold for the Phase A prototype. Next.js 16 (App Router) with TypeScript strict, Tailwind CSS 4, ESLint and Prettier, Vitest unit tests, Playwright smoke tests at 390 px and 1440 px, and GitHub Actions CI that runs all checks on every pull request. Nothing visible for the business yet: a placeholder page only.
