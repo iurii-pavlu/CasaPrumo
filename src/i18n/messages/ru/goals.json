@@ -1,0 +1,81 @@
+{
+  "goals": {
+    "okrTitle": "Цели спринта (OKR)",
+    "okrSubtitle": "Обновлено из заказов, отзывов и рекламы",
+    "empty": "Спринт не настроен.",
+    "createSprint": "Создать спринт",
+    "createSprintSoon": "Создание спринта появится в настройках",
+    "sprint": {
+      "label": "Спринт {number} · {length} дней",
+      "cities": "{first} и {second}",
+      "day": "День спринта",
+      "dayValue": "{day} из {length}",
+      "score": "средний балл OKR · цель {target}",
+      "launchWhen": "{first} и {second} откроются, когда:",
+      "okrCondition": "OKR от {target} — сейчас {score}",
+      "profitCondition": "Прибыль за спринт — {value}",
+      "profitConditionHidden": "Прибыль за спринт выше нуля",
+      "met": "выполнено",
+      "notMet": "ещё не выполнено",
+      "citiesMap": "Карта городов"
+    },
+    "citiesMap": {
+      "title": "Карта городов",
+      "description": "Этапы запуска и правило перехода к следующему",
+      "stage": {
+        "now": "работаем",
+        "next": "следующий этап",
+        "later": "позже"
+      },
+      "rule": "Запуск, когда средний OKR от {target} (сейчас {score}) и прибыль за спринт выше нуля (сейчас {profit}).",
+      "editNote": "Пороги можно будет менять в Настройках → Компания."
+    },
+    "finance": {
+      "label": "Финансы · неделя {range}",
+      "revenue": "Выручка",
+      "costs": "Расходы",
+      "profit": "Прибыль"
+    },
+    "kr": {
+      "yes": "да",
+      "no": "нет",
+      "checkInFor": "Отметить прогресс: {kr}",
+      "funnelNote": "{contacts} обращений с начала спринта, {agreed} смет согласовано"
+    },
+    "checkIn": {
+      "title": "Отметка по ключевому результату",
+      "now": "Сейчас: {value}",
+      "value": "Новое значение",
+      "valueMoney": "Новое значение, R$",
+      "done": "Готово",
+      "invalid": "Введите число от нуля",
+      "confidence": "Уверенность: {value} из 10",
+      "comment": "Комментарий",
+      "commentPlaceholder": "Что помогло или мешает",
+      "save": "Сохранить",
+      "saved": "Отметка сохранена"
+    },
+    "tasks": {
+      "label": "Задачи недели · {range}",
+      "none": "На этой неделе у вас нет задач.",
+      "kr": "KR: {kr}",
+      "toggle": "{task}: {status}. Нажмите, чтобы сменить статус",
+      "status": {
+        "todo": "не начато",
+        "in_progress": "в работе",
+        "scheduled": "в графике",
+        "done": "готово"
+      },
+      "addTask": "задача",
+      "newTitle": "Новая задача",
+      "newPlaceholder": "Что сделать на этой неделе",
+      "newKr": "Ключевой результат",
+      "add": "Добавить",
+      "cancel": "Отмена",
+      "added": "Задача добавлена",
+      "planner": "План от Planner — черновик",
+      "plannerNote": "Planner готовит план по понедельникам в 07:30",
+      "plannerSoon": "Черновик плана от Planner скоро появится"
+    }
+  }
+}
