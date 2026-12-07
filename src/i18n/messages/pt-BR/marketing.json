@@ -1,0 +1,73 @@
+{
+  "marketing": {
+    "period": "Semana passada · {from}–{to}",
+    "cityWeek": "{city} · semana",
+    "leads": "Leads",
+    "toQuote": "Conversão em orçamento",
+    "avgTicket": "Ticket médio",
+    "siteTitle": "Site · Google Analytics 4",
+    "visits": "Visitas",
+    "whatsappClicks": "Cliques no WhatsApp",
+    "siteConversion": "Conversão do site",
+    "showOnMap": "Ver no mapa",
+    "mapDemo": "O mapa de pedidos por bairro chega na fase B",
+    "events": "Eventos",
+    "actions": {
+      "openLead": "Abrir pedido",
+      "openOrder": "Abrir pedido",
+      "prepareReviewRequests": "Preparar pedidos de avaliação",
+      "openReview": "Abrir avaliação",
+      "writeWhatsapp": "Escrever no WhatsApp"
+    },
+    "whatsappDemo": "No protótipo o WhatsApp não abre",
+    "copyReviewText": "Copiar o texto do pedido",
+    "reviewRequestsDemo": "Texto copiado (demo)",
+    "tabs": {
+      "channels": "Canais",
+      "campaigns": "Campanhas",
+      "social": "Redes sociais"
+    },
+    "discussChannels": "Canais · {city}",
+    "table": {
+      "channel": "Canal",
+      "spend": "Gasto",
+      "leads": "Leads",
+      "toQuote": "Em orçamento",
+      "orders": "Pedidos",
+      "revenue": "Receita",
+      "total": "Total, {city}",
+      "code": "Código",
+      "campaign": "Campanha",
+      "cpl": "Custo por lead",
+      "status": "Status",
+      "network": "Rede",
+      "posts": "Posts",
+      "reach": "Alcance",
+      "profileVisits": "Visitas ao perfil",
+      "dialogs": "Conversas"
+    },
+    "channels": {
+      "meta": "Meta Ads (Instagram, Facebook)",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Indicações",
+      "partnersB2b": "Parceiros B2B"
+    },
+    "campaignStatus": {
+      "active": "Ativa",
+      "paused": "Pausada"
+    },
+    "social": {
+      "instagram": "Instagram",
+      "facebook": "Facebook",
+      "googleBusiness": "Perfil no Google"
+    },
+    "footnote": "CAC = gasto com anúncios ÷ pedidos no período. O canal do lead vem do código no link wa.me e das UTMs do site.",
+    "channelFilter": "Canal: {channel}",
+    "clearFilter": "Limpar filtro",
+    "campaignsNote": "O código da campanha vai no link wa.me e na UTM; é por ele que o pedido entra no canal.",
+    "socialNote": "Perfis comuns às duas cidades. Conversas = chats no WhatsApp vindos dos posts.",
+    "empty": "Sem dados de anúncios e pedidos nesta semana.",
+    "error": "Não foi possível carregar os dados de anúncios. Os números de pedidos não foram afetados."
+  }
+}

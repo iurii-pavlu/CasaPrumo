@@ -1,0 +1,73 @@
+{
+  "marketing": {
+    "period": "Прошлая неделя · {from}–{to}",
+    "cityWeek": "{city} · неделя",
+    "leads": "Лиды",
+    "toQuote": "Конверсия в смету",
+    "avgTicket": "Средний чек",
+    "siteTitle": "Сайт · Google Analytics 4",
+    "visits": "Визиты",
+    "whatsappClicks": "Клики в WhatsApp",
+    "siteConversion": "Конверсия сайта",
+    "showOnMap": "Показать на карте",
+    "mapDemo": "Карта заявок по районам появится в фазе B",
+    "events": "События",
+    "actions": {
+      "openLead": "Открыть заявку",
+      "openOrder": "Открыть заказ",
+      "prepareReviewRequests": "Подготовить просьбы об отзыве",
+      "openReview": "Открыть отзыв",
+      "writeWhatsapp": "Написать в WhatsApp"
+    },
+    "whatsappDemo": "В прототипе WhatsApp не открывается",
+    "copyReviewText": "Скопировать текст просьбы",
+    "reviewRequestsDemo": "Текст скопирован (демо)",
+    "tabs": {
+      "channels": "Каналы",
+      "campaigns": "Кампании",
+      "social": "Соцсети"
+    },
+    "discussChannels": "Каналы · {city}",
+    "table": {
+      "channel": "Канал",
+      "spend": "Расход",
+      "leads": "Лиды",
+      "toQuote": "В смету",
+      "orders": "Заказы",
+      "revenue": "Выручка",
+      "total": "Итого, {city}",
+      "code": "Код",
+      "campaign": "Кампания",
+      "cpl": "Цена лида",
+      "status": "Статус",
+      "network": "Сеть",
+      "posts": "Посты",
+      "reach": "Охват",
+      "profileVisits": "Визиты в профиль",
+      "dialogs": "Диалоги"
+    },
+    "channels": {
+      "meta": "Meta Ads (Instagram, Facebook)",
+      "googleAds": "Google Ads",
+      "googleMaps": "Google Maps",
+      "referrals": "Рекомендации",
+      "partnersB2b": "Партнёры B2B"
+    },
+    "campaignStatus": {
+      "active": "Идёт",
+      "paused": "На паузе"
+    },
+    "social": {
+      "instagram": "Instagram",
+      "facebook": "Facebook",
+      "googleBusiness": "Профиль в Google"
+    },
+    "footnote": "CAC = расход на рекламу ÷ заказы за период. Канал лида определяется по коду в ссылке wa.me и по UTM-меткам сайта.",
+    "channelFilter": "Канал: {channel}",
+    "clearFilter": "Сбросить фильтр",
+    "campaignsNote": "Код кампании стоит в ссылке wa.me и в UTM-метке, по нему заявка попадает в канал.",
+    "socialNote": "Профили общие для обоих городов. Диалоги — переписки в WhatsApp из постов.",
+    "empty": "За эту неделю нет данных по рекламе и заявкам.",
+    "error": "Не удалось загрузить данные рекламы. Цифры заказов не затронуты."
+  }
+}

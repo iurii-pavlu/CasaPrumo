@@ -131,6 +131,44 @@ const finance: ChatScript = {
   ],
 };
 
+const marketing: ChatScript = {
+  intro: {
+    question: t("Почему у Google Ads ROAS 0?", "Por que o ROAS do Google Ads está em 0?"),
+    lines: [
+      t(
+        "За неделю Google Ads в Блуменау потратил R$ 90 и дал 2 лида, ни один не дошёл до сметы. Для выводов это слишком мало.",
+        "Na semana, o Google Ads em Blumenau gastou R$ 90 e trouxe 2 leads; nenhum chegou ao orçamento. É pouco para concluir algo.",
+      ),
+      t(
+        "Предлагаю проверить поисковые запросы и минус-слова и оставить бюджет ещё на неделю. Для сравнения: CAC в Meta Ads — R$ 210.",
+        "Sugiro revisar os termos de pesquisa e as palavras negativas e manter o orçamento por mais uma semana. Para comparar: o CAC no Meta Ads é R$ 210.",
+      ),
+    ],
+    source: t("Источник: таблица «Каналы», 30/11–06/12", "Fonte: tabela «Canais», 30/11–06/12"),
+  },
+  chips: [
+    {
+      label: t("Сравнить с прошлой неделей", "Comparar com a semana anterior"),
+      lines: [
+        t(
+          "Неделей раньше в Блуменау было 7 лидов и 2 заказа, CAC R$ 130. Сейчас 9 лидов, 3 заказа, CAC R$ 100.",
+          "Na semana anterior, Blumenau teve 7 leads e 2 pedidos, CAC R$ 130. Agora são 9 leads, 3 pedidos, CAC R$ 100.",
+        ),
+      ],
+      source: t("Источник: каналы, две последние недели", "Fonte: canais, últimas duas semanas"),
+    },
+    {
+      label: t("Задача для таргетолога", "Tarefa para o gestor de tráfego"),
+      lines: [
+        t(
+          "Черновик: «Google Ads, Блуменау: проверить поисковые запросы за 30/11–06/12, добавить минус-слова, отчёт до 11/12». Отправлю только после вашего подтверждения.",
+          "Rascunho: «Google Ads, Blumenau: revisar os termos de pesquisa de 30/11–06/12, incluir palavras negativas, relatório até 11/12». Só envio depois da sua confirmação.",
+        ),
+      ],
+    },
+  ],
+};
+
 const fallback: ChatScript = {
   intro: {
     question: t("Что важно на этом экране?", "O que importa nesta tela?"),
@@ -155,7 +193,7 @@ const fallback: ChatScript = {
   ],
 };
 
-const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance };
+const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance, marketing };
 
 export function chatScriptFor(page: ShellPage): ChatScript {
   return scripts[page] ?? fallback;
