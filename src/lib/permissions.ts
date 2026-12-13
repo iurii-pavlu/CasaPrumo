@@ -101,6 +101,16 @@ export function canEditSettings(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Partners (S-19): owner and manager keep the list and add partners. Contract
+ * terms (commission, B2B prices) are money terms and owner-only, like other
+ * finance writes. Phase B checks the same rule in the partners service
+ * (docs/BACKEND.md §7).
+ */
+export function canEditPartnerTerms(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";

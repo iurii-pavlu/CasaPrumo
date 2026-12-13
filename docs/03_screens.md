@@ -292,6 +292,7 @@ Tabs: **Календарь** (month grid, post chips by network colour, drafts d
 
 ### S-19 Partners · GUESS · PHASE A
 Table: partner (Studio Linha …), type (designer / architect / curtain shop / store / factory), status (prospect / active / paused), orders, revenue, commission. KR strip "Партнёры 2 / 5". Card: contacts, contract terms, B2B price list link, orders. Action "+ Партнёр".
+Built in A-30: "orders" are the non-lost orders of the clients whose `partner_id` is the partner; "revenue" is ledger income for those orders (cash basis, equals the Finance "B2B partners" channel); "commission" is the contract rate (`commission_bp`), accrual and payout come in Phase B. The KR counts active partners in all cities (the OKR is company-wide); the city tabs filter the table only. The card shows the B2B column of the quote price list instead of a link. "+ Партнёр" adds a prospect; only the owner sets terms (`canEditPartnerTerms`). **Roles:** owner and manager.
 
 ### S-20 Mailing · GUESS · PHASE A
 Tabs: **Шаблоны** (code, PT-BR body with `{nome}`, `{promo}`, preview) · **Очередь** (segment → prepared chats; bulk mode "Открыть следующий чат" one by one; counters prepared / opened / sent marked; non-consented clients excluded with a count) · **Журнал отправок**. Warning banner: "Только ссылки wa.me. Массовой автоматической отправки нет."

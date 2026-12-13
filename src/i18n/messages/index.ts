@@ -11,6 +11,7 @@ import ptMailing from "./pt-BR/mailing.json";
 import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
+import ptPartners from "./pt-BR/partners.json";
 import ptQuote from "./pt-BR/quote.json";
 import ptReports from "./pt-BR/reports.json";
 import ptServer from "./pt-BR/server.json";
@@ -31,6 +32,7 @@ import ruMailing from "./ru/mailing.json";
 import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
+import ruPartners from "./ru/partners.json";
 import ruQuote from "./ru/quote.json";
 import ruReports from "./ru/reports.json";
 import ruServer from "./ru/server.json";
@@ -68,6 +70,7 @@ export const messages = {
     ...ruBackupSettings,
     ...ruCompanySettings,
     ...ruMailing,
+    ...ruPartners,
   },
   "pt-BR": {
     ...ptCommon,
@@ -90,6 +93,7 @@ export const messages = {
     ...ptBackupSettings,
     ...ptCompanySettings,
     ...ptMailing,
+    ...ptPartners,
   },
 };
 
