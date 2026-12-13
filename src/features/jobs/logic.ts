@@ -3,6 +3,7 @@
  * moves. Phase B reuses it on the server for `orders.scheduled_at` checks.
  */
 import { jobSlots, jobsWeek, slotStartTime, type JobSlot, type ScheduledJob } from "@/demo/jobs";
+import { orders } from "@/demo/orders";
 
 /** A job's place in the week after the owner moved or reassigned it. */
 export interface JobMove {
@@ -92,4 +93,14 @@ export function minutesBetweenTimes(from: string, to: string): number {
 /** Upcoming jobs whose building access is still not cleared. */
 export function accessPending(jobs: readonly ScheduledJob[]): ScheduledJob[] {
   return jobs.filter((j) => j.status === "scheduled" && j.accessStatus === "pending");
+}
+
+/**
+ * Address of the job's order on the Orders screen (`/orders?order=0145`), or
+ * null when the order is not in the demo pipeline (older paid orders and
+ * today's installer day live only in Jobs). Phase B: every job has its order.
+ */
+export function orderHref(orderNumber: string): string | null {
+  if (!orders.some((o) => o.number === orderNumber)) return null;
+  return `/orders?order=${encodeURIComponent(orderNumber.replace(/^#/, ""))}`;
 }

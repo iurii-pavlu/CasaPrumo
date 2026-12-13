@@ -193,3 +193,20 @@ test("saves screenshots of stock and tools for the PR", async ({ page }, testInf
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.screenshot({ path: `${dir}/a22b-issue-sheet-${width}.png` });
 });
+
+test("«Открыть заказ» opens the job's own order on Orders", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openJob(page, "j-0145");
+  await page.getByTestId("job-open-order").click();
+  await expect(page).toHaveURL(/\/orders$/);
+  const panel = page.getByTestId("client-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("Juliana");
+  await expect(panel).toContainText("#0145");
+  expect(errors).toEqual([]);
+});
+
+test("a job whose order is not in the demo pipeline shows no order link", async ({ page }) => {
+  await openJob(page, "j-0147");
+  await expect(page.getByTestId("job-open-order")).toHaveCount(0);
+});

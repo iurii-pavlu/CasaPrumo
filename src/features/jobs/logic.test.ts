@@ -8,6 +8,7 @@ import {
   freeSlots,
   freeSlotsOn,
   minutesBetweenTimes,
+  orderHref,
   slotOf,
   weekDays,
   weekLoad,
@@ -81,5 +82,17 @@ describe("jobs schedule logic", () => {
 
   it("flags upcoming jobs without building access", () => {
     expect(accessPending(scheduledJobs).map((j) => j.orderNumber)).toEqual(["#0134", "#0146", "#0140"]);
+  });
+});
+
+describe("orderHref", () => {
+  it("links a job to its order in the pipeline", () => {
+    expect(orderHref("#0145")).toBe("/orders?order=0145");
+  });
+  it("gives no link for an order outside the demo pipeline", () => {
+    expect(orderHref("#0147")).toBeNull();
+  });
+  it("finds a pipeline order for some scheduled job", () => {
+    expect(scheduledJobs.some((j) => orderHref(j.orderNumber) !== null)).toBe(true);
   });
 });
