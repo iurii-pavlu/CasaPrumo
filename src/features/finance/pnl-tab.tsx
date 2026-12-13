@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { Card, CardLabel } from "@/components/ui/card";
 import { people } from "@/demo/company";
-import { financePeriods, ledgerEntries, type FinancePeriodId, type LedgerType } from "@/demo/finance";
+import { financePeriods, type FinancePeriodId, type LedgerEntry, type LedgerType } from "@/demo/finance";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -55,11 +55,14 @@ function Chips<T extends string>({
 
 /** P&L: period selector, statement by category and the breakdown table. */
 export function PnlTab({
+  entries,
   period,
   onPeriodChange,
   dimension,
   onDimensionChange,
 }: {
+  /** Ledger as the screen holds it (matched Pix move from "not allocated" to their city). */
+  entries: readonly LedgerEntry[];
   period: FinancePeriodId;
   onPeriodChange: (p: FinancePeriodId) => void;
   dimension: BreakdownDimension;
@@ -70,8 +73,8 @@ export function PnlTab({
   const tChannels = useTranslations("marketing.channels");
   const locale = useLocale();
   const range = financePeriods[period];
-  const totals = pnlTotals(ledgerEntries, range);
-  const rows = breakdown(ledgerEntries, dimension, range);
+  const totals = pnlTotals(entries, range);
+  const rows = breakdown(entries, dimension, range);
 
   const rowName = (key: string): string => {
     if (key === UNALLOCATED) return t("pnl.unallocated");
@@ -131,7 +134,7 @@ export function PnlTab({
   ];
 
   const statementLines = (type: LedgerType) =>
-    byCategory(ledgerEntries, type, range).map((l) => (
+    byCategory(entries, type, range).map((l) => (
       <div key={l.category} className="flex justify-between gap-3 pl-3 text-muted-foreground">
         <dt>{t(`categories.${l.category}`)}</dt>
         <dd className="tabular-nums">{formatMoneyWhole(l.amountCents)}</dd>

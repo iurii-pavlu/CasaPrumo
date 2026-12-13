@@ -517,3 +517,82 @@ export const ledgerEntries: readonly LedgerEntry[] = [
     service: "curtains",
   },
 ];
+
+/**
+ * Pix received without a known order (docs/BACKEND.md §4.4 "Unmatched Pix"),
+ * shaped like `unmatched_payments` joined to `payments`. The money is already
+ * income in the ledger (cash basis), so each row points at its ledger entry;
+ * matching it to an order updates that same entry, never adds a second one.
+ * Payer names are masked as the bank sends them; invented demo data.
+ */
+export interface UnmatchedPix {
+  id: string;
+  /** `ledger_entries.id` of the income this Pix already created. */
+  ledgerEntryId: string;
+  /** Received at, São Paulo time. */
+  receivedAt: string;
+  /** `payments.payer_name_masked`. */
+  payerMasked: string;
+  /** Why the webhook could not match it: no txid (manual Pix to the key) or a txid we do not know. */
+  reason: "no_txid" | "unknown_txid";
+  /** Set once matched (`resolved_by`, `resolved_at`). */
+  resolvedBy?: string;
+  resolvedAt?: string;
+}
+
+export const unmatchedPix: readonly UnmatchedPix[] = [
+  {
+    id: "um-01",
+    ledgerEntryId: "le-17",
+    receivedAt: "2026-12-04T19:12:00-03:00",
+    payerMasked: "J. S.",
+    reason: "no_txid",
+  },
+  {
+    id: "um-02",
+    ledgerEntryId: "le-22",
+    receivedAt: "2026-12-06T10:47:00-03:00",
+    payerMasked: "R. M.",
+    reason: "no_txid",
+  },
+];
+
+/**
+ * Service invoices (NFS-e) issued for paid orders, for the accountant
+ * package (docs/BACKEND.md §4.8). Invented numbers; Phase B reads them from
+ * `orders.nfse_status` and the issuing service. #0147 was paid today and has
+ * no NFS-e yet, which the package flags.
+ */
+export const nfseByOrder: Readonly<Record<string, string>> = {
+  "#0125": "000031",
+  "#0126": "000032",
+  "#0127": "000033",
+  "#0128": "000034",
+  "#0144": "000035",
+  "#0143": "000036",
+  "#0129": "000037",
+  "#0130": "000038",
+  "#0131": "000039",
+};
+
+export type AccountantPackageStatus = "draft" | "approved";
+
+/**
+ * Monthly package for the accountant (docs/BACKEND.md §4.8): built on day 3
+ * of the next month as a draft; the owner checks and approves it, then it is
+ * emailed (SMTP comes in Phase B). Months are competence months, YYYY-MM.
+ */
+export interface AccountantPackage {
+  month: string;
+  status: AccountantPackageStatus;
+  approvedBy?: string;
+  approvedOn?: string;
+}
+
+/** Day of the next month when the draft is built, moved to a business day (setting in Phase B). */
+export const accountantPackageBuildDay = 3;
+
+export const accountantPackages: readonly AccountantPackage[] = [
+  { month: "2026-11", status: "draft" },
+  { month: "2026-12", status: "draft" },
+];

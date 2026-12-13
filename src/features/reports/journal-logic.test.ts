@@ -5,7 +5,6 @@ import { scheduledJobs } from "@/demo/jobs";
 import { localDate, localTime, toMegabytes } from "@/features/backups/logic";
 import {
   actionGroup,
-  csvCell,
   filterJournal,
   journalActors,
   journalCsv,
@@ -74,18 +73,11 @@ describe("journal CSV (docs/BACKEND.md §8.3)", () => {
     expect(lines[13]).toContain("Patrícia · R$ 530, ниже цели R$ 750");
   });
 
-  it("quotes separators and neutralises spreadsheet formulas", () => {
-    expect(csvCell("a;b")).toBe('"a;b"');
-    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
-    expect(csvCell("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
-    expect(csvCell("-1")).toBe("'-1");
-    expect(csvCell("@cmd")).toBe("'@cmd");
-    expect(csvCell("+55 47")).toBe("'+55 47");
-    expect(csvCell("\t=1+1")).toBe("'\t=1+1");
-    expect(csvCell("\r=1+1")).toBe('"\'\r=1+1"');
-    expect(csvCell("=A1;B1")).toBe('"\'=A1;B1"');
-    expect(csvCell("line\nbreak")).toBe('"line\nbreak"');
-    expect(csvCell("R$ 530")).toBe("R$ 530");
+  it("neutralises formulas through the shared CSV writer", () => {
+    const [event] = filterJournal(auditEvents, today);
+    const hostile = { ...event, details: { ...event.details, ru: "=HYPERLINK(1);x" } };
+    const line = journalCsv([hostile], "ru", labels).trimEnd().split("\r\n")[1];
+    expect(line).toContain(';"\'=HYPERLINK(1);x";');
   });
 
   it("names the file after the day", () => {
