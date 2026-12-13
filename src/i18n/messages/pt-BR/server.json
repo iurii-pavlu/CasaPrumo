@@ -1,0 +1,133 @@
+{
+  "server": {
+    "reboot": {
+      "title": "O servidor precisa reiniciar",
+      "body": "Foram instaladas atualizações de segurança do sistema. O site ficará fora do ar por cerca de {minutes, plural, one {# minuto} other {# minutos}}.",
+      "night": "Reiniciar à noite às {time}",
+      "now": "Agora",
+      "scheduled": "Reinício agendado para as {time} da madrugada. O site ficará fora do ar por cerca de {minutes, plural, one {# minuto} other {# minutos}}.",
+      "cancel": "Cancelar",
+      "scheduledToast": "Reinício agendado para as {time}",
+      "cancelledToast": "Reinício noturno cancelado",
+      "doneToast": "Servidor reiniciado, o painel voltou a funcionar",
+      "confirmTitle": "Reiniciar o servidor agora?",
+      "confirmBody": "O site e o app do montador ficarão fora do ar por cerca de {minutes, plural, one {# minuto} other {# minutos}}. Quem estiver usando o painel perderá a conexão nesse tempo. À noite, às {time}, isso não atrapalha ninguém.",
+      "confirm": "Reiniciar agora"
+    },
+    "version": {
+      "label": "Versão do painel",
+      "installed": "Instalada {version}",
+      "meta": "de {date} · repositório GitHub, privado",
+      "available": "Disponível {version} de {date}",
+      "latest": "Versão mais recente",
+      "notesTitle": "Novidades da {version}",
+      "notesMeta": "Mudanças no banco: {migrations} · {reboot, select, yes {precisa} other {não precisa}} reiniciar o servidor depois da instalação",
+      "check": "Verificar atualizações",
+      "install": "Instalar {version}",
+      "rollback": "Voltar à versão anterior",
+      "footnote": "Antes de instalar, o painel faz um backup novo do banco. Se a verificação de saúde falhar depois da atualização, a versão anterior volta sozinha. Para instalar é preciso digitar de novo a senha do dono.",
+      "checkedNew": "Disponível {version}",
+      "checkedNone": "Não há versões novas, a instalada é a mais recente: {version}",
+      "lastCheck": "Última verificação: {date} {time}"
+    },
+    "install": {
+      "confirmTitle": "Instalar {version}?",
+      "confirmBody": "Primeiro o painel faz um backup novo do banco e dos arquivos, depois baixa a versão, atualiza o banco e reinicia os serviços. Leva cerca de {minutes} minutos. Se a verificação de saúde falhar, volta a {from}.",
+      "password": "Na versão real, aqui será preciso digitar de novo a senha do dono ou o código 2FA.",
+      "confirm": "Instalar",
+      "doneToast": "Painel atualizado para {version}",
+      "failedToast": "A verificação de saúde falhou, voltou a {version}"
+    },
+    "rollback": {
+      "confirmTitle": "Voltar à {version}?",
+      "confirmBody": "O painel reinicia na {version} em cerca de {minutes} minutos. Os dados do banco ficam: as mudanças da versão nova são compatíveis com a anterior.",
+      "confirm": "Voltar à {version}",
+      "doneToast": "Voltou a versão {version}"
+    },
+    "run": {
+      "last": "Última atualização · {version} · {date} {time}",
+      "running": "Atualizando para {version} · em andamento",
+      "steps": {
+        "backup": "Backup do banco e dos arquivos",
+        "pull": "Download da versão e verificação da assinatura",
+        "migrate": "Atualização do banco, {count, plural, one {# mudança} other {# mudanças}}",
+        "restart": "Reinício dos serviços",
+        "health": "Verificação de saúde"
+      },
+      "status": {
+        "pending": "aguardando",
+        "running": "em andamento",
+        "done": "pronto",
+        "failed": "falhou"
+      },
+      "minutes": "{n} min",
+      "seconds": "{n} s",
+      "ok": "Pronto em {minutes} min, sem precisar voltar versão",
+      "rolledBack": "A verificação de saúde falhou: roda a {version}, nenhum dado perdido",
+      "inProgress": "O painel continua funcionando durante a instalação"
+    },
+    "health": {
+      "title": "Saúde do servidor · agora",
+      "cpu": "Processador",
+      "cpuSub": "Carga {load} com {cores, plural, one {# núcleo} other {# núcleos}}",
+      "memory": "Memória",
+      "memoryValue": "{used} de {total} GB",
+      "memorySub": "Livre {free} GB",
+      "disk": "Disco",
+      "diskValue": "{free} GB livres",
+      "diskSub": "Usado {used} de {total} GB",
+      "latency": "Resposta do site",
+      "latencyValue": "{ms} ms",
+      "latencySub": "95% das requisições mais rápidas · erros {rate}%"
+    },
+    "services": {
+      "title": "Serviços",
+      "meta": "Servidor no ar há {days, plural, one {# dia} other {# dias}} · incidentes em 30 dias: {incidents}",
+      "cols": {
+        "service": "Serviço",
+        "state": "Estado",
+        "restarts": "Reinícios",
+        "details": "Detalhes"
+      },
+      "names": {
+        "web": "Painel (web)",
+        "worker": "Tarefas em segundo plano",
+        "db": "Banco de dados",
+        "proxy": "Proxy e HTTPS",
+        "updater": "Agente de atualizações"
+      },
+      "states": {
+        "running": "funcionando",
+        "restarting": "reiniciando",
+        "stopped": "parado"
+      },
+      "details": {
+        "web": "{version}",
+        "worker": "Fila: {count, plural, one {# tarefa} other {# tarefas}}",
+        "db": "Tamanho {size} GB · atraso da cópia {lag} min",
+        "proxy": "Certificado até {date}",
+        "updater": "Última verificação {time}"
+      }
+    },
+    "history": {
+      "title": "Histórico de atualizações",
+      "cols": {
+        "version": "Versão",
+        "when": "Quando",
+        "who": "Quem",
+        "duration": "Tempo",
+        "result": "Resultado"
+      },
+      "rollbackTo": "volta à {version}",
+      "rebootRow": "reinício",
+      "results": {
+        "ok": "sucesso",
+        "rolledBack": "revertido, roda a anterior",
+        "rolledBackThenOk": "revertido, depois sucesso"
+      }
+    },
+    "alerts": "Os alertas chegam no Telegram: disco abaixo de 15%, memória acima de 90% por mais de 10 minutos, serviço reiniciando sem parar, site sem resposta. Um vigia externo verifica o site a cada minuto de outro servidor.",
+    "demo": "Protótipo: os botões mostram como vai funcionar. Nada é executado no servidor, as mudanças ficam nesta tela.",
+    "cancel": "Cancelar"
+  }
+}
