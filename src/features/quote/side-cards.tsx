@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
+import { hasMarketingConsent } from "@/demo/clients";
 import type { Client, Order } from "@/demo/types";
 import { pricingSettings } from "@/demo/pricing";
 import type { Locale } from "@/i18n/config";
@@ -125,7 +126,7 @@ export function ClientCard({ client, order, locale }: { client: Client; order: O
       </div>
       <Row label={t("city")} value={tCities(order.cityId)} />
       <Row label={t("source")} value={order.source[locale]} />
-      <Row label={t("consent")} value={client.marketingConsent ? t("yes") : t("no")} />
+      <Row label={t("consent")} value={hasMarketingConsent(client) ? t("yes") : t("no")} />
     </Card>
   );
 }

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { clientRecords, orderServices } from "@/demo/clients";
 import { company, funnel7d, leadsThisWeek } from "@/demo/company";
 import { objectives } from "@/demo/goals";
 import { followUps as seedFollowUps, type FollowUp } from "@/demo/leads";
@@ -28,18 +29,21 @@ import {
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
 import type { Client, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
-import { canSeeMargin } from "@/lib/permissions";
+import { canManageClientData, canSeeMargin } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { ClientPanel } from "./client-panel";
+import { ClientsTab } from "./clients-tab";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { FollowUpsTab } from "./follow-ups-tab";
-import { applyMove, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
+import { EraseDataDialog, ExportDataDialog } from "./lgpd-dialogs";
+import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { PaidOverrideDialog, RefusalDialog } from "./move-dialogs";
 import { buildLead, type NewLeadForm } from "./new-lead";
 import { NewLeadSheet } from "./new-lead-sheet";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
 import { PixSheet } from "./pix-sheet";
+import { buildClientRows, clientExport, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
 
 const tabIds = ["pipeline", "clients", "cases", "price-test", "follow-ups"] as const;
@@ -50,7 +54,8 @@ const defaultOrder = seedOrders.find((o) => o.clientId === defaultSelectedClient
 
 /**
  * Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and
- * client drawer, the new-lead sheet (S-09) and the follow-up queue (S-08).
+ * client drawer, the clients table with segments (S-05), the new-lead sheet
+ * (S-09) and the follow-up queue (S-08).
  * `newLeadOpen` opens the sheet on arrival (`/orders/new`).
  */
 export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } = {}) {
@@ -74,10 +79,18 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   const [leadOpen, setLeadOpen] = useState(newLeadOpen);
   const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...seedFollowUps]);
   const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
+  const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
+  const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
 
   const clientById = useMemo(() => new Map(clientList.map((c) => [c.id, c])), [clientList]);
-  const profileOf = (clientId: string): ClientProfile =>
-    newProfiles[clientId] ?? clientProfiles[clientId] ?? {};
+  const profileOf = (clientId: string): ClientProfile => {
+    const record = clientRecords[clientId];
+    return {
+      ...(record && { consentSince: record.consentSince, birthday: record.birthday }),
+      ...clientProfiles[clientId],
+      ...newProfiles[clientId],
+    };
+  };
 
   const tabParam = params.get("tab");
   const tab: TabId = (tabIds as readonly string[]).includes(tabParam ?? "")
@@ -115,6 +128,49 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
       ),
     [board, query, city, clientById],
   );
+
+  const clientRows = useMemo(
+    () =>
+      buildClientRows(
+        clientList.filter((c) => inCity(city, c.cityId) && matchesClientQuery(c, query)),
+        board,
+        {
+          records: clientRecords,
+          orderServices,
+          consentOverrides: Object.fromEntries(
+            Object.entries(newProfiles).map(([id, p]) => [id, p.consentSince ?? null]),
+          ),
+        },
+      ),
+    [clientList, board, newProfiles, city, query],
+  );
+  const openClient = (clientId: string) => {
+    const order = drawerOrderFor(clientId, board);
+    if (order) open(order.number);
+  };
+
+  const lgpdClient = lgpdDialog ? clientById.get(lgpdDialog.clientId) : undefined;
+  const exportClient = () => {
+    const row = clientRows.find((r) => r.client.id === lgpdDialog?.clientId);
+    setLgpdDialog(null);
+    if (!row) return;
+    const json = clientExport(row, board, {
+      address: profileOf(row.client.id).address,
+      exportedAt: company.today,
+    });
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `casa-prumo-client-${row.client.id.replace(/^c-/, "")}-${company.today}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(t("lgpd.exported", { name: row.client.firstName }));
+  };
+  const eraseClient = () => {
+    const name = lgpdClient?.firstName ?? "";
+    setLgpdDialog(null);
+    toast(t("lgpd.erasePhaseA", { name }));
+  };
 
   // The panel follows the filters: a client outside the selected city is not shown.
   const selectedOrder = visible.find((o) => o.number === selected) ?? null;
@@ -247,6 +303,14 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
         onMove={(to) => requestMove(selectedOrder.number, to)}
         onPix={() => setPixFor(selectedOrder.number)}
         onClose={desktop ? () => setSelected(null) : undefined}
+        lgpd={
+          canManageClientData(role)
+            ? {
+                onExport: () => setLgpdDialog({ kind: "export", clientId: selectedClient.id }),
+                onErase: () => setLgpdDialog({ kind: "erase", clientId: selectedClient.id }),
+              }
+            : undefined
+        }
       />
     ) : null;
 
@@ -339,6 +403,25 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
               </div>
             )}
           </TabsContent>
+          <TabsContent value="clients" className="mt-2">
+            <div className="flex items-start gap-4">
+              <div className="min-w-0 flex-1">
+                <ClientsTab
+                  rows={clientRows}
+                  filters={segment}
+                  onFiltersChange={setSegment}
+                  table={desktop || plainView}
+                  selectedClientId={selectedClient?.id ?? null}
+                  onOpen={openClient}
+                />
+              </div>
+              {desktop && panel && (
+                <Card className="w-[340px] shrink-0 gap-0 p-4" data-testid="client-aside">
+                  {panel}
+                </Card>
+              )}
+            </div>
+          </TabsContent>
           <TabsContent value="follow-ups" className="mt-2">
             <FollowUpsTab
               queue={queue}
@@ -351,7 +434,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
             />
           </TabsContent>
           {tabIds
-            .filter((id) => id !== "pipeline" && id !== "follow-ups")
+            .filter((id) => id !== "pipeline" && id !== "clients" && id !== "follow-ups")
             .map((id) => (
               <TabsContent key={id} value={id} className="mt-2">
                 <Card className={cn("items-start gap-2 p-4")}>
@@ -386,6 +469,16 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
           if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: company.today });
           setPending(null);
         }}
+      />
+      <ExportDataDialog
+        name={lgpdDialog?.kind === "export" ? (lgpdClient?.firstName ?? "") : null}
+        onCancel={() => setLgpdDialog(null)}
+        onConfirm={exportClient}
+      />
+      <EraseDataDialog
+        name={lgpdDialog?.kind === "erase" ? (lgpdClient?.firstName ?? "") : null}
+        onCancel={() => setLgpdDialog(null)}
+        onConfirm={eraseClient}
       />
       <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
       <NewLeadSheet
