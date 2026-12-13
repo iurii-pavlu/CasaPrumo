@@ -13,6 +13,7 @@ import { ledgerEntries, type FinancePeriodId, type LedgerEntry } from "@/demo/fi
 import { clients, orders } from "@/demo/orders";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { canEditFinance } from "@/lib/permissions";
 import { AddEntryDrawer } from "./add-entry-drawer";
 import { LedgerTab } from "./ledger-tab";
 import type { BreakdownDimension, LedgerTypeFilter } from "./logic";
@@ -53,7 +54,7 @@ export function FinanceScreen() {
   const [dimension, setDimension] = useState<BreakdownDimension>("city");
   const [openOrder, setOpenOrder] = useState<string | null>(null);
 
-  const canEdit = role === "owner";
+  const canEdit = canEditFinance(role);
   const entries = [...added, ...ledgerEntries];
   const addedIds = new Set(added.map((e) => e.id));
   const order = orders.find((o) => o.number === openOrder);
