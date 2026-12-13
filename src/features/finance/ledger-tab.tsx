@@ -28,6 +28,8 @@ interface Props {
   onOnlyMissingChange: (value: boolean) => void;
   /** Absent for read-only roles. */
   onAdd?: () => void;
+  /** Owner and accountant: downloads the rows shown, as CSV. */
+  onExport?: (rows: readonly LedgerEntry[]) => void;
   onOpenOrder: (orderNumber: string) => void;
 }
 
@@ -41,6 +43,7 @@ export function LedgerTab({
   onlyMissing,
   onOnlyMissingChange,
   onAdd,
+  onExport,
   onOpenOrder,
 }: Props) {
   const t = useTranslations("finance");
@@ -145,7 +148,7 @@ export function LedgerTab({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -155,6 +158,11 @@ export function LedgerTab({
             />
             {t("ledger.onlyMissing")}
           </label>
+          {onExport && (
+            <Button size="sm" variant="outline" onClick={() => onExport(rows)} disabled={rows.length === 0}>
+              {t("ledger.export")}
+            </Button>
+          )}
           {onAdd && (
             <Button size="sm" onClick={onAdd}>
               {t("ledger.add")}

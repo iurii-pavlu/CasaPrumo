@@ -59,6 +59,15 @@ export function canEditFinance(role: Role): boolean {
 }
 
 /**
+ * Finance exports (ledger CSV, accountant package CSV): the owner and the
+ * accountant, whose Finance is otherwise read-only (docs/03_screens.md S-14,
+ * §8). Phase B writes an `export` audit event for each (docs/BACKEND.md §3.7).
+ */
+export function canExportFinance(role: Role): boolean {
+  return role === "owner" || role === "accountant";
+}
+
+/**
  * The activity journal and the backup status are owner-only; the accountant
  * gets report exports only (docs/03_screens.md S-21, §8). Phase B applies
  * the same rule to the journal API (docs/BACKEND.md §7, §8.1).
