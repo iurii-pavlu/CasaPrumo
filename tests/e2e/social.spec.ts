@@ -66,6 +66,8 @@ test("a post opens its card with text and stats; the TikTok draft says it is pri
   await shoot(page, "post");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  // Wait for the closing sheet to leave, or the next click lands on its overlay.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // Esc closes the drawer only; the shell must not also leave Social.
   await expect(page).toHaveURL(/\/social/);
 
