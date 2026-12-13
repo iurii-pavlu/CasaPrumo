@@ -18,7 +18,7 @@ const OFFLINE_HTML =
 
 type Listener = (event: unknown) => void;
 
-function setup(options: { network?: boolean } = {}) {
+function setup(options: { network?: boolean; offlineRedirects?: boolean } = {}) {
   let online = options.network ?? true;
   const listeners = new Map<string, Listener>();
   const stores = new Map<string, Map<string, Response>>();
@@ -51,7 +51,10 @@ function setup(options: { network?: boolean } = {}) {
       fetched.push(url);
       if (!online) throw new TypeError("Failed to fetch");
       if (url.endsWith("/offline")) {
-        return new Response(OFFLINE_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+        const res = new Response(OFFLINE_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+        // A browser sets `redirected` when fetch followed a redirect (e.g. to a sign-in page).
+        if (options.offlineRedirects) Object.defineProperty(res, "redirected", { value: true });
+        return res;
       }
       return new Response(`body of ${url}`, { headers: { "content-type": "text/plain" } });
     },
@@ -169,6 +172,22 @@ describe("service worker (public/sw.js)", () => {
       source: { postMessage: () => undefined },
     });
     expect(sw.storedUrls()).not.toContain(`${ORIGIN}/_next/static/chunks/old-build.js`);
+  });
+
+  it("never keeps a redirected answer as /offline", async () => {
+    const redirected = setup({ offlineRedirects: true });
+    await redirected.dispatch("install");
+    expect(redirected.storedUrls()).not.toContain(`${ORIGIN}/offline`);
+  });
+
+  it("loads icons from the network first and from the cache only without network", async () => {
+    const online = await sw.fetchEvent("/icons/icon-192.png");
+    expect(await online!.text()).toBe(`body of ${ORIGIN}/icons/icon-192.png`);
+    const fetchedBefore = sw.fetched.length;
+    sw.goOffline();
+    const offline = await sw.fetchEvent("/icons/icon-192.png");
+    expect(sw.fetched.length).toBe(fetchedBefore + 1);
+    expect(await offline!.text()).toBe(`body of ${ORIGIN}/icons/icon-192.png`);
   });
 
   it("falls back to a bilingual page when nothing was cached", async () => {

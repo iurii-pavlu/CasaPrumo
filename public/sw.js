@@ -31,14 +31,18 @@ function staticAssets(html) {
 async function cacheOfflinePage() {
   const response = await fetch(OFFLINE_URL, { cache: "reload", credentials: "same-origin" });
   const type = response.headers.get("content-type") ?? "";
-  if (!response.ok || !type.includes("text/html")) throw new Error(`offline page: ${response.status}`);
+  // A redirect (e.g. to a sign-in page once real auth exists) is never kept as `/offline`.
+  if (!response.ok || response.redirected || !type.includes("text/html")) {
+    throw new Error(`offline page: ${response.status}`);
+  }
   const html = await response.clone().text();
   const assets = staticAssets(html);
   const cache = await caches.open(CACHE);
   const keep = new Set([OFFLINE_URL, ...ICONS, ...assets].map((p) => new URL(p, self.location.origin).href));
   await Promise.allSettled(
     [...ICONS, ...assets].map(async (path) => {
-      if (await cache.match(path)) return;
+      // Hashed build files never change, so a kept copy is reused; icons are not hashed and are fetched again.
+      if (path.startsWith(STATIC_PREFIX) && (await cache.match(path))) return;
       const res = await fetch(path, { credentials: "same-origin" });
       if (res.ok) await cache.put(path, res);
     }),
@@ -106,8 +110,20 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith(STATIC_PREFIX) || ICONS.includes(url.pathname)) {
-    // Only files already kept for `/offline` come from the cache.
+  if (ICONS.includes(url.pathname)) {
+    // Icons are not hashed: network first, the kept copy only without network.
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches
+          .match(request, { cacheName: CACHE })
+          .then((hit) => hit ?? Promise.reject(new TypeError("offline"))),
+      ),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith(STATIC_PREFIX)) {
+    // Only hashed files already kept for `/offline` come from the cache.
     event.respondWith(caches.match(request, { cacheName: CACHE }).then((hit) => hit ?? fetch(request)));
   }
 });

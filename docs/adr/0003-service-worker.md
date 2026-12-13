@@ -10,6 +10,7 @@ The app is a PWA (ADR 0001). A-35 adds the offline page (S-30) and the install p
 
 - One hand-written file, `public/sw.js`, no library and no build step. Registered from the root layout (`src/features/pwa/service-worker-register.tsx`) in production builds only; in dev any old worker is removed.
 - It stores only: the `/offline` page, the hashed `/_next/static/*` files that page references, and the two app icons. Cache name `cp-offline-v1`; older `cp-*` caches are deleted on activate, and files no longer used by `/offline` are dropped on each refresh.
+- A redirected answer for `/offline` (for example to a sign-in page once real auth exists) is never kept. Icons are not hashed, so they load network-first and come from the cache only without network.
 - Page navigations go to the network; only when the network fails does the worker answer with the cached `/offline`. Nothing else is intercepted: no API, RSC, Server Action, POST or other-origin request, and no response is ever written to the cache from a fetch.
 - `/offline` is rendered outside the shell and shows no data. The only things kept in `localStorage` for it are the time of the last load with network and the install-prompt dismissal time.
 - `/sw.js` is served with `Cache-Control: no-cache, no-store, must-revalidate`, so a new version reaches phones on the next visit.
