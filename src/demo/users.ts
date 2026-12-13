@@ -50,19 +50,19 @@ const contact: Record<string, Pick<AppUser, "email" | "locale" | "totpEnabled" |
   "installer-1": {
     email: "mestre@casaprumo.example",
     locale: "ru",
-    totpEnabled: false,
+    totpEnabled: true,
     lastLoginAt: "2026-12-07T07:41:00-03:00",
   },
   "contractor-ads": {
     email: "anuncios@agencia-exemplo.example",
     locale: "pt-BR",
-    totpEnabled: false,
+    totpEnabled: true,
     lastLoginAt: "2026-12-05T10:20:00-03:00",
   },
   accountant: {
     email: "contabil@escritorio-exemplo.example",
     locale: "pt-BR",
-    totpEnabled: false,
+    totpEnabled: true,
     lastLoginAt: "2026-12-01T09:30:00-03:00",
   },
 };

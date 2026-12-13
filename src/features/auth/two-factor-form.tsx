@@ -16,8 +16,8 @@ export function normalizeCode(value: string): string {
 }
 
 /**
- * Second step for the owner and the manager (S-29, BACKEND.md §7: TOTP is
- * mandatory for them). Static: any six digits pass and nothing is sent. Shows
+ * Second step for every user (S-29, BACKEND.md §7: TOTP from an authenticator
+ * app such as Google Authenticator, mandatory for all roles). Static: any six digits pass and nothing is sent. Shows
  * the «Новое устройство» notice the real login raises for an unknown device.
  */
 export function TwoFactorForm() {

@@ -327,7 +327,7 @@ For an ad specialist: KPI strip (spend, leads, quotes, orders, revenue, CAC, ROA
 Built in A-34a: the contractor lands on `/partner-panel` ("Моя панель" first in the dock and the bottom bar, then Goals for own tasks); Marketing, Metrics and Reports stay closed to them, because those show every channel and company totals. Figures are the Marketing week 30/11–06/12 and follow the city tabs; each campaign carries `contractorId`, and its quotes, orders and revenue add up to the Meta and Google Ads rows of S-16 (orders attributed by the campaign code in the wa.me link). The panel reads only through `contractorPanelFor(viewer, contractorId, city)` (`src/features/contractor/panel.ts`): own panel for a contractor, any contractor's for the owner (preview from Marketing, "Панель подрядчика"), nothing for other roles; fields are copied one by one, so no client, phone or company figure can reach it. Tasks are read-only here and ticked off in Goals. "Скачать отчёт" is a CSV of the shown campaigns and totals (`src/lib/csv.ts`). The content contractor's Social view is A-34b, after S-18 (A-32). **Roles:** contractor (own), owner (preview).
 
 ### S-29 Auth (static in Phase A) · GUESS
-Login (email, password), 2FA code (owner, manager), password reset, "Новое устройство" notice. Real in Phase B.
+Login (email, password), 2FA code from Google Authenticator (every user, owner decision 13/12/2026), password reset, "Новое устройство" notice. Real in Phase B.
 
 ### S-30 Offline · GUESS
 "Нет сети. Последние данные от 17:42" + cached Hoje for installers (`LATER`: real offline in Phase B).

@@ -13,7 +13,8 @@ import { authInputClass } from "./auth-frame";
  * Login (S-29), static in Phase A. Safety by construction: the inputs have no
  * `name`, so even a native submit before hydration sends nothing; the password
  * is read only to check that it is not empty and is cleared right after; no
- * request is made. The demo role picks where the prototype goes next.
+ * request is made. Every role then enters the 2FA code; the demo role picks
+ * where the prototype lands after it.
  */
 export function LoginForm() {
   const t = useTranslations("auth.login");

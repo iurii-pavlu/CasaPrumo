@@ -55,12 +55,15 @@ test("login → 2FA code → Goals for the owner, with the new-device notice", a
   expect(errors).toEqual([]);
 });
 
-test("the installer signs in without 2FA and lands in the phone app", async ({ page }) => {
+test("the installer also enters the 2FA code and lands in the phone app", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Демо: войти как").selectOption("installer");
   await page.getByLabel("E-mail").fill("mestre@casaprumo.example");
   await page.getByLabel("Пароль").fill("demo-only");
   await page.getByRole("button", { name: "Войти" }).click();
+  await expect(page).toHaveURL(/\/login\/2fa$/);
+  await page.getByRole("textbox", { name: "Код из 6 цифр" }).fill("654321");
+  await page.getByRole("button", { name: "Подтвердить" }).click();
   await expect(page).toHaveURL(/\/m$/);
 });
 
