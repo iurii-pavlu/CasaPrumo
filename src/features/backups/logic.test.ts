@@ -78,7 +78,9 @@ describe("backup alerts", () => {
       r.kind === "restore_test" ? { ...r, status: "failed" as const } : r,
     );
     expect(restoreTestStatus(failed, now).overdue).toBe(true);
-    expect(restoreTestStatus([], now)).toEqual({ overdue: true });
+    expect(restoreTestStatus(failed, now).failed).toBe(true);
+    expect(restoreTestStatus(backupRuns, now).failed).toBe(false);
+    expect(restoreTestStatus([], now)).toEqual({ failed: false, overdue: true });
   });
 
   it("does not trust an offsite check from another day", () => {

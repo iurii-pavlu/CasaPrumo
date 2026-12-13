@@ -10,10 +10,14 @@
  * and Patrícia's quote is #0151 at R$ 530 (A-11). The 03:00 backup and the
  * 06/12 restore test are the runs in src/demo/backups.ts.
  *
+ * The seed is deep-frozen, and this module exports no way to edit or
+ * delete an event; Phase B adds INSERT-only DB rights and the hash chain.
+ *
  * Masking (§8.1): phones and CPF are partly hidden, IP addresses too;
  * passwords, tokens, keys and full bank data never appear.
  * Invented demo data (LGPD).
  */
+import { deepFreeze } from "./freeze";
 import type { LocalizedText } from "./types";
 
 const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });
@@ -106,7 +110,7 @@ const BANK = {
 const status = t("Статус", "Status");
 const inProgress = t("В работе", "Em andamento");
 
-export const auditEvents: readonly AuditEvent[] = [
+export const auditEvents: readonly AuditEvent[] = deepFreeze([
   // Sun 06/12
   {
     id: "ae-0601",
@@ -336,4 +340,4 @@ export const auditEvents: readonly AuditEvent[] = [
     diff: [{ field: t("Сумма сметы", "Valor do orçamento"), before: same("—"), after: same("R$ 530,00") }],
     result: "ok",
   },
-];
+]);

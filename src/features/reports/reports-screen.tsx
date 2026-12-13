@@ -8,6 +8,7 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSeeJournal } from "@/lib/permissions";
+import { backupRunsFor, journalFor } from "./journal-access";
 import { JournalTab } from "./journal-tab";
 
 const tabIds = ["journal", "builder", "ai-usage"] as const;
@@ -78,7 +79,7 @@ export function ReportsScreen() {
         </div>
         {allowed.includes("journal") && (
           <TabsContent value="journal">
-            <JournalTab />
+            <JournalTab events={journalFor(role)} runs={backupRunsFor(role)} />
           </TabsContent>
         )}
         <TabsContent value="builder">

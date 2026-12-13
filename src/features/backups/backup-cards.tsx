@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Card, CardLabel } from "@/components/ui/card";
 import { company } from "@/demo/company";
-import { backupPolicy, backupRuns, type BackupRun } from "@/demo/backups";
+import { backupPolicy, type BackupRun } from "@/demo/backups";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import {
@@ -61,10 +61,11 @@ function shortDate(isoDate: string): string {
  * Резервные копии (A-27) shows the same cards.
  */
 export function BackupCards({
-  runs = backupRuns,
+  runs,
   now = company.now,
 }: {
-  runs?: readonly BackupRun[];
+  /** From `backupRunsFor(role)` (src/features/reports/journal-access.ts). */
+  runs: readonly BackupRun[];
   now?: string;
 }) {
   const t = useTranslations("backups");
@@ -117,9 +118,11 @@ export function BackupCards({
         sub={
           !restore.run
             ? t("restore.never")
-            : restore.overdue
-              ? t("restore.overdue")
-              : t("restore.ok", { next: shortDate(restore.next!) })
+            : restore.failed
+              ? t("restore.failed")
+              : restore.overdue
+                ? t("restore.overdue")
+                : t("restore.ok", { next: shortDate(restore.next!) })
         }
         tone={restore.overdue ? "bad" : "good"}
       />

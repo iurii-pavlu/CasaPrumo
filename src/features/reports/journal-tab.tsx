@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { company } from "@/demo/company";
-import { auditEvents, type AuditEvent } from "@/demo/journal";
+import type { BackupRun } from "@/demo/backups";
+import type { AuditEvent } from "@/demo/journal";
 import { BackupCards } from "@/features/backups/backup-cards";
 import { localDate, localTime } from "@/features/backups/logic";
 import type { Locale } from "@/i18n/config";
@@ -56,7 +57,15 @@ function downloadCsv(content: string, fileName: string) {
  * and a read-only record view. There is no edit or delete anywhere: the
  * journal is append-only (docs/BACKEND.md §8.1).
  */
-export function JournalTab({ events = auditEvents }: { events?: readonly AuditEvent[] }) {
+export function JournalTab({
+  events,
+  runs,
+}: {
+  /** From `journalFor(role)`; never the raw seed. */
+  events: readonly AuditEvent[];
+  /** From `backupRunsFor(role)`; never the raw seed. */
+  runs: readonly BackupRun[];
+}) {
   const t = useTranslations("reports");
   const locale = useLocale();
   const days = journalDays(events);
@@ -102,7 +111,7 @@ export function JournalTab({ events = auditEvents }: { events?: readonly AuditEv
 
   return (
     <div className="flex flex-col gap-4">
-      <BackupCards />
+      <BackupCards runs={runs} />
 
       <Card className="gap-0 overflow-hidden py-0" data-testid="journal">
         <div className="flex flex-col gap-3 border-b border-border px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">

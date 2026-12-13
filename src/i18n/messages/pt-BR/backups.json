@@ -23,6 +23,7 @@
     "restore": {
       "label": "Teste de restauração",
       "ok": "Concluído · próximo {next}",
+      "failed": "O último teste falhou",
       "overdue": "Hora de testar a restauração",
       "never": "Ainda não testado"
     },

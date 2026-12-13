@@ -80,6 +80,11 @@ describe("journal CSV (docs/BACKEND.md §8.3)", () => {
     expect(csvCell("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
     expect(csvCell("-1")).toBe("'-1");
     expect(csvCell("@cmd")).toBe("'@cmd");
+    expect(csvCell("+55 47")).toBe("'+55 47");
+    expect(csvCell("\t=1+1")).toBe("'\t=1+1");
+    expect(csvCell("\r=1+1")).toBe('"\'\r=1+1"');
+    expect(csvCell("=A1;B1")).toBe('"\'=A1;B1"');
+    expect(csvCell("line\nbreak")).toBe('"line\nbreak"');
     expect(csvCell("R$ 530")).toBe("R$ 530");
   });
 

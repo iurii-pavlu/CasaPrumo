@@ -76,15 +76,20 @@ export function nextFirstSunday(isoDate: string): string {
   return first.toISOString().slice(0, 10);
 }
 
-/** Last restore test and when the next one is due (monthly, first Sunday). */
+/**
+ * Last restore test and when the next one is due (monthly, first Sunday).
+ * `failed` when the last test did not pass; `overdue` when it failed or the
+ * next first Sunday has gone by. Either one makes the card red.
+ */
 export function restoreTestStatus(
   runs: readonly BackupRun[],
   now: string,
-): { run?: BackupRun; next?: string; overdue: boolean } {
+): { run?: BackupRun; next?: string; failed: boolean; overdue: boolean } {
   const run = latest(runs, (r) => r.kind === "restore_test");
-  if (!run) return { overdue: true };
+  if (!run) return { failed: false, overdue: true };
   const next = nextFirstSunday(localDate(run.startedAt));
-  return { run, next, overdue: run.status !== "ok" || localDate(now) > next };
+  const failed = run.status === "failed";
+  return { run, next, failed, overdue: run.status !== "ok" || localDate(now) > next };
 }
 
 /** Whether today's offsite check (checksum, size, presence) passed. */

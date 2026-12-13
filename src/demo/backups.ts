@@ -4,6 +4,7 @@
  * `id, kind, started_at, finished_at, status, size_bytes, location, checksum, error`.
  * Invented demo data; no provider is chosen yet, so locations stay generic.
  */
+import { deepFreeze } from "./freeze";
 
 export type BackupKind = "full" | "wal" | "files" | "verify" | "restore_test";
 export type BackupStatus = "ok" | "failed" | "running";
@@ -19,14 +20,16 @@ export interface BackupRun {
   status: BackupStatus;
   sizeBytes?: number;
   location: BackupLocation;
-  /** `true` when the checksum matched; absent when the run has none. */
+  /** sha256 of the copy (`checksum` in §9); invented, shortened demo values. */
+  checksum?: string;
+  /** `true` when `backup_verify` matched the checksum; absent when not checked. */
   checksumOk?: boolean;
   /** Short error code, never a secret or a path with credentials. */
   error?: string;
 }
 
 /** Backup policy of docs/BACKEND.md §9 (A-27 makes it editable). */
-export const backupPolicy = {
+export const backupPolicy = deepFreeze({
   /** Nightly full backup, America/Sao_Paulo. */
   fullAt: "03:00",
   /** No successful full backup by this time → alert. */
@@ -38,11 +41,11 @@ export const backupPolicy = {
   offsiteEncrypted: true,
   /** Monthly restore test into a scratch database. */
   restoreTest: "first-sunday",
-} as const;
+} as const);
 
 const MIB = 1024 * 1024;
 
-export const backupRuns: readonly BackupRun[] = [
+export const backupRuns: readonly BackupRun[] = deepFreeze([
   // Sun 06/12
   {
     id: "br-0601-full",
@@ -52,6 +55,7 @@ export const backupRuns: readonly BackupRun[] = [
     status: "ok",
     sizeBytes: 141 * MIB,
     location: "primary",
+    checksum: "sha256:3f9a0c7e…b41d",
     checksumOk: true,
   },
   {
@@ -72,6 +76,7 @@ export const backupRuns: readonly BackupRun[] = [
     status: "ok",
     sizeBytes: 142 * MIB,
     location: "primary",
+    checksum: "sha256:8be21d54…07a9",
     checksumOk: true,
   },
   {
@@ -100,4 +105,4 @@ export const backupRuns: readonly BackupRun[] = [
     status: "ok",
     location: "offsite",
   },
-];
+]);
