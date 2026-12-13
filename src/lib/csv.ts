@@ -1,25 +1,32 @@
 /**
- * CSV for exports that people open in Excel or Google Sheets in Brazil and
- * Russia: semicolon-separated, CRLF, UTF-8 with a BOM so accents and Cyrillic
- * survive. Values that start like a formula are neutralised (CSV injection).
+ * The one CSV writer for every export (Finance ledger, accountant package,
+ * Reports journal): files people open in Excel or Google Sheets in Brazil and
+ * Russia. Semicolon-separated, CRLF, UTF-8 with a BOM so accents and Cyrillic
+ * survive. Text that starts like a formula is neutralised (CSV injection).
  */
 
+/** Characters a spreadsheet may read as the start of a formula. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
 /**
- * One cell: quoted when needed, and prefixed with an apostrophe when it starts
- * like a spreadsheet formula (=, +, -, @), so a value typed by a client or a
- * bank cannot run in the spreadsheet. A plain number such as "-160,00" is
- * left as it is, so amounts stay numbers.
+ * One text cell: prefixed with an apostrophe when it starts like a spreadsheet
+ * formula (=, +, -, @, tab, carriage return), so a value typed by a client, a
+ * bank or a user cannot run in the spreadsheet, then quoted when it holds a
+ * separator, a quote or a line break. Every text cell is treated this way,
+ * even "-1": amounts go through {@link csvMoney} instead.
  */
 export function csvCell(value: string): string {
-  const plainNumber = /^-?\d+(,\d+)?$/.test(value);
-  const safe = !plainNumber && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const safe = FORMULA_START.test(value) ? `'${value}` : value;
   return /[";\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** Rows to a CSV document (the first row is the header). */
-export function toCsv(rows: readonly (readonly string[])[]): string {
-  return `﻿${rows.map((cells) => cells.map(csvCell).join(";")).join("\r\n")}\r\n`;
+/** A money cell, written as a bare number so the column stays summable. */
+export interface CsvMoney {
+  readonly money: string;
 }
+
+/** A CSV cell: text (neutralised) or money from {@link csvMoney}. */
+export type CsvValue = string | CsvMoney;
 
 /**
  * Integer centavos as a plain decimal with a comma, the way Brazilian Excel
@@ -32,6 +39,23 @@ export function csvAmount(cents: number): string {
   return `${cents < 0 ? "-" : ""}${Math.trunc(abs / 100)},${String(abs % 100).padStart(2, "0")}`;
 }
 
+/** An amount cell: digits, an optional minus and a decimal comma only, never prefixed. */
+export function csvMoney(cents: number): CsvMoney {
+  return { money: csvAmount(cents) };
+}
+
+function writeCell(value: CsvValue): string {
+  if (typeof value === "string") return csvCell(value);
+  // Only what csvAmount produces may skip the formula guard.
+  if (!/^-?\d+,\d{2}$/.test(value.money)) throw new Error(`Not a CSV amount: ${value.money}`);
+  return value.money;
+}
+
+/** Rows to a CSV document (the first row is the header). */
+export function toCsv(rows: readonly (readonly CsvValue[])[]): string {
+  return `﻿${rows.map((cells) => cells.map(writeCell).join(";")).join("\r\n")}\r\n`;
+}
+
 /** Starts a browser download of a CSV document. */
 export function downloadCsv(fileName: string, csv: string): void {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -41,5 +65,6 @@ export function downloadCsv(fileName: string, csv: string): void {
   document.body.append(a);
   a.click();
   a.remove();
+  // Revoke after the click is handled; revoking at once can cancel the download in some browsers.
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }

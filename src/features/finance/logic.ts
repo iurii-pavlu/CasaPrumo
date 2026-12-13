@@ -6,7 +6,7 @@
  */
 import type { CityFilter } from "@/components/shell/city-filter";
 import type { LedgerCategory, LedgerEntry, LedgerType } from "@/demo/finance";
-import { csvAmount, toCsv } from "@/lib/csv";
+import { csvMoney, toCsv } from "@/lib/csv";
 import { sumCents, wholePercent } from "@/lib/money";
 
 export interface Period {
@@ -216,7 +216,7 @@ export function ledgerCsv(
       labels.category(e.category),
       description(e),
       labels.method(e.method),
-      csvAmount(cashEffect(e)),
+      csvMoney(cashEffect(e)),
       e.orderNumber ?? "",
       e.receipt ? labels.yes : labels.no,
     ]);

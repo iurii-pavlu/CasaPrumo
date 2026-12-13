@@ -10,7 +10,7 @@
 import type { AccountantPackage, LedgerEntry, UnmatchedPix } from "@/demo/finance";
 import ptFinance from "@/i18n/messages/pt-BR/finance.json";
 import type { Role } from "@/demo/types";
-import { csvAmount, toCsv } from "@/lib/csv";
+import { csvMoney, toCsv } from "@/lib/csv";
 import { sumCents } from "@/lib/money";
 import { canEditFinance } from "@/lib/permissions";
 import { nextBusinessDay, nextMonth } from "./taxes";
@@ -151,7 +151,7 @@ export function packageCsv(content: PackageContent): string {
     e.description["pt-BR"],
     pt.categories[e.category],
     pt.methods[e.method],
-    csvAmount(e.amountCents),
+    csvMoney(e.amountCents),
     e.orderNumber ?? "",
     nfse,
     e.receipt ? "sim" : "não",
