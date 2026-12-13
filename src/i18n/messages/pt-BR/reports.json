@@ -1,0 +1,104 @@
+{
+  "reports": {
+    "empty": "Ainda não há registros no histórico.",
+    "error": "Não foi possível carregar os relatórios.",
+    "tabs": {
+      "journal": "Histórico e backups",
+      "builder": "Relatórios",
+      "aiUsage": "Gasto com IA"
+    },
+    "soon": {
+      "builder": "Gerador de relatórios: tipo, período e cidade, prévia da tabela e exportação em PDF ou CSV. Chega na próxima atualização.",
+      "aiUsage": "Gasto com IA por pessoa e por dia: perguntas, tokens, custo e limite diário. Chega na próxima atualização."
+    },
+    "journal": {
+      "title": "Histórico de ações",
+      "count": "{count, plural, one {# registro} other {# registros}}",
+      "countFiltered": "{shown} de {total}",
+      "download": "Baixar histórico do dia (.csv)",
+      "downloaded": "Histórico de {date} baixado",
+      "nothing": "Nenhum registro com esses filtros.",
+      "reset": "Limpar filtros",
+      "open": "Abrir registro: {action}, {time}",
+      "footnote": "Os registros não podem ser alterados nem apagados. Telefones e documentos ficam parcialmente ocultos; senhas e chaves não são registradas. Toda noite o histórico do dia é salvo em um arquivo separado."
+    },
+    "filters": {
+      "day": "Dia",
+      "person": "Pessoa",
+      "section": "Seção",
+      "action": "Ação",
+      "allPeople": "Todas as pessoas",
+      "allSections": "Todas as seções",
+      "allActions": "Todas as ações"
+    },
+    "groups": {
+      "changes": "Alterações",
+      "payments": "Pagamentos",
+      "logins": "Entradas",
+      "ai": "Respostas da IA",
+      "system": "Backups e tarefas"
+    },
+    "columns": {
+      "time": "Hora",
+      "who": "Quem",
+      "section": "Seção",
+      "action": "Ação",
+      "details": "Detalhes",
+      "channel": "Canal"
+    },
+    "csv": {
+      "when": "Data e hora",
+      "result": "Resultado"
+    },
+    "sections": {
+      "goals": "Metas",
+      "orders": "Pedidos",
+      "jobs": "Instalações",
+      "finance": "Finanças",
+      "team": "Equipe",
+      "marketing": "Marketing",
+      "social": "Redes sociais",
+      "partners": "Parceiros",
+      "mailing": "Mensagens",
+      "reports": "Relatórios",
+      "settings": "Configurações",
+      "auth": "Entrada"
+    },
+    "channels": {
+      "web": "web",
+      "phone": "celular",
+      "api": "API",
+      "webhook": "webhook",
+      "schedule": "agendado",
+      "agent": "agente"
+    },
+    "results": {
+      "ok": "OK",
+      "error": "Erro"
+    },
+    "actorTypes": {
+      "user": "usuário",
+      "system": "sistema",
+      "job": "tarefa agendada",
+      "webhook": "webhook",
+      "agent": "agente de IA"
+    },
+    "entities": {
+      "order": "Pedido",
+      "job": "Instalação",
+      "payment": "Pagamento",
+      "backup_run": "Backup"
+    },
+    "entry": {
+      "when": "Quando",
+      "who": "Quem",
+      "section": "Seção",
+      "channel": "Canal",
+      "object": "Objeto",
+      "result": "Resultado",
+      "changes": "O que mudou",
+      "becomes": "passou a",
+      "immutable": "O registro não pode ser alterado nem apagado. Dados sensíveis ficam ocultos."
+    }
+  }
+}
