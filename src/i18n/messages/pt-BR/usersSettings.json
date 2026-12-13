@@ -1,0 +1,98 @@
+{
+  "usersSettings": {
+    "title": "Usuários e permissões",
+    "empty": "Ainda não há usuários além de você. Convide o primeiro.",
+    "deactivate": "Desativar",
+    "reactivate": "Reativar",
+    "you": "Você",
+    "deactivated": "{name} desativado: acesso encerrado, {count, plural, =0 {sem dispositivos ativos} one {saiu de # dispositivo} other {saiu de # dispositivos}}. O histórico continua.",
+    "reactivated": "{name} pode entrar de novo. No login pedimos 2FA, se for obrigatória para o papel.",
+    "users": {
+      "label": "Acesso ao painel",
+      "title": "Usuários · {count}",
+      "lead": "Quem entra no painel, com qual papel e quando entrou pela última vez.",
+      "cols": {
+        "name": "Nome e e-mail",
+        "role": "Papel e cargo",
+        "status": "Status",
+        "twoFactor": "2FA",
+        "lastLogin": "Último acesso"
+      },
+      "never": "ainda não entrou",
+      "note": "Um usuário não pode ser excluído, só desativado: o acesso e todos os dispositivos são encerrados na hora, e os registros dele no histórico, pedidos e repasses continuam. No protótipo as mudanças ficam só nesta tela."
+    },
+    "state": {
+      "active": "Ativo",
+      "invited": "Convidado",
+      "inactive": "Desativado"
+    },
+    "twoFactor": {
+      "on": "Ativada",
+      "required": "Obrigatória, não ativada",
+      "optional": "Opcional"
+    },
+    "confirm": {
+      "title": "Desativar {name}?",
+      "body": "O acesso é encerrado na hora e todos os dispositivos saem do painel. Pedidos, repasses e histórico continuam. Dá para reativar a qualquer momento.",
+      "cancel": "Cancelar"
+    },
+    "invite": {
+      "open": "+ Convidar",
+      "title": "Novo convite",
+      "name": "Nome",
+      "email": "E-mail",
+      "role": "Papel",
+      "rolePick": "Não escolhido",
+      "position": "Cargo",
+      "locale": "Idioma do painel",
+      "locales": {
+        "ru": "Русский",
+        "pt": "Português (Brasil)"
+      },
+      "twoFactorNote": "Para este papel a 2FA é obrigatória: no primeiro acesso a pessoa ativa o código do app autenticador.",
+      "note": "Não é possível convidar um dono: a empresa tem um só. A pessoa recebe o link de acesso por e-mail e cria a própria senha; você não a vê.",
+      "submit": "Convidar",
+      "cancel": "Cancelar",
+      "sent": "Convite para {email} pronto",
+      "sentNote": "No protótipo o e-mail não é enviado: o envio chega com o e-mail (SMTP) na fase B.",
+      "errors": {
+        "nameRequired": "Informe o nome",
+        "emailInvalid": "Confira o e-mail: precisa ser como nome@site.com",
+        "emailTaken": "Este e-mail já está na lista. Se a pessoa está desativada, reative",
+        "roleRequired": "Escolha o papel",
+        "positionRequired": "Informe o cargo"
+      }
+    },
+    "matrix": {
+      "label": "Permissões por papel",
+      "title": "Quem vê, altera e exporta o quê",
+      "lead": "As mesmas regras com que o painel esconde seções e bloqueia ações. Na fase B o servidor confere cada pedido com elas.",
+      "legend": "Legenda",
+      "view": "Ver",
+      "edit": "Alterar",
+      "export": "Exportar",
+      "none": "Sem acesso",
+      "module": "Seção",
+      "scope": {
+        "ownTasks": "só as próprias tarefas",
+        "noMargin": "sem margem",
+        "noTerms": "sem condições do contrato",
+        "readExport": "leitura e exportação",
+        "exportsOnly": "só exportações"
+      },
+      "installerNote": "O instalador usa só o app no celular: os próprios serviços, o próprio estoque, os próprios repasses e a meta do mês.",
+      "rowsNote": "As linhas também são limitadas: o instalador vê só os próprios pedidos, o terceirizado só os números das próprias campanhas, sem nomes e telefones de clientes.",
+      "note": "Por enquanto as permissões estão no código junto com as verificações. Alterar a matriz pela tela vem na fase B, com registro no histórico."
+    },
+    "devices": {
+      "title": "Dispositivos · {count}",
+      "lead": "Onde o painel está aberto agora. Sair de um dispositivo encerra a sessão dele na hora.",
+      "none": "Nenhum dispositivo ativo.",
+      "lastActive": "atividade {when}",
+      "current": "Este dispositivo",
+      "signOut": "Sair do dispositivo",
+      "signedOut": "{device}: sessão encerrada",
+      "note": "A sessão termina após 12 horas sem uso e dura no máximo 30 dias. Login em um dispositivo novo chega para você no Telegram."
+    }
+  }
+}
