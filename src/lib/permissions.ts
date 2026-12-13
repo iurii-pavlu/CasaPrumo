@@ -67,6 +67,15 @@ export function canExportFinance(role: Role): boolean {
   return role === "owner" || role === "accountant";
 }
 
+/**
+ * The activity journal and the backup status are owner-only; the accountant
+ * gets report exports only (docs/03_screens.md S-21, §8). Phase B applies
+ * the same rule to the journal API (docs/BACKEND.md §7, §8.1).
+ */
+export function canSeeJournal(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";

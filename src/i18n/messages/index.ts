@@ -1,3 +1,4 @@
+import ptBackups from "./pt-BR/backups.json";
 import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
 import ptFinance from "./pt-BR/finance.json";
@@ -8,8 +9,10 @@ import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
 import ptQuote from "./pt-BR/quote.json";
+import ptReports from "./pt-BR/reports.json";
 import ptShell from "./pt-BR/shell.json";
 import ptStock from "./pt-BR/stock.json";
+import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
 import ruFinance from "./ru/finance.json";
@@ -20,6 +23,7 @@ import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
 import ruQuote from "./ru/quote.json";
+import ruReports from "./ru/reports.json";
 import ruShell from "./ru/shell.json";
 import ruStock from "./ru/stock.json";
 
@@ -44,6 +48,8 @@ export const messages = {
     ...ruJobs,
     ...ruStock,
     ...ruFinance,
+    ...ruReports,
+    ...ruBackups,
   },
   "pt-BR": {
     ...ptCommon,
@@ -58,6 +64,8 @@ export const messages = {
     ...ptJobs,
     ...ptStock,
     ...ptFinance,
+    ...ptReports,
+    ...ptBackups,
   },
 };
 

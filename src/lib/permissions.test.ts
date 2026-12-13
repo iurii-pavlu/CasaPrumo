@@ -4,6 +4,7 @@ import {
   canEditFinance,
   canExportFinance,
   canSeeCash,
+  canSeeJournal,
   canSeeMargin,
   homeFor,
   roles,
@@ -31,6 +32,11 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     expect(homeFor("accountant")).toBe("/finance");
     expect(canEditFinance("accountant")).toBe(false);
     expect(canSeeCash("accountant")).toBe(true);
+  });
+
+  it("shows the journal and backups to the owner only; the accountant opens Reports for exports", () => {
+    for (const role of roles) expect(canSeeJournal(role), role).toBe(role === "owner");
+    expect(canAccess("accountant", "reports")).toBe(true);
   });
 
   it("gives the contractor no client or finance sections", () => {
