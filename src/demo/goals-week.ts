@@ -25,10 +25,15 @@ export const planningWeek = { from: "2026-12-07", to: "2026-12-13" };
 export const assigneeLines: Readonly<Record<string, LocalizedText>> = {
   owner: t("Iurii · владелец", "Iurii · dono"),
   "installer-1": t("Мастер · отец", "Mestre · pai"),
+  "contractor-ads": t("Фрилансер · реклама", "Freelancer · anúncios"),
 };
 
 /** Avatar initials, as in the mockup. */
-export const assigneeInitials: Readonly<Record<string, string>> = { owner: "IU", "installer-1": "M1" };
+export const assigneeInitials: Readonly<Record<string, string>> = {
+  owner: "IU",
+  "installer-1": "M1",
+  "contractor-ads": "AD",
+};
 
 /** Short KR names for "KR: …" under each task. */
 export const krShortLabels: Readonly<Record<string, LocalizedText>> = {
@@ -76,6 +81,26 @@ export const weekTasks: readonly WeekTask[] = [
     title: t("Фото до и после на каждом заказе", "Fotos de antes e depois em cada pedido"),
     krId: "kr4",
     status: "in_progress",
+  },
+  {
+    id: "t6",
+    assigneeId: "contractor-ads",
+    title: t(
+      "Новый креатив для IG04 в Балнеариу-Камбориу",
+      "Novo criativo para o IG04 em Balneário Camboriú",
+    ),
+    krId: "kr6",
+    status: "in_progress",
+  },
+  {
+    id: "t7",
+    assigneeId: "contractor-ads",
+    title: t(
+      "Проверить ключевые слова GA02 перед повторным запуском",
+      "Revisar as palavras-chave do GA02 antes de reativar",
+    ),
+    krId: "kr6",
+    status: "todo",
   },
 ];
 

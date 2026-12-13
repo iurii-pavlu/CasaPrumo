@@ -7,10 +7,11 @@ import { MoreHorizontal, Settings2 } from "lucide-react";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 import { PathIcon } from "@/components/common/path-icon";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { mobileBarSections, sections } from "@/config/sections";
+import { mobileBarSections } from "@/config/sections";
 import { canAccess } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useDemoRole } from "./demo-role";
+import { navItems } from "./nav-items";
 import { RoleSwitcher } from "./role-switcher";
 import { useActiveSection } from "./use-active-section";
 
@@ -24,9 +25,11 @@ export function MobileTabBar() {
   const active = useActiveSection();
   const [role] = useDemoRole();
   const [moreOpen, setMoreOpen] = useState(false);
-  const allowed = sections.filter((s) => canAccess(role, s.id));
-  const inBar = allowed.filter((s) => mobileBarSections.includes(s.id));
-  const inMore = allowed.filter((s) => !mobileBarSections.includes(s.id));
+  const allowed = navItems(role);
+  const isBarItem = (id: string) =>
+    id === "partner-panel" || (mobileBarSections as readonly string[]).includes(id);
+  const inBar = allowed.filter((s) => isBarItem(s.id));
+  const inMore = allowed.filter((s) => !isBarItem(s.id));
   const moreActive = !inBar.some((s) => s.id === active);
 
   return (

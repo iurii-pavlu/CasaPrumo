@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+import { weekTasks } from "@/demo/goals-week";
+import { campaigns, channelWeeks, type Campaign } from "@/demo/marketing";
+import { channelRows } from "@/features/marketing/logic";
+import { roles } from "@/lib/permissions";
+import {
+  contractorPanelFor,
+  contractorReportCsv,
+  contractorReportFileName,
+  demoViewer,
+  panelContractorIds,
+  panelCsvColumns,
+} from "./panel";
+
+const me = demoViewer("contractor");
+
+/** Another contractor's campaign, to prove the panel never shows it. */
+const otherCampaign: Campaign = {
+  code: "TT01",
+  name: "Outro prestador · TikTok",
+  channel: "meta",
+  cityId: "blumenau",
+  status: "active",
+  contractorId: "contractor-content",
+  spendCents: 50_000,
+  leads: 9,
+  quotes: 4,
+  orders: 3,
+  revenueCents: 300_000,
+};
+
+const labels = {
+  column: (id: string) => id,
+  channel: (id: string) => id,
+  city: (id: string) => id,
+  status: (s: string) => s,
+  total: "Total",
+};
+
+describe("campaign seed", () => {
+  it("adds up to the Meta and Google Ads rows of Marketing in each city", () => {
+    for (const city of ["blumenau", "balneario-camboriu"] as const) {
+      for (const row of channelRows(channelWeeks, city).filter((r) => r.spendCents !== null)) {
+        const own = campaigns.filter((c) => c.cityId === city && c.channel === row.channel);
+        const sum = (pick: (c: Campaign) => number) => own.reduce((n, c) => n + pick(c), 0);
+        const key = `${city}:${row.channel}`;
+        expect(
+          sum((c) => c.spendCents),
+          key,
+        ).toBe(row.spendCents);
+        expect(
+          sum((c) => c.leads),
+          key,
+        ).toBe(row.leads);
+        expect(
+          sum((c) => c.quotes),
+          key,
+        ).toBe(row.quotes);
+        expect(
+          sum((c) => c.orders),
+          key,
+        ).toBe(row.orders);
+        expect(
+          sum((c) => c.revenueCents),
+          key,
+        ).toBe(row.revenueCents);
+      }
+    }
+  });
+});
+
+describe("contractor panel (S-25)", () => {
+  it("shows the demo contractor their own campaigns, figures and tasks", () => {
+    const panel = contractorPanelFor(me, me.personId, "all")!;
+    expect(me.personId).toBe("contractor-ads");
+    expect(panel.campaigns.map((c) => c.code)).toEqual(["IG03", "IG02", "GA01", "IG04", "GA02"]);
+    expect(panel.kpis).toEqual({
+      spendCents: 60_000,
+      leads: 10,
+      quotes: 2,
+      orders: 2,
+      revenueCents: 196_000,
+      cacCents: 30_000,
+      roas: 3.3,
+    });
+    expect(panel.period).toEqual({ from: "2026-11-30", to: "2026-12-06" });
+    expect(panel.tasks.map((t) => t.id)).toEqual(["t6", "t7"]);
+  });
+
+  it("follows the city tabs", () => {
+    const blu = contractorPanelFor(me, me.personId, "blumenau")!;
+    expect(blu.campaigns.map((c) => c.code)).toEqual(["IG03", "IG02", "GA01"]);
+    expect(blu.kpis).toMatchObject({ spendCents: 30_000, leads: 7, orders: 1, cacCents: 30_000, roas: 3.3 });
+    expect(contractorPanelFor(me, me.personId, "itajai")!.campaigns).toEqual([]);
+    expect(contractorPanelFor(me, me.personId, "itajai")!.kpis).toMatchObject({ cacCents: null, roas: null });
+  });
+
+  it("never gives a contractor another contractor's panel or campaigns", () => {
+    const sources = { campaigns: [...campaigns, otherCampaign], tasks: weekTasks };
+    expect(contractorPanelFor(me, "contractor-content", "all", sources)).toBeNull();
+    const own = contractorPanelFor(me, me.personId, "all", sources)!;
+    expect(own.campaigns.map((c) => c.code)).not.toContain("TT01");
+    expect(own.kpis.spendCents).toBe(60_000);
+  });
+
+  it("gives manager, installer and accountant no panel at all", () => {
+    for (const role of ["manager", "installer", "accountant"] as const) {
+      const viewer = demoViewer(role);
+      expect(contractorPanelFor(viewer, "contractor-ads", "all"), role).toBeNull();
+      expect(panelContractorIds(viewer), role).toEqual([]);
+    }
+  });
+
+  it("lets the owner preview any contractor's panel", () => {
+    const owner = demoViewer("owner");
+    expect(panelContractorIds(owner)).toEqual(["contractor-ads"]);
+    expect(contractorPanelFor(owner, "contractor-ads", "all")!.kpis.spendCents).toBe(60_000);
+    expect(panelContractorIds(me)).toEqual(["contractor-ads"]);
+  });
+
+  it("carries no client, company finance or other people's data", () => {
+    const panel = contractorPanelFor(me, me.personId, "all")!;
+    expect(Object.keys(panel).sort()).toEqual(["campaigns", "contractorId", "kpis", "period", "tasks"]);
+    for (const c of panel.campaigns) {
+      expect(Object.keys(c).sort()).toEqual(
+        [
+          "cacCents",
+          "channel",
+          "cityId",
+          "code",
+          "costPerLeadCents",
+          "leads",
+          "name",
+          "orders",
+          "quotes",
+          "revenueCents",
+          "roas",
+          "spendCents",
+          "status",
+        ].sort(),
+      );
+    }
+    const text = JSON.stringify(panel);
+    for (const name of ["Marcos", "Patrícia", "Beatriz", "Fernanda", "Rafael", "+55", "installer-1", "owner"])
+      expect(text, name).not.toContain(name);
+    expect(panel.tasks.every((t) => t.assigneeId === "contractor-ads")).toBe(true);
+  });
+
+  it("gives every role a defined answer", () => {
+    for (const role of roles) {
+      const panel = contractorPanelFor(demoViewer(role), "contractor-ads", "all");
+      expect(panel !== null, role).toBe(role === "owner" || role === "contractor");
+    }
+  });
+});
+
+describe("contractor report CSV", () => {
+  it("lists the panel's campaigns and the totals, money as plain decimals", () => {
+    const panel = contractorPanelFor(me, me.personId, "all")!;
+    const lines = contractorReportCsv(panel, labels).replace(/^﻿/, "").trimEnd().split("\r\n");
+    expect(lines[0]).toBe(panelCsvColumns.join(";"));
+    expect(lines).toHaveLength(1 + panel.campaigns.length + 1);
+    expect(lines[1]).toBe("IG03;Cortineiro embutido · Reels;meta;blumenau;active;120,00;3;1;1;980,00");
+    expect(lines.at(-1)).toBe("Total;;;;;600,00;10;2;2;1960,00");
+    expect(contractorReportFileName(panel, "all")).toBe(
+      "casa-prumo-contractor-contractor-ads-2026-11-30-2026-12-06-all.csv",
+    );
+  });
+});
