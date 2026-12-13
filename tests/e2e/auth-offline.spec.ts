@@ -68,7 +68,8 @@ test("password reset answers the same way for any address", async ({ page }) => 
   await page.goto("/login");
   await page.getByRole("link", { name: "Забыли пароль?" }).click();
   await expect(page).toHaveURL(/\/reset$/);
-  await page.getByLabel("E-mail").fill("someone@example.com");
+  // The login page stays in the DOM hidden after the soft navigation: use the visible field.
+  await page.getByRole("textbox", { name: "E-mail" }).fill("someone@example.com");
   await page.getByRole("button", { name: "Отправить ссылку" }).click();
   await expect(page.getByTestId("reset-sent")).toContainText("Если этот адрес есть в системе");
   await shoot(page, "reset");
