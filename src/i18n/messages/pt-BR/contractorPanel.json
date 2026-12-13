@@ -1,8 +1,11 @@
 {
   "contractorPanel": {
     "titleOwn": "{name}: suas campanhas",
+    "titleOwnContent": "{name}: suas publicações",
     "titlePreview": "Painel do prestador: {name}",
+    "pick": "Painel de quem mostrar",
     "previewNote": "É assim que o prestador vê este painel: só as campanhas dele, sem nomes nem telefones de clientes e sem as finanças da empresa.",
+    "previewNoteContent": "É assim que o prestador vê este painel: só as próprias publicações e tarefas, sem nomes de clientes, seguidores ou finanças da empresa.",
     "period": "Semana {from}–{to} · {city}",
     "download": "Baixar relatório",
     "downloaded": "Relatório baixado: {file}",
@@ -47,6 +50,16 @@
     "discussCampaigns": "Campanhas: {name}",
     "none": "O painel do prestador abre só para o próprio prestador e para o dono.",
     "empty": "Ainda não há campanhas: os números aparecem depois do primeiro anúncio.",
-    "error": "Não foi possível carregar os números das campanhas"
+    "error": "Não foi possível carregar os números das campanhas",
+    "posts": {
+      "published": "Publicados",
+      "views": "Visualizações",
+      "reach": "Alcance",
+      "planned": "Agendados",
+      "drafts": "{count, plural, one {# rascunho} other {# rascunhos}}",
+      "upcomingTitle": "O que sai em seguida",
+      "none": "Nenhuma publicação agendada ou rascunho.",
+      "note": "O dono agenda os posts. Os números contam só os seus posts publicados."
+    }
   }
 }

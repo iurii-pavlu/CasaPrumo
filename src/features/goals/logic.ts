@@ -35,9 +35,15 @@ export function nextTaskStatus(status: TaskStatus): TaskStatus {
 }
 
 /** Owner sees everyone's tasks; manager and contractor see their own only (docs/03_screens.md §8). */
-export function visibleTasks(tasks: readonly WeekTask[], role: Role, people: readonly Person[]): WeekTask[] {
+export function visibleTasks(
+  tasks: readonly WeekTask[],
+  role: Role,
+  people: readonly Person[],
+  personId?: string,
+): WeekTask[] {
   if (role === "owner") return [...tasks];
-  const me = people.find((p) => p.role === role);
+  // `personId` picks one of several people with the role (the ad and the content contractor).
+  const me = people.find((p) => p.role === role && p.id === personId) ?? people.find((p) => p.role === role);
   return me ? tasks.filter((t) => t.assigneeId === me.id) : [];
 }
 

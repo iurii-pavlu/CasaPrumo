@@ -4,7 +4,7 @@
  * (docs/BACKEND.md §7); keep both in step.
  */
 import type { SectionId } from "@/config/sections";
-import type { Role } from "@/demo/types";
+import type { ContractorWork, Role } from "@/demo/types";
 
 export const roles: readonly Role[] = ["owner", "manager", "installer", "contractor", "accountant"];
 
@@ -35,9 +35,10 @@ const matrix: Record<Role, readonly ShellPage[]> = {
   manager: ["goals", "orders", "jobs", "marketing", "metrics", "social", "partners", "mailing"],
   // Installers use the phone app (/m) only.
   installer: [],
-  // Own campaigns' figures and own report in the contractor panel (A-34), own tasks in Goals.
+  // Own campaigns' figures and own report in the contractor panel (A-34a), own posts in
+  // Social for a content contractor (A-34b, `canOpenPage`), own tasks in Goals.
   // No Marketing, Metrics or Reports: those show every channel and company totals.
-  contractor: ["partner-panel", "goals"],
+  contractor: ["partner-panel", "social", "goals"],
   // Finance read + export, Reports exports only.
   accountant: ["finance", "reports"],
 };
@@ -48,6 +49,22 @@ export function canAccess(role: Role, page: ShellPage): boolean {
 
 export function visiblePages(role: Role): readonly ShellPage[] {
   return matrix[role];
+}
+
+/**
+ * A page for one person: the role matrix, then what a contractor does. Social
+ * opens only for a content contractor (own posts, A-34b); an ad contractor has
+ * no posts there. Navigation and the page gate both ask this.
+ */
+export function canOpenPage(role: Role, page: ShellPage, work: readonly ContractorWork[] = []): boolean {
+  if (!canAccess(role, page)) return false;
+  if (role === "contractor" && page === "social") return work.includes("content");
+  return true;
+}
+
+/** Pages one person sees, in matrix order. */
+export function pagesFor(role: Role, work: readonly ContractorWork[] = []): ShellPage[] {
+  return matrix[role].filter((page) => canOpenPage(role, page, work));
 }
 
 /** Cash in the top bar is a finance figure. */
@@ -179,7 +196,8 @@ export interface ModuleAccess {
 }
 
 /** A cell that applies to part of a module only (docs/03_screens.md §8). */
-export type AccessScope = "ownTasks" | "ownCampaigns" | "noMargin" | "noTerms" | "readExport" | "exportsOnly";
+export type AccessScope =
+  "ownTasks" | "ownCampaigns" | "ownPosts" | "noMargin" | "noTerms" | "readExport" | "exportsOnly";
 
 /**
  * Modules the manager changes: what docs/PLANNER_DEV.md §4 lets the manager
@@ -209,6 +227,7 @@ function canEditModule(role: Role, page: ShellPage): boolean {
       // The contractor ticks off own tasks.
       return role === "owner" || role === "manager" || role === "contractor";
     default:
+      // Social included: the content contractor reads own posts, the owner schedules them (A-34b).
       return role === "owner" || (role === "manager" && managerEdits.includes(page));
   }
 }
@@ -247,6 +266,7 @@ export function accessScope(role: Role, page: ShellPage): AccessScope | null {
   if (!canAccess(role, page)) return null;
   if (page === "goals" && (role === "manager" || role === "contractor")) return "ownTasks";
   if (page === "partner-panel" && role === "contractor") return "ownCampaigns";
+  if (page === "social" && role === "contractor") return "ownPosts";
   if (page === "orders" && !canSeeMargin(role)) return "noMargin";
   if (page === "partners" && !canEditPartnerTerms(role)) return "noTerms";
   if (page === "finance" && role === "accountant") return "readExport";

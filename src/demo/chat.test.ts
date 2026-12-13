@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { locales } from "@/i18n/config";
-import { visiblePages } from "@/lib/permissions";
+import { pagesFor, visiblePages } from "@/lib/permissions";
 import { contractorPanelFor, demoViewer } from "@/features/contractor/panel";
 import { roas } from "@/features/marketing/logic";
+import { socialFor } from "@/features/social/access";
 import { chatScriptFor, type ChatScript } from "./chat";
+import { socialPosts } from "./social";
 import { campaigns } from "./marketing";
 import { orders } from "./orders";
 import { aiSpend } from "./settings";
@@ -59,5 +61,20 @@ describe("chat scripts", () => {
       String(roas(ig03.revenueCents, ig03.spendCents)).replace(".", ","),
     );
     expect(chatScriptFor("partner-panel", "owner")).toBe(chatScriptFor("goals", "contractor"));
+  });
+
+  it("give the content contractor only their own posts on every page they open", () => {
+    const view = socialFor(demoViewer("contractor", "contractor-content"), socialPosts)!;
+    const youtube = view.posts.find((p) => p.status === "published")!;
+    const all = (script: ChatScript) =>
+      [script.intro, ...script.chips].flatMap((a) => a.lines.flatMap((l) => Object.values(l))).join(" ");
+    for (const page of pagesFor("contractor", ["content"])) {
+      const text = all(chatScriptFor(page, "contractor", ["content"]));
+      expect(text, page).toContain(new Intl.NumberFormat("pt-BR").format(youtube.stats!.views));
+      for (const word of ["Beatriz", "Fernanda", "Mariana", "R$", "подписч", "seguidor", "IG03"])
+        expect(text, `${page}: ${word}`).not.toContain(word);
+    }
+    expect(view.posts.filter((p) => p.status === "scheduled")).toHaveLength(3);
+    expect(view.posts.filter((p) => p.status === "draft")).toHaveLength(1);
   });
 });

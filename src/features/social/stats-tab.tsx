@@ -37,9 +37,12 @@ type Row = SocialPost & { stats: PostStats };
 /** Статистика (S-18): week by network (as on Marketing), per-post counters, followers by week. */
 export function StatsTab({
   posts,
+  ownOnly = false,
   onOpen,
 }: {
   posts: readonly SocialPost[];
+  /** A content contractor's own posts: no company followers, week figures of own posts only. */
+  ownOnly?: boolean;
   onOpen: (post: SocialPost) => void;
 }) {
   const t = useTranslations("social.stats");
@@ -100,12 +103,22 @@ export function StatsTab({
   return (
     <div className="flex flex-col gap-3" data-testid="social-stats">
       <div className="grid gap-3 sm:grid-cols-3">
-        <KpiTile
-          label={t("kpi.followers")}
-          value={instagram ? number.format(instagram.now) : "—"}
-          sub={instagram ? t("kpi.followersSub", { change: `+${instagram.change}` }) : undefined}
-          delta={instagram?.change}
-        />
+        {ownOnly ? (
+          <KpiTile
+            label={t("kpi.ownPublished")}
+            value={String(publishedPosts(posts, "all").length)}
+            sub={t("kpi.ownViews", {
+              value: number.format(statTotals(publishedPosts(posts, "all")).views ?? 0),
+            })}
+          />
+        ) : (
+          <KpiTile
+            label={t("kpi.followers")}
+            value={instagram ? number.format(instagram.now) : "—"}
+            sub={instagram ? t("kpi.followersSub", { change: `+${instagram.change}` }) : undefined}
+            delta={instagram?.change}
+          />
+        )}
         <KpiTile
           label={t("kpi.weekReach", { period })}
           value={number.format(weekReach)}
@@ -119,7 +132,7 @@ export function StatsTab({
       </div>
 
       <Card className="gap-2 p-4" data-testid="social-week">
-        <CardLabel>{t("weekTitle", { period })}</CardLabel>
+        <CardLabel>{t(ownOnly ? "weekTitleOwn" : "weekTitle", { period })}</CardLabel>
         <ul className="flex flex-col gap-1 text-[13px]">
           {week.map((r) => (
             <li
@@ -134,7 +147,7 @@ export function StatsTab({
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted-foreground">{t("weekNote")}</p>
+        <p className="text-xs text-muted-foreground">{t(ownOnly ? "weekNoteOwn" : "weekNote")}</p>
       </Card>
 
       <Card className="gap-3 p-4">
@@ -213,46 +226,48 @@ export function StatsTab({
         )}
       </Card>
 
-      <Card className="gap-3 p-4" data-testid="social-followers">
-        <CardLabel>{t("followersTitle")}</CardLabel>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-[13px]">
-            <thead>
-              <tr className="text-left text-xs text-muted-foreground">
-                <th className="py-1 pr-2 font-medium">{t("columns.network")}</th>
-                {followerWeeks.map((w) => (
-                  <th key={w.week} className="px-2 py-1 text-right font-medium tabular-nums">
-                    {ddmm(w.week)}
-                  </th>
-                ))}
-                <th className="py-1 pl-2 text-right font-medium">{t("followersChange")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {socialNetworks.map((id) => {
-                const change = followerChange(followerWeeks, id);
-                const first = followerWeeks[0].counts[id];
-                return (
-                  <tr key={id} className="border-t border-border" data-testid={`followers-${id}`}>
-                    <td className="py-1.5 pr-2">
-                      <NetworkName network={id} />
-                    </td>
-                    {followerWeeks.map((w) => (
-                      <td key={w.week} className="px-2 py-1.5 text-right tabular-nums">
-                        {show(w.counts[id])}
+      {!ownOnly && (
+        <Card className="gap-3 p-4" data-testid="social-followers">
+          <CardLabel>{t("followersTitle")}</CardLabel>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-[13px]">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="py-1 pr-2 font-medium">{t("columns.network")}</th>
+                  {followerWeeks.map((w) => (
+                    <th key={w.week} className="px-2 py-1 text-right font-medium tabular-nums">
+                      {ddmm(w.week)}
+                    </th>
+                  ))}
+                  <th className="py-1 pl-2 text-right font-medium">{t("followersChange")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {socialNetworks.map((id) => {
+                  const change = followerChange(followerWeeks, id);
+                  const first = followerWeeks[0].counts[id];
+                  return (
+                    <tr key={id} className="border-t border-border" data-testid={`followers-${id}`}>
+                      <td className="py-1.5 pr-2">
+                        <NetworkName network={id} />
                       </td>
-                    ))}
-                    <td className="py-1.5 pl-2 text-right tabular-nums text-success">
-                      {change && first !== null ? `+${number.format(change.now - first)}` : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-muted-foreground">{t("followersNote")}</p>
-      </Card>
+                      {followerWeeks.map((w) => (
+                        <td key={w.week} className="px-2 py-1.5 text-right tabular-nums">
+                          {show(w.counts[id])}
+                        </td>
+                      ))}
+                      <td className="py-1.5 pl-2 text-right tabular-nums text-success">
+                        {change && first !== null ? `+${number.format(change.now - first)}` : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("followersNote")}</p>
+        </Card>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { mobileBarSections } from "@/config/sections";
 import { canAccess } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { useDemoRole } from "./demo-role";
+import { useDemoRole, useDemoViewer } from "./demo-role";
 import { navItems } from "./nav-items";
 import { RoleSwitcher } from "./role-switcher";
 import { useActiveSection } from "./use-active-section";
@@ -24,10 +24,12 @@ export function MobileTabBar() {
   const t = useTranslations();
   const active = useActiveSection();
   const [role] = useDemoRole();
+  const { work } = useDemoViewer();
   const [moreOpen, setMoreOpen] = useState(false);
-  const allowed = navItems(role);
+  const allowed = navItems(role, work);
+  // A contractor has at most three pages (panel, Social, Goals): all in the bar.
   const isBarItem = (id: string) =>
-    id === "partner-panel" || (mobileBarSections as readonly string[]).includes(id);
+    role === "contractor" || (mobileBarSections as readonly string[]).includes(id);
   const inBar = allowed.filter((s) => isBarItem(s.id));
   const inMore = allowed.filter((s) => !isBarItem(s.id));
   const moreActive = !inBar.some((s) => s.id === active);

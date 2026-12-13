@@ -22,10 +22,15 @@ export interface City {
 
 export type Role = "owner" | "manager" | "installer" | "contractor" | "accountant";
 
+/** What a contractor does for the company: ads (campaigns) or content (social posts). */
+export type ContractorWork = "ads" | "content";
+
 export interface Person {
   id: string;
   role: Role;
   displayName: LocalizedText;
+  /** Contractors only: which of their panel's parts and pages apply (docs/03_screens.md S-25). */
+  work?: readonly ContractorWork[];
 }
 
 export interface CompanySnapshot {

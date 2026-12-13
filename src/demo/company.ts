@@ -24,6 +24,13 @@ export const people: readonly Person[] = [
     id: "contractor-ads",
     role: "contractor",
     displayName: { ru: "Фрилансер по рекламе", "pt-BR": "Freelancer de anúncios" },
+    work: ["ads"],
+  },
+  {
+    id: "contractor-content",
+    role: "contractor",
+    displayName: { ru: "Фрилансер по контенту", "pt-BR": "Freelancer de conteúdo" },
+    work: ["content"],
   },
   { id: "accountant", role: "accountant", displayName: { ru: "Бухгалтер", "pt-BR": "Contador" } },
 ];

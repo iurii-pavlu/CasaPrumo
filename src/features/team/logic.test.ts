@@ -7,7 +7,7 @@ describe("team access", () => {
   it("only the owner reads the team", () => {
     for (const role of roles) {
       const rows = teamFor(role);
-      if (role === "owner") expect(rows).toHaveLength(4);
+      if (role === "owner") expect(rows).toHaveLength(5);
       else expect(rows).toEqual([]);
     }
   });
@@ -22,7 +22,7 @@ describe("team access", () => {
   });
 
   it("has a page id for every member", () => {
-    expect(teamIds).toEqual(["owner", "installer-1", "contractor-ads", "accountant"]);
+    expect(teamIds).toEqual(["owner", "installer-1", "contractor-ads", "contractor-content", "accountant"]);
   });
 });
 
