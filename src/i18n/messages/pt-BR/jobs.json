@@ -15,8 +15,6 @@
       "schedule": "Agenda",
       "stock": "Estoque e ferramentas"
     },
-    "stockSoon": "Estoque e entrega de ferramentas chegam na próxima etapa (A-22b). O estoque do instalador já aparece no app dele.",
-    "backToSchedule": "Voltar à agenda",
     "week": "Semana {from}–{to}",
     "installer": "Instalador",
     "dayLoad": "{booked} de {total}",

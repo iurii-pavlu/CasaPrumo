@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { KpiTile } from "@/components/blocks/kpi-tile";
@@ -9,12 +8,11 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company } from "@/demo/company";
 import { formatDayParts } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import { StockTab } from "@/features/stock/stock-tab";
 import { DayList } from "./day-list";
 import { JobsTable } from "./jobs-table";
 import { accessPending, freeSlotsOn, jobsOn, weekDays, weekLoad } from "./logic";
@@ -150,17 +148,7 @@ export function JobsScreen() {
             )}
           </TabsContent>
           <TabsContent value="stock" className="mt-2">
-            <Card className="items-start gap-2 p-4" data-testid="stock-soon">
-              <p className="text-sm text-muted-foreground">{t("stockSoon")}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => setTab("schedule")}>
-                  {t("backToSchedule")}
-                </Button>
-                <Button variant="ghost" size="sm" asChild>
-                  <Link href="/m/estoque">{t("tabs.stock")} →</Link>
-                </Button>
-              </div>
-            </Card>
+            <StockTab />
           </TabsContent>
         </Tabs>
       </div>
