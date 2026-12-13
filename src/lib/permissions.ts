@@ -149,6 +149,21 @@ export function canManageUsers(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Planner drafts (S-02): only the owner approves, edits or rejects what the
+ * AI proposes; the AI never writes business records itself (docs/BACKEND.md
+ * §1 rule 8, `ai_drafts.approved_by` in §2). Phase B checks the same rule in
+ * the drafts service before any approve or reject.
+ */
+export function canApprovePlannerDrafts(role: Role): boolean {
+  return role === "owner";
+}
+
+/** The Friday review with its KR check-ins is owner-only (docs/03_screens.md S-03). */
+export function canSeeFridayReview(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Roles that must turn on TOTP 2FA before they work (docs/BACKEND.md §7). */
 export function requiresTwoFactor(role: Role): boolean {
   return role === "owner" || role === "manager";
