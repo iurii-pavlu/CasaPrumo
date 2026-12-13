@@ -1,3 +1,5 @@
+import { company } from "./company";
+import { scheduledJobs } from "./jobs";
 import type { InstallerAgendaJob, InstallerJob, InstallerProfile, InstallerStockItem } from "./types";
 
 /**
@@ -79,56 +81,21 @@ export const installerJobsToday: readonly InstallerJob[] = [
 ];
 
 /**
- * Next 7 days after today (Tue 08/12 – Mon 14/12). Tomorrow matches the
+ * Next 7 days after today (Tue 08/12 – Mon 14/12), taken from the owner's
+ * schedule (src/demo/jobs.ts) so both views agree. Tomorrow matches the
  * assistant's "График на завтра" answer.
  */
-export const installerAgenda: readonly InstallerAgendaJob[] = [
-  {
-    id: "ag-1",
-    date: "2026-12-08",
-    time: "09:30",
-    district: "Centro",
-    cityId: "balneario-camboriu",
-    accessStatus: "cleared",
-    summary: "Trilho no cortineiro, sala",
-  },
-  {
-    id: "ag-2",
-    date: "2026-12-08",
-    time: "15:00",
-    district: "Pioneiros",
-    cityId: "balneario-camboriu",
-    accessStatus: "cleared",
-    summary: "Persianas, 2 janelas",
-  },
-  {
-    id: "ag-3",
-    date: "2026-12-09",
-    time: "10:00",
-    district: "Victor Konder",
-    cityId: "blumenau",
-    accessStatus: "pending",
-    summary: "Varão de cortina, 2 quartos",
-  },
-  {
-    id: "ag-4",
-    date: "2026-12-11",
-    time: "08:30",
-    district: "Barra Sul",
-    cityId: "balneario-camboriu",
-    accessStatus: "house",
-    summary: 'Suporte para TV 65"',
-  },
-  {
-    id: "ag-5",
-    date: "2026-12-12",
-    time: "09:00",
-    district: "Nações",
-    cityId: "balneario-camboriu",
-    accessStatus: "pending",
-    summary: "Prateleiras e nichos",
-  },
-];
+export const installerAgenda: readonly InstallerAgendaJob[] = scheduledJobs
+  .filter((j) => j.installerId === installerProfile.personId && j.date > company.today)
+  .map((j) => ({
+    id: j.id,
+    date: j.date,
+    time: j.time,
+    district: j.district,
+    cityId: j.cityId,
+    accessStatus: j.accessStatus,
+    summary: j.title["pt-BR"],
+  }));
 
 /** Materials and tools issued to the installer. Low items: screws and toggle anchors. */
 export const installerStock: readonly InstallerStockItem[] = [
