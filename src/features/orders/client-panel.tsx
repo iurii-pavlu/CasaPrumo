@@ -8,7 +8,7 @@ import { StatusChip } from "@/components/blocks/status-chip";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { CardLabel } from "@/components/ui/card";
-import { clientProfiles } from "@/demo/orders-board";
+import { clientProfiles, type ClientProfile } from "@/demo/orders-board";
 import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
@@ -20,6 +20,8 @@ interface Props {
   client: Client;
   /** All orders of this client, newest first. */
   clientOrders: BoardOrder[];
+  /** Drawer details; defaults to the demo profile of the client. */
+  profile?: ClientProfile;
   showMargin: boolean;
   onMove: (to: OrderStatus) => void;
   onPix: () => void;
@@ -30,12 +32,21 @@ interface Props {
 const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
 
 /** Client drawer content (S-04): contacts, site details, orders, margin, reminder, note. */
-export function ClientPanel({ order, client, clientOrders, showMargin, onMove, onPix, onClose }: Props) {
+export function ClientPanel({
+  order,
+  client,
+  clientOrders,
+  profile: profileProp,
+  showMargin,
+  onMove,
+  onPix,
+  onClose,
+}: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
   const tCommon = useTranslations("common");
   const locale = useLocale() as Locale;
-  const profile = clientProfiles[client.id] ?? {};
+  const profile = profileProp ?? clientProfiles[client.id] ?? {};
   const place = [tCities(client.cityId), client.district].filter(Boolean).join(" · ");
 
   const rows: { label: string; value: React.ReactNode }[] = [];
