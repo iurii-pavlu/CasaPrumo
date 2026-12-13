@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAccess,
   canEditFinance,
+  canEditSettings,
   canExportFinance,
   canSeeCash,
   canSeeJournal,
@@ -56,5 +57,10 @@ describe("role matrix (docs/03_screens.md §8)", () => {
 
   it("lets the owner and the accountant export Finance, nobody else", () => {
     expect(roles.filter((r) => canExportFinance(r))).toEqual(["owner", "accountant"]);
+  });
+
+  it("lets only the owner see and change Settings", () => {
+    expect(roles.filter((r) => canAccess(r, "settings"))).toEqual(["owner"]);
+    expect(roles.filter((r) => canEditSettings(r))).toEqual(["owner"]);
   });
 });
