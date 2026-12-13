@@ -8,8 +8,11 @@ import type { Role } from "@/demo/types";
 
 export const roles: readonly Role[] = ["owner", "manager", "installer", "contractor", "accountant"];
 
-/** Pages of the owner shell: the 11 sections plus Settings. */
-export type ShellPage = SectionId | "settings";
+/**
+ * Pages of the owner shell: the 11 sections, the contractor panel (S-25,
+ * `/partner-panel`) and Settings.
+ */
+export type ShellPage = SectionId | "partner-panel" | "settings";
 
 const matrix: Record<Role, readonly ShellPage[]> = {
   owner: [
@@ -24,14 +27,17 @@ const matrix: Record<Role, readonly ShellPage[]> = {
     "partners",
     "mailing",
     "reports",
+    // Preview of a contractor's panel; Marketing already shows the owner every campaign.
+    "partner-panel",
     "settings",
   ],
   // Goals: own tasks only; Orders and Quote without margin.
   manager: ["goals", "orders", "jobs", "marketing", "metrics", "social", "partners", "mailing"],
   // Installers use the phone app (/m) only.
   installer: [],
-  // Goals: own tasks; marketing figures come with the contractor panel (A-34).
-  contractor: ["goals"],
+  // Own campaigns' figures and own report in the contractor panel (A-34), own tasks in Goals.
+  // No Marketing, Metrics or Reports: those show every channel and company totals.
+  contractor: ["partner-panel", "goals"],
   // Finance read + export, Reports exports only.
   accountant: ["finance", "reports"],
 };
@@ -79,9 +85,9 @@ export function canSeeJournal(role: Role): boolean {
 /**
  * Report builder (S-22): the owner builds and exports; the accountant opens
  * Reports for exports only (docs/03_screens.md §8). Follows the Reports row of
- * the role matrix, so the two cannot drift. The contractor's own report comes
- * with the contractor panel (A-34). Phase B checks the same rule in the
- * reports service (docs/BACKEND.md §7).
+ * the role matrix, so the two cannot drift. The contractor downloads only
+ * their own report, from the contractor panel (`canSeeContractorPanel`).
+ * Phase B checks the same rule in the reports service (docs/BACKEND.md §7).
  */
 export function canBuildReports(role: Role): boolean {
   return canAccess(role, "reports");
@@ -109,6 +115,19 @@ export function canEditSettings(role: Role): boolean {
  */
 export function canEditPartnerTerms(role: Role): boolean {
   return role === "owner";
+}
+
+/**
+ * Contractor panel (S-25): spend → leads → quotes → orders → revenue, CAC and
+ * ROAS of one contractor's campaigns, their tasks and their report. A
+ * contractor opens their own panel only; the owner opens any contractor's.
+ * Rows are limited too (docs/BACKEND.md §7 row-level access): the panel's
+ * data function returns nothing else, and Phase B repeats the rule in the
+ * repository layer and Postgres RLS.
+ */
+export function canSeeContractorPanel(role: Role, viewerId: string, contractorId: string): boolean {
+  if (!canAccess(role, "partner-panel")) return false;
+  return role === "owner" || (role === "contractor" && viewerId === contractorId);
 }
 
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
@@ -160,7 +179,7 @@ export interface ModuleAccess {
 }
 
 /** A cell that applies to part of a module only (docs/03_screens.md §8). */
-export type AccessScope = "ownTasks" | "noMargin" | "noTerms" | "readExport" | "exportsOnly";
+export type AccessScope = "ownTasks" | "ownCampaigns" | "noMargin" | "noTerms" | "readExport" | "exportsOnly";
 
 /**
  * Modules the manager changes: what docs/PLANNER_DEV.md §4 lets the manager
@@ -179,6 +198,9 @@ function canEditModule(role: Role, page: ShellPage): boolean {
       return canEditFinance(role);
     case "settings":
       return canEditSettings(role);
+    case "partner-panel":
+      // A read-only view: campaigns are changed in the ad platforms, tasks in Goals.
+      return false;
     case "team":
     case "metrics":
     case "reports":
@@ -191,7 +213,10 @@ function canEditModule(role: Role, page: ShellPage): boolean {
   }
 }
 
-/** Exports that exist: Finance CSVs, report exports, a client's LGPD data export (Orders). */
+/**
+ * Exports that exist: Finance CSVs, report exports, a client's LGPD data export
+ * (Orders) and the contractor's own campaign report (contractor panel).
+ */
 function canExportModule(role: Role, page: ShellPage): boolean {
   switch (page) {
     case "finance":
@@ -200,6 +225,8 @@ function canExportModule(role: Role, page: ShellPage): boolean {
       return canBuildReports(role);
     case "orders":
       return canManageClientData(role);
+    case "partner-panel":
+      return role === "owner" || role === "contractor";
     default:
       return false;
   }
@@ -219,6 +246,7 @@ export function moduleAccess(role: Role, page: ShellPage): ModuleAccess {
 export function accessScope(role: Role, page: ShellPage): AccessScope | null {
   if (!canAccess(role, page)) return null;
   if (page === "goals" && (role === "manager" || role === "contractor")) return "ownTasks";
+  if (page === "partner-panel" && role === "contractor") return "ownCampaigns";
   if (page === "orders" && !canSeeMargin(role)) return "noMargin";
   if (page === "partners" && !canEditPartnerTerms(role)) return "noTerms";
   if (page === "finance" && role === "accountant") return "readExport";
@@ -226,7 +254,7 @@ export function accessScope(role: Role, page: ShellPage): AccessScope | null {
   return null;
 }
 
-/** Every module of the owner shell, in dock order, then Settings. */
+/** Every module of the owner shell, in dock order, then the contractor panel and Settings. */
 export const shellPages: readonly ShellPage[] = matrix.owner;
 
 /** One row of `role_permissions` (role, module, can_view, can_edit, can_export). */

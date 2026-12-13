@@ -68,6 +68,7 @@
     "campaignsNote": "O código da campanha vai no link wa.me e na UTM; é por ele que o pedido entra no canal.",
     "socialNote": "Perfis comuns às duas cidades. Conversas = chats no WhatsApp vindos dos posts.",
     "empty": "Sem dados de anúncios e pedidos nesta semana.",
-    "error": "Não foi possível carregar os dados de anúncios. Os números de pedidos não foram afetados."
+    "error": "Não foi possível carregar os dados de anúncios. Os números de pedidos não foram afetados.",
+    "contractorPanel": "Painel do prestador"
   }
 }

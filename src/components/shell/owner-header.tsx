@@ -5,13 +5,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { CalendarDays, Clock, Settings2, Wallet } from "lucide-react";
 import { PathIcon } from "@/components/common/path-icon";
 import { useClock } from "@/components/common/use-clock";
-import { sections } from "@/config/sections";
 import { company } from "@/demo/company";
 import { formatDayParts } from "@/lib/dates";
 import { formatMoneyChange, formatMoneyWhole } from "@/lib/format";
 import { canAccess, canSeeCash } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useDemoRole } from "./demo-role";
+import { navItems } from "./nav-items";
 import { useActiveSection } from "./use-active-section";
 
 export function OwnerHeader() {
@@ -37,30 +37,28 @@ export function OwnerHeader() {
         aria-label={t("shell.sectionsNav")}
         className="hidden flex-1 justify-center gap-1 overflow-x-auto md:flex"
       >
-        {sections
-          .filter((s) => canAccess(role, s.id))
-          .map((s) => {
-            const isActive = s.id === active;
-            return (
-              <Link
-                key={s.id}
-                href={`/${s.id}`}
-                aria-current={isActive ? "page" : undefined}
-                className="flex min-w-[60px] flex-col items-center gap-1 rounded-md p-0.5 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
+        {navItems(role).map((s) => {
+          const isActive = s.id === active;
+          return (
+            <Link
+              key={s.id}
+              href={`/${s.id}`}
+              aria-current={isActive ? "page" : undefined}
+              className="flex min-w-[60px] flex-col items-center gap-1 rounded-md p-0.5 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none"
+            >
+              <span className="text-[10.5px] whitespace-nowrap text-shell-muted">
+                {t(`sections.${s.id}`)}
+              </span>
+              <span
+                className="flex size-[34px] items-center justify-center rounded-[9px]"
+                style={{ backgroundColor: s.color }}
               >
-                <span className="text-[10.5px] whitespace-nowrap text-shell-muted">
-                  {t(`sections.${s.id}`)}
-                </span>
-                <span
-                  className="flex size-[34px] items-center justify-center rounded-[9px]"
-                  style={{ backgroundColor: s.color }}
-                >
-                  <PathIcon d={s.icon} />
-                </span>
-                <span className={cn("size-[5px] rounded-full", isActive ? "bg-white" : "bg-transparent")} />
-              </Link>
-            );
-          })}
+                <PathIcon d={s.icon} />
+              </span>
+              <span className={cn("size-[5px] rounded-full", isActive ? "bg-white" : "bg-transparent")} />
+            </Link>
+          );
+        })}
       </nav>
 
       <div className="flex items-center gap-4 text-[13px] md:basis-full">

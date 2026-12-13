@@ -41,11 +41,13 @@ describe("goals helpers", () => {
   });
 
   it("shows everyone's tasks to the owner and own tasks to others", () => {
-    expect(visibleTasks(weekTasks, "owner", people)).toHaveLength(5);
+    expect(visibleTasks(weekTasks, "owner", people)).toHaveLength(7);
     expect(visibleTasks(weekTasks, "manager", people)).toEqual([]);
+    expect(visibleTasks(weekTasks, "contractor", people).map((t) => t.id)).toEqual(["t6", "t7"]);
     expect(groupByAssignee(weekTasks).map((g) => [g.assigneeId, g.tasks.length])).toEqual([
       ["owner", 3],
       ["installer-1", 2],
+      ["contractor-ads", 2],
     ]);
   });
 

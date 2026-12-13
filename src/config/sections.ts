@@ -60,6 +60,16 @@ export const sections: readonly SectionDef[] = [
   { id: "reports", color: "#4B5563", icon: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6" },
 ];
 
+/**
+ * The contractor panel (S-25) in the dock and the bottom bar. Only the
+ * contractor gets it there; the owner opens it from Marketing.
+ */
+export const partnerPanelNav = {
+  id: "partner-panel",
+  color: "#CC3F57",
+  icon: "M3 20h18M6 16v-5M11 16V6M16 16v-8M15 4h5v5",
+} as const;
+
 /** Sections in the mobile bottom bar; the rest live under "More". */
 export const mobileBarSections: readonly SectionId[] = ["goals", "orders", "jobs", "finance"];
 

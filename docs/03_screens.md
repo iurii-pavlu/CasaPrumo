@@ -324,6 +324,7 @@ Opened from the gear. Tabs: Компания · Пользователи и пр
 
 ### S-25 Contractor panel · GUESS · PHASE A
 For an ad specialist: KPI strip (spend, leads, quotes, orders, revenue, CAC, ROAS for own campaigns), campaigns table, own tasks, "Скачать отчёт". No client names or phones, no company finance. Content contractor sees Social calendar for own posts.
+Built in A-34a: the contractor lands on `/partner-panel` ("Моя панель" first in the dock and the bottom bar, then Goals for own tasks); Marketing, Metrics and Reports stay closed to them, because those show every channel and company totals. Figures are the Marketing week 30/11–06/12 and follow the city tabs; each campaign carries `contractorId`, and its quotes, orders and revenue add up to the Meta and Google Ads rows of S-16 (orders attributed by the campaign code in the wa.me link). The panel reads only through `contractorPanelFor(viewer, contractorId, city)` (`src/features/contractor/panel.ts`): own panel for a contractor, any contractor's for the owner (preview from Marketing, "Панель подрядчика"), nothing for other roles; fields are copied one by one, so no client, phone or company figure can reach it. Tasks are read-only here and ticked off in Goals. "Скачать отчёт" is a CSV of the shown campaigns and totals (`src/lib/csv.ts`). The content contractor's Social view is A-34b, after S-18 (A-32). **Roles:** contractor (own), owner (preview).
 
 ### S-29 Auth (static in Phase A) · GUESS
 Login (email, password), 2FA code (owner, manager), password reset, "Новое устройство" notice. Real in Phase B.
@@ -368,6 +369,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 | Finance S-14 | ✓ | — | own payouts via /m | — | read + export |
 | Team S-15 | ✓ | — | own via Perfil | — | — |
 | Marketing S-16 | ✓ | ✓ | — | via S-25 | — |
+| Contractor panel S-25 | preview | — | — | own campaigns | — |
 | Metrics S-17 | ✓ | ✓ | — | own channels via S-25 | — |
 | Social S-18 | ✓ | ✓ | — | content contractor: own posts | — |
 | Partners S-19 | ✓ | ✓ | — | — | — |

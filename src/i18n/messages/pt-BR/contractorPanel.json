@@ -1,0 +1,52 @@
+{
+  "contractorPanel": {
+    "titleOwn": "{name}: suas campanhas",
+    "titlePreview": "Painel do prestador: {name}",
+    "previewNote": "É assim que o prestador vê este painel: só as campanhas dele, sem nomes nem telefones de clientes e sem as finanças da empresa.",
+    "period": "Semana {from}–{to} · {city}",
+    "download": "Baixar relatório",
+    "downloaded": "Relatório baixado: {file}",
+    "kpi": {
+      "spend": "Gasto",
+      "leads": "Leads",
+      "quotes": "Em orçamento",
+      "orders": "Pedidos",
+      "revenue": "Receita"
+    },
+    "campaignsTitle": "Campanhas",
+    "table": {
+      "code": "Código",
+      "campaign": "Campanha",
+      "spend": "Gasto",
+      "leads": "Leads",
+      "cpl": "Custo por lead",
+      "quotes": "Em orçamento",
+      "orders": "Pedidos",
+      "revenue": "Receita",
+      "status": "Status",
+      "total": "Total"
+    },
+    "csv": {
+      "code": "Código",
+      "campaign": "Campanha",
+      "channel": "Canal",
+      "city": "Cidade",
+      "status": "Status",
+      "spend": "Gasto",
+      "leads": "Leads",
+      "quotes": "Em orçamento",
+      "orders": "Pedidos",
+      "revenue": "Receita"
+    },
+    "footnote": "O pedido e a receita entram na campanha pelo código dela no link wa.me. CAC = gasto ÷ pedidos, ROAS = receita ÷ gasto. Os números virão das contas de anúncio na fase C.",
+    "noCampaigns": "Você não tem campanhas nesta cidade.",
+    "tasksTitle": "Minhas tarefas da semana",
+    "tasksNone": "Você não tem tarefas nesta semana.",
+    "openGoals": "Marcar em Metas",
+    "discussKpi": "{kpi} das campanhas: {name}",
+    "discussCampaigns": "Campanhas: {name}",
+    "none": "O painel do prestador abre só para o próprio prestador e para o dono.",
+    "empty": "Ainda não há campanhas: os números aparecem depois do primeiro anúncio.",
+    "error": "Não foi possível carregar os números das campanhas"
+  }
+}

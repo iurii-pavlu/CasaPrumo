@@ -55,7 +55,11 @@ test("users, the permission matrix and devices", async ({ page }) => {
     "aria-label",
     "Нет доступа",
   );
-  await expect(matrix.getByRole("row")).toHaveCount(13);
+  await expect(page.getByTestId("matrix-partner-panel-contractor")).toContainText("только свои кампании");
+  await expect(
+    page.getByTestId("matrix-partner-panel-manager").locator("[aria-label]").first(),
+  ).toHaveAttribute("aria-label", "Нет доступа");
+  await expect(matrix.getByRole("row")).toHaveCount(14);
 
   await expect(page.getByTestId("users-devices")).toContainText("Устройства · 5");
   await expect(page.getByTestId("device-dev-owner-pc")).toContainText("Это устройство");

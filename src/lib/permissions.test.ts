@@ -17,6 +17,7 @@ import {
   canEditSettings,
   canExportFinance,
   canSeeCash,
+  canSeeContractorPanel,
   canSeeJournal,
   canSeeMargin,
   homeFor,
@@ -25,8 +26,9 @@ import {
 } from "./permissions";
 
 describe("role matrix (docs/03_screens.md §8)", () => {
-  it("gives the owner every section and Settings", () => {
-    expect(visiblePages("owner")).toHaveLength(12);
+  it("gives the owner every section, the contractor panel preview and Settings", () => {
+    expect(visiblePages("owner")).toHaveLength(13);
+    expect(canAccess("owner", "partner-panel")).toBe(true);
     expect(canAccess("owner", "settings")).toBe(true);
   });
 
@@ -59,9 +61,22 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     expect(canAccess("accountant", "reports")).toBe(true);
   });
 
-  it("gives the contractor no client or finance sections", () => {
-    for (const page of ["orders", "finance", "jobs", "reports"] as const) {
+  it("gives the contractor no client, finance or company-wide marketing sections", () => {
+    for (const page of ["orders", "finance", "jobs", "team", "marketing", "metrics", "reports"] as const) {
       expect(canAccess("contractor", page), page).toBe(false);
+    }
+    expect(visiblePages("contractor")).toEqual(["partner-panel", "goals"]);
+    expect(homeFor("contractor")).toBe("/partner-panel");
+    expect(canSeeCash("contractor")).toBe(false);
+  });
+
+  it("opens a contractor panel to that contractor and to the owner only", () => {
+    expect(canSeeContractorPanel("contractor", "contractor-ads", "contractor-ads")).toBe(true);
+    expect(canSeeContractorPanel("contractor", "contractor-ads", "contractor-content")).toBe(false);
+    expect(canSeeContractorPanel("owner", "owner", "contractor-ads")).toBe(true);
+    for (const role of ["manager", "installer", "accountant"] as const) {
+      expect(canSeeContractorPanel(role, "contractor-ads", "contractor-ads"), role).toBe(false);
+      expect(canAccess(role, "partner-panel"), role).toBe(false);
     }
   });
 
@@ -92,7 +107,7 @@ describe("role matrix (docs/03_screens.md §8)", () => {
 describe("permission matrix role × module × view/edit/export (Settings → Пользователи и права)", () => {
   it("has one row per role and module, like `role_permissions`", () => {
     const rows = rolePermissionRows();
-    expect(shellPages).toHaveLength(12);
+    expect(shellPages).toHaveLength(13);
     expect(rows).toHaveLength(roles.length * shellPages.length);
     expect(new Set(rows.map((r) => `${r.role}:${r.module}`)).size).toBe(rows.length);
   });
@@ -123,12 +138,13 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
     }
   });
 
-  it("gives the owner everything to see and change", () => {
+  it("gives the owner everything to see and change; the contractor panel is a read-only view", () => {
     for (const page of shellPages) {
       expect(moduleAccess("owner", page).view, page).toBe(true);
-      expect(moduleAccess("owner", page).edit, page).toBe(true);
+      expect(moduleAccess("owner", page).edit, page).toBe(page !== "partner-panel");
       expect(accessScope("owner", page), page).toBeNull();
     }
+    expect(moduleAccess("owner", "partner-panel")).toEqual({ view: true, edit: false, export: true });
   });
 
   it("keeps the accountant to reading and exporting Finance and Reports", () => {
@@ -150,10 +166,14 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
       expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: false, export: false });
   });
 
-  it("gives the installer nothing in the owner shell and the contractor own tasks only", () => {
+  it("gives the installer nothing in the owner shell and the contractor own tasks and campaigns only", () => {
     for (const page of shellPages) expect(moduleAccess("installer", page).view, page).toBe(false);
     expect(moduleAccess("contractor", "goals")).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("contractor", "goals")).toBe("ownTasks");
+    expect(moduleAccess("contractor", "partner-panel")).toEqual({ view: true, edit: false, export: true });
+    expect(accessScope("contractor", "partner-panel")).toBe("ownCampaigns");
+    for (const page of shellPages.filter((p) => p !== "goals" && p !== "partner-panel"))
+      expect(moduleAccess("contractor", page), page).toEqual({ view: false, edit: false, export: false });
   });
 
   it("lets only the owner manage users; 2FA is required for owner and manager", () => {
