@@ -173,8 +173,12 @@ export function parseAmountInput(input: string): number | null {
   let s = input.replace(/R\$/gi, "").replace(/\s/g, "");
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
-  const cents = Math.round(Number(s) * 100);
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s);
+  if (!match) return null;
+  // Integer arithmetic only (docs/BACKEND.md §1): no float multiplication.
+  const reais = Number(match[1]);
+  const centavos = Number((match[2] ?? "").padEnd(2, "0"));
+  const cents = reais * 100 + centavos;
   return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 

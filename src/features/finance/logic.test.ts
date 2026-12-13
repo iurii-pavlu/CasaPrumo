@@ -156,6 +156,9 @@ describe("P&L arithmetic", () => {
     expect(parseAmountInput("12,345")).toBeNull();
     expect(parseAmountInput("abc")).toBeNull();
     expect(parseAmountInput("")).toBeNull();
+    expect(parseAmountInput("0,07")).toBe(7);
+    expect(parseAmountInput("1.180,1")).toBe(118_010);
+    expect(parseAmountInput("900719925474099,91")).toBeNull();
   });
 });
 
