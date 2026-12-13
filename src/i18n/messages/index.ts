@@ -8,6 +8,7 @@ import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
 import ptQuote from "./pt-BR/quote.json";
 import ptShell from "./pt-BR/shell.json";
+import ptStock from "./pt-BR/stock.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
 import ruGoals from "./ru/goals.json";
@@ -18,6 +19,7 @@ import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
 import ruQuote from "./ru/quote.json";
 import ruShell from "./ru/shell.json";
+import ruStock from "./ru/stock.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -38,6 +40,7 @@ export const messages = {
     ...ruMarketing,
     ...ruMetrics,
     ...ruJobs,
+    ...ruStock,
   },
   "pt-BR": {
     ...ptCommon,
@@ -50,6 +53,7 @@ export const messages = {
     ...ptMarketing,
     ...ptMetrics,
     ...ptJobs,
+    ...ptStock,
   },
 };
 

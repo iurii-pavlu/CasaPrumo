@@ -1,0 +1,51 @@
+{
+  "stock": {
+    "tabs": {
+      "materials": "Materiais",
+      "tools": "Ferramentas"
+    },
+    "summary": {
+      "belowMin": "Abaixo do mínimo: {count}",
+      "allOk": "Todos os materiais acima do mínimo",
+      "value": "Estoque de {amount} a preço de compra",
+      "toolsOut": "{out} de {total} ferramentas com os montadores"
+    },
+    "columns": {
+      "item": "Item",
+      "unit": "Un.",
+      "onHand": "Em estoque",
+      "min": "Mínimo",
+      "cost": "Preço por un.",
+      "tool": "Ferramenta",
+      "serial": "Nº de série",
+      "holder": "Com quem",
+      "issued": "Entregue",
+      "returned": "Devolvida",
+      "action": "Ação"
+    },
+    "card": "Em estoque {qty} {unit} · mínimo {min} · {cost} por un.",
+    "belowMinBadge": "Abaixo do mínimo",
+    "materialsNote": "As quantidades são as mesmas do app do montador: ele dá baixa no material com «Usei 1». No protótipo as mudanças ficam só neste navegador.",
+    "withInstaller": "Com o montador",
+    "inWarehouse": "No depósito",
+    "issueAction": "Entregar",
+    "returnAction": "Devolver",
+    "toolsNote": "O montador vê as ferramentas entregues no app dele, em «Estoque».",
+    "cancel": "Cancelar",
+    "issueSheet": {
+      "title": "Entregar: {tool}",
+      "body": "Nº de série {serial}. A ferramenta aparece no app do montador.",
+      "who": "Para quem",
+      "date": "Data de entrega: {date}",
+      "confirm": "Entregar",
+      "done": "{tool}: entregue para {name}"
+    },
+    "returnSheet": {
+      "title": "Devolver: {tool}",
+      "body": "Nº de série {serial}. Com {name} desde {date}.",
+      "date": "Data de devolução: {date}",
+      "confirm": "Devolver ao depósito",
+      "done": "{tool}: no depósito"
+    }
+  }
+}
