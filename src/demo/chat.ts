@@ -123,8 +123,8 @@ const finance: ChatScript = {
       label: t("Что в расходах", "O que tem nas despesas"),
       lines: [
         t(
-          "Крупнее всего реклама и материалы. Детали появятся на экране «Финансы».",
-          "Os maiores itens são anúncios e materiais. Os detalhes chegam na tela Finanças.",
+          "Крупнее всего реклама R$ 600 и расходники R$ 380. Все операции — на вкладке «Операции».",
+          "Os maiores itens são anúncios R$ 600 e materiais de consumo R$ 380. Tudo está na aba Lançamentos.",
         ),
       ],
     },

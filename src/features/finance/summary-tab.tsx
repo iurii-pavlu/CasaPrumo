@@ -1,0 +1,156 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { KpiTile } from "@/components/blocks/kpi-tile";
+import { DiscussButton } from "@/components/shell/discuss-button";
+import { Button } from "@/components/ui/button";
+import { Card, CardLabel } from "@/components/ui/card";
+import { company } from "@/demo/company";
+import {
+  dasMeiMonthlyCents,
+  financePeriods,
+  ledgerEntries,
+  openingCashCents,
+  type LedgerType,
+} from "@/demo/finance";
+import { installerProfile } from "@/demo/installer";
+import { formatDate } from "@/lib/dates";
+import { formatMoney, formatMoneyChange, formatMoneyWhole } from "@/lib/format";
+import { byCategory, cashBalance, cashChangeOn, missingReceipts, pnlTotals, shortRange } from "./logic";
+
+function Line({
+  label,
+  value,
+  strong,
+  testId,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  testId?: string;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className={strong ? "font-semibold" : undefined}>{label}</dt>
+      <dd className={strong ? "font-bold tabular-nums" : "font-semibold tabular-nums"} data-testid={testId}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** Сводка: KPI strip, the week's mini P&L, sprint cash flow, missing receipts. */
+export function SummaryTab({
+  onOpenPnl,
+  onShowMissingReceipts,
+}: {
+  onOpenPnl: () => void;
+  onShowMissingReceipts: () => void;
+}) {
+  const t = useTranslations("finance");
+  const tSection = useTranslations("sectionTitles");
+  const locale = useLocale();
+  const month = pnlTotals(ledgerEntries, financePeriods.month);
+  const week = pnlTotals(ledgerEntries, financePeriods.week);
+  const sprint = pnlTotals(ledgerEntries, financePeriods.sprint);
+  const cash = cashBalance(openingCashCents, ledgerEntries, company.today);
+  const today = cashChangeOn(ledgerEntries, company.today);
+  const monthRange = shortRange(financePeriods.month);
+  const missing = missingReceipts(ledgerEntries);
+  const lines = (type: LedgerType) =>
+    byCategory(ledgerEntries, type, financePeriods.week).map((l) => (
+      <Line key={l.category} label={t(`categories.${l.category}`)} value={formatMoneyWhole(l.amountCents)} />
+    ));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" data-testid="finance-kpis">
+        <KpiTile
+          className="col-span-2 lg:col-span-1"
+          label={t("kpi.cash")}
+          value={formatMoneyWhole(cash)}
+          sub={t("kpi.cashToday", { change: formatMoneyChange(today) })}
+          delta={today}
+        />
+        <KpiTile
+          label={t("kpi.revenue", { range: monthRange })}
+          value={formatMoneyWhole(month.incomeCents)}
+        />
+        <KpiTile label={t("kpi.costs", { range: monthRange })} value={formatMoneyWhole(month.expenseCents)} />
+        <KpiTile
+          label={t("kpi.profit", { range: monthRange })}
+          value={formatMoneyWhole(month.profitCents)}
+          sub={month.marginPercent === null ? undefined : t("kpi.margin", { percent: month.marginPercent })}
+        />
+        <KpiTile label={t("kpi.taxes")} value={formatMoney(dasMeiMonthlyCents)} sub={t("kpi.taxesSub")} />
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-3">
+        <Card className="gap-3 p-4 text-sm" data-testid="finance-mini-pnl">
+          <CardLabel>{t("miniPnl.label", { range: shortRange(financePeriods.week) })}</CardLabel>
+          <dl className="flex flex-col gap-1.5">
+            <Line label={t("statement.revenue")} value={formatMoneyWhole(week.incomeCents)} strong />
+            {lines("income")}
+            <div className="border-t border-border" />
+            <Line label={t("statement.costs")} value={formatMoneyWhole(week.expenseCents)} strong />
+            {lines("expense")}
+            <div className="border-t border-border" />
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="font-semibold">{t("statement.profit")}</dt>
+              <dd className="font-bold text-success tabular-nums" data-testid="finance-week-profit">
+                {formatMoneyWhole(week.profitCents)}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-xs text-muted-foreground">
+            {t("miniPnl.accrued", {
+              amount: formatMoneyWhole(installerProfile.payout.accruedCents),
+              date: formatDate(installerProfile.payout.nextPayoutDate),
+            })}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onOpenPnl}>
+              {t("miniPnl.open")}
+            </Button>
+            <DiscussButton topic={tSection("finance")} />
+          </div>
+        </Card>
+
+        <Card className="gap-3 p-4 text-sm" data-testid="finance-cash-flow">
+          <CardLabel>{t("cashFlow.label")}</CardLabel>
+          <dl className="flex flex-col gap-1.5">
+            <Line
+              label={t("cashFlow.opening", { date: formatDate(financePeriods.sprint.from) })}
+              value={formatMoneyWhole(openingCashCents)}
+            />
+            <Line label={t("cashFlow.income")} value={formatMoneyChange(sprint.incomeCents)} />
+            <Line label={t("cashFlow.expense")} value={formatMoneyChange(-sprint.expenseCents)} />
+            <Line label={t("cashFlow.investment")} value={formatMoneyChange(-sprint.investmentCents)} />
+            <div className="border-t border-border" />
+            <Line label={t("cashFlow.now")} value={formatMoneyWhole(cash)} strong testId="finance-cash-now" />
+          </dl>
+        </Card>
+
+        {missing.length > 0 && (
+          <Card className="gap-3 p-4 text-sm" data-testid="finance-receipts">
+            <CardLabel>{t("receipts.label")}</CardLabel>
+            <p>{t("receipts.missing", { count: missing.length })}</p>
+            <ul className="flex flex-col gap-1 text-muted-foreground">
+              {missing.map((e) => (
+                <li key={e.id} className="flex justify-between gap-3">
+                  <span>
+                    {formatDate(e.date).slice(0, 5)} · {e.description[locale]}
+                  </span>
+                  <span className="tabular-nums">{formatMoney(e.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+            <Button variant="outline" size="sm" className="self-start" onClick={onShowMissingReceipts}>
+              {t("receipts.show")}
+            </Button>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
