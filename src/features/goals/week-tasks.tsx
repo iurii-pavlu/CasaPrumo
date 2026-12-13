@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
@@ -31,11 +32,12 @@ interface Props {
   keyResults: KeyResult[];
   onToggle: (id: string) => void;
   onAdd: (assigneeId: string, title: string, krId: string) => void;
-  onPlanner: () => void;
+  /** Planner links for the owner (S-02, S-03); null hides them. */
+  planner: { pending: number; review: boolean } | null;
 }
 
 /** "ЗАДАЧИ НЕДЕЛИ · 07–13/12": tasks per person with the KR they move. */
-export function WeekTasks({ tasks, keyResults, onToggle, onAdd, onPlanner }: Props) {
+export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner }: Props) {
   const t = useTranslations("goals.tasks");
   const range = `${formatDate(planningWeek.from).slice(0, 2)}–${formatDate(planningWeek.to).slice(0, 5)}`;
   const groups = groupByAssignee(tasks);
@@ -56,12 +58,28 @@ export function WeekTasks({ tasks, keyResults, onToggle, onAdd, onPlanner }: Pro
           />
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-3">
-        <Button variant="outline" onClick={onPlanner} className="min-h-11 font-semibold">
-          {t("planner")}
-        </Button>
-        <span className="text-xs text-muted-foreground">{t("plannerNote")}</span>
-      </div>
+      {planner && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-3">
+          <Button asChild variant="outline" className="min-h-11 font-semibold">
+            <Link href="/goals/plan" data-testid="planner-link">
+              {t("planner")}
+              {planner.pending > 0 && (
+                <span className="rounded-full bg-accent-soft px-1.5 text-xs text-primary tabular-nums">
+                  {t("plannerPending", { count: planner.pending })}
+                </span>
+              )}
+            </Link>
+          </Button>
+          {planner.review && (
+            <Button asChild variant="ghost" className="min-h-11">
+              <Link href="/goals/review" data-testid="review-link">
+                {t("review")}
+              </Link>
+            </Button>
+          )}
+          <span className="text-xs text-muted-foreground">{t("plannerNote")}</span>
+        </div>
+      )}
     </Card>
   );
 }
@@ -115,7 +133,10 @@ function PersonTasks({
                   {t("kr", { kr: krShortLabels[task.krId]?.[locale] ?? task.krId })}
                 </span>
               </span>
-              <StatusChip tone={statusTone[task.status]}>{t(`status.${task.status}`)}</StatusChip>
+              <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                {task.source === "planner" && <StatusChip tone="neutral">{t("fromPlanner")}</StatusChip>}
+                <StatusChip tone={statusTone[task.status]}>{t(`status.${task.status}`)}</StatusChip>
+              </span>
             </button>
           </li>
         ))}

@@ -208,9 +208,11 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ### S-02 Planner plan draft · GUESS · PHASE A (static)
 List of draft tasks (assignee, KR, due day, reason one line) with ✓ approve / ✎ edit / ✗ reject per row and "Одобрить все". Approved tasks appear in S-01. Empty: "Planner ещё не подготовил план. Следующий — пн 07:30".
+Built in A-33: rows also show city and effort (PLANNER_AGENT §8); ✎ edits title, KR and due day; decided rows can be undone; approved tasks carry a "Planner" mark on S-01 (`tasks.source = planner_draft`). Header: run time, model from the "Planner reports" AI route and run cost from `ai_usage_daily`. **Roles:** owner only (`canApprovePlannerDrafts`, BACKEND §1 rule 8); the Goals buttons are hidden for other roles.
 
 ### S-03 Friday review · GUESS · PHASE A (static)
 KR deltas for the week, 3 insights, one proposed experiment (links to S-17 Experiments), check-in form per KR in one list. Owner only.
+Built in A-33: deltas show start → end of the reviewed week and the target; paid orders and average ticket are counted from orders, other KRs end at their Goals values. Insights follow PLANNER_AGENT §4.2 (fact → cause → action → KR). The experiment is the Metrics "experiment of the week" record. Check-ins: value and confidence 1–10 per KR plus one comment for the week (Phase B: `create_okr_checkin_draft`). Phase A keeps no check-in values, so the Goals bars do not move (the S-01 check-in sheet does not save either); Phase B writes `checkins` rows with their audit events and recomputes KR progress.
 
 ### S-04 Orders — pipeline and client drawer · MOCKUP: Market · PHASE A
 
