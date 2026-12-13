@@ -26,6 +26,7 @@ import {
   formatKrAmount,
   formatKrChange,
   orderKrWeekValues,
+  reviewCheckInAudit,
   type DeltaTone,
 } from "./planner-logic";
 import { BackToGoals, OwnerOnly, RunModelLine, useRunDay } from "./planner-shared";
@@ -199,6 +200,7 @@ function initialValue(kr: KeyResult): string {
 /** Check-in for every KR in one form (`create_okr_checkin_draft`, PLANNER_AGENT §4.2). */
 function CheckInList() {
   const t = useTranslations("goals.review");
+  const [role] = useDemoRole();
   const tCheck = useTranslations("goals.checkIn");
   const locale = useLocale() as Locale;
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
@@ -218,7 +220,12 @@ function CheckInList() {
         onSubmit={(e) => {
           e.preventDefault();
           if (invalid) return;
-          toast(t("checkInsSaved", { count: keyResults.length }));
+          // Owner-only check and journal entries; Phase B writes the `checkins` rows with them.
+          const audit = reviewCheckInAudit(
+            role,
+            keyResults.map((kr) => kr.id),
+          );
+          toast(t("checkInsSaved", { count: audit.length }));
         }}
       >
         <ul className="flex flex-col divide-y divide-border">

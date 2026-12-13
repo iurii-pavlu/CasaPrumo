@@ -1,7 +1,16 @@
 /**
  * Pure helpers of the Planner plan draft (S-02) and the Friday review (S-03);
  * unit-tested in planner-logic.test.ts.
+ *
+ * - Every change checks the owner-only rule itself (`canApprovePlannerDrafts`,
+ *   `canSeeFridayReview`), so a screen that forgets to hide a button still
+ *   cannot change anything (docs/BACKEND.md §1 rules 7–8).
+ * - Every change returns its journal entry (`audit`), like the Settings rules
+ *   (A-28b); Phase B writes it in the same transaction as `ai_drafts.status`.
  */
+import type { AuditAction } from "@/demo/journal";
+import type { Role } from "@/demo/types";
+import { canApprovePlannerDrafts, canSeeFridayReview } from "@/lib/permissions";
 import type { WeekTask } from "@/demo/goals-week";
 import type { KrWeekValues, PlannerTaskDraft } from "@/demo/goals-planner";
 import type { AiUsageDay } from "@/demo/ai-usage";
@@ -47,17 +56,88 @@ export function draftRows(drafts: readonly PlannerTaskDraft[], decisions: DraftD
   });
 }
 
-/** "Одобрить все": every pending draft becomes approved (edits kept), decided ones stay. */
-export function approveAll(
+/**
+ * What one change writes to the journal in Phase B (docs/BACKEND.md §8.1):
+ * section Goals, actor = the owner. Ids only, no task text.
+ */
+export interface PlannerAuditEntry {
+  section: "goals";
+  action: Extract<AuditAction, "approve" | "reject" | "update" | "create">;
+  entity: { type: "ai_draft" | "checkin"; id: string };
+  change: "approved" | "rejected" | "reopened" | "edited" | "checkedIn";
+}
+
+function assertCanDecide(role: Role): void {
+  if (!canApprovePlannerDrafts(role)) throw new Error(`Role ${role} cannot decide Planner drafts`);
+}
+
+function draftAudit(id: string, change: PlannerAuditEntry["change"]): PlannerAuditEntry {
+  const action = change === "approved" ? "approve" : change === "rejected" ? "reject" : "update";
+  return { section: "goals", action, entity: { type: "ai_draft", id }, change };
+}
+
+/**
+ * Approve, reject, reopen or edit one draft. Owner only; an edit needs a
+ * title and a known KR. Returns the new decisions and the journal entry.
+ */
+export function decideDraft(
+  role: Role,
   drafts: readonly PlannerTaskDraft[],
   decisions: DraftDecisions,
-): Record<string, DraftDecision> {
+  id: string,
+  decision: DraftDecision,
+  krIds: ReadonlySet<string>,
+): { decisions: DraftDecisions; audit: PlannerAuditEntry } {
+  assertCanDecide(role);
+  if (!drafts.some((d) => d.id === id)) throw new Error(`Unknown Planner draft ${id}`);
+  const edit = decision.edit;
+  if (edit && (!edit.title.trim() || !krIds.has(edit.krId))) throw new Error("Draft edit is not valid");
+  const before = decisions[id]?.status ?? "pending";
+  const change: PlannerAuditEntry["change"] =
+    decision.status === before ? "edited" : decision.status === "pending" ? "reopened" : decision.status;
+  const next: DraftDecision = edit
+    ? { status: decision.status, edit: { ...edit, title: edit.title.trim() } }
+    : { status: decision.status };
+  return { decisions: { ...decisions, [id]: next }, audit: draftAudit(id, change) };
+}
+
+/**
+ * "Одобрить все": every pending draft becomes approved (edits kept), decided
+ * ones stay. Owner only; one journal entry per draft it approves.
+ */
+export function approveAll(
+  role: Role,
+  drafts: readonly PlannerTaskDraft[],
+  decisions: DraftDecisions,
+): { decisions: Record<string, DraftDecision>; audit: PlannerAuditEntry[] } {
+  assertCanDecide(role);
   const next: Record<string, DraftDecision> = {};
+  const audit: PlannerAuditEntry[] = [];
   for (const d of drafts) {
     const current = decisions[d.id];
-    next[d.id] = !current || current.status === "pending" ? { ...current, status: "approved" } : current;
+    if (!current || current.status === "pending") {
+      next[d.id] = { ...current, status: "approved" };
+      audit.push(draftAudit(d.id, "approved"));
+    } else {
+      next[d.id] = current;
+    }
   }
-  return next;
+  return { decisions: next, audit };
+}
+
+/**
+ * Check-ins from the Friday review (S-03): owner only. Phase A keeps no
+ * values (the Goals bars stay as they are); Phase B writes one `checkins`
+ * row per KR with this journal entry.
+ */
+export function reviewCheckInAudit(role: Role, krIds: readonly string[]): PlannerAuditEntry[] {
+  if (!canSeeFridayReview(role)) throw new Error(`Role ${role} cannot save review check-ins`);
+  return krIds.map((id) => ({
+    section: "goals",
+    action: "create",
+    entity: { type: "checkin", id },
+    change: "checkedIn",
+  }));
 }
 
 export function pendingCount(drafts: readonly PlannerTaskDraft[], decisions: DraftDecisions): number {

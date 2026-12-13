@@ -4,6 +4,8 @@ import {
   canAccess,
   canManageClientData,
   canManageUsers,
+  canApprovePlannerDrafts,
+  canSeeFridayReview,
   moduleAccess,
   requiresTwoFactor,
   rolePermissionRows,
@@ -157,5 +159,12 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
   it("lets only the owner manage users; 2FA is required for owner and manager", () => {
     expect(roles.filter((r) => canManageUsers(r))).toEqual(["owner"]);
     expect(roles.filter((r) => requiresTwoFactor(r))).toEqual(["owner", "manager"]);
+  });
+
+  it("lets only the owner decide Planner drafts and see the Friday review (BACKEND §1 rule 8)", () => {
+    for (const role of roles) {
+      expect(canApprovePlannerDrafts(role), role).toBe(role === "owner");
+      expect(canSeeFridayReview(role), role).toBe(role === "owner");
+    }
   });
 });

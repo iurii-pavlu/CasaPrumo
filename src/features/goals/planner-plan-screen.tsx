@@ -16,11 +16,19 @@ import { assigneeLines, krShortLabels } from "@/demo/goals-week";
 import type { Locale } from "@/i18n/config";
 import { formatDate, formatDayParts } from "@/lib/dates";
 import { canApprovePlannerDrafts } from "@/lib/permissions";
-import { approveAll, draftRows, pendingCount, type DraftEdit, type DraftRow } from "./planner-logic";
+import {
+  approveAll,
+  decideDraft,
+  draftRows,
+  pendingCount,
+  type DraftEdit,
+  type DraftRow,
+} from "./planner-logic";
 import { BackToGoals, OwnerOnly, RunModelLine, useRunDay } from "./planner-shared";
 import { usePlannerDecisions } from "./use-planner-decisions";
 
 const keyResults = objectives.flatMap((o) => o.keyResults);
+const krIds = new Set(keyResults.map((kr) => kr.id));
 
 /** Days of the planning week, Monday first. */
 function weekDays(from: string, to: string): string[] {
@@ -39,7 +47,7 @@ export function PlannerPlanScreen() {
   const t = useTranslations("goals.planner");
   const [role] = useDemoRole();
   const runDay = useRunDay();
-  const { decisions, set, replace } = usePlannerDecisions();
+  const { decisions, replace } = usePlannerDecisions();
   const [editing, setEditing] = useState<string | null>(null);
 
   if (!canApprovePlannerDrafts(role)) return <OwnerOnly text={t("ownerOnlyPlan")} />;
@@ -51,14 +59,19 @@ export function PlannerPlanScreen() {
   const rejected = rows.filter((r) => r.status === "rejected").length;
   const range = `${formatDate(week.from).slice(0, 2)}–${formatDate(week.to).slice(0, 5)}`;
 
+  // The journal entry each change returns is written by the Phase B drafts service.
   const decide = (row: DraftRow, status: DraftRow["status"]) => {
-    set(row.id, { status, edit: decisions[row.id]?.edit });
+    replace(
+      decideDraft(role, drafts, decisions, row.id, { status, edit: decisions[row.id]?.edit }, krIds)
+        .decisions,
+    );
     if (status === "approved") toast(t("approvedToast"));
     if (status === "rejected") toast(t("rejectedToast"));
   };
 
   const saveEdit = (row: DraftRow, edit: DraftEdit) => {
-    set(row.id, { status: decisions[row.id]?.status ?? "pending", edit });
+    const status = decisions[row.id]?.status ?? "pending";
+    replace(decideDraft(role, drafts, decisions, row.id, { status, edit }, krIds).decisions);
     setEditing(null);
     toast(t("editedToast"));
   };
@@ -86,7 +99,7 @@ export function PlannerPlanScreen() {
             <CardLabel>{t("draftsLabel", { count: drafts.length })}</CardLabel>
             <Button
               onClick={() => {
-                replace(approveAll(drafts, decisions));
+                replace(approveAll(role, drafts, decisions).decisions);
                 toast(t("approvedAllToast", { count: pending }));
               }}
               disabled={pending === 0}

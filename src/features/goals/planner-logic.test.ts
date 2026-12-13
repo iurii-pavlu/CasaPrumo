@@ -5,8 +5,11 @@ import { objectives } from "@/demo/goals";
 import { fridayReview, plannerPlan } from "@/demo/goals-planner";
 import { orders } from "@/demo/orders";
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
+import { roles } from "@/lib/permissions";
 import {
   approveAll,
+  decideDraft,
+  reviewCheckInAudit,
   approvedTasks,
   deltaTone,
   draftRows,
@@ -61,11 +64,71 @@ describe("decisions", () => {
 
   it("approve all approves pending drafts, keeps edits and leaves rejected ones", () => {
     const edit = { title: "x", krId: "kr1", dueDate: "2026-12-08" };
-    const next = approveAll(drafts, { pd2: { status: "rejected" }, pd3: { status: "pending", edit } });
+    const { decisions: next, audit } = approveAll("owner", drafts, {
+      pd2: { status: "rejected" },
+      pd3: { status: "pending", edit },
+    });
     expect(next.pd2.status).toBe("rejected");
     expect(next.pd3).toEqual({ status: "approved", edit });
     expect(pendingCount(drafts, next)).toBe(0);
     expect(approvedTasks(drafts, next)).toHaveLength(drafts.length - 1);
+    expect(audit.map((a) => a.entity.id)).toEqual(["pd1", "pd3", "pd4", "pd5"]);
+    expect(audit.every((a) => a.action === "approve" && a.section === "goals")).toBe(true);
+  });
+});
+
+describe("owner-only changes and journal entries (BACKEND §1 rules 7–8)", () => {
+  it("only the owner can approve, reject, edit or approve all", () => {
+    for (const role of roles.filter((r) => r !== "owner")) {
+      expect(() => decideDraft(role, drafts, {}, "pd1", { status: "approved" }, krIds), role).toThrow();
+      expect(() => approveAll(role, drafts, {}), role).toThrow();
+      expect(() => reviewCheckInAudit(role, ["kr1"]), role).toThrow();
+    }
+  });
+
+  it("each decision returns its journal entry", () => {
+    const approved = decideDraft("owner", drafts, {}, "pd1", { status: "approved" }, krIds);
+    expect(approved.decisions.pd1).toEqual({ status: "approved" });
+    expect(approved.audit).toEqual({
+      section: "goals",
+      action: "approve",
+      entity: { type: "ai_draft", id: "pd1" },
+      change: "approved",
+    });
+    const rejected = decideDraft("owner", drafts, {}, "pd2", { status: "rejected" }, krIds);
+    expect(rejected.audit).toMatchObject({ action: "reject", change: "rejected" });
+    const reopened = decideDraft("owner", drafts, rejected.decisions, "pd2", { status: "pending" }, krIds);
+    expect(reopened.audit).toMatchObject({ action: "update", change: "reopened" });
+    const edit = { title: "  Позвонить в Studio Linha ", krId: "kr4", dueDate: "2026-12-09" };
+    const edited = decideDraft("owner", drafts, {}, "pd1", { status: "pending", edit }, krIds);
+    expect(edited.audit).toMatchObject({ action: "update", change: "edited" });
+    expect(edited.decisions.pd1?.edit?.title).toBe("Позвонить в Studio Linha");
+  });
+
+  it("refuses an unknown draft or an edit without a title or with an unknown KR", () => {
+    expect(() => decideDraft("owner", drafts, {}, "nope", { status: "approved" }, krIds)).toThrow();
+    const bad = (title: string, krId: string) =>
+      decideDraft(
+        "owner",
+        drafts,
+        {},
+        "pd1",
+        { status: "pending", edit: { title, krId, dueDate: "2026-12-09" } },
+        krIds,
+      );
+    expect(() => bad(" ", "kr1")).toThrow();
+    expect(() => bad("ok", "kr99")).toThrow();
+  });
+
+  it("review check-ins return one journal entry per KR for the owner", () => {
+    const audit = reviewCheckInAudit("owner", [...krIds]);
+    expect(audit).toHaveLength(7);
+    expect(audit[0]).toEqual({
+      section: "goals",
+      action: "create",
+      entity: { type: "checkin", id: "kr1" },
+      change: "checkedIn",
+    });
   });
 });
 
