@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, X } from "lucide-react";
+import { useCompanySettings } from "@/features/settings/use-company-settings";
 import { Drawer } from "@/components/blocks/drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -187,12 +188,14 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
   const t = useTranslations("metrics.unit");
   const locale = useLocale();
   const u = unitEconomics;
+  // The target is the owner's setting (Settings → Компания), shared with the quote.
+  const [company] = useCompanySettings();
   const margin = marginCents(u);
   const ratio = margin / u.metaCacCents;
   const rows: { label: string; sub?: string; value: string; tone?: "bad" }[] = [
     {
       label: t("avgTicket"),
-      sub: t("target", { value: formatMoneyWhole(u.targetTicketCents) }),
+      sub: t("target", { value: formatMoneyWhole(company.targetTicketCents) }),
       value: formatMoneyWhole(u.avgTicketCents),
     },
     ...(detailed

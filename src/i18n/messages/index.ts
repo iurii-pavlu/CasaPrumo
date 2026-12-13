@@ -2,6 +2,7 @@ import ptBackupSettings from "./pt-BR/backupSettings.json";
 import ptBackups from "./pt-BR/backups.json";
 import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
+import ptCompanySettings from "./pt-BR/companySettings.json";
 import ptFinance from "./pt-BR/finance.json";
 import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
@@ -16,10 +17,12 @@ import ptServer from "./pt-BR/server.json";
 import ptSettings from "./pt-BR/settings.json";
 import ptShell from "./pt-BR/shell.json";
 import ptStock from "./pt-BR/stock.json";
+import ptTeam from "./pt-BR/team.json";
 import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
+import ruCompanySettings from "./ru/companySettings.json";
 import ruFinance from "./ru/finance.json";
 import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
@@ -34,6 +37,7 @@ import ruServer from "./ru/server.json";
 import ruSettings from "./ru/settings.json";
 import ruShell from "./ru/shell.json";
 import ruStock from "./ru/stock.json";
+import ruTeam from "./ru/team.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -59,8 +63,10 @@ export const messages = {
     ...ruReports,
     ...ruBackups,
     ...ruSettings,
+    ...ruTeam,
     ...ruServer,
     ...ruBackupSettings,
+    ...ruCompanySettings,
     ...ruPartners,
   },
   "pt-BR": {
@@ -79,8 +85,10 @@ export const messages = {
     ...ptReports,
     ...ptBackups,
     ...ptSettings,
+    ...ptTeam,
     ...ptServer,
     ...ptBackupSettings,
+    ...ptCompanySettings,
     ...ptPartners,
   },
 };

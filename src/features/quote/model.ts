@@ -14,6 +14,7 @@ import {
   type QuoteSeed,
 } from "@/demo/quotes";
 import type { Client, Order } from "@/demo/types";
+import type { CompanySettings } from "@/features/settings/company-logic";
 import { findService } from "@/demo/pricing";
 import { formatMoney } from "@/lib/format";
 
@@ -63,6 +64,17 @@ export function getQuoteContext(id: string, weekStep: PriceStepId = activePriceS
     slotsPt: "quarta às 9h ou quinta às 14h",
   };
   return { id, order, client, seed };
+}
+
+/**
+ * The travel fee and cost of the order's city as set in Settings → Компания
+ * (A-28a); the route day stays the seed's. A city without a setting keeps
+ * the seed values.
+ */
+export function withCompanyTravel(ctx: QuoteContext, settings: CompanySettings): QuoteContext {
+  const travel = settings.travel[ctx.seed.travel.cityId];
+  if (!travel) return ctx;
+  return { ...ctx, seed: { ...ctx.seed, travel: { ...ctx.seed.travel, ...travel } } };
 }
 
 export function initialDraft(seed: QuoteSeed): QuoteDraft {

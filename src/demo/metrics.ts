@@ -229,7 +229,6 @@ export const pastExperiments: readonly Experiment[] = [
 /** Sprint unit economics of one order (S-17). Margin = ticket − installer − consumables − travel − tax. */
 export const unitEconomics = {
   avgTicketCents: 81_200,
-  targetTicketCents: 75_000,
   installerCents: 32_500,
   consumablesCents: 6_000,
   travelCents: 5_800,

@@ -1,0 +1,51 @@
+{
+  "team": {
+    "title": "Equipe",
+    "summary": "{count, plural, one {# pessoa} other {# pessoas}}",
+    "rankingsOff": "ranking entre pessoas desligado",
+    "rankingsOn": "ranking por serviços concluídos",
+    "openCard": "Abrir ficha: {name}",
+    "noGrade": "sem nível",
+    "noTarget": "sem meta",
+    "monthlyTarget": "Meta de dezembro",
+    "targetValue": "{done} / {target} serviços",
+    "footnote": "Os números contam só eventos confirmados: Pix pago, avaliação 5★, início registrado, fotos antes e depois. O instalador vê a própria ficha no app (Perfil).",
+    "empty": "Só o dono vê a seção Equipe.",
+    "error": "Não foi possível carregar a equipe.",
+    "status": {
+      "active": "Ativo",
+      "inactive": "Inativo"
+    },
+    "card": {
+      "back": "Equipe",
+      "since": "desde {date}",
+      "noStats": "Nível, habilidades e números são acompanhados para instaladores.",
+      "targetTitle": "Meta do mês",
+      "statsTitle": "Dezembro, 01–07/12",
+      "stats": {
+        "jobs": "Serviços",
+        "revenue": "Receita",
+        "averageTicket": "Ticket médio",
+        "rating": "Nota",
+        "reviews": "{count, plural, one {# avaliação} other {# avaliações}}",
+        "punctuality": "No horário",
+        "rework": "Retrabalho"
+      },
+      "statsFootnote": "Serviços e receita: só pagos (Pix confirmado). No horário: início registrado até a hora da visita.",
+      "skillsTitle": "Matriz de habilidades",
+      "skillCol": "Habilidade",
+      "skillJobsCol": "Pagos, 5★",
+      "skillStatusCol": "Status",
+      "skillConfirmed": "confirmada",
+      "skillNeeds": "faltam {count}",
+      "skillsFootnote": "A habilidade é confirmada com {count, plural, one {# serviço pago} other {# serviços pagos}} desse tipo com avaliação 5★.",
+      "payTitle": "Modelo de pagamento",
+      "payFrom": "vigente desde {date}",
+      "payLink": "Repasses em Finanças",
+      "payNone": "Não definido",
+      "toolsTitle": "Ferramentas com a pessoa",
+      "toolsNone": "Nenhuma",
+      "toolIssued": "entregue {date}"
+    }
+  }
+}
