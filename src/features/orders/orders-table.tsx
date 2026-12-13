@@ -4,17 +4,20 @@ import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { cities } from "@/demo/company";
-import { clients } from "@/demo/orders";
 import { cardLines } from "@/demo/orders-board";
-import { orderStatuses } from "@/demo/types";
+import { orderStatuses, type Client } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
 import type { BoardOrder } from "./logic";
 
-const clientById = new Map(clients.map((c) => [c.id, c]));
-
 /** Plain view of the pipeline: one sortable table (docs/03_screens.md S-04). */
-export function OrdersTable({ orders }: { orders: BoardOrder[] }) {
+export function OrdersTable({
+  orders,
+  clientById,
+}: {
+  orders: BoardOrder[];
+  clientById: ReadonlyMap<string, Client>;
+}) {
   const t = useTranslations("orders");
   const locale = useLocale() as Locale;
   const name = (o: BoardOrder) => clientById.get(o.clientId)?.firstName ?? "";
