@@ -3,7 +3,8 @@ import { locales } from "@/i18n/config";
 import { visiblePages } from "@/lib/permissions";
 import { chatScriptFor } from "./chat";
 import { orders } from "./orders";
-import { formatMoneyWhole } from "@/lib/format";
+import { aiSpend } from "./settings";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
 
 describe("chat scripts", () => {
   it("have an intro and at least one chip in every language for every owner page", () => {
@@ -21,5 +22,10 @@ describe("chat scripts", () => {
     const ana = orders.find((o) => o.number === "#0142");
     const text = chatScriptFor("orders").intro.lines[0].ru;
     expect(text).toContain(formatMoneyWhole(ana?.amountCents ?? 0));
+  });
+
+  it("quote the AI spend on Settings", () => {
+    const text = chatScriptFor("settings").intro.lines[0].ru;
+    expect(text).toContain(formatMoney(aiSpend.monthCents));
   });
 });
