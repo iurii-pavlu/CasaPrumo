@@ -2,6 +2,7 @@ import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
 import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
+import ptJobs from "./pt-BR/jobs.json";
 import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
@@ -11,6 +12,7 @@ import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
 import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
+import ruJobs from "./ru/jobs.json";
 import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
@@ -35,6 +37,7 @@ export const messages = {
     ...ruGoals,
     ...ruMarketing,
     ...ruMetrics,
+    ...ruJobs,
   },
   "pt-BR": {
     ...ptCommon,
@@ -46,6 +49,7 @@ export const messages = {
     ...ptGoals,
     ...ptMarketing,
     ...ptMetrics,
+    ...ptJobs,
   },
 };
 

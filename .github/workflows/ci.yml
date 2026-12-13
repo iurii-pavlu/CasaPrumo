@@ -47,3 +47,11 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+      # PR screenshots at 390 and 1440 px that e2e tests save (CLAUDE.md: every UI PR).
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: test-results/screens/
+          if-no-files-found: ignore
+          retention-days: 7
