@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-/** A-23: Finance — Сводка, Операции, P&L. Numbers agree with Goals and the top bar. */
+/** A-23/A-24: Finance — every tab. Numbers agree with Goals and the top bar. */
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -183,4 +184,103 @@ test("payouts and taxes in Portuguese", async ({ page, context }) => {
   await expect(page.getByTestId("taxes-estimate-banner")).toContainText("confirmar com o contador");
   await page.getByRole("tab", { name: "Repasses" }).click();
   await expect(page.getByTestId("payouts-table")).toContainText("a pagar");
+});
+
+async function readDownload(page: Page, click: () => Promise<void>) {
+  const [download] = await Promise.all([page.waitForEvent("download"), click()]);
+  const path = await download.path();
+  return { name: download.suggestedFilename(), text: readFileSync(path, "utf8") };
+}
+
+test("Pix without an order: matching updates the same income, totals stay", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openFinance(page, "?tab=pix");
+  const inbox = page.getByTestId("pix-inbox");
+  await expect(inbox).toContainText("Ждут привязки · 2");
+  await expect(inbox).toContainText("+R$ 350,00");
+  await expect(inbox).toContainText("Плательщик R. M.");
+  await shoot(page, "pix");
+
+  await page.getByTestId("pix-row-um-01").getByRole("button", { name: "Привязать к заказу" }).click();
+  const form = page.getByTestId("pix-match-form");
+  await expect(form).toContainText("совпадает инициал");
+  await form.getByLabel(/#0145/).check();
+  await expect(page.getByTestId("pix-match-after")).toContainText("осталось R$ 630,00");
+  await shoot(page, "pix-match");
+  await form.getByRole("button", { name: "Привязать к #0145" }).click();
+  await expect(page.getByText("Платёж привязан к заказу #0145")).toBeVisible();
+  await expect(inbox).toContainText("Ждут привязки · 1");
+  await expect(page.getByTestId("pix-resolved")).toContainText("J. S. → #0145");
+
+  await page.getByRole("tab", { name: /Операции/ }).click();
+  const ledger = page.getByTestId("finance-ledger");
+  await expect(ledger).toContainText("Итого, операций: 27");
+  await expect(ledger).toContainText("Оплата заказа · Juliana (Pix, J. S.)");
+  await expect(ledger).not.toContainText("плательщик J. S.");
+
+  await page.getByRole("tab", { name: "P&L" }).click();
+  await expect(page.getByTestId("pnl-revenue")).toHaveText("R$ 4.870");
+  expect(errors).toEqual([]);
+});
+
+test("accountant package: preview, CSV and the owner's approval", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openFinance(page, "?tab=accountant");
+  await expect(page.getByTestId("package-status")).toContainText("Пакет за 11/2026");
+  await expect(page.getByTestId("package-status")).toContainText("черновик");
+  await expect(page.getByTestId("package-issues")).toContainText("Замечаний нет");
+  await expect(page.getByTestId("package-income")).toContainText("000031");
+  await expect(page.getByTestId("package-totals")).toContainText("R$ 2.860,00");
+  await shoot(page, "package");
+
+  const csv = await readDownload(page, () => page.getByRole("button", { name: "Скачать CSV" }).click());
+  expect(csv.name).toBe("casa-prumo-contador-2026-11.csv");
+  expect(csv.text).toContain("Seção;Data;Descrição");
+  expect(csv.text).toContain(
+    "Receita;27/11/2026;Pagamento do pedido · Rafael;Serviços;Pix;1180,00;#0125;000031;sim",
+  );
+
+  await page.getByRole("button", { name: "Отправить после проверки" }).click();
+  await shoot(page, "package-confirm");
+  await page.getByTestId("package-confirm").getByRole("button", { name: "Одобрить и отправить" }).click();
+  await expect(page.getByText("Пакет одобрен (демо, письмо не отправляется)")).toBeVisible();
+  await expect(page.getByTestId("package-status")).toContainText("одобрен 07/12/2026");
+  await expect(page.getByRole("button", { name: "Отправить после проверки" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "12/2026" }).click();
+  await expect(page.getByTestId("package-status")).toContainText("месяц идёт");
+  await expect(page.getByTestId("package-issues")).toContainText("2 Pix без заказа");
+  await expect(page.getByTestId("package-issues")).toContainText("2 расхода без чека");
+  await expect(page.getByRole("button", { name: "Отправить после проверки" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("the accountant: read-only mode, exports allowed, no matching or sending", async ({ page, context }) => {
+  const errors = collectErrors(page);
+  await asRole(context, "accountant");
+  await openFinance(page, "?tab=ledger");
+  await expect(page.getByTestId("finance-readonly")).toContainText("Режим чтения");
+  const ledgerCsv = await readDownload(page, () => page.getByRole("button", { name: "Экспорт CSV" }).click());
+  expect(ledgerCsv.name).toBe("casa-prumo-ledger-2026-12-07.csv");
+  expect(ledgerCsv.text).toContain("Оплата заказа · Beatriz");
+  await shoot(page, "accountant-ledger");
+
+  await page.getByRole("tab", { name: /Pix без заказа/ }).click();
+  await expect(page.getByTestId("pix-inbox")).toContainText("ждёт владельца");
+  await expect(page.getByRole("button", { name: "Привязать к заказу" })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Пакет бухгалтеру" }).click();
+  await expect(page.getByTestId("package-status")).toContainText("Отправляет владелец после проверки");
+  await expect(page.getByRole("button", { name: "Скачать CSV" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Отправить после проверки" })).toHaveCount(0);
+  await shoot(page, "accountant-package");
+  expect(errors).toEqual([]);
+});
+
+test("Pix inbox and accountant package in Portuguese", async ({ page, context }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "pt-BR", url: "http://localhost:3100" }]);
+  await openFinance(page, "?tab=pix");
+  await expect(page.getByTestId("pix-inbox")).toContainText("Pagador J. S.");
+  await page.getByRole("tab", { name: "Pacote do contador" }).click();
+  await expect(page.getByTestId("package-status")).toContainText("Pacote de 11/2026");
 });

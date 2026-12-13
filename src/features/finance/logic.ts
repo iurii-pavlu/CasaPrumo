@@ -6,6 +6,7 @@
  */
 import type { CityFilter } from "@/components/shell/city-filter";
 import type { LedgerCategory, LedgerEntry, LedgerType } from "@/demo/finance";
+import { csvAmount, toCsv } from "@/lib/csv";
 import { sumCents, wholePercent } from "@/lib/money";
 
 export interface Period {
@@ -186,4 +187,38 @@ export function parseAmountInput(input: string): number | null {
 export function shortRange(period: Period): string {
   const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   return `${dm(period.from)}–${dm(period.to)}`;
+}
+
+export interface LedgerCsvLabels {
+  headers: readonly [string, string, string, string, string, string, string, string];
+  type: (type: LedgerType) => string;
+  category: (category: LedgerCategory) => string;
+  method: (method: LedgerEntry["method"]) => string;
+  yes: string;
+  no: string;
+}
+
+/**
+ * The Operations rows as CSV, in the reader's language, oldest first. Amounts
+ * carry their sign (expenses and investments negative) so the column sums to
+ * the cash change.
+ */
+export function ledgerCsv(
+  entries: readonly LedgerEntry[],
+  description: (entry: LedgerEntry) => string,
+  labels: LedgerCsvLabels,
+): string {
+  const rows = [...entries]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .map((e) => [
+      `${e.date.slice(8, 10)}/${e.date.slice(5, 7)}/${e.date.slice(0, 4)}`,
+      labels.type(e.type),
+      labels.category(e.category),
+      description(e),
+      labels.method(e.method),
+      csvAmount(cashEffect(e)),
+      e.orderNumber ?? "",
+      e.receipt ? labels.yes : labels.no,
+    ]);
+  return toCsv([labels.headers, ...rows]);
 }

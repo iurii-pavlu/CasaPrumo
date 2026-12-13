@@ -5,7 +5,9 @@
       "ledger": "Lançamentos",
       "pnl": "DRE",
       "payouts": "Repasses",
-      "taxes": "Impostos"
+      "taxes": "Impostos",
+      "pix": "Pix sem pedido",
+      "accountant": "Pacote do contador"
     },
     "empty": "Ainda não há lançamentos.",
     "error": "Não foi possível carregar as finanças.",
@@ -90,7 +92,8 @@
       "footnote": "Receitas com sinal +, despesas e investimentos com sinal −. Com uma cidade escolhida, aparecem só os lançamentos dela.",
       "nothing": "Nenhum lançamento com este filtro.",
       "newBadge": "novo",
-      "openOrder": "Abrir pedido {number}"
+      "openOrder": "Abrir pedido {number}",
+      "export": "Exportar CSV"
     },
     "order": {
       "title": "Pedido {number} · {client}",
@@ -219,6 +222,74 @@
       "limitText": "Desde o início do ano entraram {revenue} de {limit}; faltam {remaining} para o limite. Contam todas as entradas, inclusive Pix sem pedido.",
       "limitFootnote": "No ano de abertura do MEI o limite é proporcional: {monthly} por mês de atividade. Confirmar com o contador.",
       "limitFootnoteFirstYear": "{year} é o ano de abertura do MEI (desde {opened}): o limite é proporcional, {monthly} × {months} meses = {limit}. Confirmar com o contador."
+    },
+    "readOnly": "Modo leitura: você vê as finanças e exporta CSV. Só o dono altera, vincula pagamentos e envia o pacote.",
+    "export": {
+      "type": "Tipo",
+      "category": "Categoria",
+      "amount": "Valor, R$",
+      "yes": "sim",
+      "no": "não"
+    },
+    "pix": {
+      "label": "Aguardando vínculo · {count}",
+      "openCount": "{count, plural, one {# pagamento aguarda} other {# pagamentos aguardam}} vínculo",
+      "empty": "Todos os Pix estão vinculados a pedidos.",
+      "payer": "Pagador {payer}",
+      "reasons": {
+        "no_txid": "Transferência para a chave Pix sem nossa referência (txid)",
+        "unknown_txid": "Referência (txid) não encontrada nas nossas cobranças"
+      },
+      "match": "Vincular ao pedido",
+      "waiting": "aguarda o dono",
+      "footnote": "O dinheiro já está nas receitas. O vínculo não cria uma segunda receita: ele completa o mesmo lançamento com pedido e cidade.",
+      "resolvedLabel": "Vinculados",
+      "resolvedOn": "vinculado em {date}",
+      "matchTitle": "Pix {amount} · {payer}",
+      "matchDescription": "Escolha o pedido a que o pagamento pertence. O valor da receita não muda.",
+      "noCandidates": "Nenhum pedido aberto comporta este valor. Confira o pagamento no banco ou crie o pedido.",
+      "pickOrder": "Pedidos abertos",
+      "initialMatch": "inicial confere",
+      "owed": "Falta pagar {remaining} de {total}",
+      "afterFull": "Depois do vínculo, o pedido {number} fica pago.",
+      "afterPartial": "Depois do vínculo, o pedido {number} tem {paid} pagos e faltam {remaining} — pagamento parcial.",
+      "confirm": "Vincular a {number}",
+      "confirmEmpty": "Escolha um pedido",
+      "matched": "Pagamento vinculado ao pedido {number} (demo, não é salvo)"
+    },
+    "package": {
+      "month": "Mês",
+      "title": "Pacote de {month}",
+      "draft": "rascunho · aguarda revisão",
+      "accruing": "mês em andamento",
+      "approvedOn": "aprovado em {date}",
+      "builtOn": "Rascunho gerado em {date}.",
+      "buildsOn": "O rascunho será gerado em {date}; abaixo, dados até {to}.",
+      "ownerSends": "O dono envia depois de revisar.",
+      "emailLater": "O e-mail ao contador sai depois de configurar o envio (SMTP).",
+      "noIssues": "Sem pendências: receitas com NFS-e, despesas com comprovante.",
+      "issues": {
+        "incomeWithoutNfse": "{count, plural, one {# receita} other {# receitas}} sem NFS-e",
+        "unmatchedPix": "{count, plural, one {# Pix} other {# Pix}} sem pedido — vincule para emitir a NFS-e",
+        "expensesWithoutReceipt": "{count, plural, one {# despesa} other {# despesas}} sem comprovante"
+      },
+      "income": "Receitas",
+      "expenses": "Despesas",
+      "payouts": "Repasses",
+      "investments": "Investimentos",
+      "expensesAndInvestments": "Despesas e investimentos",
+      "previewNote": "Prévia do pacote: o mesmo conteúdo vai ao contador em PDF e CSV. O CSV é sempre em português.",
+      "nfse": "NFS-e",
+      "noNfse": "sem NFS-e",
+      "noOrder": "sem pedido",
+      "none": "Sem lançamentos.",
+      "downloadCsv": "Baixar CSV",
+      "send": "Enviar após revisão",
+      "confirmTitle": "Enviar o pacote de {month}?",
+      "confirmDescription": "O pacote vai ao contador como está. Confira as pendências abaixo.",
+      "confirmIssues": "O contador vai perguntar sobre:",
+      "approve": "Aprovar e enviar",
+      "approved": "Pacote aprovado (demo, o e-mail não é enviado)"
     }
   }
 }

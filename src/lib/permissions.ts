@@ -58,6 +58,15 @@ export function canEditFinance(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Finance exports (ledger CSV, accountant package CSV): the owner and the
+ * accountant, whose Finance is otherwise read-only (docs/03_screens.md S-14,
+ * §8). Phase B writes an `export` audit event for each (docs/BACKEND.md §3.7).
+ */
+export function canExportFinance(role: Role): boolean {
+  return role === "owner" || role === "accountant";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";
