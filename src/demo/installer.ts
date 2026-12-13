@@ -99,7 +99,10 @@ export const installerAgenda: readonly InstallerAgendaJob[] = scheduledJobs
     summary: j.title["pt-BR"],
   }));
 
-/** Materials and tools issued to the installer. Low items: screws and toggle anchors. */
+/**
+ * Materials the installer carries. Low items: screws and toggle anchors.
+ * Tools are tracked per serial in `src/demo/stock.ts`.
+ */
 export const installerStock: readonly InstallerStockItem[] = [
   {
     id: "anchor-s6",
@@ -140,26 +143,5 @@ export const installerStock: readonly InstallerStockItem[] = [
     unit: { ru: "пар", "pt-BR": "pares" },
     qty: 18,
     lowAt: 10,
-  },
-  {
-    id: "drill",
-    kind: "tool",
-    name: { ru: "Перфоратор Bosch", "pt-BR": "Furadeira Bosch" },
-    unit: { ru: "шт.", "pt-BR": "un." },
-    qty: 1,
-  },
-  {
-    id: "vacuum",
-    kind: "tool",
-    name: { ru: "Пылесос", "pt-BR": "Aspirador" },
-    unit: { ru: "шт.", "pt-BR": "un." },
-    qty: 1,
-  },
-  {
-    id: "laser-level",
-    kind: "tool",
-    name: { ru: "Лазерный уровень", "pt-BR": "Nível a laser" },
-    unit: { ru: "шт.", "pt-BR": "un." },
-    qty: 1,
   },
 ];

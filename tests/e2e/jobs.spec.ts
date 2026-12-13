@@ -106,9 +106,67 @@ test("the reassign dialog says there is one installer", async ({ page }) => {
   await expect(dialog.getByRole("button", { name: "Назначить" })).toBeDisabled();
 });
 
-test("the stock tab says when it comes", async ({ page }) => {
-  await openJobs(page, "/jobs?tab=stock");
-  await expect(page.getByTestId("stock-soon")).toContainText("A-22b");
+function isPhone(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 0) < 768;
+}
+
+test.describe("stock and tools", () => {
+  test("shows consumables with the low rows the installer app flags", async ({ page }) => {
+    const errors = collectErrors(page);
+    await openJobs(page, "/jobs?tab=stock");
+    await expect(page.getByTestId("stock-summary")).toContainText("Ниже минимума: 2");
+    await expect(page.getByTestId("stock-summary")).toContainText("R$ 67,20");
+    const rows = page.getByTestId(isPhone(page) ? "material-card" : "material-row");
+    await expect(rows).toHaveCount(5);
+    const low = page.locator(`[data-testid="${isPhone(page) ? "material-card" : "material-row"}"][data-low]`);
+    await expect(low).toHaveCount(2);
+    await expect(low.first()).toContainText("Саморезы 4,2 × 40");
+    await expect(low.nth(1)).toContainText("Откидные дюбели 8 мм");
+    expect(errors).toEqual([]);
+  });
+
+  test("agrees with the installer app after he uses material", async ({ page }) => {
+    await page.goto("/m/estoque");
+    await page.waitForLoadState("networkidle");
+    const anchors = page.getByTestId("stock-item").filter({ hasText: "Дюбели S6" });
+    await expect(anchors.getByTestId("stock-qty")).toHaveText("120 шт.");
+    await anchors.getByRole("button", { name: "Использовал 1" }).click();
+    await expect(anchors.getByTestId("stock-qty")).toHaveText("119 шт.");
+    await openJobs(page, "/jobs?tab=stock");
+    const row = page
+      .getByTestId(isPhone(page) ? "material-card" : "material-row")
+      .filter({ hasText: "Дюбели S6" });
+    await expect(row).toContainText("119");
+  });
+
+  test("returns and issues tools, and the installer app follows", async ({ page }) => {
+    const errors = collectErrors(page);
+    await openJobs(page, "/jobs?tab=stock");
+    await page.getByRole("tab", { name: "Инструменты", exact: true }).click();
+    await expect(page.getByTestId("tools-summary")).toHaveText("У мастеров 3 из 5 инструментов");
+    const tool = (name: string) =>
+      page.getByTestId(isPhone(page) ? "tool-card" : "tool-row").filter({ hasText: name });
+
+    await tool("Перфоратор Bosch").getByRole("button", { name: "Вернуть" }).click();
+    const back = page.getByRole("dialog", { name: "Вернуть: Перфоратор Bosch" });
+    await expect(back).toContainText("Мастер 1, с 02/11/2026");
+    await back.getByRole("button", { name: "Вернуть на склад" }).click();
+    await expect(tool("Перфоратор Bosch")).toContainText("На складе");
+    await expect(tool("Перфоратор Bosch")).toContainText("07/12/2026");
+
+    await tool("Стремянка").getByRole("button", { name: "Выдать" }).click();
+    const issue = page.getByRole("dialog", { name: "Выдать: Стремянка, 6 ступеней" });
+    await expect(issue.getByLabel("Мастер 1")).toBeChecked();
+    await issue.getByRole("button", { name: "Выдать" }).click();
+    await expect(tool("Стремянка")).toContainText("У мастера");
+    await expect(page.getByTestId("tools-summary")).toHaveText("У мастеров 3 из 5 инструментов");
+
+    await page.goto("/m/estoque");
+    await page.waitForLoadState("networkidle");
+    const held = page.getByTestId("stock-tool");
+    await expect(held).toHaveText(["Пылесос", "Лазерный уровень", "Стремянка, 6 ступеней"]);
+    expect(errors).toEqual([]);
+  });
 });
 
 test("saves screenshots of the schedule and a job card for the PR", async ({ page }, testInfo) => {
@@ -118,4 +176,20 @@ test("saves screenshots of the schedule and a job card for the PR", async ({ pag
   await page.screenshot({ path: `${dir}/a22a-jobs-${width}.png`, fullPage: true });
   await openJob(page, "j-0147");
   await page.screenshot({ path: `${dir}/a22a-job-0147-${width}.png`, fullPage: true });
+});
+
+test("saves screenshots of stock and tools for the PR", async ({ page }, testInfo) => {
+  const dir = "test-results/screens";
+  const width = testInfo.project.name.replace(/\D/g, "");
+  await openJobs(page, "/jobs?tab=stock");
+  await page.screenshot({ path: `${dir}/a22b-stock-${width}.png`, fullPage: true });
+  await page.getByRole("tab", { name: "Инструменты", exact: true }).click();
+  await page.screenshot({ path: `${dir}/a22b-tools-${width}.png`, fullPage: true });
+  await page
+    .getByTestId(isPhone(page) ? "tool-card" : "tool-row")
+    .filter({ hasText: "Стремянка" })
+    .getByRole("button", { name: "Выдать" })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.screenshot({ path: `${dir}/a22b-issue-sheet-${width}.png` });
 });
