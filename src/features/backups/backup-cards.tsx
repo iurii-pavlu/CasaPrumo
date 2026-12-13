@@ -19,6 +19,13 @@ import {
 
 type Tone = "good" | "bad" | "neutral";
 
+interface CardsPolicy {
+  fullAt: string;
+  alertIfMissingBy: string;
+  walMaxLagMinutes: number;
+  retention: { daily: number; weekly: number; monthly: number };
+}
+
 function StatCard({
   label,
   value,
@@ -63,15 +70,18 @@ function shortDate(isoDate: string): string {
 export function BackupCards({
   runs,
   now = company.now,
+  policy = backupPolicy,
 }: {
   /** From `backupRunsFor(role)` (src/features/reports/journal-access.ts). */
   runs: readonly BackupRun[];
   now?: string;
+  /** Schedule and retention; Settings passes the owner's edits (`policyWith`). */
+  policy?: CardsPolicy;
 }) {
   const t = useTranslations("backups");
   const today = localDate(now);
 
-  const full = fullBackupStatus(runs, now);
+  const full = fullBackupStatus(runs, now, policy.alertIfMissingBy);
   let fullValue = t("full.none");
   if (full.run) {
     const day = localDate(full.run.startedAt);
@@ -83,13 +93,13 @@ export function BackupCards({
     full.state === "ok" && full.run?.sizeBytes !== undefined
       ? t(full.run.checksumOk ? "full.okChecked" : "full.ok", { size: toMegabytes(full.run.sizeBytes) })
       : full.state === "pending"
-        ? t("full.pending", { time: backupPolicy.fullAt })
-        : t(full.state === "late" ? "full.late" : "full.failed", { time: backupPolicy.alertIfMissingBy });
+        ? t("full.pending", { time: policy.fullAt })
+        : t(full.state === "late" ? "full.late" : "full.failed", { time: policy.alertIfMissingBy });
 
-  const wal = walLag(runs, now);
+  const wal = walLag(runs, now, policy.walMaxLagMinutes);
   const restore = restoreTestStatus(runs, now);
   const offsite = offsiteStatus(runs, now);
-  const { daily, weekly, monthly } = backupPolicy.retention;
+  const { daily, weekly, monthly } = policy.retention;
 
   return (
     <section
@@ -108,7 +118,7 @@ export function BackupCards({
         testId="backup-wal"
         label={t("wal.label")}
         value={wal ? t("wal.value", { minutes: wal.minutes }) : "—"}
-        sub={wal ? t(wal.ok ? "wal.ok" : "wal.bad", { max: backupPolicy.walMaxLagMinutes }) : t("wal.none")}
+        sub={wal ? t(wal.ok ? "wal.ok" : "wal.bad", { max: policy.walMaxLagMinutes }) : t("wal.none")}
         tone={wal?.ok ? "good" : "bad"}
       />
       <StatCard

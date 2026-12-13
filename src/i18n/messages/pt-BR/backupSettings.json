@@ -1,0 +1,69 @@
+{
+  "backupSettings": {
+    "schedule": {
+      "title": "Agenda e retenção",
+      "fullAt": "Backup completo do banco toda noite às",
+      "alert": "Sem backup bem-sucedido até as {time} — alerta no Telegram",
+      "wal": "Gravação contínua das mudanças: pelo menos a cada {minutes} min, dá para voltar a qualquer minuto",
+      "files": "Fotos, recibos e PDFs: toda noite, cópia para um segundo armazenamento",
+      "offsite": "Cópia em outro provedor, criptografada do nosso lado. A chave fica com o dono no gerenciador de senhas",
+      "retention": "Quantas cópias guardar",
+      "daily": "Diárias",
+      "weekly": "Semanais",
+      "monthly": "Mensais",
+      "limits": "No mínimo {daily}, {weekly} e {monthly} — exigência da política de backups",
+      "errors": {
+        "time": "Escolha um horário de madrugada",
+        "tooFew": "No mínimo {min}",
+        "tooMany": "No máximo {max}"
+      },
+      "save": "Salvar",
+      "saved": "Agenda de backups salva",
+      "unchanged": "Nada mudou"
+    },
+    "restore": {
+      "title": "Teste de restauração",
+      "body": "Uma vez por mês, no primeiro domingo, o último backup completo é restaurado num banco temporário e o número de linhas das tabelas principais é comparado. O banco em uso não é tocado.",
+      "run": "Testar a restauração agora",
+      "running": "Testando a restauração…",
+      "confirmTitle": "Testar a restauração agora?",
+      "confirmBody": "O backup de {date} {time} será restaurado num banco temporário, leva cerca de 20 minutos. O banco em uso e o site continuam funcionando.",
+      "confirm": "Testar",
+      "cancel": "Cancelar",
+      "done": "Restauração testada: o backup de {date} abre e as linhas conferem",
+      "noCopy": "Não há backup completo bem-sucedido para testar"
+    },
+    "runs": {
+      "title": "Últimos backups",
+      "cols": {
+        "when": "Quando",
+        "kind": "O quê",
+        "where": "Onde",
+        "size": "Tamanho",
+        "duration": "Duração",
+        "result": "Resultado"
+      },
+      "kinds": {
+        "full": "Backup completo do banco",
+        "wal": "Gravação contínua",
+        "files": "Fotos e arquivos",
+        "verify": "Verificação do backup",
+        "restore_test": "Teste de restauração"
+      },
+      "locations": {
+        "primary": "Junto ao servidor",
+        "offsite": "Em outro provedor"
+      },
+      "statuses": {
+        "ok": "sucesso",
+        "failed": "erro",
+        "running": "em andamento"
+      },
+      "checksum": "soma OK",
+      "sizeMb": "{size} MB",
+      "minutes": "{n} min",
+      "seconds": "{n} s",
+      "footnote": "Os registros de backup não podem ser alterados nem apagados. Backups antigos são apagados sozinhos pelo prazo de retenção. A restauração do banco em uso segue o guia RUNBOOK_RESTORE, não um botão no painel."
+    }
+  }
+}

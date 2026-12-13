@@ -40,18 +40,20 @@ export type FullBackupState = "ok" | "pending" | "late" | "failed";
 /**
  * The nightly full backup (§9): `ok` when today's run succeeded, `failed`
  * when today's latest run failed, `late` when there is no success by 04:00
- * (the alert time), `pending` before 04:00. `run` is the last successful copy.
+ * (the alert time; the owner may move it with the backup time), `pending`
+ * before it. `run` is the last successful copy.
  */
 export function fullBackupStatus(
   runs: readonly BackupRun[],
   now: string,
+  alertIfMissingBy: string = backupPolicy.alertIfMissingBy,
 ): { state: FullBackupState; run?: BackupRun } {
   const today = localDate(now);
   const lastOk = latest(runs, (r) => r.kind === "full" && r.status === "ok");
   const todayLatest = latest(runs, (r) => r.kind === "full" && localDate(r.startedAt) === today);
   if (todayLatest?.status === "ok") return { state: "ok", run: todayLatest };
   if (todayLatest?.status === "failed") return { state: "failed", run: lastOk };
-  const late = localTime(now) >= backupPolicy.alertIfMissingBy;
+  const late = localTime(now) >= alertIfMissingBy;
   return { state: late ? "late" : "pending", run: lastOk };
 }
 
@@ -59,12 +61,16 @@ export function fullBackupStatus(
  * WAL lag: whole minutes since the last archived segment. `null` when WAL
  * archiving has never run; `ok` is false above the policy limit (alert).
  */
-export function walLag(runs: readonly BackupRun[], now: string): { minutes: number; ok: boolean } | null {
+export function walLag(
+  runs: readonly BackupRun[],
+  now: string,
+  maxLagMinutes: number = backupPolicy.walMaxLagMinutes,
+): { minutes: number; ok: boolean } | null {
   const last = latest(runs, (r) => r.kind === "wal" && r.status === "ok");
   if (!last) return null;
   const at = new Date(last.finishedAt ?? last.startedAt);
   const minutes = Math.max(0, Math.floor((new Date(now).getTime() - at.getTime()) / 60_000));
-  return { minutes, ok: minutes <= backupPolicy.walMaxLagMinutes };
+  return { minutes, ok: minutes <= maxLagMinutes };
 }
 
 /** First Sunday of the month after `isoDate` ("2026-12-06" → "2027-01-03"). */
