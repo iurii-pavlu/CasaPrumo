@@ -67,6 +67,21 @@ export function canSeeJournal(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Report builder (S-22): the owner builds and exports; the accountant opens
+ * Reports for exports only (docs/03_screens.md §8). The contractor's own
+ * report comes with the contractor panel (A-34). Phase B checks the same rule
+ * in the reports service (docs/BACKEND.md §7).
+ */
+export function canBuildReports(role: Role): boolean {
+  return role === "owner" || role === "accountant";
+}
+
+/** AI usage per person and day (S-23) is owner-only, like the journal. */
+export function canSeeAiUsage(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";

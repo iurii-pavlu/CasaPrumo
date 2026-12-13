@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   canAccess,
+  canBuildReports,
   canEditFinance,
+  canSeeAiUsage,
   canSeeCash,
   canSeeJournal,
   canSeeMargin,
@@ -31,6 +33,13 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     expect(homeFor("accountant")).toBe("/finance");
     expect(canEditFinance("accountant")).toBe(false);
     expect(canSeeCash("accountant")).toBe(true);
+  });
+
+  it("lets owner and accountant build reports; AI usage is owner-only", () => {
+    for (const role of roles) {
+      expect(canBuildReports(role), role).toBe(role === "owner" || role === "accountant");
+      expect(canSeeAiUsage(role), role).toBe(role === "owner");
+    }
   });
 
   it("shows the journal and backups to the owner only; the accountant opens Reports for exports", () => {

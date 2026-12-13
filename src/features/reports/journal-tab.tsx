@@ -15,6 +15,7 @@ import { BackupCards } from "@/features/backups/backup-cards";
 import { localDate, localTime } from "@/features/backups/logic";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
+import { downloadText } from "@/lib/download";
 import { cn } from "@/lib/utils";
 import {
   actionGroups,
@@ -38,17 +39,6 @@ function longDay(isoDate: string, locale: Locale): string {
     new Date(Date.UTC(y, m - 1, d, 15)),
   );
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatDate(isoDate)}`;
-}
-
-function downloadCsv(content: string, fileName: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 /**
@@ -102,7 +92,7 @@ export function JournalTab({
       channel: channelLabel,
       result: (r) => t(`results.${r}`),
     });
-    downloadCsv(csv, journalFileName(filter.day));
+    downloadText(csv, journalFileName(filter.day));
     toast(t("journal.downloaded", { date: formatDate(filter.day).slice(0, 5) }));
   };
 

@@ -5,6 +5,7 @@
 import type { Locale } from "@/i18n/config";
 import { localDate, localTime } from "@/features/backups/logic";
 import type { AuditAction, AuditEvent, AuditSection } from "@/demo/journal";
+import { csvCell, csvDocument } from "@/lib/csv";
 
 /** Action types of the mockup's «Действие» filter, plus backups and jobs. */
 export const actionGroups = ["changes", "payments", "logins", "ai", "system"] as const;
@@ -68,15 +69,7 @@ export function journalSections(events: readonly AuditEvent[]): AuditSection[] {
   return [...new Set(events.map((e) => e.section))];
 }
 
-/**
- * One CSV cell: quoted when needed, and prefixed with an apostrophe when it
- * starts like a spreadsheet formula (=, +, -, @), so a value from a client
- * cannot run in Excel or Sheets.
- */
-export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[";\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
+export { csvCell };
 
 export interface CsvLabels {
   headers: readonly [string, string, string, string, string, string, string];
@@ -102,8 +95,7 @@ export function journalCsv(events: readonly AuditEvent[], locale: Locale, labels
       labels.channel(e.channel),
       labels.result(e.result),
     ]);
-  const lines = [labels.headers, ...rows].map((cells) => cells.map(csvCell).join(";"));
-  return `﻿${lines.join("\r\n")}\r\n`;
+  return csvDocument([labels.headers, ...rows].map((cells) => cells.map(csvCell)));
 }
 
 /** File name of the day's export, e.g. casa-prumo-journal-2026-12-07.csv. */

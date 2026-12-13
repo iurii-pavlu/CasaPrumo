@@ -123,12 +123,15 @@ test("Portuguese labels", async ({ page }) => {
 test("the accountant gets report exports only, no journal or backups", async ({ page, context }) => {
   await asRole(context, "accountant");
   await openReports(page);
-  await expect(page.getByTestId("reports-soon-builder")).toBeVisible();
+  await expect(page.getByTestId("report-builder")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Расход ИИ" })).toHaveCount(0);
   await expect(page.getByTestId("journal")).toHaveCount(0);
   await expect(page.getByTestId("backup-cards")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Журнал и копии" })).toHaveCount(0);
   await openReports(page, "?tab=journal");
   await expect(page.getByTestId("journal")).toHaveCount(0);
+  await openReports(page, "?tab=ai-usage");
+  await expect(page.getByTestId("ai-usage")).toHaveCount(0);
 });
 
 test("the manager has no access to Reports", async ({ page, context }) => {
