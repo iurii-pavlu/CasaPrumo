@@ -111,6 +111,120 @@ export function canManageClientData(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Users, invitations, deactivation and remote sign-out (Settings → «Пользователи
+ * и права», S-24) are the owner's (docs/BACKEND.md §7, §16). The user rules
+ * check it before every change, not only the screen.
+ */
+export function canManageUsers(role: Role): boolean {
+  return role === "owner";
+}
+
+/** Roles that must turn on TOTP 2FA before they work (docs/BACKEND.md §7). */
+export function requiresTwoFactor(role: Role): boolean {
+  return role === "owner" || role === "manager";
+}
+
+// ── Role × module × view/edit/export (`role_permissions`, docs/BACKEND.md §2) ──
+
+/** One cell of the permission matrix. */
+export interface ModuleAccess {
+  view: boolean;
+  edit: boolean;
+  export: boolean;
+}
+
+/** A cell that applies to part of a module only (docs/03_screens.md §8). */
+export type AccessScope = "ownTasks" | "noMargin" | "readExport" | "exportsOnly";
+
+/**
+ * Modules the manager changes. Metrics stays read-only for the manager:
+ * threshold rules and experiments are the owner's (docs/BACKEND.md §20.4).
+ */
+const managerEdits: readonly ShellPage[] = [
+  "goals",
+  "orders",
+  "jobs",
+  "marketing",
+  "social",
+  "partners",
+  "mailing",
+];
+
+function canEditModule(role: Role, page: ShellPage): boolean {
+  switch (page) {
+    case "finance":
+      return canEditFinance(role);
+    case "settings":
+      return canEditSettings(role);
+    case "team":
+    case "metrics":
+    case "reports":
+      return role === "owner";
+    case "goals":
+      // The contractor ticks off own tasks.
+      return role === "owner" || role === "manager" || role === "contractor";
+    default:
+      return role === "owner" || (role === "manager" && managerEdits.includes(page));
+  }
+}
+
+/** Exports that exist: Finance CSVs, report exports, a client's LGPD data export (Orders). */
+function canExportModule(role: Role, page: ShellPage): boolean {
+  switch (page) {
+    case "finance":
+      return canExportFinance(role);
+    case "reports":
+      return canBuildReports(role);
+    case "orders":
+      return canManageClientData(role);
+    default:
+      return false;
+  }
+}
+
+/**
+ * View, edit and export of one module for one role, built from the same
+ * functions the screens use, so Settings → «Пользователи и права» cannot
+ * show a right the app does not give. No view means no edit and no export.
+ */
+export function moduleAccess(role: Role, page: ShellPage): ModuleAccess {
+  if (!canAccess(role, page)) return { view: false, edit: false, export: false };
+  return { view: true, edit: canEditModule(role, page), export: canExportModule(role, page) };
+}
+
+/** Where a role sees only part of a module; null for the whole module or no access. */
+export function accessScope(role: Role, page: ShellPage): AccessScope | null {
+  if (!canAccess(role, page)) return null;
+  if (page === "goals" && (role === "manager" || role === "contractor")) return "ownTasks";
+  if (page === "orders" && !canSeeMargin(role)) return "noMargin";
+  if (page === "finance" && role === "accountant") return "readExport";
+  if (page === "reports" && role === "accountant") return "exportsOnly";
+  return null;
+}
+
+/** Every module of the owner shell, in dock order, then Settings. */
+export const shellPages: readonly ShellPage[] = matrix.owner;
+
+/** One row of `role_permissions` (role, module, can_view, can_edit, can_export). */
+export interface RolePermissionRow {
+  role: Role;
+  module: ShellPage;
+  canView: boolean;
+  canEdit: boolean;
+  canExport: boolean;
+}
+
+/** The whole matrix as `role_permissions` rows: the Phase B seed and the Settings screen read it. */
+export function rolePermissionRows(): RolePermissionRow[] {
+  return roles.flatMap((role) =>
+    shellPages.map((module) => {
+      const access = moduleAccess(role, module);
+      return { role, module, canView: access.view, canEdit: access.edit, canExport: access.export };
+    }),
+  );
+}
+
 /** Where a role lands after switching to it. */
 export function homeFor(role: Role): string {
   if (role === "installer") return "/m";

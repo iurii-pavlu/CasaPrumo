@@ -1,0 +1,163 @@
+/**
+ * Rules of Settings → «Пользователи и права» (S-24, A-28b), pure so the Phase B
+ * users service reuses them (docs/BACKEND.md §7).
+ *
+ * - Screens read users and devices only through `usersFor` / `devicesFor`:
+ *   a role that may not manage users gets no rows, even if a screen forgets
+ *   to hide the tab.
+ * - Every change checks `canManageUsers` (owner only) itself.
+ * - Users are deactivated, never deleted: their history stays, their access
+ *   and every device session end at once.
+ * - Nothing here takes, keeps or returns a password or a 2FA secret.
+ */
+import type { AppUser, UserDevice } from "@/demo/users";
+import type { Role } from "@/demo/types";
+import type { Locale } from "@/i18n/config";
+import { isLocale } from "@/i18n/config";
+import { canManageUsers, requiresTwoFactor } from "@/lib/permissions";
+
+function assertOwner(role: Role, what: string): void {
+  if (!canManageUsers(role)) throw new Error(`Role ${role} cannot change ${what}`);
+}
+
+export function usersFor(role: Role, users: readonly AppUser[]): readonly AppUser[] {
+  return canManageUsers(role) ? users : [];
+}
+
+export function devicesFor(role: Role, devices: readonly UserDevice[]): readonly UserDevice[] {
+  return canManageUsers(role) ? devices : [];
+}
+
+/** What the users table shows: an active user who never signed in is still invited. */
+export type UserState = "active" | "invited" | "inactive";
+
+export function userState(user: AppUser): UserState {
+  if (user.status === "inactive") return "inactive";
+  return user.lastLoginAt ? "active" : "invited";
+}
+
+/** 2FA column: on, required but not on yet (owner, manager), or optional. */
+export type TwoFactorState = "on" | "required" | "optional";
+
+export function twoFactorState(user: AppUser): TwoFactorState {
+  if (user.totpEnabled) return "on";
+  return requiresTwoFactor(user.role) ? "required" : "optional";
+}
+
+// ── Invitations ───────────────────────────────────────────────────────────
+
+/** One owner per company: the owner role is never handed out by invitation. */
+export const invitableRoles: readonly Role[] = ["manager", "installer", "contractor", "accountant"];
+
+export interface InviteDraft {
+  name: string;
+  email: string;
+  role: Role | "";
+  position: string;
+  locale: Locale;
+}
+
+export type InviteError =
+  "nameRequired" | "emailInvalid" | "emailTaken" | "roleRequired" | "positionRequired";
+export type InviteErrors = Partial<Record<keyof InviteDraft, InviteError>>;
+
+export const emptyInvite: InviteDraft = { name: "", email: "", role: "", position: "", locale: "pt-BR" };
+
+/** Plain check of the shape; the invitation link proves the address works. */
+export function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function normalEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function validateInvite(draft: InviteDraft, users: readonly AppUser[]): InviteErrors {
+  const errors: InviteErrors = {};
+  if (!draft.name.trim()) errors.name = "nameRequired";
+  const email = normalEmail(draft.email);
+  if (!isEmail(email)) errors.email = "emailInvalid";
+  // A deactivated user keeps the address: turn them on again instead.
+  else if (users.some((u) => normalEmail(u.email) === email)) errors.email = "emailTaken";
+  if (!draft.role || !invitableRoles.includes(draft.role)) errors.role = "roleRequired";
+  if (!draft.position.trim()) errors.position = "positionRequired";
+  return errors;
+}
+
+/**
+ * Adds the invited user: active, never signed in, 2FA off (the manager is
+ * asked to turn it on at the first sign-in). Phase B sends the invitation
+ * link by e-mail; the prototype sends nothing.
+ */
+export function inviteUser(
+  role: Role,
+  users: readonly AppUser[],
+  draft: InviteDraft,
+  newId: string,
+): { users: AppUser[]; user: AppUser } {
+  assertOwner(role, "users");
+  if (Object.keys(validateInvite(draft, users)).length > 0) throw new Error("Invitation is not valid");
+  if (!draft.role || !isLocale(draft.locale)) throw new Error("Invitation is not valid");
+  const name = draft.name.trim();
+  const position = draft.position.trim();
+  const user: AppUser = {
+    id: newId,
+    name: { ru: name, "pt-BR": name },
+    email: normalEmail(draft.email),
+    role: draft.role,
+    position: { ru: position, "pt-BR": position },
+    status: "active",
+    locale: draft.locale,
+    totpEnabled: false,
+    lastLoginAt: null,
+  };
+  return { users: [...users, user], user };
+}
+
+// ── Deactivation and devices ──────────────────────────────────────────────
+
+/** The owner cannot lock themselves out from the panel. */
+export function canDeactivate(user: AppUser): boolean {
+  return user.role !== "owner" && user.status === "active";
+}
+
+/**
+ * Turns the user off: status inactive and every device signed out in the
+ * same step (docs/BACKEND.md §7: access ends at once, history stays). The
+ * user's records are not touched.
+ */
+export function deactivateUser(
+  role: Role,
+  users: readonly AppUser[],
+  devices: readonly UserDevice[],
+  userId: string,
+): { users: AppUser[]; devices: UserDevice[]; signedOut: number } {
+  assertOwner(role, "users");
+  const target = users.find((u) => u.id === userId);
+  if (!target) throw new Error(`Unknown user ${userId}`);
+  if (!canDeactivate(target)) throw new Error(`User ${userId} cannot be deactivated`);
+  const kept = devices.filter((d) => d.userId !== userId);
+  return {
+    users: users.map((u) => (u.id === userId ? { ...u, status: "inactive" } : u)),
+    devices: kept,
+    signedOut: devices.length - kept.length,
+  };
+}
+
+/** Gives access back; the user signs in again (and sets up 2FA if required). */
+export function reactivateUser(role: Role, users: readonly AppUser[], userId: string): AppUser[] {
+  assertOwner(role, "users");
+  const target = users.find((u) => u.id === userId);
+  if (!target) throw new Error(`Unknown user ${userId}`);
+  if (target.status === "active") return [...users];
+  return users.map((u) => (u.id === userId ? { ...u, status: "active" } : u));
+}
+
+/** Remote sign-out of one device. The device this page is open on is not signed out from the list. */
+export function signOutDevice(role: Role, devices: readonly UserDevice[], deviceId: string): UserDevice[] {
+  assertOwner(role, "devices");
+  const target = devices.find((d) => d.id === deviceId);
+  if (!target) throw new Error(`Unknown device ${deviceId}`);
+  if (target.current) throw new Error("The current device cannot sign itself out here");
+  return devices.filter((d) => d.id !== deviceId);
+}

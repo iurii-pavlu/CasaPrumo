@@ -1,20 +1,22 @@
 import { notFound } from "next/navigation";
+import { IntegrationsTab } from "@/features/settings/integrations-tab";
 import { SettingsTabPlaceholder } from "@/features/settings/settings-tab-placeholder";
-import { isSettingsTab, settingsTabs } from "@/features/settings/tabs";
-
-/** Tabs with their own `settings/<tab>/page.tsx`, which takes precedence over this route. */
-const builtTabs: readonly string[] = ["ai", "company", "server", "backups"];
+import { isSettingsTab } from "@/features/settings/tabs";
+import { UsersTab } from "@/features/settings/users-tab";
 
 /**
- * Tabs without a screen yet (Пользователи и права, Интеграции: A-28b).
- * A built tab adds its own page and joins `builtTabs`.
+ * Tabs this route renders: «Пользователи и права» and «Интеграции» (A-28b).
+ * The others have their own `settings/<tab>/page.tsx`, which takes precedence.
+ * A tab added to `settingsTabs` without a screen shows the placeholder.
  */
 export function generateStaticParams() {
-  return settingsTabs.filter((tab) => !builtTabs.includes(tab)).map((tab) => ({ tab }));
+  return [{ tab: "users" }, { tab: "integrations" }];
 }
 
 export default async function SettingsTabPage({ params }: PageProps<"/settings/[tab]">) {
   const { tab } = await params;
   if (!isSettingsTab(tab)) notFound();
+  if (tab === "users") return <UsersTab />;
+  if (tab === "integrations") return <IntegrationsTab />;
   return <SettingsTabPlaceholder tab={tab} />;
 }

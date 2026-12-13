@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { people } from "@/demo/company";
+import { demoDevices, demoUsers } from "@/demo/users";
+import { roles } from "@/lib/permissions";
+import {
+  canDeactivate,
+  deactivateUser,
+  devicesFor,
+  emptyInvite,
+  invitableRoles,
+  inviteUser,
+  reactivateUser,
+  signOutDevice,
+  twoFactorState,
+  userState,
+  usersFor,
+  validateInvite,
+  type InviteDraft,
+} from "./users-logic";
+
+const invite: InviteDraft = {
+  name: "Ana Gerente",
+  email: "  Gerente@CasaPrumo.example ",
+  role: "manager",
+  position: "Gerente comercial",
+  locale: "pt-BR",
+};
+
+describe("demo users seed", () => {
+  it("has one user per person, with invented addresses and no secrets", () => {
+    expect(demoUsers.map((u) => u.id)).toEqual(people.map((p) => p.id));
+    for (const user of demoUsers) {
+      expect(user.email.endsWith(".example"), user.id).toBe(true);
+      const keys = Object.keys(user).join(" ").toLowerCase();
+      expect(keys, user.id).not.toMatch(/password|hash|secret|token/);
+    }
+  });
+
+  it("puts every device on a known user, and only one is this device", () => {
+    for (const d of demoDevices)
+      expect(
+        demoUsers.some((u) => u.id === d.userId),
+        d.id,
+      ).toBe(true);
+    expect(demoDevices.filter((d) => d.current)).toHaveLength(1);
+  });
+});
+
+describe("access (data layer, not only the screen)", () => {
+  it("gives users and devices to the owner only", () => {
+    for (const role of roles) {
+      expect(usersFor(role, demoUsers).length > 0, role).toBe(role === "owner");
+      expect(devicesFor(role, demoDevices).length > 0, role).toBe(role === "owner");
+    }
+  });
+
+  it("refuses every change from any role but the owner", () => {
+    for (const role of roles.filter((r) => r !== "owner")) {
+      expect(() => inviteUser(role, demoUsers, invite, "x"), role).toThrow();
+      expect(() => deactivateUser(role, demoUsers, demoDevices, "installer-1"), role).toThrow();
+      expect(() => reactivateUser(role, demoUsers, "installer-1"), role).toThrow();
+      expect(() => signOutDevice(role, demoDevices, "dev-installer-phone"), role).toThrow();
+    }
+  });
+});
+
+describe("states", () => {
+  it("shows 2FA as on, required (owner, manager) or optional", () => {
+    const owner = demoUsers.find((u) => u.role === "owner")!;
+    const installer = demoUsers.find((u) => u.role === "installer")!;
+    expect(twoFactorState(owner)).toBe("on");
+    expect(twoFactorState(installer)).toBe("optional");
+    expect(twoFactorState({ ...installer, role: "manager" })).toBe("required");
+  });
+
+  it("calls an active user who never signed in invited", () => {
+    const user = demoUsers[1];
+    expect(userState(user)).toBe("active");
+    expect(userState({ ...user, lastLoginAt: null })).toBe("invited");
+    expect(userState({ ...user, status: "inactive" })).toBe("inactive");
+  });
+});
+
+describe("invitations", () => {
+  it("never hands out the owner role", () => {
+    expect(invitableRoles).not.toContain("owner");
+    expect(validateInvite({ ...invite, role: "owner" }, demoUsers).role).toBe("roleRequired");
+  });
+
+  it("asks for name, a real-looking e-mail, role and position", () => {
+    expect(validateInvite(emptyInvite, demoUsers)).toEqual({
+      name: "nameRequired",
+      email: "emailInvalid",
+      role: "roleRequired",
+      position: "positionRequired",
+    });
+    expect(validateInvite({ ...invite, email: "ana@" }, demoUsers).email).toBe("emailInvalid");
+  });
+
+  it("refuses an address already in the list, whatever the case", () => {
+    expect(validateInvite({ ...invite, email: "MESTRE@casaprumo.example" }, demoUsers).email).toBe(
+      "emailTaken",
+    );
+  });
+
+  it("adds the invited user active, never signed in, 2FA off", () => {
+    const { users, user } = inviteUser("owner", demoUsers, invite, "user-new");
+    expect(users).toHaveLength(demoUsers.length + 1);
+    expect(user).toMatchObject({
+      email: "gerente@casaprumo.example",
+      role: "manager",
+      status: "active",
+      lastLoginAt: null,
+      totpEnabled: false,
+    });
+    expect(userState(user)).toBe("invited");
+    expect(twoFactorState(user)).toBe("required");
+  });
+
+  it("refuses an invalid draft even if the screen skipped the check", () => {
+    expect(() => inviteUser("owner", demoUsers, emptyInvite, "x")).toThrow();
+  });
+});
+
+describe("deactivation, never deletion", () => {
+  it("turns the user off and signs out all their devices at once", () => {
+    const result = deactivateUser("owner", demoUsers, demoDevices, "installer-1");
+    expect(result.users).toHaveLength(demoUsers.length);
+    expect(result.users.find((u) => u.id === "installer-1")?.status).toBe("inactive");
+    expect(result.devices.some((d) => d.userId === "installer-1")).toBe(false);
+    expect(result.signedOut).toBe(1);
+    expect(result.devices).toHaveLength(demoDevices.length - 1);
+  });
+
+  it("does not let the owner lock themselves out", () => {
+    const owner = demoUsers.find((u) => u.role === "owner")!;
+    expect(canDeactivate(owner)).toBe(false);
+    expect(() => deactivateUser("owner", demoUsers, demoDevices, owner.id)).toThrow();
+  });
+
+  it("gives access back on reactivation", () => {
+    const off = deactivateUser("owner", demoUsers, demoDevices, "accountant").users;
+    expect(reactivateUser("owner", off, "accountant").find((u) => u.id === "accountant")?.status).toBe(
+      "active",
+    );
+  });
+
+  it("signs out a remote device but not the one in use", () => {
+    expect(signOutDevice("owner", demoDevices, "dev-owner-phone")).toHaveLength(demoDevices.length - 1);
+    expect(() => signOutDevice("owner", demoDevices, "dev-owner-pc")).toThrow();
+  });
+});

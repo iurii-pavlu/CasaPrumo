@@ -1,0 +1,72 @@
+{
+  "integrationSettings": {
+    "title": "Integrações",
+    "empty": "Nenhuma integração.",
+    "label": "Serviços externos",
+    "heading": "Integrações · {count}",
+    "lead": "Cada serviço passa por um adaptador. Enquanto não há chaves, o adaptador roda com dados de demonstração (mock) e o painel funciona normalmente. Chaves e senhas não são digitadas nesta tela: ficam só no arquivo .env do servidor.",
+    "task": "Adaptador real: tarefa {task}.",
+    "envLabel": "Variáveis no .env",
+    "secret": "secreto",
+    "status": {
+      "mock": "Mock · aguardando chaves",
+      "partial": "Faltam variáveis",
+      "configured": "Chaves configuradas"
+    },
+    "items": {
+      "inter": {
+        "name": "Banco Inter · Pix",
+        "purpose": "Cobrança Pix em cada serviço e confirmação do pagamento.",
+        "note": "Precisa do certificado do Inter (mTLS); os arquivos ficam no servidor, fora do repositório. O Pix real só é testado no servidor com HTTPS."
+      },
+      "meta": {
+        "name": "Meta · anúncios, Instagram e Facebook",
+        "purpose": "Gasto diário com anúncios, publicações e estatísticas dos posts.",
+        "note": "Precisa de acesso de desenvolvedor à conta de anúncios."
+      },
+      "googleAds": {
+        "name": "Google Ads",
+        "purpose": "Gasto, impressões e cliques das campanhas por dia.",
+        "note": "Precisa do developer token do Google Ads."
+      },
+      "ga4": {
+        "name": "Google Analytics 4",
+        "purpose": "Visitas ao site e cliques em «WhatsApp» por dia.",
+        "note": "Precisa de uma conta de serviço com acesso à propriedade GA4; o arquivo da chave fica no servidor."
+      },
+      "googleBusiness": {
+        "name": "Google Business Profile",
+        "purpose": "Posts no perfil do Maps e avaliações.",
+        "note": "O acesso à API é liberado por solicitação, análise de até ~14 dias."
+      },
+      "manychat": {
+        "name": "ManyChat · bot no Instagram Direct",
+        "purpose": "Os passos da conversa do bot chegam ao painel e viram leads.",
+        "note": "Precisa de um plano ManyChat com requisições externas (Pro). O WhatsApp da empresa não é conectado ao ManyChat."
+      },
+      "tiktok": {
+        "name": "TikTok",
+        "purpose": "Publicação de vídeos e estatísticas.",
+        "note": "Sem auditoria do app os posts saem só como privados."
+      },
+      "youtube": {
+        "name": "YouTube",
+        "purpose": "Envio de Shorts e estatísticas.",
+        "note": "Os envios têm cota diária da API."
+      },
+      "smtp": {
+        "name": "E-mail (SMTP)",
+        "purpose": "Pacote do contador e convites para o painel.",
+        "note": "Precisa de uma caixa de e-mail da empresa."
+      }
+    },
+    "how": {
+      "title": "Como conectar",
+      "step1": "Gere as chaves no painel do serviço.",
+      "step2": "Coloque os valores no .env do servidor com estes nomes (exemplo com todos os nomes: .env.example).",
+      "step3": "Reinicie o painel: o status muda e o adaptador passa a usar dados reais.",
+      "aiNote": "Modelos de IA e o bot do Telegram são diferentes: a chave é digitada no painel, guardada criptografada e mostrada só pelos 4 últimos caracteres.",
+      "openAi": "Abrir «IA e notificações»"
+    }
+  }
+}

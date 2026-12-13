@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  accessScope,
   canAccess,
+  canManageClientData,
+  canManageUsers,
+  moduleAccess,
+  requiresTwoFactor,
+  rolePermissionRows,
+  shellPages,
   canBuildReports,
   canEditFinance,
   canSeeAiUsage,
@@ -71,5 +78,73 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("lets only the owner see and change Settings", () => {
     expect(roles.filter((r) => canAccess(r, "settings"))).toEqual(["owner"]);
     expect(roles.filter((r) => canEditSettings(r))).toEqual(["owner"]);
+  });
+});
+
+describe("permission matrix role × module × view/edit/export (Settings → Пользователи и права)", () => {
+  it("has one row per role and module, like `role_permissions`", () => {
+    const rows = rolePermissionRows();
+    expect(shellPages).toHaveLength(12);
+    expect(rows).toHaveLength(roles.length * shellPages.length);
+    expect(new Set(rows.map((r) => `${r.role}:${r.module}`)).size).toBe(rows.length);
+  });
+
+  it("shows exactly what the screens let each role see, and nothing without view", () => {
+    for (const row of rolePermissionRows()) {
+      const key = `${row.role}:${row.module}`;
+      expect(row.canView, key).toBe(canAccess(row.role, row.module));
+      if (!row.canView) expect(row.canEdit || row.canExport, key).toBe(false);
+    }
+  });
+
+  it("uses the same rules as Finance, Settings, Reports and client data", () => {
+    for (const role of roles) {
+      expect(moduleAccess(role, "finance").edit, role).toBe(
+        canAccess(role, "finance") && canEditFinance(role),
+      );
+      expect(moduleAccess(role, "finance").export, role).toBe(
+        canAccess(role, "finance") && canExportFinance(role),
+      );
+      expect(moduleAccess(role, "settings").edit, role).toBe(
+        canAccess(role, "settings") && canEditSettings(role),
+      );
+      expect(moduleAccess(role, "reports").export, role).toBe(canBuildReports(role));
+      expect(moduleAccess(role, "orders").export, role).toBe(
+        canAccess(role, "orders") && canManageClientData(role),
+      );
+    }
+  });
+
+  it("gives the owner everything to see and change", () => {
+    for (const page of shellPages) {
+      expect(moduleAccess("owner", page).view, page).toBe(true);
+      expect(moduleAccess("owner", page).edit, page).toBe(true);
+      expect(accessScope("owner", page), page).toBeNull();
+    }
+  });
+
+  it("keeps the accountant to reading and exporting Finance and Reports", () => {
+    expect(moduleAccess("accountant", "finance")).toEqual({ view: true, edit: false, export: true });
+    expect(moduleAccess("accountant", "reports")).toEqual({ view: true, edit: false, export: true });
+    expect(accessScope("accountant", "finance")).toBe("readExport");
+    expect(accessScope("accountant", "reports")).toBe("exportsOnly");
+  });
+
+  it("lets the manager work orders without margin and read Metrics only", () => {
+    expect(moduleAccess("manager", "orders")).toEqual({ view: true, edit: true, export: false });
+    expect(accessScope("manager", "orders")).toBe("noMargin");
+    expect(moduleAccess("manager", "metrics")).toEqual({ view: true, edit: false, export: false });
+    expect(accessScope("manager", "goals")).toBe("ownTasks");
+  });
+
+  it("gives the installer nothing in the owner shell and the contractor own tasks only", () => {
+    for (const page of shellPages) expect(moduleAccess("installer", page).view, page).toBe(false);
+    expect(moduleAccess("contractor", "goals")).toEqual({ view: true, edit: true, export: false });
+    expect(accessScope("contractor", "goals")).toBe("ownTasks");
+  });
+
+  it("lets only the owner manage users; 2FA is required for owner and manager", () => {
+    expect(roles.filter((r) => canManageUsers(r))).toEqual(["owner"]);
+    expect(roles.filter((r) => requiresTwoFactor(r))).toEqual(["owner", "manager"]);
   });
 });

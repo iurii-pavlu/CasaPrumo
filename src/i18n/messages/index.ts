@@ -17,6 +17,8 @@ import ptSettings from "./pt-BR/settings.json";
 import ptShell from "./pt-BR/shell.json";
 import ptStock from "./pt-BR/stock.json";
 import ptTeam from "./pt-BR/team.json";
+import ptUsersSettings from "./pt-BR/usersSettings.json";
+import ptIntegrationSettings from "./pt-BR/integrationSettings.json";
 import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
@@ -36,6 +38,8 @@ import ruSettings from "./ru/settings.json";
 import ruShell from "./ru/shell.json";
 import ruStock from "./ru/stock.json";
 import ruTeam from "./ru/team.json";
+import ruUsersSettings from "./ru/usersSettings.json";
+import ruIntegrationSettings from "./ru/integrationSettings.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -65,6 +69,8 @@ export const messages = {
     ...ruServer,
     ...ruBackupSettings,
     ...ruCompanySettings,
+    ...ruUsersSettings,
+    ...ruIntegrationSettings,
   },
   "pt-BR": {
     ...ptCommon,
@@ -86,6 +92,8 @@ export const messages = {
     ...ptServer,
     ...ptBackupSettings,
     ...ptCompanySettings,
+    ...ptUsersSettings,
+    ...ptIntegrationSettings,
   },
 };
 
