@@ -100,7 +100,26 @@ export const priceSteps: Record<Exclude<PriceStepId, "b2b">, number> = {
 export const activePriceStep: PriceStepId = "base";
 
 /** Settings that the quote and the margin estimate read (docs/BACKEND.md §4.2, §4.5). */
-export const pricingSettings = {
+export interface PricingSettings {
+  /** Target average ticket, OKR 1; the quote warns below it. */
+  targetTicketCents: number;
+  highCeilingBp: number;
+  porcelainPerPointCents: number;
+  urgentBp: number;
+  /** Installer pay model: share of the order. */
+  installerShareBp: number;
+  /** Tax estimate on revenue. */
+  taxBp: number;
+  /** Quote validity in days. */
+  validityDays: number;
+}
+
+/**
+ * Demo defaults. The owner changes the target, modifiers and validity in
+ * Settings → Компания (A-28a); screens read the current values through
+ * `useCompanySettings` (src/features/settings/use-company-settings.ts).
+ */
+export const pricingSettings: Readonly<PricingSettings> = {
   /** Target average ticket, OKR 1. */
   targetTicketCents: 75_000,
   /** Modifiers. */
@@ -113,7 +132,7 @@ export const pricingSettings = {
   taxBp: 150,
   /** Quote validity in days. */
   validityDays: 7,
-} as const;
+};
 
 export function findService(id: string): Service | undefined {
   return services.find((s) => s.id === id);

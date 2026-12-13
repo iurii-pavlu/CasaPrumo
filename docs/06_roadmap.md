@@ -119,7 +119,8 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 | A-25b | Reports → report builder (static) + AI usage | S-22, S-23 | A-25a | Builder previews a table and exports; AI usage shows month total vs daily cap |
 | A-26 | Settings — tabs shell + ИИ и уведомления (AI connections, routing, Telegram, notification rules) | S-24 | A-07 | Matches `Settings.dc.html`; key fields write-only (masked after save) |
 | A-27 | Settings — Сервер и обновления + Резервные копии (update flow simulated step by step) | S-24 | A-26 | Matches `Server.dc.html`; "Установить" plays the 5 steps |
-| A-28 | Settings — Компания (cities, stages and launch rule, price list, steps, modifiers, travel fees, statuses, working hours), Пользователи и права (matrix), Интеграции (adapter rows with env var names, no secret fields) | S-24 | A-26 | Changing target ticket R$ 750 updates the quote warning (shared seed state) |
+| A-28a | Settings — Компания (target average ticket, quote modifiers and validity, travel fee and cost per city editable; legal data, cities, stages and launch rule, price list, price steps, statuses, working hours, tax regime and pay model shown) — split from A-28, bigger than a day | S-24 | A-26 | Changing target ticket R$ 750 updates the quote warning (shared settings state) |
+| A-28b | Settings — Пользователи и права (matrix), Интеграции (adapter rows with env var names, no secret fields) | S-24 | A-28a | Matrix matches `src/lib/permissions.ts`; no secret field anywhere |
 | A-29 | Team — list + person card (grade, skills matrix, target, stats, pay model, tools) | S-15 | A-07 | Rankings hidden by default |
 | A-30 | Partners — table + partner card | S-19 | A-07 | KR "2 / 5" agrees with Goals |
 | A-31 | Mailing — templates, queue with one-by-one bulk mode, send log, consent rule | S-20 | A-20 | Non-consented clients never enter the queue |
