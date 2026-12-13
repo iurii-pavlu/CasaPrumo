@@ -140,13 +140,33 @@ describe("deactivation, never deletion", () => {
 
   it("gives access back on reactivation", () => {
     const off = deactivateUser("owner", demoUsers, demoDevices, "accountant").users;
-    expect(reactivateUser("owner", off, "accountant").find((u) => u.id === "accountant")?.status).toBe(
-      "active",
-    );
+    const back = reactivateUser("owner", off, "accountant");
+    expect(back.users.find((u) => u.id === "accountant")?.status).toBe("active");
+    expect(back.audit?.change).toBe("reactivated");
+    expect(reactivateUser("owner", demoUsers, "accountant").audit).toBeNull();
   });
 
   it("signs out a remote device but not the one in use", () => {
-    expect(signOutDevice("owner", demoDevices, "dev-owner-phone")).toHaveLength(demoDevices.length - 1);
+    expect(signOutDevice("owner", demoDevices, "dev-owner-phone").devices).toHaveLength(
+      demoDevices.length - 1,
+    );
     expect(() => signOutDevice("owner", demoDevices, "dev-owner-pc")).toThrow();
+  });
+});
+
+describe("journal entries (BACKEND §3.7, §8.1)", () => {
+  it("returns one Settings entry per change, with ids only", () => {
+    const invited = inviteUser("owner", demoUsers, invite, "user-new").audit;
+    expect(invited).toEqual({
+      section: "settings",
+      action: "create",
+      entity: { type: "user", id: "user-new" },
+      change: "invited",
+    });
+    const off = deactivateUser("owner", demoUsers, demoDevices, "installer-1").audit;
+    expect(off).toMatchObject({ action: "update", change: "deactivated", signedOut: 1 });
+    const device = signOutDevice("owner", demoDevices, "dev-owner-phone").audit;
+    expect(device).toMatchObject({ action: "delete", entity: { type: "device", id: "dev-owner-phone" } });
+    for (const entry of [invited, off, device]) expect(JSON.stringify(entry)).not.toMatch(/@/);
   });
 });

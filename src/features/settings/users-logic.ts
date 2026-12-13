@@ -8,13 +8,31 @@
  * - Every change checks `canManageUsers` (owner only) itself.
  * - Users are deactivated, never deleted: their history stays, their access
  *   and every device session end at once.
+ * - Every change returns its journal entry (`audit`), like the other
+ *   settings rules return their changes; Phase B writes it in the same
+ *   transaction.
  * - Nothing here takes, keeps or returns a password or a 2FA secret.
  */
+import type { AuditAction } from "@/demo/journal";
 import type { AppUser, UserDevice } from "@/demo/users";
 import type { Role } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { isLocale } from "@/i18n/config";
 import { canManageUsers, requiresTwoFactor } from "@/lib/permissions";
+
+/**
+ * What one change writes to the journal in Phase B (docs/BACKEND.md §3.7,
+ * §8.1): section Settings, actor = the owner, in the same transaction as the
+ * change. Ids only: no e-mail, password or 2FA secret goes into the entry.
+ */
+export interface UserAuditEntry {
+  section: "settings";
+  action: Extract<AuditAction, "create" | "update" | "delete">;
+  entity: { type: "user" | "device"; id: string };
+  change: "invited" | "deactivated" | "reactivated" | "signedOut";
+  /** Device sessions ended by the change (deactivation, remote sign-out). */
+  signedOut?: number;
+}
 
 function assertOwner(role: Role, what: string): void {
   if (!canManageUsers(role)) throw new Error(`Role ${role} cannot change ${what}`);
@@ -94,7 +112,7 @@ export function inviteUser(
   users: readonly AppUser[],
   draft: InviteDraft,
   newId: string,
-): { users: AppUser[]; user: AppUser } {
+): { users: AppUser[]; user: AppUser; audit: UserAuditEntry } {
   assertOwner(role, "users");
   if (Object.keys(validateInvite(draft, users)).length > 0) throw new Error("Invitation is not valid");
   if (!draft.role || !isLocale(draft.locale)) throw new Error("Invitation is not valid");
@@ -111,7 +129,16 @@ export function inviteUser(
     totpEnabled: false,
     lastLoginAt: null,
   };
-  return { users: [...users, user], user };
+  return {
+    users: [...users, user],
+    user,
+    audit: {
+      section: "settings",
+      action: "create",
+      entity: { type: "user", id: user.id },
+      change: "invited",
+    },
+  };
 }
 
 // ── Deactivation and devices ──────────────────────────────────────────────
@@ -131,33 +158,66 @@ export function deactivateUser(
   users: readonly AppUser[],
   devices: readonly UserDevice[],
   userId: string,
-): { users: AppUser[]; devices: UserDevice[]; signedOut: number } {
+): { users: AppUser[]; devices: UserDevice[]; signedOut: number; audit: UserAuditEntry } {
   assertOwner(role, "users");
   const target = users.find((u) => u.id === userId);
   if (!target) throw new Error(`Unknown user ${userId}`);
   if (!canDeactivate(target)) throw new Error(`User ${userId} cannot be deactivated`);
   const kept = devices.filter((d) => d.userId !== userId);
+  const signedOut = devices.length - kept.length;
   return {
     users: users.map((u) => (u.id === userId ? { ...u, status: "inactive" } : u)),
     devices: kept,
-    signedOut: devices.length - kept.length,
+    signedOut,
+    audit: {
+      section: "settings",
+      action: "update",
+      entity: { type: "user", id: userId },
+      change: "deactivated",
+      signedOut,
+    },
   };
 }
 
 /** Gives access back; the user signs in again (and sets up 2FA if required). */
-export function reactivateUser(role: Role, users: readonly AppUser[], userId: string): AppUser[] {
+export function reactivateUser(
+  role: Role,
+  users: readonly AppUser[],
+  userId: string,
+): { users: AppUser[]; audit: UserAuditEntry | null } {
   assertOwner(role, "users");
   const target = users.find((u) => u.id === userId);
   if (!target) throw new Error(`Unknown user ${userId}`);
-  if (target.status === "active") return [...users];
-  return users.map((u) => (u.id === userId ? { ...u, status: "active" } : u));
+  if (target.status === "active") return { users: [...users], audit: null };
+  return {
+    users: users.map((u) => (u.id === userId ? { ...u, status: "active" } : u)),
+    audit: {
+      section: "settings",
+      action: "update",
+      entity: { type: "user", id: userId },
+      change: "reactivated",
+    },
+  };
 }
 
 /** Remote sign-out of one device. The device this page is open on is not signed out from the list. */
-export function signOutDevice(role: Role, devices: readonly UserDevice[], deviceId: string): UserDevice[] {
+export function signOutDevice(
+  role: Role,
+  devices: readonly UserDevice[],
+  deviceId: string,
+): { devices: UserDevice[]; audit: UserAuditEntry } {
   assertOwner(role, "devices");
   const target = devices.find((d) => d.id === deviceId);
   if (!target) throw new Error(`Unknown device ${deviceId}`);
   if (target.current) throw new Error("The current device cannot sign itself out here");
-  return devices.filter((d) => d.id !== deviceId);
+  return {
+    devices: devices.filter((d) => d.id !== deviceId),
+    audit: {
+      section: "settings",
+      action: "delete",
+      entity: { type: "device", id: deviceId },
+      change: "signedOut",
+      signedOut: 1,
+    },
+  };
 }

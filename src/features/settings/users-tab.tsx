@@ -117,7 +117,7 @@ export function UsersTab() {
             toast(t("deactivated", { name: user.name[locale], count: result.signedOut }));
           }}
           onReactivate={(user) => {
-            setUsers(reactivateUser(role, users, user.id));
+            setUsers(reactivateUser(role, users, user.id).users);
             toast(t("reactivated", { name: user.name[locale] }));
           }}
         />
@@ -127,7 +127,7 @@ export function UsersTab() {
           users={visibleUsers}
           devices={visibleDevices}
           onSignOut={(device) => {
-            setDevices(signOutDevice(role, devices, device.id));
+            setDevices(signOutDevice(role, devices, device.id).devices);
             toast(t("devices.signedOut", { device: device.label }));
           }}
         />

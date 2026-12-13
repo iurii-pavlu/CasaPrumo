@@ -138,18 +138,14 @@ export interface ModuleAccess {
 export type AccessScope = "ownTasks" | "noMargin" | "readExport" | "exportsOnly";
 
 /**
- * Modules the manager changes. Metrics stays read-only for the manager:
- * threshold rules and experiments are the owner's (docs/BACKEND.md §20.4).
+ * Modules the manager changes: what docs/PLANNER_DEV.md §4 lets the manager
+ * do (clients and orders, the schedule, client messaging) plus own tasks in
+ * Goals. Marketing, Metrics, Social and Partners are read-only for the
+ * manager: §4 gives no change there, spend and partner commissions are money,
+ * and threshold rules are the owner's (docs/BACKEND.md §20.4). The owner can
+ * widen this from the matrix in Phase B.
  */
-const managerEdits: readonly ShellPage[] = [
-  "goals",
-  "orders",
-  "jobs",
-  "marketing",
-  "social",
-  "partners",
-  "mailing",
-];
+const managerEdits: readonly ShellPage[] = ["goals", "orders", "jobs", "mailing"];
 
 function canEditModule(role: Role, page: ShellPage): boolean {
   switch (page) {

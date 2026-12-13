@@ -130,11 +130,15 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
     expect(accessScope("accountant", "reports")).toBe("exportsOnly");
   });
 
-  it("lets the manager work orders without margin and read Metrics only", () => {
+  it("lets the manager change orders, schedule and messaging only (PLANNER_DEV §4)", () => {
     expect(moduleAccess("manager", "orders")).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("manager", "orders")).toBe("noMargin");
     expect(moduleAccess("manager", "metrics")).toEqual({ view: true, edit: false, export: false });
+    for (const page of ["jobs", "mailing"] as const)
+      expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("manager", "goals")).toBe("ownTasks");
+    for (const page of ["marketing", "social", "partners"] as const)
+      expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: false, export: false });
   });
 
   it("gives the installer nothing in the owner shell and the contractor own tasks only", () => {
