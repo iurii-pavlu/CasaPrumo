@@ -1,0 +1,66 @@
+{
+  "mailing": {
+    "title": "Mensagens de WhatsApp",
+    "banner": "Somente links wa.me. Não há envio automático em massa.",
+    "consentRule": "Só entram na fila clientes com consentimento para mensagens (LGPD). Você abre e envia cada conversa.",
+    "empty": "Ainda não há modelos de mensagem.",
+    "error": "Não foi possível carregar as mensagens",
+    "tabs": {
+      "templates": "Modelos",
+      "queue": "Fila",
+      "log": "Registro de envios"
+    },
+    "templates": {
+      "label": "Modelos",
+      "body": "Texto para o cliente (PT-BR)",
+      "vars": "'{nome}' — nome do cliente · '{promo}' — «{promo}»",
+      "varsNoPromo": "'{nome}' — nome do cliente",
+      "preview": "Como o cliente vê ({name})",
+      "use": "Usar na fila"
+    },
+    "queue": {
+      "segmentFromClients": "Segmento de «Clientes»",
+      "segmentAll": "Todos os clientes",
+      "changeSegment": "Alterar segmento",
+      "filtersLabel": "Filtros do segmento",
+      "summary": "No segmento: {total, plural, one {# cliente} other {# clientes}} · na fila {recipients}",
+      "excluded": "sem consentimento: {count} — não entram na fila",
+      "template": "Modelo",
+      "prepare": "Preparar conversas · {count}",
+      "nobody": "Neste segmento não há clientes com consentimento — a fila ficará vazia.",
+      "counters": {
+        "prepared": "Preparadas",
+        "opened": "Abertas",
+        "sent": "Marcadas como enviadas"
+      },
+      "openNext": "Abrir a próxima conversa · {name}",
+      "allOpened": "Todas as conversas abertas",
+      "listLabel": "Conversas preparadas",
+      "openChat": "Abrir conversa",
+      "markSent": "Enviei",
+      "status": {
+        "prepared": "preparada",
+        "opened": "conversa aberta",
+        "sent_marked": "enviada"
+      },
+      "toast": {
+        "prepared": "Conversas preparadas: {count} · modelo {code}",
+        "opened": "Demo: o link {link} não abre. Conversa com {name} marcada como aberta."
+      }
+    },
+    "log": {
+      "label": "Registro de envios",
+      "note": "«Enviada» é a sua marcação: nos links wa.me o WhatsApp não informa a entrega.",
+      "col": {
+        "time": "Hora",
+        "client": "Cliente",
+        "template": "Modelo",
+        "action": "Ação"
+      },
+      "action": {
+        "opened": "conversa aberta",
+        "sent_marked": "marcada como enviada"
+      }
+    }
+  }
+}
