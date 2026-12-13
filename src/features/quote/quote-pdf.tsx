@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/format";
 import { calculateQuote } from "./calc";
 import { getQuoteContext, initialDraft, quoteHref } from "./model";
 import { inputFor, weekdayName } from "./use-quote";
+import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
 
 /**
@@ -45,7 +46,8 @@ function addDays(isoDate: string, days: number): string {
 
 export function QuotePdfPreview({ id }: { id: string }) {
   const t = useTranslations("quote");
-  const ctx = getQuoteContext(id);
+  const [weekStep] = useActivePriceStep();
+  const ctx = getQuoteContext(id, weekStep);
   const [saved] = useSavedDraft(id);
   if (!ctx) return null;
   const draft = saved ?? initialDraft(ctx.seed);

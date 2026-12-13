@@ -16,6 +16,13 @@ describe("quote model", () => {
     expect(getQuoteContext("9999")).toBeNull();
   });
 
+  it("prices new B2C quotes at the step of the week; seeded and B2B quotes keep theirs", () => {
+    expect(getQuoteContext("0150")!.seed.priceStep).toBe("base");
+    expect(getQuoteContext("0150", "plus20")!.seed.priceStep).toBe("plus20");
+    expect(getQuoteContext("0151", "plus20")!.seed.priceStep).toBe("base");
+    expect(getQuoteContext("0152", "plus20")!.seed.priceStep).toBe("b2b");
+  });
+
   it("has a route for every order", () => {
     expect(quoteIds()).toContain("0151");
     expect(quoteHref("#0142")).toBe("/orders/quote/0142");

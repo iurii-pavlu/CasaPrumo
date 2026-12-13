@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { serviceCases, type ServiceCase } from "@/demo/cases";
 import { clientRecords, orderServices } from "@/demo/clients";
 import { company, funnel7d, leadsThisWeek } from "@/demo/company";
 import { objectives } from "@/demo/goals";
@@ -26,11 +27,21 @@ import {
   type ClientProfile,
   type RefusalReason,
 } from "@/demo/orders-board";
+import {
+  priceTestRule,
+  priceTestStart,
+  priceTestSteps,
+  quoteStepByOrder,
+  seedRefusalReasons,
+} from "@/demo/price-test";
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
 import type { Client, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
+import { useActivePriceStep } from "@/features/quote/use-active-price-step";
+import { CaseSheet } from "./case-sheet";
+import { markAnswered, openCaseCount, resolveCase } from "./cases";
+import { CasesTab } from "./cases-tab";
 import { ClientPanel } from "./client-panel";
 import { ClientsTab } from "./clients-tab";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
@@ -42,6 +53,8 @@ import { buildLead, type NewLeadForm } from "./new-lead";
 import { NewLeadSheet } from "./new-lead-sheet";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
+import { priceTestRows } from "./price-test";
+import { PriceTestTab } from "./price-test-tab";
 import { PixSheet } from "./pix-sheet";
 import { buildClientRows, clientExport, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
@@ -55,11 +68,12 @@ const defaultOrder = seedOrders.find((o) => o.clientId === defaultSelectedClient
 /**
  * Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and
  * client drawer, the clients table with segments (S-05), the new-lead sheet
- * (S-09) and the follow-up queue (S-08).
+ * (S-09), cases (S-06), the price test (S-07) and the follow-up queue (S-08).
  * `newLeadOpen` opens the sheet on arrival (`/orders/new`).
  */
 export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } = {}) {
   const t = useTranslations("orders");
+  const tQuote = useTranslations("quote");
   const pathname = usePathname();
   const params = useSearchParams();
   const [role] = useDemoRole();
@@ -81,6 +95,9 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
   const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
+  const [cases, setCases] = useState<ServiceCase[]>(() => [...serviceCases]);
+  const [caseId, setCaseId] = useState<string | null>(null);
+  const [weekStep, setWeekStep] = useActivePriceStep();
 
   const clientById = useMemo(() => new Map(clientList.map((c) => [c.id, c])), [clientList]);
   const profileOf = (clientId: string): ClientProfile => {
@@ -148,6 +165,51 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
     const order = drawerOrderFor(clientId, board);
     if (order) open(order.number);
   };
+
+  const cityCases = useMemo(() => cases.filter((c) => inCity(city, c.cityId)), [cases, city]);
+  const visibleCases = useMemo(
+    () =>
+      cityCases.filter((c) => {
+        const order = board.find((o) => o.number === c.orderNumber);
+        return !order || matchesQuery(order, clientById.get(c.clientId), query);
+      }),
+    [cityCases, board, clientById, query],
+  );
+  const openCases = openCaseCount(cityCases);
+  const activeCase = cases.find((c) => c.id === caseId) ?? null;
+  const activeCaseClient = activeCase ? clientById.get(activeCase.clientId) : undefined;
+  const caseWhatsApp = () => {
+    if (!activeCase || !activeCaseClient) return;
+    setCases((list) => markAnswered(list, activeCase.id, company.now));
+    toast(
+      t("cases.toast.sent", {
+        link: `wa.me/${activeCaseClient.phoneMasked.replace(/[^\d·]/g, "")}`,
+      }),
+    );
+  };
+  const caseResolve = (resolution: string) => {
+    if (!activeCase) return;
+    setCases((list) => resolveCase(list, activeCase.id, resolution, company.now));
+    toast(t("cases.toast.resolved", { name: activeCaseClient?.firstName ?? "" }));
+  };
+  const openCaseOrder = () => {
+    if (!activeCase) return;
+    setCaseId(null);
+    setTab("pipeline");
+    open(activeCase.orderNumber);
+  };
+
+  const priceRows = useMemo(
+    () =>
+      priceTestRows(
+        board.filter((o) => inCity(city, o.cityId)),
+        quoteStepByOrder,
+        seedRefusalReasons,
+        priceTestSteps,
+        priceTestRule,
+      ),
+    [board, city],
+  );
 
   const lgpdClient = lgpdDialog ? clientById.get(lgpdDialog.clientId) : undefined;
   const exportClient = () => {
@@ -354,7 +416,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
             <TabsList variant="line" className="-mx-1 max-w-full justify-start overflow-x-auto">
               {tabIds.map((id) => (
                 <TabsTrigger key={id} value={id} className="min-h-11 flex-none px-2">
-                  {t(`tabs.${id}`)}
+                  {id === "cases" && openCases > 0 ? `${t("tabs.cases")} · ${openCases}` : t(`tabs.${id}`)}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -433,18 +495,32 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
               onOpenOrder={openFromFollowUp}
             />
           </TabsContent>
-          {tabIds
-            .filter((id) => id !== "pipeline" && id !== "clients" && id !== "follow-ups")
-            .map((id) => (
-              <TabsContent key={id} value={id} className="mt-2">
-                <Card className={cn("items-start gap-2 p-4")}>
-                  <p className="text-sm text-muted-foreground">{t("tabSoon")}</p>
-                  <Button variant="outline" size="sm" onClick={() => setTab("pipeline")}>
-                    {t("backToPipeline")}
-                  </Button>
-                </Card>
-              </TabsContent>
-            ))}
+          <TabsContent value="cases" className="mt-2">
+            <CasesTab
+              cases={visibleCases}
+              clientById={clientById}
+              now={company.now}
+              table={desktop || plainView}
+              onOpen={setCaseId}
+            />
+          </TabsContent>
+          <TabsContent value="price-test" className="mt-2">
+            <PriceTestTab
+              rows={priceRows}
+              start={priceTestStart}
+              minQuotes={priceTestRule.minQuotes}
+              weekStep={weekStep}
+              onWeekStepChange={
+                role === "owner"
+                  ? (step) => {
+                      setWeekStep(step);
+                      toast(t("priceTest.weekStepToast", { step: tQuote(`priceSteps.${step}`) }));
+                    }
+                  : undefined
+              }
+              table={desktop || plainView}
+            />
+          </TabsContent>
         </Tabs>
       </div>
 
@@ -480,6 +556,23 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
         onCancel={() => setLgpdDialog(null)}
         onConfirm={eraseClient}
       />
+      {activeCase && activeCaseClient && (
+        <Drawer
+          open
+          onOpenChange={(next) => !next && setCaseId(null)}
+          title={t("cases.sheet.title", { name: activeCaseClient.firstName })}
+        >
+          <CaseSheet
+            key={activeCase.id}
+            serviceCase={activeCase}
+            client={activeCaseClient}
+            now={company.now}
+            onWhatsApp={caseWhatsApp}
+            onResolve={caseResolve}
+            onOpenOrder={openCaseOrder}
+          />
+        </Drawer>
+      )}
       <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
       <NewLeadSheet
         open={leadOpen}
