@@ -10,6 +10,7 @@ import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
 import ptQuote from "./pt-BR/quote.json";
 import ptReports from "./pt-BR/reports.json";
+import ptSettings from "./pt-BR/settings.json";
 import ptShell from "./pt-BR/shell.json";
 import ptStock from "./pt-BR/stock.json";
 import ruBackups from "./ru/backups.json";
@@ -24,6 +25,7 @@ import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
 import ruQuote from "./ru/quote.json";
 import ruReports from "./ru/reports.json";
+import ruSettings from "./ru/settings.json";
 import ruShell from "./ru/shell.json";
 import ruStock from "./ru/stock.json";
 
@@ -50,6 +52,7 @@ export const messages = {
     ...ruFinance,
     ...ruReports,
     ...ruBackups,
+    ...ruSettings,
   },
   "pt-BR": {
     ...ptCommon,
@@ -66,6 +69,7 @@ export const messages = {
     ...ptFinance,
     ...ptReports,
     ...ptBackups,
+    ...ptSettings,
   },
 };
 

@@ -69,16 +69,26 @@ export function canSeeJournal(role: Role): boolean {
 
 /**
  * Report builder (S-22): the owner builds and exports; the accountant opens
- * Reports for exports only (docs/03_screens.md §8). The contractor's own
- * report comes with the contractor panel (A-34). Phase B checks the same rule
- * in the reports service (docs/BACKEND.md §7).
+ * Reports for exports only (docs/03_screens.md §8). Follows the Reports row of
+ * the role matrix, so the two cannot drift. The contractor's own report comes
+ * with the contractor panel (A-34). Phase B checks the same rule in the
+ * reports service (docs/BACKEND.md §7).
  */
 export function canBuildReports(role: Role): boolean {
-  return role === "owner" || role === "accountant";
+  return canAccess(role, "reports");
 }
 
 /** AI usage per person and day (S-23) is owner-only, like the journal. */
 export function canSeeAiUsage(role: Role): boolean {
+  return role === "owner";
+}
+
+/**
+ * Settings (AI connections, keys, Telegram, notification rules, server) are
+ * read and changed by the owner only (docs/BACKEND.md §16). The settings
+ * rules check it before every write, not only the screen.
+ */
+export function canEditSettings(role: Role): boolean {
   return role === "owner";
 }
 
