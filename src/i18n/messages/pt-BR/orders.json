@@ -13,12 +13,10 @@
     "tabs": {
       "pipeline": "Funil",
       "clients": "Clientes",
-      "cases": "Casos · 1",
+      "cases": "Casos",
       "price-test": "Teste de preço",
       "follow-ups": "Retornos de hoje"
     },
-    "tabSoon": "Esta aba ainda está em construção. Por enquanto, use o funil.",
-    "backToPipeline": "Voltar ao funil",
     "search": "Buscar pedidos",
     "searchPlaceholder": "Nome, telefone, prédio",
     "newLead": "+ Novo pedido",
@@ -238,6 +236,77 @@
       "eraseConfirm": "Excluir dados",
       "erasePhaseA": "Protótipo: os dados de {name} não foram excluídos. A exclusão a pedido funcionará na fase B.",
       "cancel": "Cancelar"
+    },
+    "cases": {
+      "rule": "Reclamações e casos de garantia. Responder ao cliente: reclamação em 24 h, garantia em 72 h. Prazos vencidos ficam em vermelho.",
+      "empty": "Nenhum caso aberto",
+      "listLabel": "Casos",
+      "col": {
+        "client": "Cliente",
+        "order": "Pedido",
+        "type": "Tipo",
+        "opened": "Aberto em",
+        "sla": "Responder até",
+        "owner": "Responsável",
+        "status": "Status"
+      },
+      "type": {
+        "complaint": "Reclamação",
+        "warranty": "Garantia"
+      },
+      "status": {
+        "open": "Aberto",
+        "in_progress": "Em andamento",
+        "resolved": "Encerrado"
+      },
+      "sla": {
+        "overdue": "vencido",
+        "dueSoon": "vence logo"
+      },
+      "sheet": {
+        "title": "Caso · {name}",
+        "phone": "Telefone",
+        "description": "O que aconteceu",
+        "photoAlt": "Foto do cliente {index}",
+        "timeline": "Histórico",
+        "resolution": "Solução",
+        "resolutionPlaceholder": "O que foi feito, por exemplo: trilho subido 3 cm",
+        "message": "Mensagem ao cliente, em português",
+        "whatsapp": "Escrever no WhatsApp",
+        "resolve": "Encerrar caso",
+        "confirmResolve": "Encerrar com esta solução",
+        "cancel": "Cancelar"
+      },
+      "toast": {
+        "sent": "Demo: o link {link} não abre. Caso em andamento.",
+        "resolved": "Caso de {name} encerrado"
+      }
+    },
+    "priceTest": {
+      "title": "Teste de preços desde {date}",
+      "rule": "Teto de preço: o degrau em que mais da metade das recusas é «caro», com {minN} orçamentos ou mais. Com menos de {minN} orçamentos a linha fica cinza: conclusão preliminar.",
+      "noCeiling": "Teto ainda não encontrado: cada degrau tem menos de {minN} orçamentos.",
+      "ceilingFound": "Teto de preço: {step}. Neste degrau os clientes mais recusam pelo preço.",
+      "weekStep": "Degrau desta semana",
+      "weekStepHint": "Os novos orçamentos B2C usam este degrau. Clientes B2B sempre têm preços B2B.",
+      "weekStepReadOnly": "Degrau desta semana: {step}. Só o dono altera.",
+      "weekStepToast": "Degrau desta semana: {step}. Os novos orçamentos vão usá-lo.",
+      "col": {
+        "step": "Degrau",
+        "sent": "Orçamentos",
+        "accepted": "Aceitos",
+        "conversion": "Conversão",
+        "ticket": "Ticket médio",
+        "tooExpensive": "Recusas «caro»"
+      },
+      "total": "Total",
+      "totalLine": "Total: {sent} orçamentos, {accepted} aceitos, ticket médio {ticket}",
+      "listLabel": "Degraus de preço",
+      "thisWeek": "esta semana",
+      "smallN": "poucos dados",
+      "ceiling": "teto",
+      "notRun": "não testado",
+      "footnote": "Conversão: orçamentos aceitos ÷ enviados. Ticket médio: dos orçamentos aceitos. «Caro»: parcela das recusas. Orçamento sem resposta ainda não foi aceito nem recusado."
     }
   }
 }
