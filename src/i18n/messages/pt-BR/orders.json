@@ -74,7 +74,8 @@
       "moveTo": "Mover para…",
       "reminder": "Lembrete ao cliente: {date} às {time}, se não responder",
       "note": "Nota:",
-      "whatsAppToast": "Demo: o link {link} não abre"
+      "whatsAppToast": "Demo: o link {link} não abre",
+      "birthday": "Aniversário"
     },
     "dialog": {
       "cancel": "Cancelar",
@@ -165,6 +166,78 @@
       "replied": "Cliente respondeu",
       "sentToast": "Demo: o link {link} não abre. Marcado como enviado.",
       "repliedToast": "Os demais lembretes de {number} foram cancelados"
+    },
+    "clients": {
+      "segment": "Segmento",
+      "filters": "Filtros",
+      "filtersCount": "Filtros · {count}",
+      "reset": "Limpar",
+      "any": "qualquer",
+      "neverPaid": "ainda não pagou",
+      "f": {
+        "city": "Cidade",
+        "lastOrder": "Último pedido",
+        "birthMonth": "Aniversário",
+        "service": "Serviço",
+        "spend": "Valor dos pedidos",
+        "consent": "Consentimento",
+        "tags": "Etiquetas"
+      },
+      "service": {
+        "curtains": "Trilhos e varões",
+        "blinds": "Cortinas e persianas",
+        "tv": "TV na parede",
+        "furniture": "Montagem de móveis"
+      },
+      "spend": {
+        "any": "qualquer",
+        "none": "sem pagamentos",
+        "lt750": "até R$ 750",
+        "gte750": "a partir de R$ 750",
+        "gte1000": "a partir de R$ 1.000"
+      },
+      "tag": {
+        "review5": "Avaliação 5★",
+        "referrer": "Indica a gente",
+        "newBuild": "Imóvel novo",
+        "complaint": "Teve reclamação",
+        "partner": "Parceiro B2B"
+      },
+      "consentYes": "sim",
+      "consentNo": "não",
+      "summary": "No segmento: {total, plural, one {# cliente} other {# clientes}} · para envio {recipients}",
+      "withoutConsent": "sem consentimento: {count}",
+      "consentRule": "O envio vai só para clientes com consentimento (LGPD). Clientes sem consentimento ficam de fora.",
+      "mailing": "Envio no WhatsApp · {count}",
+      "empty": "Nenhum cliente corresponde a esses filtros.",
+      "listLabel": "Clientes",
+      "cardLine": "Pedidos: {orders} · pago {ltv} · último {last}",
+      "col": {
+        "name": "Cliente",
+        "city": "Cidade",
+        "district": "Bairro",
+        "source": "Origem",
+        "orders": "Pedidos",
+        "ltv": "LTV",
+        "lastOrder": "Último pedido",
+        "consent": "Consentimento",
+        "tags": "Etiquetas"
+      }
+    },
+    "lgpd": {
+      "label": "Dados do cliente (LGPD)",
+      "export": "Exportar dados do cliente",
+      "erase": "Excluir a pedido",
+      "exportTitle": "Exportar dados: {name}?",
+      "exportBody": "Arquivo JSON com todos os dados do cliente: contatos, endereço, consentimento e pedidos. Contém dados pessoais: envie apenas ao próprio cliente.",
+      "exportConfirm": "Baixar arquivo",
+      "exported": "Dados de {name} exportados para o arquivo",
+      "eraseTitle": "Excluir dados: {name}?",
+      "eraseBody": "Contatos e endereço serão apagados para sempre; os pedidos ficam sem nome para a contabilidade e os impostos. A ação fica registrada no log e não pode ser desfeita.",
+      "eraseRequested": "{name} pediu a exclusão dos dados",
+      "eraseConfirm": "Excluir dados",
+      "erasePhaseA": "Protótipo: os dados de {name} não foram excluídos. A exclusão a pedido funcionará na fase B.",
+      "cancel": "Cancelar"
     }
   }
 }

@@ -40,8 +40,13 @@ export interface ClientProfile {
   /** Ceiling height in centimetres. */
   ceilingCm?: number;
   source?: LocalizedText;
-  /** ISO date the client agreed to mailings; null = no consent. */
+  /**
+   * ISO date the client agreed to mailings; null = no consent. Seed clients
+   * keep it in `clientRecords` (src/demo/clients.ts); set here by the new-lead form.
+   */
   consentSince?: string | null;
+  /** Birthday "MM-DD" (from `clientRecords`). */
+  birthday?: string;
   firstOrder?: boolean;
   /** Owner-only margin estimate of the open order. */
   margin?: { cents: number; percent: number };
@@ -60,7 +65,6 @@ export const clientProfiles: Readonly<Record<string, ClientProfile>> = {
     walls: t("Бетон · ГКЛ-потолок с нишей", "Concreto · forro de gesso com cortineiro"),
     ceilingCm: 270,
     source: t("Instagram реклама · IG03", "Anúncio Instagram · IG03"),
-    consentSince: "2026-12-02",
     firstOrder: true,
     margin: { cents: 51_700, percent: 44 },
     reminderAt: "2026-12-08T10:00",

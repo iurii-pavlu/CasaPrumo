@@ -27,6 +27,8 @@ interface Props {
   onPix: () => void;
   /** Close button; the mobile sheet has its own. */
   onClose?: () => void;
+  /** LGPD actions (owner only): data export and erasure on request. */
+  lgpd?: { onExport: () => void; onErase: () => void };
 }
 
 const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
@@ -41,6 +43,7 @@ export function ClientPanel({
   onMove,
   onPix,
   onClose,
+  lgpd,
 }: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
@@ -74,6 +77,11 @@ export function ClientPanel({
       value: profile.consentSince
         ? t("drawer.consentYes", { date: formatDate(profile.consentSince) })
         : t("drawer.consentNo"),
+    });
+  if (profile.birthday)
+    rows.push({
+      label: t("drawer.birthday"),
+      value: `${profile.birthday.slice(3)}/${profile.birthday.slice(0, 2)}`,
     });
 
   const whatsApp = () =>
@@ -190,6 +198,24 @@ export function ClientPanel({
       )}
 
       <DiscussButton topic={client.firstName} className="self-start" />
+
+      {lgpd && (
+        <div className="flex flex-col gap-1.5 border-t border-border pt-3" data-testid="client-lgpd">
+          <CardLabel>{t("lgpd.label")}</CardLabel>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={lgpd.onExport} className="min-h-11 text-[12.5px]">
+              {t("lgpd.export")}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={lgpd.onErase}
+              className="min-h-11 text-[12.5px] text-destructive hover:text-destructive"
+            >
+              {t("lgpd.erase")}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
