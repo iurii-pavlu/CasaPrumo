@@ -7,6 +7,8 @@
  * characters that the screen shows as `••••last4`, never a key or token.
  * The four characters are invented.
  */
+import { sumCents } from "@/lib/money";
+import { aiUsageDays } from "./ai-usage";
 
 export type ConnectionType = "openai_chat" | "openai_responses" | "anthropic_messages";
 
@@ -95,10 +97,18 @@ export const aiRoutes: readonly AiRoute[] = [
   { useCase: "worker", connectionId: "deepseek-flash", fallbackId: null },
 ];
 
-/** «Расход на ИИ в декабре: R$ 14,20 · дневной лимит на всё: R$ 10». */
+const SPEND_MONTH = "2026-12";
+
+/**
+ * «Расход на ИИ в декабре: R$ 14,20 · дневной лимит на всё: R$ 10». The month
+ * total is summed from `aiUsageDays` (src/demo/ai-usage.ts), the same rows as
+ * Reports → Расход ИИ, so the two screens cannot disagree.
+ */
 export const aiSpend = {
-  month: "2026-12",
-  monthCents: 1_420,
+  month: SPEND_MONTH,
+  monthCents: sumCents(
+    aiUsageDays.filter((d) => d.date.startsWith(`${SPEND_MONTH}-`)).map((d) => d.costCents),
+  ),
   totalDailyCapCents: 1_000,
 };
 

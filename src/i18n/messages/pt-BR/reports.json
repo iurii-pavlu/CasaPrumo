@@ -7,9 +7,98 @@
       "builder": "Relatórios",
       "aiUsage": "Gasto com IA"
     },
-    "soon": {
-      "builder": "Gerador de relatórios: tipo, período e cidade, prévia da tabela e exportação em PDF ou CSV. Chega na próxima atualização.",
-      "aiUsage": "Gasto com IA por pessoa e por dia: perguntas, tokens, custo e limite diário. Chega na próxima atualização."
+    "builder": {
+      "title": "Gerador de relatórios",
+      "type": "Tipo de relatório",
+      "period": "Período",
+      "city": "Cidade",
+      "types": {
+        "pnl": "Resultado (DRE)",
+        "orders": "Pedidos",
+        "channels": "Canais",
+        "contractors": "Prestadores",
+        "installers": "Instaladores"
+      },
+      "periods": {
+        "week": "Semana {range}",
+        "month": "Dezembro {range}",
+        "sprint": "Sprint {range}"
+      },
+      "preview": "Prévia · {range}",
+      "rows": "{count, plural, one {# linha} other {# linhas}}",
+      "csv": "Baixar CSV",
+      "pdf": "PDF (imprimir)",
+      "downloaded": "Relatório baixado: {file}",
+      "plannerComment": "Comentário do Planner",
+      "plannerSoon": "Chega na fase E, quando a IA for ligada.",
+      "nothing": "Sem dados para este período e cidade.",
+      "columns": {
+        "line": "Linha",
+        "amount": "Valor",
+        "paidAt": "Pago em",
+        "number": "Pedido",
+        "client": "Cliente",
+        "city": "Cidade",
+        "job": "Serviço",
+        "source": "Origem",
+        "channel": "Canal",
+        "income": "Receitas",
+        "expense": "Despesas",
+        "result": "Resultado",
+        "person": "Instalador",
+        "jobs": "Serviços pagos",
+        "contractor": "Prestador",
+        "campaign": "Campanha",
+        "status": "Status",
+        "spend": "Investimento",
+        "leads": "Leads",
+        "costPerLead": "Custo por lead"
+      },
+      "lines": {
+        "revenue": "Receita",
+        "costs": "Despesas",
+        "profit": "Lucro",
+        "total": "Total",
+        "totalOrders": "Total: {count, plural, one {# pedido} other {# pedidos}}",
+        "unallocated": "Não alocado"
+      },
+      "notes": {
+        "cashBasis": "Regime de caixa: receitas e despesas no dia do pagamento, investimentos em ferramentas ficam de fora. Os números batem com Finanças.",
+        "cityOnlyAllocated": "Para uma cidade entram só os lançamentos dessa cidade; despesas gerais sem cidade ficam de fora.",
+        "campaignsWeekOnly": "Os dados de campanhas existem só para a semana {range}, por isso este relatório cobre apenas essa semana.",
+        "noPayouts": "O repasse acumulado do instalador entra nas despesas no dia do pagamento (05/01)."
+      }
+    },
+    "aiUsage": {
+      "monthTotal": "Gasto em dezembro",
+      "monthSub": "{range} · Claude {claude} · DeepSeek {deepseek}",
+      "cap": "Limite diário total",
+      "capNever": "nunca atingido",
+      "capReached": "{count, plural, one {atingido # vez} other {atingido # vezes}}",
+      "maxDay": "Dia mais caro",
+      "noUsage": "sem gasto",
+      "refused": "Recusas do filtro",
+      "refusedSub": "sem chamar o modelo · de {questions} perguntas",
+      "byDay": "Por dia contra o limite",
+      "capLine": "limite {cap}",
+      "dayBar": "{day}: {cost}",
+      "table": "Por pessoa e dia",
+      "person": "Pessoa",
+      "allPeople": "Todas as pessoas",
+      "columns": {
+        "date": "Dia",
+        "who": "Quem",
+        "model": "Modelo",
+        "questions": "Perguntas",
+        "tokensIn": "Tokens, entrada",
+        "tokensOut": "Tokens, saída",
+        "cost": "Custo",
+        "refused": "Recusa do filtro"
+      },
+      "installerToday": "{name} hoje: {count} de {quota} perguntas",
+      "csv": "Baixar CSV",
+      "downloaded": "Gasto com IA de {range} baixado",
+      "footnote": "Custo pelas tarifas das conexões em Configurações → IA. Recusas do filtro não gastam tokens do modelo principal. Nomes e telefones de clientes não vão para a IA."
     },
     "journal": {
       "title": "Histórico de ações",
@@ -99,6 +188,10 @@
       "changes": "O que mudou",
       "becomes": "passou a",
       "immutable": "O registro não pode ser alterado nem apagado. Dados sensíveis ficam ocultos."
+    },
+    "print": {
+      "back": "← Voltar aos relatórios",
+      "print": "Imprimir / salvar em PDF"
     }
   }
 }
