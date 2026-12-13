@@ -3,6 +3,7 @@ import {
   canAccess,
   canBuildReports,
   canEditFinance,
+  canEditPartnerTerms,
   canSeeAiUsage,
   canEditSettings,
   canExportFinance,
@@ -71,5 +72,10 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("lets only the owner see and change Settings", () => {
     expect(roles.filter((r) => canAccess(r, "settings"))).toEqual(["owner"]);
     expect(roles.filter((r) => canEditSettings(r))).toEqual(["owner"]);
+  });
+
+  it("opens Partners to the owner and the manager; only the owner sets partner terms", () => {
+    expect(roles.filter((r) => canAccess(r, "partners"))).toEqual(["owner", "manager"]);
+    expect(roles.filter((r) => canEditPartnerTerms(r))).toEqual(["owner"]);
   });
 });

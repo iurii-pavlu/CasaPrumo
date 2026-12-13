@@ -1,0 +1,85 @@
+{
+  "partners": {
+    "kr": "Parceiros: designers e lojas",
+    "krNote": "Parceiros ativos com condições acordadas, todas as cidades. O mesmo número das Metas.",
+    "listTitle": "Parceiros · {city}",
+    "allCities": "todas as cidades",
+    "discuss": "Parceiros B2B",
+    "add": "Parceiro",
+    "empty": "Ainda não há parceiros. Adicione o primeiro: designer, arquiteto ou loja de cortinas.",
+    "emptyCity": "Ainda não há parceiros em {city}.",
+    "error": "Não foi possível carregar os parceiros. Tente de novo.",
+    "total": "Total",
+    "ordersCount": "{count, plural, =0 {sem pedidos} one {# pedido} other {# pedidos}}",
+    "footnote": "Pedidos: pedidos dos clientes que vieram pelo parceiro, exceto os perdidos. Receita: recebimentos desses pedidos em Finanças (canal Parceiros B2B). Comissão: taxa do contrato.",
+    "columns": {
+      "partner": "Parceiro",
+      "type": "Tipo",
+      "city": "Cidade",
+      "status": "Status",
+      "orders": "Pedidos",
+      "revenue": "Receita",
+      "commission": "Comissão"
+    },
+    "types": {
+      "designer": "Designer",
+      "architect": "Arquiteto",
+      "curtainShop": "Loja de cortinas",
+      "store": "Loja",
+      "factory": "Fábrica"
+    },
+    "statuses": {
+      "active": "Ativo",
+      "prospect": "Em negociação",
+      "paused": "Pausado"
+    },
+    "form": {
+      "title": "Novo parceiro",
+      "description": "O parceiro entra na lista como «Em negociação».",
+      "name": "Nome",
+      "type": "Tipo",
+      "city": "Cidade",
+      "contactName": "Contato",
+      "phone": "Telefone",
+      "commission": "Comissão, %",
+      "commissionHint": "Deixe em branco se as condições ainda não foram acordadas",
+      "termsOwnerOnly": "A comissão e as condições do contrato são definidas pelo dono.",
+      "note": "Observação",
+      "notePlaceholder": "Próximo passo, combinados",
+      "prospectHint": "No protótipo, o parceiro fica salvo só neste navegador.",
+      "save": "Salvar",
+      "saved": "Parceiro {name} adicionado",
+      "errors": {
+        "name": "Informe o nome",
+        "contactName": "Informe o contato",
+        "phone": "Informe um número brasileiro, por exemplo (47) 3322-1100",
+        "commission": "Número de 0 a 50, por exemplo 10 ou 7,5"
+      }
+    },
+    "card": {
+      "back": "Parceiros",
+      "notFound": "Parceiro não encontrado",
+      "contacts": "Contatos",
+      "contactName": "Contato",
+      "phone": "Telefone",
+      "note": "Observação",
+      "terms": "Condições do contrato",
+      "since": "Desde",
+      "commission": "Comissão",
+      "priceList": "Preços para os clientes",
+      "priceListB2b": "Tabela B2B",
+      "priceListBase": "Tabela normal",
+      "termsNote": "Condições",
+      "noTerms": "Condições ainda não acordadas.",
+      "commissionNote": "O cálculo e o pagamento da comissão chegam na fase B.",
+      "orders": "Pedidos",
+      "noOrders": "Ainda não há pedidos pelo parceiro.",
+      "revenue": "Receita",
+      "priceListTitle": "Tabela B2B",
+      "service": "Serviço",
+      "base": "Normal",
+      "b2b": "B2B",
+      "priceListNote": "A mesma tabela do orçamento; os preços mudam nas configurações."
+    }
+  }
+}
