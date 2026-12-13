@@ -1,0 +1,185 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { Paperclip } from "lucide-react";
+import { DataTable, type Column } from "@/components/blocks/data-table";
+import { StatusChip } from "@/components/blocks/status-chip";
+import type { CityFilter } from "@/components/shell/city-filter";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import type { LedgerEntry } from "@/demo/finance";
+import { orders } from "@/demo/orders";
+import { formatDate } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
+import { sumCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import { cashEffect, filterLedger, type LedgerTypeFilter } from "./logic";
+
+const typeFilters: readonly LedgerTypeFilter[] = ["all", "income", "expense", "investment"];
+
+interface Props {
+  entries: readonly LedgerEntry[];
+  /** Ids added in this session, marked "новая". */
+  addedIds: ReadonlySet<string>;
+  city: CityFilter;
+  type: LedgerTypeFilter;
+  onTypeChange: (type: LedgerTypeFilter) => void;
+  onlyMissing: boolean;
+  onOnlyMissingChange: (value: boolean) => void;
+  /** Absent for read-only roles. */
+  onAdd?: () => void;
+  onOpenOrder: (orderNumber: string) => void;
+}
+
+/** Операции: the ledger with type filter, receipts and order links. */
+export function LedgerTab({
+  entries,
+  addedIds,
+  city,
+  type,
+  onTypeChange,
+  onlyMissing,
+  onOnlyMissingChange,
+  onAdd,
+  onOpenOrder,
+}: Props) {
+  const t = useTranslations("finance");
+  const locale = useLocale();
+  const rows = filterLedger(entries, type, city).filter(
+    (e) => !onlyMissing || (e.type !== "income" && !e.receipt),
+  );
+
+  const columns: Column<LedgerEntry>[] = [
+    {
+      id: "date",
+      header: t("ledger.date"),
+      sortValue: (e) => e.date,
+      cell: (e) => <span className="whitespace-nowrap tabular-nums">{formatDate(e.date)}</span>,
+    },
+    {
+      id: "description",
+      header: t("ledger.description"),
+      cell: (e) => (
+        <div className="flex min-w-48 flex-col">
+          <span className="font-medium">
+            {e.description[locale]}
+            {addedIds.has(e.id) && (
+              <span className="ml-2">
+                <StatusChip tone="green">{t("ledger.newBadge")}</StatusChip>
+              </span>
+            )}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {t(`types.${e.type}`)} · {t(`categories.${e.category}`)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: "method",
+      header: t("ledger.method"),
+      cell: (e) => t(`methods.${e.method}`),
+    },
+    {
+      id: "amount",
+      header: t("ledger.amount"),
+      align: "right",
+      sortValue: (e) => cashEffect(e),
+      cell: (e) => (
+        <span
+          className={cn("font-semibold whitespace-nowrap", e.type === "income" ? "text-success" : "text-ink")}
+        >
+          {e.type === "income" ? "+" : "−"}
+          {formatMoney(e.amountCents)}
+        </span>
+      ),
+    },
+    {
+      id: "order",
+      header: t("ledger.order"),
+      cell: (e) => {
+        if (!e.orderNumber) return <span className="text-muted-foreground">—</span>;
+        if (!orders.some((o) => o.number === e.orderNumber)) return e.orderNumber;
+        return (
+          <button
+            type="button"
+            className="text-primary underline-offset-4 hover:underline"
+            onClick={() => onOpenOrder(e.orderNumber!)}
+            aria-label={t("ledger.openOrder", { number: e.orderNumber })}
+          >
+            {e.orderNumber}
+          </button>
+        );
+      },
+    },
+    {
+      id: "receipt",
+      header: t("ledger.receipt"),
+      cell: (e) =>
+        e.receipt ? (
+          <Paperclip className="size-4 text-ink-soft" aria-label={t("ledger.receiptAttached")} role="img" />
+        ) : e.type === "income" ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <StatusChip tone="amber">{t("ledger.receiptMissing")}</StatusChip>
+        ),
+    },
+  ];
+
+  return (
+    <Card className="gap-3 p-4" data-testid="finance-ledger">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div role="group" aria-label={t("typeFilter.label")} className="flex gap-1 overflow-x-auto text-sm">
+          {typeFilters.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={type === f}
+              onClick={() => onTypeChange(f)}
+              className={cn(
+                "min-h-9 rounded-full px-3 whitespace-nowrap",
+                type === f ? "bg-ink font-semibold text-white" : "text-ink-soft hover:bg-surface",
+              )}
+            >
+              {t(`typeFilter.${f}`)}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="flex min-h-9 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={onlyMissing}
+              onChange={(e) => onOnlyMissingChange(e.target.checked)}
+              className="size-4"
+            />
+            {t("ledger.onlyMissing")}
+          </label>
+          {onAdd && (
+            <Button size="sm" onClick={onAdd}>
+              {t("ledger.add")}
+            </Button>
+          )}
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("ledger.nothing")}</p>
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(e) => e.id}
+          totals={{
+            description: t("ledger.total", { count: rows.length }),
+            amount: formatMoneySigned(sumCents(rows.map(cashEffect))),
+          }}
+          footnote={t("ledger.footnote")}
+        />
+      )}
+    </Card>
+  );
+}
+
+function formatMoneySigned(cents: number): string {
+  return `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents))}`;
+}

@@ -49,6 +49,15 @@ export function canSeeCash(role: Role): boolean {
   return canAccess(role, "finance");
 }
 
+/**
+ * Finance writes (new ledger entry) are owner-only; the accountant reads and
+ * exports (docs/03_screens.md S-14). Phase B checks the same rule in the
+ * finance service before any write (docs/BACKEND.md §1, §7).
+ */
+export function canEditFinance(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";

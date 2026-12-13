@@ -1,0 +1,153 @@
+{
+  "finance": {
+    "tabs": {
+      "summary": "Resumo",
+      "ledger": "Lançamentos",
+      "pnl": "DRE"
+    },
+    "empty": "Ainda não há lançamentos.",
+    "error": "Não foi possível carregar as finanças.",
+    "companyWide": "Resumo e DRE são da empresa toda. Os lançamentos mostram a cidade: {city}.",
+    "kpi": {
+      "cash": "Caixa",
+      "cashToday": "{change} hoje",
+      "revenue": "Receita · {range}",
+      "costs": "Despesas · {range}",
+      "profit": "Lucro · {range}",
+      "margin": "margem {percent}%",
+      "taxes": "Impostos · estimativa",
+      "taxesSub": "DAS MEI do mês · confirmar com o contador"
+    },
+    "miniPnl": {
+      "label": "DRE · semana {range}",
+      "open": "Abrir DRE",
+      "accrued": "Acumulado para o montador: {amount}, pagamento em {date}. Entra nas despesas no dia do pagamento."
+    },
+    "cashFlow": {
+      "label": "Caixa do sprint",
+      "opening": "No início do sprint, {date}",
+      "income": "Entradas",
+      "expense": "Despesas",
+      "investment": "Investimentos",
+      "now": "Agora"
+    },
+    "receipts": {
+      "label": "Comprovantes",
+      "missing": "{count, plural, one {# despesa} other {# despesas}} sem comprovante — o contador vai pedir.",
+      "show": "Mostrar"
+    },
+    "statement": {
+      "revenue": "Receita",
+      "costs": "Despesas",
+      "profit": "Lucro",
+      "margin": "Margem"
+    },
+    "categories": {
+      "services": "Serviços",
+      "measurementVisit": "Visitas técnicas",
+      "ads": "Anúncios",
+      "consumables": "Materiais de consumo",
+      "fuel": "Combustível e pedágio",
+      "tools": "Ferramentas",
+      "software": "Software e assinaturas",
+      "protection": "Proteção e limpeza",
+      "taxes": "Impostos",
+      "other": "Outros"
+    },
+    "types": {
+      "income": "Receita",
+      "expense": "Despesa",
+      "investment": "Investimento"
+    },
+    "typeFilter": {
+      "label": "Tipo de lançamento",
+      "all": "Todos",
+      "income": "Receitas",
+      "expense": "Despesas",
+      "investment": "Investimentos"
+    },
+    "methods": {
+      "pix": "Pix",
+      "card": "Cartão",
+      "cash": "Dinheiro",
+      "boleto": "Boleto"
+    },
+    "ledger": {
+      "date": "Data",
+      "description": "Lançamento",
+      "method": "Forma",
+      "amount": "Valor",
+      "order": "Pedido",
+      "receipt": "Comprovante",
+      "receiptAttached": "Comprovante anexado",
+      "receiptMissing": "sem comprovante",
+      "onlyMissing": "Só sem comprovante",
+      "add": "+ Lançamento",
+      "total": "Total, lançamentos: {count}",
+      "footnote": "Receitas com sinal +, despesas e investimentos com sinal −. Com uma cidade escolhida, aparecem só os lançamentos dela.",
+      "nothing": "Nenhum lançamento com este filtro.",
+      "newBadge": "novo",
+      "openOrder": "Abrir pedido {number}"
+    },
+    "order": {
+      "title": "Pedido {number} · {client}",
+      "job": "Serviço",
+      "city": "Cidade",
+      "amount": "Valor",
+      "paidAt": "Pago em",
+      "notPaid": "ainda não pago",
+      "payments": "Lançamentos do pedido"
+    },
+    "add": {
+      "title": "Novo lançamento",
+      "description": "No protótipo o lançamento aparece só nesta tela e não é salvo.",
+      "type": "Tipo",
+      "category": "Categoria",
+      "amount": "Valor, R$",
+      "amountPlaceholder": "por exemplo 180,00",
+      "amountInvalid": "Informe um valor maior que zero, por exemplo 180,00.",
+      "date": "Data",
+      "method": "Forma de pagamento",
+      "order": "Pedido",
+      "noOrder": "Sem pedido",
+      "note": "Descrição",
+      "notePlaceholder": "Por exemplo: buchas Fischer, 2 pacotes",
+      "receipt": "Comprovante ou foto",
+      "receiptHint": "No protótipo o arquivo fica neste aparelho e não é enviado.",
+      "receiptChosen": "Arquivo escolhido: {name}",
+      "save": "Adicionar",
+      "cancel": "Cancelar",
+      "added": "Lançamento adicionado (demo, não é salvo)"
+    },
+    "pnl": {
+      "periodLabel": "Período",
+      "periods": {
+        "week": "Semana {range}",
+        "month": "Dezembro {range}",
+        "sprint": "Sprint {range}"
+      },
+      "statementLabel": "Resultado · {range}",
+      "dimensionLabel": "Recorte",
+      "dimensions": {
+        "city": "Cidades",
+        "channel": "Canais",
+        "person": "Executores",
+        "service": "Serviços"
+      },
+      "income": "Receita",
+      "share": "Participação",
+      "expense": "Despesas diretas",
+      "result": "Resultado",
+      "unallocated": "Não alocado",
+      "total": "Total",
+      "footnote": "Regime de caixa: receitas e despesas no dia do pagamento. Investimentos ({investment}) mudam o caixa, mas não entram na DRE. «Não alocado» são despesas gerais e Pix sem pedido. Canais pela origem do pedido."
+    },
+    "services": {
+      "curtains": "Trilhos e cortinas",
+      "blinds": "Persianas e cortinas rolô",
+      "tvMount": "TV e prateleiras",
+      "furniture": "Montagem de móveis",
+      "measurementVisit": "Visitas técnicas"
+    }
+  }
+}

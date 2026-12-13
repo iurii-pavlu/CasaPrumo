@@ -253,6 +253,7 @@ Sheet form: phone (dedupe hint "Клиент уже есть: Ana Ribeiro"), nam
 
 ### S-11 Jobs — schedule · GUESS · PHASE A
 Week grid: rows = installers, columns = days, cells = job chips (time, city code, client first name, building-access dot). Filter by city (global tabs). Day view on mobile (list by time). Click → S-12. Shows installer load `13 из 18 слотов` (matches Metrics). Empty day: "Свободно".
+Slots (built in A-22a): 3 per installer per working day — before 12:00, 12:00–16:00, from 16:00 — Mon–Sat, so 18 a week for one installer; load = booked ÷ slots. Only a job that has not started can be moved (to a free slot) or reassigned. KPI strip: week load, today's jobs, Pix awaited, upcoming jobs without building access. Demo week in `src/demo/jobs.ts`; the installer agenda (S-28) is derived from it.
 
 ### S-12 Job detail (owner) · GUESS · PHASE A
 Order summary, brief for the installer, checklist, timestamps (start 09:02, finish, duration 2 h 10 min), before/after photo thumbnails, consumables used, Pix status, review-request status. Actions: reassign installer, reschedule, open order.
