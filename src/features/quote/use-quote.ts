@@ -5,6 +5,7 @@ import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "./calc";
 import { clientMessage, getQuoteContext, initialDraft, type QuoteContext, type QuoteDraft } from "./model";
+import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
 
 /** Weekday of an ISO date in São Paulo, e.g. "понедельник", "segunda-feira". */
@@ -26,7 +27,8 @@ export function inputFor(ctx: QuoteContext, draft: QuoteDraft): QuoteInput {
 
 /** Quote state for one order: seed → saved draft → unsaved edits. */
 export function useQuote(id: string) {
-  const ctx = getQuoteContext(id);
+  const [weekStep] = useActivePriceStep();
+  const ctx = getQuoteContext(id, weekStep);
   if (!ctx) throw new Error(`No order for quote ${id}`);
   const locale = useLocale() as Locale;
   const [saved, save] = useSavedDraft(id);
