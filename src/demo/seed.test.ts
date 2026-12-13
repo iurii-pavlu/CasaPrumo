@@ -62,6 +62,7 @@ describe("demo seed agrees across screens (docs/03_screens.md §9)", () => {
     expect(installerJobsToday.every((j) => j.cityId === "balneario-camboriu")).toBe(true);
     expect(installerProfile.monthlyTarget).toEqual({ done: 11, target: 30 });
     expect(installerProfile.payout.accruedCents).toBe(242_000);
+    expect(installerProfile.payout.nextPayoutDate).toBe("2027-01-05");
   });
 
   it("keeps the jobs schedule in step with the installer app, Orders and the cash", () => {

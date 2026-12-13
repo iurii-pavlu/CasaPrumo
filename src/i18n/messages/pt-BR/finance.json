@@ -3,7 +3,9 @@
     "tabs": {
       "summary": "Resumo",
       "ledger": "Lançamentos",
-      "pnl": "DRE"
+      "pnl": "DRE",
+      "payouts": "Repasses",
+      "taxes": "Impostos"
     },
     "empty": "Ainda não há lançamentos.",
     "error": "Não foi possível carregar as finanças.",
@@ -52,6 +54,7 @@
       "software": "Software e assinaturas",
       "protection": "Proteção e limpeza",
       "taxes": "Impostos",
+      "payouts": "Repasses aos instaladores",
       "other": "Outros"
     },
     "types": {
@@ -148,6 +151,74 @@
       "tvMount": "TV e prateleiras",
       "furniture": "Montagem de móveis",
       "measurementVisit": "Visitas técnicas"
+    },
+    "payouts": {
+      "label": "Repasses",
+      "person": "Para quem",
+      "period": "Período",
+      "jobs": "{count, plural, one {# serviço} other {# serviços}}",
+      "accrued": "Acumulado",
+      "dueDate": "Data do repasse",
+      "status": "Status",
+      "due": "a pagar",
+      "paidOn": "pago em {date}",
+      "proof": "Comprovante",
+      "proofAttached": "Comprovante anexado",
+      "noProof": "sem comprovante",
+      "markPaid": "Registrar repasse",
+      "total": "Total",
+      "footnote": "Acumula a cada serviço pago, pelo modelo de pagamento da pessoa. Regime de caixa: o repasse entra nas despesas no dia em que é registrado como pago. O instalador vê só o próprio repasse no app do instalador.",
+      "kpiDue": "A pagar",
+      "kpiDueSub": "{date} · em {days, plural, one {# dia} other {# dias}}",
+      "kpiNothingDue": "nada a pagar",
+      "kpiPaid": "Pago neste período",
+      "kpiPeople": "Recebedores",
+      "models": {
+        "pct_of_job": "MEI terceirizado · % de cada serviço",
+        "fixed": "Valor fixo",
+        "fixed_plus_bonus": "Salário + bônus por pedido"
+      },
+      "markTitle": "Repasse · {person}",
+      "markDescription": "O valor é o acumulado e não muda. No protótipo o registro fica só nesta tela e não é salvo.",
+      "earlyWarning": "O período termina em {date}. Se registrar o repasse agora, os serviços depois de hoje entram no próximo repasse.",
+      "paidOnLabel": "Data do repasse",
+      "proofLabel": "Comprovante (Pix ou foto)",
+      "confirm": "Pago {amount}",
+      "marked": "Repasse registrado e incluído nas operações (demo, não é salvo)"
+    },
+    "taxes": {
+      "banner": "Todos os valores desta aba são estimativas, confirmar com o contador. Alíquotas e prazos vêm das configurações do regime tributário.",
+      "kpiNext": "Próximo DAS · estimativa",
+      "kpiNextSub": "vence {date}",
+      "kpiOpen": "A pagar agora · estimativa",
+      "kpiOpenSub": "{count, plural, =0 {nenhum DAS em aberto} one {# DAS} other {# DAS}}",
+      "kpiLimit": "Limite MEI {year} · estimativa",
+      "kpiLimitSub": "{revenue} de {limit}",
+      "regimeLabel": "Regime tributário",
+      "regimeName": "MEI · serviços",
+      "das": "DAS, valor fixo",
+      "perMonth": "{amount} por mês",
+      "dueRule": "Vencimento",
+      "dueRuleValue": "até o dia {day} do mês seguinte; em fim de semana, na segunda-feira",
+      "declaration": "Declaração DASN-SIMEI de {year}",
+      "rulesFrom": "Alíquotas válidas desde",
+      "next": "Plano: migrar para ME/LTDA, Simples Nacional, Anexo III — primeira alíquota a partir de {rate}% do faturamento (estimativa).",
+      "dasLabel": "DAS por mês · estimativa",
+      "competence": "Competência",
+      "dueDate": "Vencimento",
+      "amount": "Valor",
+      "status": "Status",
+      "statuses": {
+        "accruing": "mês em curso",
+        "due": "a pagar",
+        "overdue": "vencido",
+        "paid": "pago"
+      },
+      "dasFootnote": "O DAS conta como pago quando há uma despesa «Impostos» nas operações depois do fim do mês. Feriados não são considerados no vencimento.",
+      "limitLabel": "Faturamento {year} e limite MEI · estimativa",
+      "limitText": "Desde o início do ano entraram {revenue} de {limit}; faltam {remaining} para o limite. Contam todas as entradas, inclusive Pix sem pedido.",
+      "limitFootnote": "No ano de abertura do MEI o limite é proporcional: {monthly} por mês de atividade. Confirmar com o contador.",
+      "limitFootnoteFirstYear": "{year} é o ano de abertura do MEI (desde {opened}): o limite é proporcional, {monthly} × {months} meses = {limit}. Confirmar com o contador."
     }
   }
 }
