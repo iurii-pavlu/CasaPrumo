@@ -147,7 +147,15 @@ export function TaxesTab() {
             })}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t("taxes.limitFootnote", { monthly: formatMoney(taxRule.monthlyRevenueLimitFirstYearCents) })}
+            {limit.firstYearMonths !== null
+              ? t("taxes.limitFootnoteFirstYear", {
+                  year: limit.year,
+                  opened: competenceLabel(taxRule.firstCompetence),
+                  monthly: formatMoney(taxRule.monthlyRevenueLimitFirstYearCents),
+                  months: limit.firstYearMonths,
+                  limit: formatMoney(limit.limitCents),
+                })
+              : t("taxes.limitFootnote", { monthly: formatMoney(taxRule.monthlyRevenueLimitFirstYearCents) })}
           </p>
         </Card>
       </div>

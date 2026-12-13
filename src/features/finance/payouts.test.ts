@@ -21,6 +21,7 @@ describe("payouts", () => {
 
   it("marks a payout paid and books the expense on the payout day", () => {
     const { payout, entry } = markPayoutPaid(
+      "owner",
       december,
       { paidOn: company.today, method: "pix", proof: true },
       describe0,
@@ -41,19 +42,28 @@ describe("payouts", () => {
 
   it("never pays the same payout twice", () => {
     const { payout } = markPayoutPaid(
+      "owner",
       december,
       { paidOn: "2026-12-07", method: "pix", proof: false },
       describe0,
     );
     expect(() =>
-      markPayoutPaid(payout, { paidOn: "2026-12-08", method: "pix", proof: false }, describe0),
+      markPayoutPaid("owner", payout, { paidOn: "2026-12-08", method: "pix", proof: false }, describe0),
     ).toThrow(/already paid/);
+  });
+
+  it("lets only the owner mark a payout paid", () => {
+    for (const role of ["accountant", "manager", "installer", "contractor"] as const) {
+      expect(() =>
+        markPayoutPaid(role, december, { paidOn: "2026-12-07", method: "pix", proof: true }, describe0),
+      ).toThrow(/cannot mark payouts paid/);
+    }
   });
 
   it("refuses an empty payout", () => {
     const empty: Payout = { ...december, accruedCents: 0 };
     expect(() =>
-      markPayoutPaid(empty, { paidOn: "2026-12-07", method: "pix", proof: false }, describe0),
+      markPayoutPaid("owner", empty, { paidOn: "2026-12-07", method: "pix", proof: false }, describe0),
     ).toThrow();
   });
 

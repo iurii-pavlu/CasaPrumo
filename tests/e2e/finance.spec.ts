@@ -162,7 +162,7 @@ test("taxes: every figure is an estimate; DAS for November is due on 21/12", asy
   await expect(das).toContainText("11/2026");
   await expect(das).toContainText("к оплате");
   await expect(das).toContainText("месяц идёт");
-  await expect(page.getByTestId("taxes-limit")).toContainText("R$ 7.790,00 из R$ 81.000,00");
+  await expect(page.getByTestId("taxes-limit")).toContainText("R$ 7.790,00 из R$ 13.500,00");
   await expect(page.getByTestId("taxes-regime")).toContainText("31/05/2027");
   await shoot(page, "taxes");
   expect(errors).toEqual([]);

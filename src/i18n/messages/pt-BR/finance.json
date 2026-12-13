@@ -217,7 +217,8 @@
       "dasFootnote": "O DAS conta como pago quando há uma despesa «Impostos» nas operações depois do fim do mês. Feriados não são considerados no vencimento.",
       "limitLabel": "Faturamento {year} e limite MEI · estimativa",
       "limitText": "Desde o início do ano entraram {revenue} de {limit}; faltam {remaining} para o limite. Contam todas as entradas, inclusive Pix sem pedido.",
-      "limitFootnote": "No ano de abertura do MEI o limite é proporcional: {monthly} por mês de atividade. Confirmar com o contador."
+      "limitFootnote": "No ano de abertura do MEI o limite é proporcional: {monthly} por mês de atividade. Confirmar com o contador.",
+      "limitFootnoteFirstYear": "{year} é o ano de abertura do MEI (desde {opened}): o limite é proporcional, {monthly} × {months} meses = {limit}. Confirmar com o contador."
     }
   }
 }

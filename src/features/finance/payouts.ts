@@ -3,7 +3,9 @@
  * records so Phase B can reuse them in the finance service. Money in centavos.
  */
 import type { LedgerEntry, Payout, PaymentMethod } from "@/demo/finance";
+import type { Role } from "@/demo/types";
 import { sumCents } from "@/lib/money";
+import { canEditFinance } from "@/lib/permissions";
 
 export interface PayoutTotals {
   dueCents: number;
@@ -30,14 +32,17 @@ export interface MarkPaidInput {
 /**
  * Marks a payout paid and returns the ledger expense it creates: on a cash
  * basis the installer's pay becomes a cost on the payout day. A payout can be
- * paid only once (no second expense for the same period); the caller checks
- * the owner-only permission first (`canEditFinance`).
+ * paid only once (no second expense for the same period), and only by a role
+ * that may write finance (`canEditFinance`, owner only): the check lives here,
+ * not only in the UI, so the Phase B finance service inherits it.
  */
 export function markPayoutPaid(
+  role: Role,
   payout: Payout,
   input: MarkPaidInput,
   describe: (payout: Payout) => LedgerEntry["description"],
 ): { payout: Payout; entry: Omit<LedgerEntry, "id"> } {
+  if (!canEditFinance(role)) throw new Error(`Role ${role} cannot mark payouts paid`);
   if (payout.status === "paid") throw new Error(`Payout ${payout.id} is already paid`);
   if (payout.accruedCents <= 0) throw new Error(`Payout ${payout.id} has nothing to pay`);
   return {

@@ -7,6 +7,7 @@ import {
   dasSchedule,
   nextBusinessDay,
   nextMonth,
+  revenueLimitFor,
   revenueLimitUsage,
 } from "./taxes";
 
@@ -53,14 +54,25 @@ describe("taxes", () => {
     expect(dasSchedule(taxRule, "2026-12-10", [dasPayment("2026-11-28")])[0].status).toBe("due");
   });
 
-  it("measures the year's income against the MEI ceiling", () => {
+  it("measures the year's income against the proportional ceiling of the opening year", () => {
+    // MEI opened 11/2026: R$ 6.750 × 2 months = R$ 13.500.
     expect(revenueLimitUsage(taxRule, ledgerEntries, company.today)).toEqual({
       year: 2026,
       revenueCents: 779_000,
-      limitCents: 8_100_000,
-      usedPercent: 10,
-      remainingCents: 7_321_000,
+      limitCents: 1_350_000,
+      usedPercent: 58,
+      remainingCents: 571_000,
+      firstYearMonths: 2,
     });
+  });
+
+  it("uses the full yearly ceiling after the opening year and caps the proportional one", () => {
+    expect(revenueLimitFor(taxRule, 2027)).toEqual({ limitCents: 8_100_000, firstYearMonths: null });
+    expect(revenueLimitFor({ ...taxRule, firstCompetence: "2026-01" }, 2026)).toEqual({
+      limitCents: 8_100_000,
+      firstYearMonths: 12,
+    });
+    expect(revenueLimitFor({ ...taxRule, firstCompetence: "2026-07" }, 2026).limitCents).toBe(4_050_000);
   });
 
   it("sets the yearly declaration for 31/05 of the next year", () => {

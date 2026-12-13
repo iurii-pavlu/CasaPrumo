@@ -92,7 +92,7 @@ export interface TaxRule {
   monthlyRevenueLimitFirstYearCents: number;
   /** Yearly MEI declaration (DASN-SIMEI) deadline for the previous year, MM-DD. */
   annualDeclarationDue: string;
-  /** First competence with a DAS in the demo: the month work started. */
+  /** First competence with a DAS: the month the MEI opened (YYYY-MM). */
   firstCompetence: string;
   /** Planned move (docs/PLANNER_DEV.md §2): ME/LTDA under Simples Nacional, Anexo III. */
   next: { regime: "SIMPLES_III"; firstBracketRateBp: number };
@@ -133,7 +133,11 @@ export interface Payout {
   personId: string;
   /** Pay period, ISO dates. */
   period: { from: string; to: string };
-  /** Paid jobs in the period so far. */
+  /**
+   * Jobs done in the period so far, the installer app's monthly count. The
+   * December ledger has fewer paid installer jobs (5): a seed gap left to the
+   * A-36 cross-screen check; Phase B accrues from paid jobs × pay model.
+   */
   jobs: number;
   /** Accrued so far, integer centavos. */
   accruedCents: number;

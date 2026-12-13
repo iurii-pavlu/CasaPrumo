@@ -75,6 +75,30 @@ export interface RevenueLimitUsage {
   /** Whole percent of the ceiling used. */
   usedPercent: number;
   remainingCents: number;
+  /**
+   * Months of activity when `year` is the year the MEI opened (the ceiling is
+   * then proportional), null for a full year.
+   */
+  firstYearMonths: number | null;
+}
+
+/**
+ * Yearly MEI ceiling. In the year the MEI opens it is the monthly ceiling
+ * times the months from the opening month to December, a started month
+ * counting as whole (LC 123/2006 art. 18-A §2); the opening month is the first
+ * DAS competence. An estimate to confirm with the accountant.
+ */
+export function revenueLimitFor(
+  rule: TaxRule,
+  year: number,
+): { limitCents: number; firstYearMonths: number | null } {
+  const [openYear, openMonth] = rule.firstCompetence.split("-").map(Number);
+  if (year !== openYear) return { limitCents: rule.annualRevenueLimitCents, firstYearMonths: null };
+  const months = 12 - openMonth + 1;
+  return {
+    limitCents: Math.min(rule.annualRevenueLimitCents, rule.monthlyRevenueLimitFirstYearCents * months),
+    firstYearMonths: months,
+  };
 }
 
 /** Income of the calendar year against the MEI ceiling (all income, with or without an order). */
@@ -89,13 +113,14 @@ export function revenueLimitUsage(
       .filter((e) => e.type === "income" && e.date.startsWith(`${year}-`) && e.date <= today)
       .map((e) => e.amountCents),
   );
-  const limitCents = rule.annualRevenueLimitCents;
+  const { limitCents, firstYearMonths } = revenueLimitFor(rule, year);
   return {
     year,
     revenueCents,
     limitCents,
     usedPercent: wholePercent(revenueCents, limitCents),
     remainingCents: Math.max(0, limitCents - revenueCents),
+    firstYearMonths,
   };
 }
 

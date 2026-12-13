@@ -169,7 +169,7 @@ export function FinanceScreen() {
           onOpenChange={(next) => !next && setPaying(null)}
           onConfirm={(payout, input) => {
             const person = people.find((p) => p.id === payout.personId)?.displayName;
-            const { payout: paid, entry } = markPayoutPaid(payout, input, (p) => ({
+            const { payout: paid, entry } = markPayoutPaid(role, payout, input, (p) => ({
               ru: `Выплата · ${person?.ru ?? p.personId}, ${shortRange(p.period)}`,
               "pt-BR": `Repasse · ${person?.["pt-BR"] ?? p.personId}, ${shortRange(p.period)}`,
             }));
