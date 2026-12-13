@@ -1,0 +1,153 @@
+{
+  "finance": {
+    "tabs": {
+      "summary": "Сводка",
+      "ledger": "Операции",
+      "pnl": "P&L"
+    },
+    "empty": "Операций пока нет.",
+    "error": "Не удалось загрузить финансы.",
+    "companyWide": "Сводка и P&L — по всей компании. Операции показаны для города: {city}.",
+    "kpi": {
+      "cash": "Касса",
+      "cashToday": "{change} сегодня",
+      "revenue": "Выручка · {range}",
+      "costs": "Расходы · {range}",
+      "profit": "Прибыль · {range}",
+      "margin": "маржа {percent}%",
+      "taxes": "Налоги · оценка",
+      "taxesSub": "DAS MEI за месяц · уточнить у бухгалтера"
+    },
+    "miniPnl": {
+      "label": "P&L · неделя {range}",
+      "open": "Открыть P&L",
+      "accrued": "Мастеру начислено {amount}, выплата {date}. В расходы попадёт в день выплаты."
+    },
+    "cashFlow": {
+      "label": "Касса за спринт",
+      "opening": "На начало спринта, {date}",
+      "income": "Поступления",
+      "expense": "Расходы",
+      "investment": "Инвестиции",
+      "now": "Сейчас"
+    },
+    "receipts": {
+      "label": "Чеки",
+      "missing": "{count, plural, one {# расход} few {# расхода} many {# расходов} other {# расхода}} без чека — бухгалтер их попросит.",
+      "show": "Показать"
+    },
+    "statement": {
+      "revenue": "Выручка",
+      "costs": "Расходы",
+      "profit": "Прибыль",
+      "margin": "Маржа"
+    },
+    "categories": {
+      "services": "Услуги",
+      "measurementVisit": "Выезды на замер",
+      "ads": "Реклама",
+      "consumables": "Расходники",
+      "fuel": "Топливо и платные дороги",
+      "tools": "Инструменты",
+      "software": "Программы и подписки",
+      "protection": "Защита и уборка",
+      "taxes": "Налоги",
+      "other": "Прочее"
+    },
+    "types": {
+      "income": "Доход",
+      "expense": "Расход",
+      "investment": "Инвестиция"
+    },
+    "typeFilter": {
+      "label": "Тип операции",
+      "all": "Все",
+      "income": "Доходы",
+      "expense": "Расходы",
+      "investment": "Инвестиции"
+    },
+    "methods": {
+      "pix": "Pix",
+      "card": "Карта",
+      "cash": "Наличные",
+      "boleto": "Boleto"
+    },
+    "ledger": {
+      "date": "Дата",
+      "description": "Операция",
+      "method": "Способ",
+      "amount": "Сумма",
+      "order": "Заказ",
+      "receipt": "Чек",
+      "receiptAttached": "Чек приложен",
+      "receiptMissing": "нет чека",
+      "onlyMissing": "Только без чека",
+      "add": "+ Операция",
+      "total": "Итого, операций: {count}",
+      "footnote": "Доходы со знаком +, расходы и инвестиции со знаком −. С выбранным городом видны только операции этого города.",
+      "nothing": "Нет операций по этому фильтру.",
+      "newBadge": "новая",
+      "openOrder": "Открыть заказ {number}"
+    },
+    "order": {
+      "title": "Заказ {number} · {client}",
+      "job": "Работа",
+      "city": "Город",
+      "amount": "Сумма",
+      "paidAt": "Оплачен",
+      "notPaid": "ещё не оплачен",
+      "payments": "Операции по заказу"
+    },
+    "add": {
+      "title": "Новая операция",
+      "description": "В прототипе операция видна только на этом экране и не сохраняется.",
+      "type": "Тип",
+      "category": "Категория",
+      "amount": "Сумма, R$",
+      "amountPlaceholder": "например 180,00",
+      "amountInvalid": "Введите сумму больше нуля, например 180,00.",
+      "date": "Дата",
+      "method": "Способ оплаты",
+      "order": "Заказ",
+      "noOrder": "Без заказа",
+      "note": "Описание",
+      "notePlaceholder": "Например: дюбели Fischer, 2 упаковки",
+      "receipt": "Чек или фото чека",
+      "receiptHint": "В прототипе файл остаётся на этом устройстве и никуда не загружается.",
+      "receiptChosen": "Выбран файл: {name}",
+      "save": "Добавить",
+      "cancel": "Отмена",
+      "added": "Операция добавлена (демо, не сохраняется)"
+    },
+    "pnl": {
+      "periodLabel": "Период",
+      "periods": {
+        "week": "Неделя {range}",
+        "month": "Декабрь {range}",
+        "sprint": "Спринт {range}"
+      },
+      "statementLabel": "Прибыль и убытки · {range}",
+      "dimensionLabel": "Разрез",
+      "dimensions": {
+        "city": "Города",
+        "channel": "Каналы",
+        "person": "Исполнители",
+        "service": "Услуги"
+      },
+      "income": "Выручка",
+      "share": "Доля",
+      "expense": "Прямые расходы",
+      "result": "Результат",
+      "unallocated": "Не распределено",
+      "total": "Итого",
+      "footnote": "Кассовый метод: доходы и расходы — в день оплаты. Инвестиции ({investment}) меняют кассу, но не входят в P&L. «Не распределено» — общие расходы и Pix без заказа. Каналы — по источнику заказа."
+    },
+    "services": {
+      "curtains": "Карнизы и шторы",
+      "blinds": "Жалюзи и рулонные шторы",
+      "tvMount": "ТВ и полки",
+      "furniture": "Сборка мебели",
+      "measurementVisit": "Выезды на замер"
+    }
+  }
+}

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { canAccess, canSeeCash, canSeeMargin, homeFor, visiblePages } from "./permissions";
+import {
+  canAccess,
+  canEditFinance,
+  canSeeCash,
+  canSeeMargin,
+  homeFor,
+  roles,
+  visiblePages,
+} from "./permissions";
 
 describe("role matrix (docs/03_screens.md §8)", () => {
   it("gives the owner every section and Settings", () => {
@@ -20,6 +28,7 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("limits the accountant to Finance and Reports", () => {
     expect(visiblePages("accountant")).toEqual(["finance", "reports"]);
     expect(homeFor("accountant")).toBe("/finance");
+    expect(canEditFinance("accountant")).toBe(false);
     expect(canSeeCash("accountant")).toBe(true);
   });
 
@@ -32,5 +41,9 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("sends the installer to the phone app", () => {
     expect(visiblePages("installer")).toEqual([]);
     expect(homeFor("installer")).toBe("/m");
+  });
+
+  it("lets only the owner write to Finance", () => {
+    expect(roles.filter((r) => canEditFinance(r))).toEqual(["owner"]);
   });
 });
