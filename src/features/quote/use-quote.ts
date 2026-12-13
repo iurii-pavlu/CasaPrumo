@@ -4,7 +4,16 @@ import { useState } from "react";
 import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "./calc";
-import { clientMessage, getQuoteContext, initialDraft, type QuoteContext, type QuoteDraft } from "./model";
+import { toPricingSettings } from "@/features/settings/company-logic";
+import { useCompanySettings } from "@/features/settings/use-company-settings";
+import {
+  clientMessage,
+  getQuoteContext,
+  initialDraft,
+  withCompanyTravel,
+  type QuoteContext,
+  type QuoteDraft,
+} from "./model";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
 
@@ -25,24 +34,26 @@ export function inputFor(ctx: QuoteContext, draft: QuoteDraft): QuoteInput {
   };
 }
 
-/** Quote state for one order: seed → saved draft → unsaved edits. */
+/** Quote state for one order: seed → saved draft → unsaved edits, priced with the company settings. */
 export function useQuote(id: string) {
   const [weekStep] = useActivePriceStep();
-  const ctx = getQuoteContext(id, weekStep);
-  if (!ctx) throw new Error(`No order for quote ${id}`);
+  const [company] = useCompanySettings();
+  const found = getQuoteContext(id, weekStep);
+  if (!found) throw new Error(`No order for quote ${id}`);
+  const ctx = withCompanyTravel(found, company);
+  const settings = toPricingSettings(company);
   const locale = useLocale() as Locale;
   const [saved, save] = useSavedDraft(id);
   const [edited, setEdited] = useState<QuoteDraft | null>(null);
   const draft = edited ?? saved ?? initialDraft(ctx.seed);
 
   const input = inputFor(ctx, draft);
-  const totals = calculateQuote(input);
-  const margin = estimateMargin({
-    totals,
-    travelCostCents: ctx.seed.travel.costCents,
-    adCostCents: ctx.seed.adCostCents,
-  });
-  const upsells = suggestUpsells(input);
+  const totals = calculateQuote(input, settings);
+  const margin = estimateMargin(
+    { totals, travelCostCents: ctx.seed.travel.costCents, adCostCents: ctx.seed.adCostCents },
+    settings,
+  );
+  const upsells = suggestUpsells(input, settings);
   const generatedMessage = clientMessage(
     ctx.client.firstName,
     draft.items,
@@ -55,6 +66,7 @@ export function useQuote(id: string) {
 
   return {
     ctx,
+    settings,
     locale,
     draft,
     totals,

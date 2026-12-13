@@ -9,8 +9,8 @@ import { useDemoRole } from "@/components/shell/demo-role";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { pricingSettings } from "@/demo/pricing";
 import type { QuoteItem } from "@/demo/quotes";
+import { formatBp } from "@/features/settings/company-logic";
 import { formatMoneyWhole } from "@/lib/format";
 import { canSeeMargin } from "@/lib/permissions";
 import { AddItemSheet } from "./add-item-sheet";
@@ -28,11 +28,11 @@ export function QuoteScreen({ id }: { id: string }) {
   const [role] = useDemoRole();
   const [adding, setAdding] = useState(false);
   const q = useQuote(id);
-  const { ctx, locale, draft, totals, update } = q;
+  const { ctx, settings, locale, draft, totals, update } = q;
   const { client, order, seed } = ctx;
   const isB2B = client.channel === "B2B";
   const money = formatMoneyWhole;
-  const target = pricingSettings.targetTicketCents;
+  const target = settings.targetTicketCents;
   const hasItems = draft.items.length > 0;
 
   const itemName = (item: QuoteItem, serviceName: string) =>
@@ -71,12 +71,15 @@ export function QuoteScreen({ id }: { id: string }) {
     weekday: weekdayName(seed.travel.date, locale),
   });
   const extraRows = [
-    mods.highCeiling && { label: t("highCeilingRow"), sum: totals.highCeilingCents },
+    mods.highCeiling && {
+      label: t("highCeilingRow", { pct: formatBp(settings.highCeilingBp) }),
+      sum: totals.highCeilingCents,
+    },
     mods.porcelainPoints > 0 && {
       label: t("porcelainRow", { points: mods.porcelainPoints }),
       sum: totals.porcelainCents,
     },
-    mods.urgent && { label: t("urgentRow"), sum: totals.urgentCents },
+    mods.urgent && { label: t("urgentRow", { pct: formatBp(settings.urgentBp) }), sum: totals.urgentCents },
     { label: travelLabel, sum: totals.travelFeeCents },
   ].filter((r): r is { label: string; sum: number } => Boolean(r));
 
@@ -112,7 +115,7 @@ export function QuoteScreen({ id }: { id: string }) {
                 {t("meta", {
                   city: tCities(order.cityId),
                   source: order.source[locale],
-                  days: pricingSettings.validityDays,
+                  days: settings.validityDays,
                 })}
               </span>
             </div>
@@ -232,7 +235,7 @@ export function QuoteScreen({ id }: { id: string }) {
                 aria-pressed={mods.highCeiling}
                 onClick={() => setMods({ highCeiling: !mods.highCeiling })}
               >
-                {t("modHighCeiling")}
+                {t("modHighCeiling", { pct: formatBp(settings.highCeilingBp) })}
               </button>
               <button
                 type="button"
@@ -240,7 +243,7 @@ export function QuoteScreen({ id }: { id: string }) {
                 aria-pressed={mods.porcelainPoints > 0}
                 onClick={() => setMods({ porcelainPoints: mods.porcelainPoints > 0 ? 0 : 1 })}
               >
-                {t("modPorcelain", { price: money(pricingSettings.porcelainPerPointCents) })}
+                {t("modPorcelain", { price: money(settings.porcelainPerPointCents) })}
               </button>
               {mods.porcelainPoints > 0 && (
                 <span
@@ -273,7 +276,7 @@ export function QuoteScreen({ id }: { id: string }) {
                 aria-pressed={mods.urgent}
                 onClick={() => setMods({ urgent: !mods.urgent })}
               >
-                {t("modUrgent")}
+                {t("modUrgent", { pct: formatBp(settings.urgentBp) })}
               </button>
             </div>
 
