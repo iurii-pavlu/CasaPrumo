@@ -22,9 +22,10 @@ export function formatMoney(cents: number): string {
   return tidy(brlWithCents.format(cents / 100));
 }
 
-/** 843000 → "R$ 8.430" */
+/** 843000 → "R$ 8.430". Whole reais, half away from zero (docs/BACKEND.md §4.2). */
 export function formatMoneyWhole(cents: number): string {
-  return tidy(brlWhole.format(Math.round(cents / 100)));
+  const reais = Math.round(Math.abs(cents) / 100);
+  return tidy(brlWhole.format(cents < 0 && reais !== 0 ? -reais : reais));
 }
 
 /** 98000 → "+R$ 980", -5000 → "−R$ 50" */

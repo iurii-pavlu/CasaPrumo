@@ -7,6 +7,9 @@ describe("money formatting", () => {
   });
   it("formats whole reais with thousands separator", () => {
     expect(formatMoneyWhole(843_000)).toBe("R$ 8.430");
+    expect(formatMoneyWhole(1_250)).toBe("R$ 13");
+    expect(formatMoneyWhole(-1_250)).toBe("-R$ 13");
+    expect(formatMoneyWhole(-40)).toBe("R$ 0");
   });
   it("signs changes", () => {
     expect(formatMoneyChange(98_000)).toBe("+R$ 980");
