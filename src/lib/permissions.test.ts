@@ -10,6 +10,7 @@ import {
   shellPages,
   canBuildReports,
   canEditFinance,
+  canEditPartnerTerms,
   canSeeAiUsage,
   canEditSettings,
   canExportFinance,
@@ -79,6 +80,11 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     expect(roles.filter((r) => canAccess(r, "settings"))).toEqual(["owner"]);
     expect(roles.filter((r) => canEditSettings(r))).toEqual(["owner"]);
   });
+
+  it("opens Partners to the owner and the manager; only the owner sets partner terms", () => {
+    expect(roles.filter((r) => canAccess(r, "partners"))).toEqual(["owner", "manager"]);
+    expect(roles.filter((r) => canEditPartnerTerms(r))).toEqual(["owner"]);
+  });
 });
 
 describe("permission matrix role × module × view/edit/export (Settings → Пользователи и права)", () => {
@@ -130,14 +136,15 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
     expect(accessScope("accountant", "reports")).toBe("exportsOnly");
   });
 
-  it("lets the manager change orders, schedule and messaging only (PLANNER_DEV §4)", () => {
+  it("lets the manager change orders, schedule, partners and messaging only (PLANNER_DEV §4)", () => {
     expect(moduleAccess("manager", "orders")).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("manager", "orders")).toBe("noMargin");
     expect(moduleAccess("manager", "metrics")).toEqual({ view: true, edit: false, export: false });
-    for (const page of ["jobs", "mailing"] as const)
+    for (const page of ["jobs", "partners", "mailing"] as const)
       expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: true, export: false });
+    expect(accessScope("manager", "partners")).toBe("noTerms");
     expect(accessScope("manager", "goals")).toBe("ownTasks");
-    for (const page of ["marketing", "social", "partners"] as const)
+    for (const page of ["marketing", "social"] as const)
       expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: false, export: false });
   });
 

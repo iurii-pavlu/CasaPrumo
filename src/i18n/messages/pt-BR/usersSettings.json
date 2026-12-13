@@ -76,6 +76,7 @@
       "scope": {
         "ownTasks": "só as próprias tarefas",
         "noMargin": "sem margem",
+        "noTerms": "sem condições do contrato",
         "readExport": "leitura e exportação",
         "exportsOnly": "só exportações"
       },

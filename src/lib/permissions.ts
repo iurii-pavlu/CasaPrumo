@@ -101,6 +101,16 @@ export function canEditSettings(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Partners (S-19): owner and manager keep the list and add partners. Contract
+ * terms (commission, B2B prices) are money terms and owner-only, like other
+ * finance writes. Phase B checks the same rule in the partners service
+ * (docs/BACKEND.md §7).
+ */
+export function canEditPartnerTerms(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";
@@ -135,17 +145,18 @@ export interface ModuleAccess {
 }
 
 /** A cell that applies to part of a module only (docs/03_screens.md §8). */
-export type AccessScope = "ownTasks" | "noMargin" | "readExport" | "exportsOnly";
+export type AccessScope = "ownTasks" | "noMargin" | "noTerms" | "readExport" | "exportsOnly";
 
 /**
  * Modules the manager changes: what docs/PLANNER_DEV.md §4 lets the manager
- * do (clients and orders, the schedule, client messaging) plus own tasks in
- * Goals. Marketing, Metrics, Social and Partners are read-only for the
- * manager: §4 gives no change there, spend and partner commissions are money,
- * and threshold rules are the owner's (docs/BACKEND.md §20.4). The owner can
- * widen this from the matrix in Phase B.
+ * do (clients and orders, the schedule, client messaging), own tasks in
+ * Goals, and the partner list without contract terms (A-30,
+ * `canEditPartnerTerms`). Marketing, Metrics and Social are read-only for the
+ * manager: §4 gives no change there, ad spend is money, and threshold rules
+ * are the owner's (docs/BACKEND.md §20.4). The owner can widen this from the
+ * matrix in Phase B.
  */
-const managerEdits: readonly ShellPage[] = ["goals", "orders", "jobs", "mailing"];
+const managerEdits: readonly ShellPage[] = ["goals", "orders", "jobs", "partners", "mailing"];
 
 function canEditModule(role: Role, page: ShellPage): boolean {
   switch (page) {
@@ -194,6 +205,7 @@ export function accessScope(role: Role, page: ShellPage): AccessScope | null {
   if (!canAccess(role, page)) return null;
   if (page === "goals" && (role === "manager" || role === "contractor")) return "ownTasks";
   if (page === "orders" && !canSeeMargin(role)) return "noMargin";
+  if (page === "partners" && !canEditPartnerTerms(role)) return "noTerms";
   if (page === "finance" && role === "accountant") return "readExport";
   if (page === "reports" && role === "accountant") return "exportsOnly";
   return null;
