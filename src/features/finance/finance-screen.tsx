@@ -10,33 +10,45 @@ import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  accountantPackageBuildDay,
+  accountantPackages,
   ledgerEntries,
   payouts as seedPayouts,
+  unmatchedPix,
+  type AccountantPackage,
   type FinancePeriodId,
   type LedgerEntry,
   type Payout,
+  type UnmatchedPix,
 } from "@/demo/finance";
-import { people } from "@/demo/company";
+import { company, people } from "@/demo/company";
 import { clients, orders } from "@/demo/orders";
+import { downloadCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { canEditFinance } from "@/lib/permissions";
+import { canEditFinance, canExportFinance } from "@/lib/permissions";
+import { AccountantTab } from "./accountant-tab";
+import { approvePackage } from "./accountant-package";
 import { AddEntryDrawer } from "./add-entry-drawer";
 import { LedgerTab } from "./ledger-tab";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
 import { markPayoutPaid } from "./payouts";
 import { PayoutsTab } from "./payouts-tab";
-import { shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
+import { ledgerCsv, shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
+import { PixTab } from "./pix-tab";
 import { PnlTab } from "./pnl-tab";
 import { SummaryTab } from "./summary-tab";
 import { TaxesTab } from "./taxes-tab";
+import { matchUnmatchedPix, replaceEntries } from "./unmatched";
 
-const tabIds = ["summary", "ledger", "pnl", "payouts", "taxes"] as const;
+const tabIds = ["summary", "ledger", "pnl", "payouts", "taxes", "pix", "accountant"] as const;
 type TabId = (typeof tabIds)[number];
 
 /**
  * Finance (S-14, docs/03_screens.md, no mockup): Сводка, Операции, P&L,
- * Выплаты, Налоги. Unmatched Pix and the accountant package come with A-24b.
+ * Выплаты, Налоги, Pix без заказа, Пакет бухгалтеру. The owner writes; the
+ * accountant reads and exports (read-only mode). Changes live in screen
+ * state for the demo; Phase B moves them to the finance service.
  */
 export function FinanceScreen() {
   const t = useTranslations("finance");
@@ -66,13 +78,19 @@ export function FinanceScreen() {
   const [openOrder, setOpenOrder] = useState<string | null>(null);
   const [payouts, setPayouts] = useState<readonly Payout[]>(seedPayouts);
   const [paying, setPaying] = useState<Payout | null>(null);
+  /** Seed entries updated in place (a matched Pix), by id. */
+  const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
+  const [pix, setPix] = useState<readonly UnmatchedPix[]>(unmatchedPix);
+  const [packages, setPackages] = useState<readonly AccountantPackage[]>(accountantPackages);
 
   const canEdit = canEditFinance(role);
-  const entries = [...added, ...ledgerEntries];
+  const canExport = canExportFinance(role);
+  const entries = [...added, ...replaceEntries(ledgerEntries, updated)];
+  const openPix = pix.filter((p) => !p.resolvedAt).length;
   const addedIds = new Set(added.map((e) => e.id));
   const order = orders.find((o) => o.number === openOrder);
   const orderClient = order && clients.find((c) => c.id === order.clientId);
-  const orderEntries = ledgerEntries.filter((e) => e.orderNumber === openOrder);
+  const orderEntries = entries.filter((e) => e.orderNumber === openOrder);
 
   return (
     <ScreenState
@@ -89,6 +107,11 @@ export function FinanceScreen() {
       empty={{ text: t("empty") }}
       errorText={t("error")}
     >
+      {!canEdit && (
+        <p className="mb-4 rounded-md bg-surface p-3 text-sm" data-testid="finance-readonly">
+          {t("readOnly")}
+        </p>
+      )}
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="overflow-x-auto">
@@ -96,6 +119,17 @@ export function FinanceScreen() {
               {tabIds.map((id) => (
                 <TabsTrigger key={id} value={id}>
                   {t(`tabs.${id}`)}
+                  {id === "pix" && openPix > 0 && (
+                    <>
+                      <span
+                        className="ml-1 rounded-full bg-warning-soft px-1.5 text-xs tabular-nums"
+                        aria-hidden
+                      >
+                        {openPix}
+                      </span>
+                      <span className="sr-only">{t("pix.openCount", { count: openPix })}</span>
+                    </>
+                  )}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -128,6 +162,31 @@ export function FinanceScreen() {
             onlyMissing={onlyMissing}
             onOnlyMissingChange={setOnlyMissing}
             onAdd={canEdit ? () => setAdding(true) : undefined}
+            onExport={
+              canExport
+                ? (rows) =>
+                    downloadCsv(
+                      `casa-prumo-ledger-${company.today}.csv`,
+                      ledgerCsv(rows, (e) => e.description[locale], {
+                        headers: [
+                          t("ledger.date"),
+                          t("export.type"),
+                          t("export.category"),
+                          t("ledger.description"),
+                          t("ledger.method"),
+                          t("export.amount"),
+                          t("ledger.order"),
+                          t("ledger.receipt"),
+                        ],
+                        type: (type) => t(`types.${type}`),
+                        category: (category) => t(`categories.${category}`),
+                        method: (method) => t(`methods.${method}`),
+                        yes: t("export.yes"),
+                        no: t("export.no"),
+                      }),
+                    )
+                : undefined
+            }
             onOpenOrder={setOpenOrder}
           />
         </TabsContent>
@@ -140,8 +199,62 @@ export function FinanceScreen() {
           <TaxesTab />
         </TabsContent>
 
+        <TabsContent value="pix">
+          <PixTab
+            pix={pix}
+            ledger={entries}
+            onMatch={
+              canEdit
+                ? (p, matchOrder) => {
+                    const client = clients.find((c) => c.id === matchOrder.clientId)?.firstName ?? "";
+                    const result = matchUnmatchedPix(
+                      role,
+                      p,
+                      matchOrder,
+                      entries,
+                      "owner",
+                      company.now,
+                      () => ({
+                        ru: `Оплата заказа · ${client} (Pix, ${p.payerMasked})`,
+                        "pt-BR": `Pagamento do pedido · ${client} (Pix, ${p.payerMasked})`,
+                      }),
+                    );
+                    setUpdated((prev) => ({ ...prev, [result.entry.id]: result.entry }));
+                    setPix((prev) => prev.map((x) => (x.id === result.pix.id ? result.pix : x)));
+                    toast(t("pix.matched", { number: result.balance.order.number }));
+                  }
+                : undefined
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="accountant">
+          <AccountantTab
+            packages={packages}
+            ledger={entries}
+            pix={pix}
+            canExport={canExport}
+            onApprove={
+              canEdit
+                ? (pkg) => {
+                    const approved = approvePackage(
+                      role,
+                      pkg,
+                      accountantPackageBuildDay,
+                      company.today,
+                      "owner",
+                    );
+                    setPackages((prev) => prev.map((x) => (x.month === approved.month ? approved : x)));
+                    toast(t("package.approved"));
+                  }
+                : undefined
+            }
+          />
+        </TabsContent>
+
         <TabsContent value="pnl">
           <PnlTab
+            entries={entries}
             period={period}
             onPeriodChange={setPeriod}
             dimension={dimension}
