@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useDemoRole } from "@/components/shell/demo-role";
@@ -10,16 +11,32 @@ import { ReportNotes } from "./builder-tab";
 import { reportFor } from "./report-access";
 import { ReportTable, useReportLabels } from "./report-table";
 
+const noop = () => () => {};
+
+/** False during server rendering, true once the browser knows the demo role. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * A4 page of a report for «PDF (печать)»: the browser's print dialog saves it
  * as a PDF, no PDF library needed in Phase A. Built through `reportFor`, so
- * a role without Reports sees nothing here either.
+ * a role without Reports sees nothing here either. Nothing is rendered on the
+ * server: the demo role lives in the browser, and the server-side default
+ * (owner) must not put the report into the HTML for another role.
  */
 export function ReportPrint({ spec }: { spec: ReportSpec }) {
   const t = useTranslations("reports");
   const tShell = useTranslations("shell");
   const labels = useReportLabels();
   const [role] = useDemoRole();
+  const hydrated = useHydrated();
+  if (!hydrated)
+    return <div className="min-h-dvh bg-page" aria-busy="true" data-testid="report-print-loading" />;
   const report = reportFor(role, spec);
 
   return (

@@ -1,19 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { aiDailyCapCents, aiUsageDays, aiUsagePeriod, installerDailyQuestions } from "@/demo/ai-usage";
+import { aiUsageDays, aiUsagePeriod, installerDailyQuestions } from "@/demo/ai-usage";
 import { company } from "@/demo/company";
+import { aiConnections, aiSpend } from "@/demo/settings";
 import { aiUsageCsv, aiUsageRows, aiUsageSummary, aiUsers, questionsOn } from "./ai-usage-logic";
 
-const summary = aiUsageSummary(aiUsageDays, aiUsagePeriod, aiDailyCapCents);
+const summary = aiUsageSummary(aiUsageDays, aiUsagePeriod, aiSpend.totalDailyCapCents);
 
 describe("AI usage agrees with Settings (docs/mockups/Settings.dc.html)", () => {
   it("December so far is R$ 14,20: Claude reports R$ 9,80, DeepSeek chats R$ 4,40", () => {
     expect(summary.totalCents).toBe(1_420);
-    expect(summary.byModel.claudeReports).toBe(980);
-    expect(summary.byModel.deepseekPro + summary.byModel.deepseekFlash).toBe(440);
+    expect(summary.byModel["claude-reports"]).toBe(980);
+    expect((summary.byModel["deepseek-pro"] ?? 0) + (summary.byModel["deepseek-flash"] ?? 0)).toBe(440);
+  });
+
+  it("Settings and Reports read one source: the same month total and daily cap", () => {
+    expect(aiSpend.month).toBe(aiUsagePeriod.from.slice(0, 7));
+    expect(aiSpend.monthCents).toBe(summary.totalCents);
+    expect(aiSpend.totalDailyCapCents).toBe(1_000);
+  });
+
+  it("every usage row is a Settings connection and stays under that connection's own cap", () => {
+    const ids = new Set(aiConnections.map((c) => c.id));
+    for (const r of aiUsageDays) expect(ids.has(r.model), r.model).toBe(true);
+    for (const c of aiConnections)
+      for (const d of summary.days) {
+        const spent = aiUsageDays
+          .filter((r) => r.model === c.id && r.date === d.date)
+          .reduce((n, r) => n + r.costCents, 0);
+        expect(spent, `${c.id} ${d.date}`).toBeLessThanOrEqual(c.dailyCapCents);
+      }
   });
 
   it("never reached the R$ 10 daily cap; the most expensive day is Friday 04/12", () => {
-    expect(aiDailyCapCents).toBe(1_000);
     expect(summary.capReachedDays).toBe(0);
     expect(summary.maxDay).toEqual({ date: "2026-12-04", costCents: 615, capReached: false });
   });
@@ -39,7 +57,7 @@ describe("AI usage agrees with Settings (docs/mockups/Settings.dc.html)", () => 
   });
 
   it("only the installer chat has a pre-filter", () => {
-    expect(aiUsageDays.filter((r) => r.refusedByFilter > 0).every((r) => r.model === "deepseekFlash")).toBe(
+    expect(aiUsageDays.filter((r) => r.refusedByFilter > 0).every((r) => r.model === "deepseek-flash")).toBe(
       true,
     );
     expect(summary.refusedByFilter).toBe(6);
@@ -68,7 +86,7 @@ describe("AI usage table", () => {
     });
     const lines = csv.replace(/^﻿/, "").trimEnd().split("\r\n");
     expect(lines).toHaveLength(aiUsageDays.length + 1);
-    expect(lines).toContain("2026-12-04;owner;claudeReports;1;61200;8900;5,20;0");
+    expect(lines).toContain("2026-12-04;owner;claude-reports;1;61200;8900;5,20;0");
   });
 
   it("the seed is read-only", () => {

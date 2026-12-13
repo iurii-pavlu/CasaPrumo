@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { financeWeek, sprintProfitCents } from "@/demo/company";
 import { financePeriods, ledgerEntries } from "@/demo/finance";
-import { campaigns, channelWeeks } from "@/demo/marketing";
+import { campaigns, channelWeeks, marketingPeriod } from "@/demo/marketing";
 import { paidOrdersInSprint } from "@/demo/selectors";
 import { pnlTotals } from "@/features/finance/logic";
 import { sumCents } from "@/lib/money";
 import {
   buildReport,
   costPerLeadCents,
+  csvCount,
   parseReportSpec,
+  periodsFor,
   reportCsv,
   reportFileName,
   reportPeriods,
@@ -114,13 +116,19 @@ describe("contractors report", () => {
     const spend = sumCents(campaigns.map((c) => c.spendCents));
     expect(r.totals.spend).toBe(spend);
     expect(spend).toBe(sumCents(channelWeeks.map((c) => c.spendCents ?? 0)));
-    expect(r.notes).toEqual([]);
+    expect(r.range).toEqual(marketingPeriod);
+    expect(r.notes).toEqual(["campaignsWeekOnly"]);
   });
 
-  it("always covers the campaign week and says so for other periods", () => {
-    const r = buildReport({ type: "contractors", period: "sprint", city: "all" });
-    expect(r.range).toEqual({ from: "2026-11-30", to: "2026-12-06" });
-    expect(r.notes).toEqual(["campaignsWeek"]);
+  it("offers only the campaign week: a weekly figure never carries a month or sprint label", () => {
+    expect(periodsFor("contractors")).toEqual(["week"]);
+    expect(financePeriods.week).toEqual(marketingPeriod);
+    for (const period of reportPeriods) {
+      const r = buildReport({ type: "contractors", period, city: "all" });
+      expect(r.spec.period, period).toBe("week");
+      expect(r.range, period).toEqual(financePeriods[r.spec.period]);
+    }
+    expect(parseReportSpec("contractors", "sprint", "all").period).toBe("week");
   });
 
   it("cost per lead is whole centavos and empty without leads", () => {
@@ -130,7 +138,30 @@ describe("contractors report", () => {
   });
 });
 
+describe("every report covers the period it is labelled with", () => {
+  it("range is the dated period of the spec, for every type, period and city", () => {
+    for (const type of reportTypes)
+      for (const period of periodsFor(type))
+        for (const city of ["all", "blumenau", "balneario-camboriu"] as const) {
+          const r = buildReport({ type, period, city });
+          expect(r.spec, `${type} ${period} ${city}`).toEqual({ type, period, city });
+          expect(r.range, `${type} ${period}`).toEqual(financePeriods[period]);
+        }
+  });
+
+  it("other types offer every period", () => {
+    for (const type of reportTypes.filter((t) => t !== "contractors"))
+      expect(periodsFor(type), type).toEqual(reportPeriods);
+  });
+});
+
 describe("report CSV", () => {
+  it("writes counts as whole numbers only", () => {
+    expect(csvCount(7)).toBe("7");
+    expect(() => csvCount(1.5)).toThrow();
+    expect(() => csvCount(-1)).toThrow();
+  });
+
   it("has a header, one line per row and the totals line", () => {
     for (const type of reportTypes) {
       const r = buildReport({ type, period: "sprint", city: "all" });

@@ -14,8 +14,8 @@ import type { AuditEvent } from "@/demo/journal";
 import { BackupCards } from "@/features/backups/backup-cards";
 import { localDate, localTime } from "@/features/backups/logic";
 import type { Locale } from "@/i18n/config";
+import { downloadCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
-import { downloadText } from "@/lib/download";
 import { cn } from "@/lib/utils";
 import {
   actionGroups,
@@ -92,7 +92,7 @@ export function JournalTab({
       channel: channelLabel,
       result: (r) => t(`results.${r}`),
     });
-    downloadText(csv, journalFileName(filter.day));
+    downloadCsv(journalFileName(filter.day), csv);
     toast(t("journal.downloaded", { date: formatDate(filter.day).slice(0, 5) }));
   };
 

@@ -65,7 +65,7 @@
       "notes": {
         "cashBasis": "Regime de caixa: receitas e despesas no dia do pagamento, investimentos em ferramentas ficam de fora. Os números batem com Finanças.",
         "cityOnlyAllocated": "Para uma cidade entram só os lançamentos dessa cidade; despesas gerais sem cidade ficam de fora.",
-        "campaignsWeek": "Campanhas são contadas por semana: mostrando a semana {range}.",
+        "campaignsWeekOnly": "Os dados de campanhas existem só para a semana {range}, por isso este relatório cobre apenas essa semana.",
         "noPayouts": "O repasse acumulado do instalador entra nas despesas no dia do pagamento (05/01)."
       }
     },
@@ -94,11 +94,6 @@
         "tokensOut": "Tokens, saída",
         "cost": "Custo",
         "refused": "Recusa do filtro"
-      },
-      "models": {
-        "deepseekFlash": "DeepSeek Flash",
-        "deepseekPro": "DeepSeek Pro",
-        "claudeReports": "Claude (relatórios)"
       },
       "installerToday": "{name} hoje: {count} de {quota} perguntas",
       "csv": "Baixar CSV",

@@ -10,11 +10,12 @@ import { Card } from "@/components/ui/card";
 import { cities } from "@/demo/company";
 import type { Role } from "@/demo/types";
 import { shortRange } from "@/features/finance/logic";
-import { downloadText } from "@/lib/download";
+import { downloadCsv } from "@/lib/csv";
 import {
+  normalizeSpec,
+  periodsFor,
   reportCsv,
   reportFileName,
-  reportPeriods,
   reportTypes,
   type Report,
   type ReportSpec,
@@ -56,13 +57,14 @@ export function BuilderTab({ role }: { role: Role }) {
   const [type, setType] = useState<ReportType>("pnl");
   const [period, setPeriod] = useState<ReportSpec["period"]>("week");
   const id = useId();
-  const spec: ReportSpec = { type, period, city };
+  // A type offers only the periods it has dated records for (contractors: the campaign week).
+  const spec: ReportSpec = normalizeSpec({ type, period, city });
   const report = reportFor(role, spec);
   if (!report) return null;
 
   const download = () => {
     const file = reportFileName(report);
-    downloadText(reportCsv(report, labels), file);
+    downloadCsv(file, reportCsv(report, labels));
     toast(t("downloaded", { file }));
   };
 
@@ -91,10 +93,10 @@ export function BuilderTab({ role }: { role: Role }) {
             <select
               id={`${id}-period`}
               className={selectClass}
-              value={period}
+              value={spec.period}
               onChange={(e) => setPeriod(e.target.value as ReportSpec["period"])}
             >
-              {reportPeriods.map((p) => (
+              {periodsFor(type).map((p) => (
                 <option key={p} value={p}>
                   {labels.period({ ...spec, period: p })}
                 </option>

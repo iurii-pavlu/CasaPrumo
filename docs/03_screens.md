@@ -301,11 +301,11 @@ Four backup cards (last full copy today 03:00 142 MB OK; WAL lag 2 min; last res
 
 ### S-22 Report builder · GUESS · PHASE A (static)
 Type (P&L, orders, channels, contractors, installers), period, city → preview table → PDF / CSV. Optional "Комментарий Planner" (disabled until Phase E).
-Built in A-25b: periods are the Finance periods (week, month, sprint); "PDF" is a printable page (`/print/report`) saved through the browser's print dialog (no PDF library in Phase A); the contractors report covers the Marketing campaign week, the only period campaign figures exist for. **Roles:** owner and accountant (exports).
+Built in A-25b: periods are the Finance periods (week, month, sprint); "PDF" is a printable page (`/print/report`) saved through the browser's print dialog (no PDF library in Phase A); the contractors report offers only the Marketing campaign week, the only period campaign figures exist for (a report never shows figures of one period under another period's label). **Roles:** owner and accountant (exports).
 
 ### S-23 AI usage · GUESS · PHASE A
 Table per user per day: questions, tokens in/out, cost, refused by filter; month total vs daily cap.
-Built in A-25b with the Settings figures (December R$ 14,20, cap R$ 10, max day Fri 04/12) and the installer's 8 of 20 questions today. **Roles:** owner only.
+Built in A-25b from the same rows as the Settings AI spend (`src/demo/ai-usage.ts`; December R$ 14,20, cap R$ 10, max day Fri 04/12) and the installer's 8 of 20 questions today. **Roles:** owner only.
 
 ### S-24 Settings · MOCKUP: Settings, Server · PHASE A
 Opened from the gear. Tabs: Компания · Пользователи и права · ИИ и уведомления · Интеграции · Сервер и обновления · Резервные копии. Banner "Изменять может только владелец".

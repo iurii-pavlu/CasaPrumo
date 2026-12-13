@@ -15,13 +15,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { aiDailyCapCents, aiUsagePeriod, installerDailyQuestions, type AiUsageDay } from "@/demo/ai-usage";
+import { aiUsagePeriod, installerDailyQuestions, type AiUsageDay } from "@/demo/ai-usage";
+import { aiConnections, aiSpend } from "@/demo/settings";
 import { company, people } from "@/demo/company";
 import { shortRange } from "@/features/finance/logic";
 import { formatDayParts, formatDate } from "@/lib/dates";
-import { downloadText } from "@/lib/download";
 import { formatMoney } from "@/lib/format";
 import { sumCents } from "@/lib/money";
+import { downloadCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 import { aiUsageCsv, aiUsageRows, aiUsageSummary, aiUsers, questionsOn } from "./ai-usage-logic";
 
@@ -29,6 +30,19 @@ const selectClass =
   "min-h-9 rounded-lg border border-input bg-white px-2.5 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-primary";
 
 const tokens = new Intl.NumberFormat("pt-BR");
+
+/** Daily cap for all AI together, the one set in Settings (A-26). */
+const capCents = aiSpend.totalDailyCapCents;
+
+/** Name of a connection as Settings shows it. */
+const modelName = (id: string) => aiConnections.find((c) => c.id === id)?.name ?? id;
+
+/** Spend of the connections of one API type («Claude» vs the OpenAI-compatible DeepSeek ones). */
+function spendOf(byModel: Partial<Record<string, number>>, claude: boolean): number {
+  return sumCents(
+    aiConnections.filter((c) => (c.type === "anthropic_messages") === claude).map((c) => byModel[c.id] ?? 0),
+  );
+}
 
 /**
  * Расход ИИ (S-23): December total against the daily cap, cost per day as
@@ -42,7 +56,7 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
   const locale = useLocale();
   const [userId, setUserId] = useState<string>("all");
 
-  const summary = aiUsageSummary(rows, aiUsagePeriod, aiDailyCapCents);
+  const summary = aiUsageSummary(rows, aiUsagePeriod, capCents);
   const table = aiUsageRows(rows, userId);
   const range = shortRange(aiUsagePeriod);
   const userName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;
@@ -52,7 +66,7 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
   };
   const installers = people.filter((p) => p.role === "installer" && rows.some((r) => r.userId === p.id));
   // Bars scale to the cap or the biggest day, whichever is higher, so the cap line always shows.
-  const scale = Math.max(aiDailyCapCents, summary.maxDay?.costCents ?? 0);
+  const scale = Math.max(capCents, summary.maxDay?.costCents ?? 0);
 
   const download = () => {
     const csv = aiUsageCsv(table, {
@@ -67,10 +81,10 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
         t("columns.refused"),
       ],
       user: userName,
-      model: (m) => t(`models.${m}`),
+      model: modelName,
       date: formatDate,
     });
-    downloadText(csv, `casa-prumo-ai-usage-${aiUsagePeriod.from}-${aiUsagePeriod.to}-${userId}.csv`);
+    downloadCsv(`casa-prumo-ai-usage-${aiUsagePeriod.from}-${aiUsagePeriod.to}-${userId}.csv`, csv);
     toast(t("downloaded", { range }));
   };
 
@@ -82,13 +96,13 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
           value={formatMoney(summary.totalCents)}
           sub={t("monthSub", {
             range,
-            claude: formatMoney(summary.byModel.claudeReports),
-            deepseek: formatMoney(summary.byModel.deepseekPro + summary.byModel.deepseekFlash),
+            claude: formatMoney(spendOf(summary.byModel, true)),
+            deepseek: formatMoney(spendOf(summary.byModel, false)),
           })}
         />
         <KpiTile
           label={t("cap")}
-          value={formatMoney(aiDailyCapCents)}
+          value={formatMoney(capCents)}
           sub={
             summary.capReachedDays === 0 ? t("capNever") : t("capReached", { count: summary.capReachedDays })
           }
@@ -123,10 +137,10 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
           <li
             aria-hidden
             className="pointer-events-none absolute inset-x-0 border-t border-dashed border-destructive/70"
-            style={{ bottom: `${(aiDailyCapCents / scale) * 100}%` }}
+            style={{ bottom: `${(capCents / scale) * 100}%` }}
           >
             <span className="absolute -top-4 right-0 text-[11px] text-destructive">
-              {t("capLine", { cap: formatMoney(aiDailyCapCents) })}
+              {t("capLine", { cap: formatMoney(capCents) })}
             </span>
           </li>
           {summary.days.map((d) => (
@@ -205,7 +219,7 @@ export function AiUsageTab({ rows }: { rows: readonly AiUsageDay[] }) {
                 <TableRow key={`${r.date}-${r.userId}-${r.model}`} data-testid="ai-usage-row">
                   <TableCell className="pl-4 tabular-nums">{day(r.date)}</TableCell>
                   <TableCell className="font-semibold">{userName(r.userId)}</TableCell>
-                  <TableCell>{t(`models.${r.model}`)}</TableCell>
+                  <TableCell>{modelName(r.model)}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.questions}</TableCell>
                   <TableCell className="text-right tabular-nums">{tokens.format(r.tokensIn)}</TableCell>
                   <TableCell className="text-right tabular-nums">{tokens.format(r.tokensOut)}</TableCell>

@@ -5,7 +5,7 @@
 import type { Locale } from "@/i18n/config";
 import { localDate, localTime } from "@/features/backups/logic";
 import type { AuditAction, AuditEvent, AuditSection } from "@/demo/journal";
-import { csvCell, csvDocument } from "@/lib/csv";
+import { toCsv } from "@/lib/csv";
 
 /** Action types of the mockup's «Действие» filter, plus backups and jobs. */
 export const actionGroups = ["changes", "payments", "logins", "ai", "system"] as const;
@@ -69,8 +69,6 @@ export function journalSections(events: readonly AuditEvent[]): AuditSection[] {
   return [...new Set(events.map((e) => e.section))];
 }
 
-export { csvCell };
-
 export interface CsvLabels {
   headers: readonly [string, string, string, string, string, string, string];
   section: (section: AuditSection) => string;
@@ -95,7 +93,7 @@ export function journalCsv(events: readonly AuditEvent[], locale: Locale, labels
       labels.channel(e.channel),
       labels.result(e.result),
     ]);
-  return csvDocument([labels.headers, ...rows].map((cells) => cells.map(csvCell)));
+  return toCsv([labels.headers, ...rows]);
 }
 
 /** File name of the day's export, e.g. casa-prumo-journal-2026-12-07.csv. */

@@ -5,7 +5,8 @@
  */
 import type { AiModelId, AiUsageDay } from "@/demo/ai-usage";
 import type { Period } from "@/features/finance/logic";
-import { csvCell, csvDocument, csvInteger, csvMoney } from "@/lib/csv";
+import { csvMoney, toCsv } from "@/lib/csv";
+import { csvCount } from "./builder-logic";
 import { sumCents } from "@/lib/money";
 
 export interface AiDayTotal {
@@ -17,7 +18,8 @@ export interface AiDayTotal {
 
 export interface AiUsageSummary {
   totalCents: number;
-  byModel: Record<AiModelId, number>;
+  /** Cost per connection id (`aiConnections`), only connections with usage. */
+  byModel: Partial<Record<AiModelId, number>>;
   days: AiDayTotal[];
   /** Most expensive day; null without usage. */
   maxDay: AiDayTotal | null;
@@ -58,11 +60,9 @@ export function aiUsageSummary(
   const count = (pick: (r: AiUsageDay) => number) => scoped.reduce((n, r) => n + pick(r), 0);
   return {
     totalCents: cost(() => true),
-    byModel: {
-      claudeReports: cost((r) => r.model === "claudeReports"),
-      deepseekPro: cost((r) => r.model === "deepseekPro"),
-      deepseekFlash: cost((r) => r.model === "deepseekFlash"),
-    },
+    byModel: Object.fromEntries(
+      [...new Set(scoped.map((r) => r.model))].map((m) => [m, cost((r) => r.model === m)]),
+    ),
     days,
     maxDay,
     capReachedDays: days.filter((d) => d.capReached).length,
@@ -97,19 +97,19 @@ export interface AiUsageCsvLabels {
   date: (iso: string) => string;
 }
 
-/** The table as CSV, same rules as every export (src/lib/csv.ts). */
+/** The table as CSV through the shared writer (src/lib/csv.ts). */
 export function aiUsageCsv(rows: readonly AiUsageDay[], labels: AiUsageCsvLabels): string {
-  return csvDocument([
-    labels.headers.map(csvCell),
+  return toCsv([
+    labels.headers,
     ...rows.map((r) => [
-      csvCell(labels.date(r.date)),
-      csvCell(labels.user(r.userId)),
-      csvCell(labels.model(r.model)),
-      csvInteger(r.questions),
-      csvInteger(r.tokensIn),
-      csvInteger(r.tokensOut),
+      labels.date(r.date),
+      labels.user(r.userId),
+      labels.model(r.model),
+      csvCount(r.questions),
+      csvCount(r.tokensIn),
+      csvCount(r.tokensOut),
       csvMoney(r.costCents),
-      csvInteger(r.refusedByFilter),
+      csvCount(r.refusedByFilter),
     ]),
   ]);
 }

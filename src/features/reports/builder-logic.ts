@@ -23,13 +23,34 @@ import {
   UNALLOCATED,
   type Period,
 } from "@/features/finance/logic";
-import { csvCell, csvDocument, csvInteger, csvMoney } from "@/lib/csv";
+import { csvMoney, toCsv, type CsvValue } from "@/lib/csv";
 import { roundCents, sumCents } from "@/lib/money";
 
 export const reportTypes = ["pnl", "orders", "channels", "contractors", "installers"] as const;
 export type ReportType = (typeof reportTypes)[number];
 
 export const reportPeriods = Object.keys(financePeriods) as FinancePeriodId[];
+
+/**
+ * Periods a report type has dated records for. Ledger entries and paid
+ * orders are dated, so P&L, orders, channels and installers cover every
+ * period. Campaign spend and leads exist only as the Marketing week's totals
+ * (`marketingPeriod`), so the contractors report offers that week only and
+ * never shows a weekly figure under a month or sprint label.
+ */
+export function periodsFor(type: ReportType): FinancePeriodId[] {
+  if (type !== "contractors") return reportPeriods;
+  return reportPeriods.filter((p) => {
+    const range = financePeriods[p];
+    return range.from === marketingPeriod.from && range.to === marketingPeriod.to;
+  });
+}
+
+/** The spec with a period its type supports (the first one when it does not). */
+export function normalizeSpec(spec: ReportSpec): ReportSpec {
+  const periods = periodsFor(spec.type);
+  return periods.includes(spec.period) ? spec : { ...spec, period: periods[0] };
+}
 
 export interface ReportSpec {
   type: ReportType;
@@ -64,7 +85,7 @@ export interface ReportRow {
   emphasis?: "group";
 }
 
-export type ReportNote = "cashBasis" | "cityOnlyAllocated" | "campaignsWeek" | "noPayouts";
+export type ReportNote = "cashBasis" | "cityOnlyAllocated" | "campaignsWeekOnly" | "noPayouts";
 
 export interface Report {
   spec: ReportSpec;
@@ -241,17 +262,17 @@ export function costPerLeadCents(spendCents: number, leads: number): number | nu
 /**
  * The ad contractor's campaigns. In the demo one freelancer runs every paid
  * campaign (`contractor-ads`); campaign figures exist for the Marketing week
- * only, so this report always covers that week and says so.
+ * only, so `periodsFor` offers only that week and the note says why.
  */
 const CAMPAIGN_OWNER = "contractor-ads";
 
-function contractorsReport(spec: ReportSpec): Report {
+function contractorsReport(spec: ReportSpec, range: Period): Report {
   const rows: Campaign[] = campaigns.filter((c) => spec.city === "all" || c.cityId === spec.city);
   const spend = sumCents(rows.map((c) => c.spendCents));
   const leads = rows.reduce((n, c) => n + c.leads, 0);
   return {
     spec,
-    range: marketingPeriod,
+    range,
     columns: [
       { id: "contractor", kind: "text" },
       { id: "campaign", kind: "text" },
@@ -276,12 +297,17 @@ function contractorsReport(spec: ReportSpec): Report {
       },
     })),
     totals: { contractor: line("total"), spend, leads, costPerLead: costPerLeadCents(spend, leads) },
-    notes: spec.period === "week" ? [] : ["campaignsWeek"],
+    notes: ["campaignsWeekOnly"],
   };
 }
 
-/** Builds the report the screen previews and exports. */
-export function buildReport(spec: ReportSpec): Report {
+/**
+ * Builds the report the screen previews and exports. A period the type has
+ * no dated records for is replaced by a supported one (`normalizeSpec`), and
+ * the report's `spec` says which period it really covers.
+ */
+export function buildReport(requested: ReportSpec): Report {
+  const spec = normalizeSpec(requested);
   const range = financePeriods[spec.period];
   switch (spec.type) {
     case "pnl":
@@ -293,7 +319,7 @@ export function buildReport(spec: ReportSpec): Report {
     case "installers":
       return installersReport(spec, range);
     case "contractors":
-      return contractorsReport(spec);
+      return contractorsReport(spec, range);
   }
 }
 
@@ -303,25 +329,31 @@ export interface ReportCsvLabels {
   date: (iso: string) => string;
 }
 
-function csvValue(kind: ColumnKind, cell: Cell, labels: ReportCsvLabels): string {
+/** A whole-number cell (counts, tokens); written as text, which digits pass unchanged. */
+export function csvCount(value: number): string {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Expected a count, got ${value}`);
+  return String(value);
+}
+
+function csvValue(kind: ColumnKind, cell: Cell, labels: ReportCsvLabels): CsvValue {
   if (cell === null || cell === undefined) return "";
   if (kind === "money" && typeof cell === "number") return csvMoney(cell);
-  if (kind === "count" && typeof cell === "number") return csvInteger(cell);
-  if (kind === "date" && typeof cell === "string") return csvCell(labels.date(cell));
-  if (typeof cell === "object") return csvCell(labels.text(cell));
-  return csvCell(String(cell));
+  if (kind === "count" && typeof cell === "number") return csvCount(cell);
+  if (kind === "date" && typeof cell === "string") return labels.date(cell);
+  if (typeof cell === "object") return labels.text(cell);
+  return String(cell);
 }
 
 /**
- * The previewed table as CSV: header, rows, then the totals line. Money as
- * plain decimals («4870,00»), so the sheet can sum it; text cells are
- * escaped against formulas.
+ * The previewed table as CSV through the shared writer (src/lib/csv.ts):
+ * header, rows, then the totals line. Money as plain decimals («4870,00»),
+ * so the sheet can sum it; text cells are escaped against formulas.
  */
 export function reportCsv(report: Report, labels: ReportCsvLabels): string {
   const encode = (cells: Record<string, Cell>) =>
     report.columns.map((c) => csvValue(c.kind, cells[c.id] ?? null, labels));
-  return csvDocument([
-    report.columns.map((c) => csvCell(labels.column(c.id))),
+  return toCsv([
+    report.columns.map((c) => labels.column(c.id)),
     ...report.rows.map((r) => encode(r.cells)),
     encode(report.totals),
   ]);
@@ -340,11 +372,11 @@ export function parseReportSpec(
   city: string | undefined,
 ): ReportSpec {
   const cityIds = ["all", "blumenau", "balneario-camboriu"];
-  return {
+  return normalizeSpec({
     type: (reportTypes as readonly string[]).includes(type ?? "") ? (type as ReportType) : "pnl",
     period: (reportPeriods as readonly string[]).includes(period ?? "")
       ? (period as FinancePeriodId)
       : "week",
     city: cityIds.includes(city ?? "") ? (city as CityFilter) : "all",
-  };
+  });
 }

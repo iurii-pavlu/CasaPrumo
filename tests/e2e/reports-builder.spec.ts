@@ -53,8 +53,12 @@ test("type, period and city change the preview", async ({ page }) => {
   await expect(page.getByTestId("report-caption")).toContainText("Блуменау");
   await expect(page.getByTestId("report-notes")).toContainText("только операции этого города");
 
+  // Campaign figures exist only for the week: the period list offers just that week.
   await page.getByLabel("Тип отчёта", { exact: true }).selectOption("contractors");
-  await expect(page.getByTestId("report-notes")).toContainText("показана неделя 30/11–06/12");
+  await expect(page.getByLabel("Период", { exact: true }).locator("option")).toHaveCount(1);
+  await expect(page.getByLabel("Период", { exact: true })).toHaveValue("week");
+  await expect(page.getByTestId("report-caption")).toContainText("30/11–06/12");
+  await expect(page.getByTestId("report-notes")).toContainText("только за неделю 30/11–06/12");
   await expect(page.getByTestId("report-preview")).toContainText("IG03 · Cortineiro embutido · Reels");
   await shoot(page, "builder-contractors");
 });
@@ -122,6 +126,9 @@ test("the accountant builds and exports reports", async ({ page, context }) => {
 });
 
 test("the manager gets no printable report", async ({ page, context }) => {
+  // The server renders no report at all: the demo role is known only in the browser.
+  const html = await (await page.request.get("/print/report?type=pnl&period=sprint&city=all")).text();
+  expect(html).not.toContain("5.640");
   await asRole(context, "manager");
   await open(page, "/print/report?type=pnl&period=sprint&city=all");
   await expect(page.getByTestId("no-access")).toBeVisible();

@@ -3,16 +3,20 @@
  * in docs/BACKEND.md §2: `user_id, date, model, questions, tokens_in,
  * tokens_out, cost_cents, refused_by_filter`. Invented demo data.
  *
- * Agrees with the AI chat of docs/mockups/Settings.dc.html: December so far
- * (01–07/12) R$ 14,20 = Claude reports R$ 9,80 + DeepSeek chats R$ 4,40;
- * the daily cap for everything is R$ 10 and was never reached; the most
- * expensive day is Friday 04/12 (weekly review). The installer asked 8 of 20
- * questions today, the line in his app (A-14).
+ * The one source of AI spend: Settings → «ИИ и уведомления» (A-26) reads its
+ * month total from these rows (`aiSpend` in settings.ts), so both screens
+ * show the same figure. Agrees with docs/mockups/Settings.dc.html: December
+ * so far (01–07/12) R$ 14,20 = Claude reports R$ 9,80 + DeepSeek chats
+ * R$ 4,40; the daily cap for everything (`aiSpend.totalDailyCapCents`) is
+ * R$ 10 and was never reached; the most expensive day is Friday 04/12
+ * (weekly review). The installer asked 8 of 20 questions today, the line in
+ * his app (A-14).
  */
 import { deepFreeze } from "./freeze";
+import type { AiConnection } from "./settings";
 
-/** AI connections of Settings → ИИ и уведомления (A-26). */
-export type AiModelId = "deepseekFlash" | "deepseekPro" | "claudeReports";
+/** `id` of a connection in `aiConnections` (Settings → ИИ и уведомления). */
+export type AiModelId = AiConnection["id"];
 
 export interface AiUsageDay {
   /** `people[].id` from company.ts. */
@@ -30,9 +34,6 @@ export interface AiUsageDay {
   refusedByFilter: number;
 }
 
-/** Daily cost cap for all AI together (Settings: «дневной лимит на всё: R$ 10»). */
-export const aiDailyCapCents = 1_000;
-
 /** Installer chat quota per installer per day (PLANNER_DEV §5.12). */
 export const installerDailyQuestions = 20;
 
@@ -45,7 +46,7 @@ const INSTALLER = "installer-1";
 const ownerChat = (date: string, questions: number, costCents: number): AiUsageDay => ({
   userId: OWNER,
   date,
-  model: "deepseekPro",
+  model: "deepseek-pro",
   questions,
   tokensIn: questions * 2_400,
   tokensOut: questions * 350,
@@ -56,7 +57,7 @@ const ownerChat = (date: string, questions: number, costCents: number): AiUsageD
 const report = (date: string, tokensIn: number, tokensOut: number, costCents: number): AiUsageDay => ({
   userId: OWNER,
   date,
-  model: "claudeReports",
+  model: "claude-reports",
   questions: 1,
   tokensIn,
   tokensOut,
@@ -67,7 +68,7 @@ const report = (date: string, tokensIn: number, tokensOut: number, costCents: nu
 const installerChat = (date: string, questions: number, refused: number, costCents: number): AiUsageDay => ({
   userId: INSTALLER,
   date,
-  model: "deepseekFlash",
+  model: "deepseek-flash",
   questions,
   tokensIn: (questions - refused) * 900,
   tokensOut: (questions - refused) * 110,
