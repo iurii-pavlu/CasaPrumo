@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
@@ -17,16 +17,26 @@ import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company, funnel7d, leadsThisWeek } from "@/demo/company";
 import { objectives } from "@/demo/goals";
-import { clients, orders as seedOrders } from "@/demo/orders";
-import { clientProfiles, defaultSelectedClientId, type RefusalReason } from "@/demo/orders-board";
+import { followUps as seedFollowUps, type FollowUp } from "@/demo/leads";
+import { clients as seedClients, orders as seedOrders } from "@/demo/orders";
+import {
+  clientProfiles,
+  defaultSelectedClientId,
+  type ClientProfile,
+  type RefusalReason,
+} from "@/demo/orders-board";
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
-import type { OrderStatus } from "@/demo/types";
+import type { Client, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canSeeMargin } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { ClientPanel } from "./client-panel";
+import { followUpQueue, markReplied, markSent } from "./follow-ups";
+import { FollowUpsTab } from "./follow-ups-tab";
 import { applyMove, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { PaidOverrideDialog, RefusalDialog } from "./move-dialogs";
+import { buildLead, type NewLeadForm } from "./new-lead";
+import { NewLeadSheet } from "./new-lead-sheet";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
 import { PixSheet } from "./pix-sheet";
@@ -35,14 +45,16 @@ import { useDesktop } from "./use-desktop";
 const tabIds = ["pipeline", "clients", "cases", "price-test", "follow-ups"] as const;
 type TabId = (typeof tabIds)[number];
 
-const clientById = new Map(clients.map((c) => [c.id, c]));
 const kr = (id: string) => objectives.flatMap((o) => o.keyResults).find((k) => k.id === id);
 const defaultOrder = seedOrders.find((o) => o.clientId === defaultSelectedClientId && o.status !== "paid");
 
-/** Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and client drawer. */
-export function OrdersScreen() {
+/**
+ * Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and
+ * client drawer, the new-lead sheet (S-09) and the follow-up queue (S-08).
+ * `newLeadOpen` opens the sheet on arrival (`/orders/new`).
+ */
+export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } = {}) {
   const t = useTranslations("orders");
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const [role] = useDemoRole();
@@ -57,6 +69,15 @@ export function OrdersScreen() {
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{ number: string; to: "lost" | "paid" } | null>(null);
   const [pixFor, setPixFor] = useState<string | null>(null);
+  const [clientList, setClientList] = useState<Client[]>(() => [...seedClients]);
+  const [newProfiles, setNewProfiles] = useState<Record<string, ClientProfile>>({});
+  const [leadOpen, setLeadOpen] = useState(newLeadOpen);
+  const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...seedFollowUps]);
+  const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
+
+  const clientById = useMemo(() => new Map(clientList.map((c) => [c.id, c])), [clientList]);
+  const profileOf = (clientId: string): ClientProfile =>
+    newProfiles[clientId] ?? clientProfiles[clientId] ?? {};
 
   const tabParam = params.get("tab");
   const tab: TabId = (tabIds as readonly string[]).includes(tabParam ?? "")
@@ -67,7 +88,9 @@ export function OrdersScreen() {
     if (next === "pipeline") sp.delete("tab");
     else sp.set("tab", next);
     const qs = sp.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    // History API instead of a router navigation: /orders and /orders/new are one screen, and the
+    // board state (new leads, moves, follow-ups) must survive a tab switch (Next.js keeps hooks in sync).
+    window.history.replaceState(null, "", qs ? `/orders?${qs}` : "/orders");
   };
 
   // "/" focuses the search (docs/03_screens.md §4.1).
@@ -90,7 +113,7 @@ export function OrdersScreen() {
           inCity(city, o.cityId) &&
           matchesQuery(o, clientById.get(o.clientId), query, clientProfiles[o.clientId]?.address ?? ""),
       ),
-    [board, query, city],
+    [board, query, city, clientById],
   );
 
   // The panel follows the filters: a client outside the selected city is not shown.
@@ -118,7 +141,68 @@ export function OrdersScreen() {
     if (!desktop) setSheetOpen(true);
   };
 
-  const newLead = () => toast(t("toast.newLeadSoon"));
+  const newLead = () => setLeadOpen(true);
+  const onLeadOpenChange = (next: boolean) => {
+    setLeadOpen(next);
+    // Closing the sheet opened by /orders/new returns to the plain Orders address.
+    if (!next && pathname.endsWith("/new")) window.history.replaceState(null, "", "/orders");
+  };
+
+  const saveLead = (form: NewLeadForm) => {
+    const { client, isNewClient, order } = buildLead(form, clientList, board);
+    if (isNewClient) {
+      setClientList((list) => [...list, client]);
+      setNewProfiles((p) => ({
+        ...p,
+        [client.id]: {
+          source: order.source,
+          consentSince: form.consent ? company.today : null,
+          firstOrder: true,
+        },
+      }));
+    }
+    setBoard((b) => [order, ...b]);
+    setSelected(order.number);
+    if (tab !== "pipeline") setTab("pipeline");
+    toast(
+      t(isNewClient ? "leadForm.saved" : "leadForm.savedExisting", {
+        number: order.number,
+        name: client.firstName,
+      }),
+      city !== "all" && city !== order.cityId ? { description: t("leadForm.otherCity") } : undefined,
+    );
+  };
+
+  const queue = useMemo(
+    () =>
+      followUpQueue(
+        followUps,
+        board.filter((o) => inCity(city, o.cityId)),
+        company.today,
+        handledToday,
+      ),
+    [followUps, board, city, handledToday],
+  );
+  const openFollowUpWhatsApp = (item: FollowUp) => {
+    const order = board.find((o) => o.number === item.orderNumber);
+    const client = order ? clientById.get(order.clientId) : undefined;
+    setFollowUps((list) => markSent(list, item.id));
+    setHandledToday((s) => new Set(s).add(item.id));
+    toast(
+      t("followUps.sentToast", {
+        link: `wa.me/${client?.phoneMasked.replace(/[^\d·]/g, "") ?? ""}`,
+      }),
+    );
+  };
+  const followUpReplied = (item: FollowUp) => {
+    setFollowUps((list) => markReplied(list, item.orderNumber));
+    setHandledToday((s) => new Set(s).add(item.id));
+    toast(t("followUps.repliedToast", { number: item.orderNumber }));
+  };
+  const openFromFollowUp = (number: string) => {
+    setTab("pipeline");
+    open(number);
+  };
 
   const paid = paidOrdersInSprint().length;
   const paidTarget = kr("kr1")?.target ?? 25;
@@ -158,6 +242,7 @@ export function OrdersScreen() {
         order={selectedOrder}
         client={selectedClient}
         clientOrders={board.filter((o) => o.clientId === selectedClient.id)}
+        profile={profileOf(selectedClient.id)}
         showMargin={canSeeMargin(role)}
         onMove={(to) => requestMove(selectedOrder.number, to)}
         onPix={() => setPixFor(selectedOrder.number)}
@@ -233,12 +318,13 @@ export function OrdersScreen() {
 
           <TabsContent value="pipeline" className="mt-2">
             {plainView ? (
-              <OrdersTable orders={visible} />
+              <OrdersTable orders={visible} clientById={clientById} />
             ) : (
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
                   <PipelineBoard
                     orders={visible}
+                    clientById={clientById}
                     selected={selected}
                     desktop={desktop}
                     onOpen={open}
@@ -253,8 +339,19 @@ export function OrdersScreen() {
               </div>
             )}
           </TabsContent>
+          <TabsContent value="follow-ups" className="mt-2">
+            <FollowUpsTab
+              queue={queue}
+              orders={board}
+              clientById={clientById}
+              today={company.today}
+              onOpenWhatsApp={openFollowUpWhatsApp}
+              onReplied={followUpReplied}
+              onOpenOrder={openFromFollowUp}
+            />
+          </TabsContent>
           {tabIds
-            .filter((id) => id !== "pipeline")
+            .filter((id) => id !== "pipeline" && id !== "follow-ups")
             .map((id) => (
               <TabsContent key={id} value={id} className="mt-2">
                 <Card className={cn("items-start gap-2 p-4")}>
@@ -291,6 +388,13 @@ export function OrdersScreen() {
         }}
       />
       <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
+      <NewLeadSheet
+        open={leadOpen}
+        onOpenChange={onLeadOpenChange}
+        clients={clientList}
+        defaultCityId={city === "all" ? "blumenau" : city}
+        onSave={saveLead}
+      />
     </ScreenState>
   );
 }

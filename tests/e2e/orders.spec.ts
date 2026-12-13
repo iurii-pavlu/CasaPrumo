@@ -111,3 +111,89 @@ test("the city tab filters the pipeline and is kept across sections", async ({ p
   await page.getByRole("button", { name: "Все города" }).click();
   await expect(page.getByTestId("order-card-0142")).toBeVisible();
 });
+
+test.describe("A-19 new lead (S-09)", () => {
+  test("pasted wa.me text fills the code, a known phone shows the dedupe hint, saving adds the card", async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await openOrders(page);
+    await page.getByRole("button", { name: "+ Новая заявка" }).click();
+    const sheet = page.getByRole("dialog", { name: "Новая заявка" });
+    await sheet
+      .getByLabel("Текст из WhatsApp или ссылка wa.me")
+      .fill("Olá! Quero instalar um trilho no cortineiro (IG03)");
+    await expect(sheet.getByText("Код кампании найден: IG03")).toBeVisible();
+    await expect(sheet.getByLabel("Код кампании", { exact: true })).toHaveValue("IG03");
+    await expect(sheet.getByLabel("Источник")).toHaveValue("ig_ads");
+
+    await sheet.getByLabel("Телефон").fill("(47) 98877-2218");
+    await expect(sheet.getByTestId("dedupe-hint")).toContainText("Клиент уже есть: Ana Ribeiro");
+    await sheet.getByLabel("Телефон").fill("(47) 99123-4567");
+    await expect(sheet.getByTestId("dedupe-hint")).toHaveCount(0);
+
+    await sheet.getByLabel("Имя").fill("Bianca");
+    await sheet.getByLabel("Задача").fill("Карниз в спальню");
+    await sheet.getByLabel("Согласие на рассылки").check();
+    await page.screenshot({ path: test.info().outputPath("a19-new-lead.png") });
+    await sheet.getByRole("button", { name: "Сохранить заявку" }).click();
+
+    await expect(sheet).toHaveCount(0);
+    const card = page.getByTestId("order-card-0153");
+    await expect(card).toContainText("Bianca");
+    await expect(card).toContainText("IG реклама · IG03");
+    expect(errors).toEqual([]);
+  });
+
+  test("required fields stop saving", async ({ page }) => {
+    await openOrders(page);
+    await page.getByRole("button", { name: "+ Новая заявка" }).click();
+    const sheet = page.getByRole("dialog", { name: "Новая заявка" });
+    await sheet.getByRole("button", { name: "Сохранить заявку" }).click();
+    await expect(sheet.getByText("Укажите имя")).toBeVisible();
+    await expect(sheet.getByText("Опишите задачу")).toBeVisible();
+    await expect(sheet.getByLabel("Телефон")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  test("/orders/new opens the sheet and closing it returns to /orders", async ({ page }) => {
+    await page.goto("/orders/new");
+    const sheet = page.getByRole("dialog", { name: "Новая заявка" });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Отмена" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(/\/orders$/);
+    await expect(page.getByTestId("orders-screen")).toBeVisible();
+  });
+});
+
+test.describe("A-19 to follow up today (S-08)", () => {
+  test("«Открыть WhatsApp» marks Carlos's reminder as sent", async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto("/orders?tab=follow-ups");
+    const item = page.getByTestId("follow-up-fu-0143-72");
+    await expect(item).toContainText("Carlos · #0143");
+    await expect(item).toContainText("Olá, Carlos!");
+    await expect(page.getByTestId("follow-up-fu-0142-24")).toContainText("Ana Ribeiro");
+    await page.screenshot({ path: test.info().outputPath("a19-follow-ups.png"), fullPage: true });
+    await item.getByRole("button", { name: "Открыть WhatsApp" }).click();
+    await expect(item).toHaveAttribute("data-status", "sent_marked");
+    await expect(item).toContainText("отправлено");
+    await expect(page.getByTestId("follow-ups-done")).toContainText("На сегодня всё дожато");
+    expect(errors).toEqual([]);
+  });
+
+  test("«Клиент ответил» cancels the order's reminders", async ({ page }) => {
+    await page.goto("/orders?tab=follow-ups");
+    const item = page.getByTestId("follow-up-fu-0143-72");
+    await item.getByRole("button", { name: "Клиент ответил" }).click();
+    await expect(item).toHaveAttribute("data-status", "cancelled");
+    await expect(page.getByTestId("follow-up-fu-0142-24")).toBeVisible();
+  });
+
+  test("Portuguese shows the queue without raw keys", async ({ page, context }) => {
+    await context.addCookies([{ name: "NEXT_LOCALE", value: "pt-BR", url: "http://localhost:3100" }]);
+    await page.goto("/orders?tab=follow-ups");
+    await expect(page.getByTestId("follow-up-fu-0143-72")).toContainText("Abrir WhatsApp");
+    await expect(page.locator("body")).not.toContainText("orders.");
+  });
+});
