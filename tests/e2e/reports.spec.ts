@@ -52,22 +52,22 @@ test("shows the backup cards and today's journal", async ({ page }) => {
 test("filters combine and can be reset", async ({ page }) => {
   await openReports(page);
   const count = page.getByTestId("journal-count");
-  await page.getByLabel("Человек").selectOption({ label: "Мастер 1" });
+  await page.getByLabel("Человек", { exact: true }).selectOption({ label: "Мастер 1" });
   await expect(count).toHaveText("Понедельник, 07/12/2026 · 5 из 13");
-  await page.getByLabel("Раздел").selectOption({ label: "Монтажи" });
+  await page.getByLabel("Раздел", { exact: true }).selectOption({ label: "Монтажи" });
   await expect(count).toContainText("5 из 13");
-  await page.getByLabel("Действие").selectOption({ label: "Оплаты" });
+  await page.getByLabel("Действие", { exact: true }).selectOption({ label: "Оплаты" });
   await expect(page.getByTestId("journal-empty")).toBeVisible();
   await page.getByRole("button", { name: "Сбросить фильтры" }).click();
   await expect(count).toHaveText("Понедельник, 07/12/2026 · 13 записей");
 
-  await page.getByLabel("Действие").selectOption({ label: "Оплаты" });
+  await page.getByLabel("Действие", { exact: true }).selectOption({ label: "Оплаты" });
   await expect(count).toContainText("1 из 13");
   await expect(page.getByTestId("journal")).toContainText("Банк Inter");
   await shoot(page, "filtered");
 
-  await page.getByLabel("День").selectOption("2026-12-06");
-  await page.getByLabel("Действие").selectOption({ label: "Все действия" });
+  await page.getByLabel("День", { exact: true }).selectOption("2026-12-06");
+  await page.getByLabel("Действие", { exact: true }).selectOption({ label: "Все действия" });
   await expect(count).toHaveText("Воскресенье, 06/12/2026 · 4 записи");
   await expect(page.getByTestId("journal")).toContainText("Проверка восстановления");
 });
@@ -88,7 +88,7 @@ test("a row opens the read-only record with masked data", async ({ page }) => {
 
 test("downloads the whole day as CSV", async ({ page }) => {
   await openReports(page);
-  await page.getByLabel("Человек").selectOption({ label: "Iurii" });
+  await page.getByLabel("Человек", { exact: true }).selectOption({ label: "Iurii" });
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Скачать журнал за день (.csv)" }).click(),
