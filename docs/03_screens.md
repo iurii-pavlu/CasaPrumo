@@ -312,7 +312,7 @@ Opened from the gear. Tabs: Компания · Пользователи и пр
 - **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours, target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models.
 - **Пользователи и права** `GUESS`: users table (name, role, position, status, 2FA, last login), invite, deactivate (never delete); permission matrix role × module × view/edit/export; devices list.
 - **Интеграции** `GUESS`: one row per adapter (Banco Inter, Meta, Google Ads, GA4, Google Business, ManyChat, TikTok, YouTube, SMTP) with status "Мок · ждёт ключи" and the env variable name to set — never a secret field in Phase A.
-- **Резервные копии** `GUESS`: same cards as S-21 + schedule, retention, "Проверить восстановление сейчас".
+- **Резервные копии** `GUESS`: same cards as S-21 + schedule, retention, "Проверить восстановление сейчас". Built in A-27 with a table of the latest runs; retention can only be raised above BACKEND §9 (7/4/12); runs are append-only, and the panel has no delete and no restore of the live database (that follows `RUNBOOK_RESTORE.md`).
 **Roles:** owner only.
 
 ### S-25 Contractor panel · GUESS · PHASE A
