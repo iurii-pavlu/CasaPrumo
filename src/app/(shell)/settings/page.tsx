@@ -1,6 +1,9 @@
-import { SectionPlaceholder } from "@/components/shell/section-placeholder";
+import { redirect } from "next/navigation";
 
-/** Settings (S-24), opened from the gear in the top bar. Built in A-26…A-28. */
+/**
+ * Settings opens on «ИИ и уведомления», the first tab with a screen (A-26).
+ * A-28 points this at «Компания» once that tab is built.
+ */
 export default function SettingsPage() {
-  return <SectionPlaceholder section="settings" />;
+  redirect("/settings/ai");
 }

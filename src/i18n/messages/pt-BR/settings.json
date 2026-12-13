@@ -1,0 +1,172 @@
+{
+  "settings": {
+    "tabsLabel": "Abas das configurações",
+    "tabs": {
+      "company": "Empresa",
+      "users": "Usuários e permissões",
+      "ai": "IA e notificações",
+      "integrations": "Integrações",
+      "server": "Servidor e atualizações",
+      "backups": "Backups"
+    },
+    "ownerOnly": "Só o dono pode alterar",
+    "placeholder": {
+      "label": "Em construção",
+      "body": "Esta aba chega em uma das próximas tarefas. Por enquanto está pronta «IA e notificações»."
+    },
+    "empty": "Nenhuma conexão de IA. Adicione a primeira para os relatórios e chats funcionarem.",
+    "ai": {
+      "title": "Modelos de IA",
+      "add": "+ Adicionar conexão",
+      "edit": "Editar conexão {name}",
+      "cols": {
+        "name": "Nome",
+        "type": "Tipo de conexão",
+        "endpoint": "Endpoint",
+        "model": "Modelo",
+        "key": "Chave",
+        "status": "Status"
+      }
+    },
+    "types": {
+      "anthropic_messages": "Anthropic",
+      "openai_chat": "Compatível com OpenAI",
+      "openai_responses": "OpenAI Responses"
+    },
+    "typesLong": {
+      "anthropic_messages": "Anthropic (Messages API)",
+      "openai_chat": "Compatível com OpenAI (Chat Completions)",
+      "openai_responses": "OpenAI Responses"
+    },
+    "status": {
+      "ok": "Funcionando · {ms} ms",
+      "error": "Erro",
+      "untested": "Não testada"
+    },
+    "routes": {
+      "label": "Qual modelo responde por quê",
+      "useCases": {
+        "plannerReports": "Relatórios do Planner (seg e sex)",
+        "ownerChat": "Chat do dono e do gerente",
+        "contractorChat": "Chat do prestador",
+        "installerChat": "Chat do montador",
+        "installerFilter": "Filtro de perguntas do montador",
+        "worker": "Worker: lembretes e controle"
+      },
+      "primary": "Modelo principal: {useCase}",
+      "fallback": "Modelo reserva: {useCase}",
+      "noFallback": "Sem reserva",
+      "fallbackOption": "reserva {name}",
+      "spend": "Gasto com IA {month, select, 12 {em dezembro} other {no mês}}: {spent} · limite diário total: {cap}"
+    },
+    "form": {
+      "title": "Conexão · {name}",
+      "titleNew": "Nova conexão",
+      "name": "Nome",
+      "type": "Tipo de conexão",
+      "endpoint": "Endpoint",
+      "key": "Chave de API",
+      "keySaved": "Salva {last4}. Digite uma nova para substituir",
+      "keyEmpty": "Cole a chave de API do provedor",
+      "model": "Modelo",
+      "cap": "Limite de gasto por dia",
+      "test": "Testar conexão",
+      "save": "Salvar",
+      "testOk": "Conexão funcionando · resposta em {ms} ms",
+      "testFailed": {
+        "urlInvalid": "Não testada: precisa de um endereço https:// (ou http://localhost para um modelo local)",
+        "keyRequired": "Não testada: primeiro digite a chave de API"
+      },
+      "note": "A chave fica criptografada e não aparece depois de salva. A assinatura Claude Max não serve aqui: é preciso uma chave de API. No protótipo o teste não envia nada.",
+      "errors": {
+        "nameRequired": "Digite um nome",
+        "nameTaken": "Já existe uma conexão com esse nome",
+        "urlInvalid": "Precisa de um endereço https:// (ou http://localhost para um modelo local)",
+        "modelRequired": "Digite o modelo, por exemplo deepseek-v4-flash",
+        "keyRequired": "Digite a chave de API",
+        "keyTooShort": "Chave curta demais, confira se foi copiada inteira",
+        "capInvalid": "Digite um valor maior que zero, por exemplo R$ 5"
+      },
+      "unchanged": "Nada mudou",
+      "saved": "Conexão «{name}» salva",
+      "savedKey": "Conexão «{name}» salva, chave substituída: {last4}"
+    },
+    "telegram": {
+      "title": "Bot do Telegram",
+      "token": "Token do bot do @BotFather",
+      "tokenSaved": "Salvo {last4}. Digite um novo para substituir",
+      "tokenEmpty": "Cole o token do @BotFather",
+      "tokenInvalid": "Não parece um token de bot: ele tem o formato 123456789:AA… (números, dois-pontos, letras)",
+      "connected": "Conectado · o bot da empresa {bot} responde",
+      "notConnected": "Bot não conectado",
+      "recipients": "Quem recebe as notificações",
+      "group": "Grupo da equipe",
+      "ownerName": "{name} · dono",
+      "statuses": {
+        "linked": "Conectado",
+        "linkSent": "Link enviado, aguardando conexão",
+        "notLinked": "Não conectado",
+        "notLinkedGroup": "Não conectado"
+      },
+      "copyLink": "Copiar link",
+      "link": "Conectar",
+      "copyLinkFor": "Copiar link para: {name}",
+      "linkFor": "Conectar: {name}",
+      "linkCopied": "Link copiado: {link}",
+      "linkShown": "Link para conectar: {link}",
+      "test": "Enviar teste",
+      "testSent": "Protótipo: a mensagem de teste não foi enviada. Na versão real ela chega a todos os conectados.",
+      "save": "Salvar",
+      "saved": "Token do bot salvo: {last4}",
+      "note": "O token fica criptografado e não aparece depois de salvo. O montador recebe só as notificações dos próprios serviços."
+    },
+    "rules": {
+      "title": "Notificações no Telegram",
+      "time": "Horário local: São Paulo, UTC−3 · horas de silêncio {from}–{to}, o urgente chega na hora",
+      "cols": {
+        "on": "Ativo",
+        "event": "Evento",
+        "to": "Para quem",
+        "often": "Frequência",
+        "when": "Horário",
+        "urgent": "Urgência"
+      },
+      "events": {
+        "newLead": "Novo lead",
+        "pixReceived": "Pagamento Pix recebido",
+        "unmatchedPayment": "Pagamento sem pedido",
+        "followUpDue": "Hora de retomar o orçamento",
+        "installerLate": "Montador atrasou mais de 15 min",
+        "review5": "Nova avaliação 5★",
+        "complaint": "Reclamação de cliente",
+        "krBehind": "Meta do sprint atrás do plano",
+        "trafficDrop": "Queda de tráfego do site",
+        "morningDigest": "Resumo da manhã",
+        "plannerReport": "Relatório do Planner pronto",
+        "backupFailed": "Falha no backup",
+        "aiCapReached": "Gasto com IA atingiu o limite",
+        "newDeviceLogin": "Login de um novo dispositivo"
+      },
+      "recipients": {
+        "owner": "Dono",
+        "ownerAndInstaller": "Dono, montador do pedido"
+      },
+      "deliveries": {
+        "instant": "Na hora",
+        "hourly": "A cada hora",
+        "daily": "Uma vez por dia",
+        "weekly": "Uma vez por semana"
+      },
+      "oftenFor": "Frequência: {event}",
+      "whenFor": "Horário: {event}",
+      "slots": {
+        "mon0730": "Seg 07:30",
+        "fri1600": "Sex 16:00",
+        "mon0730fri1600": "Seg 07:30 e Sex 16:00"
+      },
+      "quietWait": "horas de silêncio: chega às {time}",
+      "urgent": "urgente",
+      "footnote": "As mudanças nas regras são salvas na hora. No protótipo nada é enviado."
+    }
+  }
+}

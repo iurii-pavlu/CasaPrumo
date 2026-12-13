@@ -1,0 +1,18 @@
+import { notFound } from "next/navigation";
+import { SettingsTabPlaceholder } from "@/features/settings/settings-tab-placeholder";
+import { isSettingsTab, settingsTabs } from "@/features/settings/tabs";
+
+/**
+ * Tabs without a screen yet (Компания, Пользователи и права, Интеграции: A-28;
+ * Сервер и обновления, Резервные копии: A-27). A built tab adds its own
+ * `settings/<tab>/page.tsx`, which takes precedence over this route.
+ */
+export function generateStaticParams() {
+  return settingsTabs.filter((tab) => tab !== "ai").map((tab) => ({ tab }));
+}
+
+export default async function SettingsTabPage({ params }: PageProps<"/settings/[tab]">) {
+  const { tab } = await params;
+  if (!isSettingsTab(tab)) notFound();
+  return <SettingsTabPlaceholder tab={tab} />;
+}
