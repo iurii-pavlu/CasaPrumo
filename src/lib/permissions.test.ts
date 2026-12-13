@@ -3,10 +3,12 @@ import {
   accessScope,
   canAccess,
   canManageClientData,
+  canOpenPage,
   canManageUsers,
   canApprovePlannerDrafts,
   canSeeFridayReview,
   moduleAccess,
+  pagesFor,
   requiresTwoFactor,
   rolePermissionRows,
   shellPages,
@@ -65,9 +67,21 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     for (const page of ["orders", "finance", "jobs", "team", "marketing", "metrics", "reports"] as const) {
       expect(canAccess("contractor", page), page).toBe(false);
     }
-    expect(visiblePages("contractor")).toEqual(["partner-panel", "goals"]);
+    expect(visiblePages("contractor")).toEqual(["partner-panel", "social", "goals"]);
     expect(homeFor("contractor")).toBe("/partner-panel");
     expect(canSeeCash("contractor")).toBe(false);
+  });
+
+  it("opens Social to a content contractor only (A-34b)", () => {
+    expect(pagesFor("contractor", ["ads"])).toEqual(["partner-panel", "goals"]);
+    expect(pagesFor("contractor", ["content"])).toEqual(["partner-panel", "social", "goals"]);
+    expect(pagesFor("contractor")).toEqual(["partner-panel", "goals"]);
+    expect(canOpenPage("contractor", "social", ["ads"])).toBe(false);
+    expect(canOpenPage("contractor", "social", ["content"])).toBe(true);
+    expect(canOpenPage("contractor", "marketing", ["ads", "content"])).toBe(false);
+    for (const role of ["owner", "manager"] as const) expect(canOpenPage(role, "social"), role).toBe(true);
+    for (const role of ["installer", "accountant"] as const)
+      expect(canOpenPage(role, "social", ["content"]), role).toBe(false);
   });
 
   it("opens a contractor panel to that contractor and to the owner only", () => {
@@ -166,13 +180,15 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
       expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: false, export: false });
   });
 
-  it("gives the installer nothing in the owner shell and the contractor own tasks and campaigns only", () => {
+  it("gives the installer nothing in the owner shell and the contractor own tasks, campaigns and posts only", () => {
     for (const page of shellPages) expect(moduleAccess("installer", page).view, page).toBe(false);
     expect(moduleAccess("contractor", "goals")).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("contractor", "goals")).toBe("ownTasks");
     expect(moduleAccess("contractor", "partner-panel")).toEqual({ view: true, edit: false, export: true });
     expect(accessScope("contractor", "partner-panel")).toBe("ownCampaigns");
-    for (const page of shellPages.filter((p) => p !== "goals" && p !== "partner-panel"))
+    expect(moduleAccess("contractor", "social")).toEqual({ view: true, edit: false, export: false });
+    expect(accessScope("contractor", "social")).toBe("ownPosts");
+    for (const page of shellPages.filter((p) => !["goals", "partner-panel", "social"].includes(p)))
       expect(moduleAccess("contractor", page), page).toEqual({ view: false, edit: false, export: false });
   });
 

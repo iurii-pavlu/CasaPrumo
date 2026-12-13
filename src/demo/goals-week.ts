@@ -28,6 +28,7 @@ export const assigneeLines: Readonly<Record<string, LocalizedText>> = {
   owner: t("Iurii · владелец", "Iurii · dono"),
   "installer-1": t("Мастер · отец", "Mestre · pai"),
   "contractor-ads": t("Фрилансер · реклама", "Freelancer · anúncios"),
+  "contractor-content": t("Фрилансер · видео", "Freelancer · vídeos"),
 };
 
 /** Avatar initials, as in the mockup. */
@@ -35,6 +36,7 @@ export const assigneeInitials: Readonly<Record<string, string>> = {
   owner: "IU",
   "installer-1": "M1",
   "contractor-ads": "AD",
+  "contractor-content": "VD",
 };
 
 /** Short KR names for "KR: …" under each task. */
@@ -103,6 +105,16 @@ export const weekTasks: readonly WeekTask[] = [
     ),
     krId: "kr6",
     status: "todo",
+  },
+  {
+    id: "t8",
+    assigneeId: "contractor-content",
+    title: t(
+      "Смонтировать Shorts к 14/12 из таймлапса #0147",
+      "Editar o Shorts de 14/12 com o timelapse do #0147",
+    ),
+    krId: "kr4",
+    status: "in_progress",
   },
 ];
 

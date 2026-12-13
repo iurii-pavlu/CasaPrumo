@@ -13,21 +13,14 @@
 import { people } from "@/demo/company";
 import { weekTasks, type WeekTask } from "@/demo/goals-week";
 import { campaigns as demoCampaigns, marketingPeriod, type Campaign, type ChannelId } from "@/demo/marketing";
-import type { CityId, Role } from "@/demo/types";
+import type { SocialNetworkId, SocialPost } from "@/demo/social";
+import type { CityId, ContractorWork, LocalizedText } from "@/demo/types";
 import { cac, roas, type CityFilter } from "@/features/marketing/logic";
 import { csvMoney, toCsv } from "@/lib/csv";
 import { canSeeContractorPanel } from "@/lib/permissions";
+import type { Viewer } from "@/lib/viewer";
 
-/** Who is looking: in Phase A the demo role's person, in Phase B the signed-in user. */
-export interface Viewer {
-  role: Role;
-  personId: string;
-}
-
-/** The demo person behind a role (one person per role in the seed). */
-export function demoViewer(role: Role): Viewer {
-  return { role, personId: people.find((p) => p.role === role)?.id ?? role };
-}
+export { demoViewer, type Viewer } from "@/lib/viewer";
 
 /** Contractors whose panel the viewer may open: their own, or every contractor for the owner. */
 export function panelContractorIds(viewer: Viewer): string[] {
@@ -138,6 +131,61 @@ export function contractorPanelFor(
     kpis: panelKpis(rows),
     campaigns: rows,
     tasks: sources.tasks.filter((t) => t.assigneeId === contractorId),
+  };
+}
+
+/** What a contractor does (ads, content): which parts of the panel apply. */
+export function contractorWork(contractorId: string): readonly ContractorWork[] {
+  return people.find((p) => p.id === contractorId && p.role === "contractor")?.work ?? [];
+}
+
+/** One of the content contractor's posts as the panel lists it. */
+export interface PanelPost {
+  id: string;
+  network: SocialNetworkId;
+  status: SocialPost["status"];
+  at: string;
+  title: LocalizedText;
+}
+
+/** The content contractor's posts (A-34b): counts, views of the published ones, what comes next. */
+export interface PanelPosts {
+  published: number;
+  scheduled: number;
+  drafts: number;
+  /** Views and reach of the published posts; reach is null where no network counts it (YouTube). */
+  views: number;
+  reach: number | null;
+  /** Scheduled posts and drafts from `today` on, in time order. */
+  upcoming: PanelPost[];
+}
+
+/**
+ * The posts one content contractor made, for the viewer, or null when the
+ * viewer may not open that panel. Only posts whose `authorId` is that
+ * contractor; fields copied one by one, no media (they name the client).
+ */
+export function contractorPostsFor(
+  viewer: Viewer,
+  contractorId: string,
+  posts: readonly SocialPost[],
+  today: string,
+): PanelPosts | null {
+  if (!canSeeContractorPanel(viewer.role, viewer.personId, contractorId)) return null;
+  const own = posts.filter((p) => p.authorId !== undefined && p.authorId === contractorId);
+  const published = own.filter((p) => p.status === "published" && p.stats);
+  return {
+    published: published.length,
+    scheduled: own.filter((p) => p.status === "scheduled").length,
+    drafts: own.filter((p) => p.status === "draft").length,
+    views: published.reduce((n, p) => n + (p.stats?.views ?? 0), 0),
+    reach: published.some((p) => p.stats?.reach != null)
+      ? published.reduce((n, p) => n + (p.stats?.reach ?? 0), 0)
+      : null,
+    upcoming: own
+      .filter((p) => p.status !== "published" && p.at.slice(0, 10) >= today)
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map((p) => ({ id: p.id, network: p.network, status: p.status, at: p.at, title: p.title })),
   };
 }
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
-import { useDemoRole } from "@/components/shell/demo-role";
+import { useDemoRole, useDemoViewer } from "@/components/shell/demo-role";
 import { usePlainView } from "@/components/shell/plain-view";
 import { people } from "@/demo/company";
 import { objectives as seedObjectives } from "@/demo/goals";
@@ -27,6 +27,7 @@ import { WeekTasks } from "./week-tasks";
 export function GoalsScreen() {
   const t = useTranslations("goals");
   const [role] = useDemoRole();
+  const viewer = useDemoViewer();
   const [plainView] = usePlainView();
   const [objectives, setObjectives] = useState<Objective[]>(() => structuredClone([...seedObjectives]));
   const [tasks, setTasks] = useState<WeekTask[]>(() => [...weekTasks]);
@@ -138,7 +139,7 @@ export function GoalsScreen() {
 
         <div className="[grid-area:tasks]">
           <WeekTasks
-            tasks={visibleTasks(allTasks, role, people)}
+            tasks={visibleTasks(allTasks, role, people, viewer.personId)}
             keyResults={keyResults}
             onToggle={toggleTask}
             onAdd={addTask}

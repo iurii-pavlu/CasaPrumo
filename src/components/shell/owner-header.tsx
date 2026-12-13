@@ -10,7 +10,7 @@ import { formatDayParts } from "@/lib/dates";
 import { formatMoneyChange, formatMoneyWhole } from "@/lib/format";
 import { canAccess, canSeeCash } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { useDemoRole } from "./demo-role";
+import { useDemoRole, useDemoViewer } from "./demo-role";
 import { navItems } from "./nav-items";
 import { useActiveSection } from "./use-active-section";
 
@@ -19,6 +19,7 @@ export function OwnerHeader() {
   const locale = useLocale();
   const active = useActiveSection();
   const [role] = useDemoRole();
+  const { work } = useDemoViewer();
   const clock = useClock();
   const { weekday, date } = formatDayParts(company.today, locale);
   const change = company.cashChangeTodayCents;
@@ -37,7 +38,7 @@ export function OwnerHeader() {
         aria-label={t("shell.sectionsNav")}
         className="hidden flex-1 justify-center gap-1 overflow-x-auto md:flex"
       >
-        {navItems(role).map((s) => {
+        {navItems(role, work).map((s) => {
           const isActive = s.id === active;
           return (
             <Link

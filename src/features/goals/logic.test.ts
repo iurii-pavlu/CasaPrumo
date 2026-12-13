@@ -41,13 +41,23 @@ describe("goals helpers", () => {
   });
 
   it("shows everyone's tasks to the owner and own tasks to others", () => {
-    expect(visibleTasks(weekTasks, "owner", people)).toHaveLength(7);
+    expect(visibleTasks(weekTasks, "owner", people)).toHaveLength(8);
     expect(visibleTasks(weekTasks, "manager", people)).toEqual([]);
     expect(visibleTasks(weekTasks, "contractor", people).map((t) => t.id)).toEqual(["t6", "t7"]);
+    expect(visibleTasks(weekTasks, "contractor", people, "contractor-ads").map((t) => t.id)).toEqual([
+      "t6",
+      "t7",
+    ]);
+    expect(visibleTasks(weekTasks, "contractor", people, "contractor-content").map((t) => t.id)).toEqual([
+      "t8",
+    ]);
+    // An id of another role never opens that person's tasks.
+    expect(visibleTasks(weekTasks, "contractor", people, "owner").map((t) => t.id)).toEqual(["t6", "t7"]);
     expect(groupByAssignee(weekTasks).map((g) => [g.assigneeId, g.tasks.length])).toEqual([
       ["owner", 3],
       ["installer-1", 2],
       ["contractor-ads", 2],
+      ["contractor-content", 1],
     ]);
   });
 

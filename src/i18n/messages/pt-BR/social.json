@@ -22,7 +22,9 @@
       "video": "Vídeo"
     },
     "sharedNote": "Os perfis são os mesmos nas duas cidades, por isso a aba de cidade não filtra nada aqui.",
+    "sharedNoteOwn": "Aqui aparecem só as suas publicações. O dono agenda os posts; combine ajustes nas tarefas.",
     "empty": "Ainda não há posts.",
+    "emptyOwn": "Você ainda não tem publicações.",
     "error": "Não foi possível carregar as redes sociais. As outras seções não foram afetadas.",
     "discuss": "Redes sociais: o que publicamos",
     "calendar": {
@@ -62,11 +64,15 @@
         "weekReach": "Alcance dos posts {period}",
         "weekPosts": "{count, plural, one {# post} other {# posts}}",
         "scheduled": "Agendados",
-        "drafts": "{count, plural, one {# rascunho} other {# rascunhos}}"
+        "drafts": "{count, plural, one {# rascunho} other {# rascunhos}}",
+        "ownPublished": "Meus posts publicados",
+        "ownViews": "{value} visualizações no total"
       },
       "weekTitle": "Semana {period}, como no Marketing",
+      "weekTitleOwn": "Meus posts na semana {period}",
       "weekRow": "{count, plural, one {# post} other {# posts}} · alcance {reach}",
       "weekNote": "Os mesmos números de Marketing → Redes sociais: contados pelos posts publicados na semana.",
+      "weekNoteOwn": "Contam só os seus posts publicados na semana.",
       "postsTitle": "Posts publicados",
       "filter": "Rede",
       "filterAll": "Todas",

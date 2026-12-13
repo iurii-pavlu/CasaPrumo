@@ -76,6 +76,7 @@
       "scope": {
         "ownTasks": "só as próprias tarefas",
         "ownCampaigns": "só as próprias campanhas",
+        "ownPosts": "só as próprias publicações",
         "noMargin": "sem margem",
         "noTerms": "sem condições do contrato",
         "readExport": "leitura e exportação",

@@ -2,19 +2,32 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { Drawer } from "@/components/blocks/drawer";
-import { socialMedia, type SocialPost } from "@/demo/social";
+import type { SocialPost } from "@/demo/social";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
+import type { SocialMediaView } from "./access";
 import { engagementPercent, postDate, postTime, statKeys } from "./logic";
 import { NetworkName, PostStatusChip } from "./parts";
 
 const number = new Intl.NumberFormat("pt-BR");
 
-/** A post from the calendar: text, media, status, network notes and its stats once published. */
-export function PostDrawer({ post, onClose }: { post: SocialPost | null; onClose: () => void }) {
+/**
+ * A post from the calendar: text, media, status, network notes and its stats
+ * once published. Media come from `socialFor`, so a contractor gets them
+ * without the client's name.
+ */
+export function PostDrawer({
+  post,
+  media: allMedia,
+  onClose,
+}: {
+  post: SocialPost | null;
+  media: readonly SocialMediaView[];
+  onClose: () => void;
+}) {
   const t = useTranslations("social");
   const locale = useLocale() as Locale;
-  const media = post ? socialMedia.filter((m) => post.mediaIds.includes(m.id)) : [];
+  const media = post ? allMedia.filter((m) => post.mediaIds.includes(m.id)) : [];
   const engagement = post?.stats ? engagementPercent(post.stats) : null;
 
   return (
@@ -59,7 +72,8 @@ export function PostDrawer({ post, onClose }: { post: SocialPost | null; onClose
               <ul className="flex flex-col gap-1">
                 {media.map((m) => (
                   <li key={m.id}>
-                    {t(`mediaKinds.${m.kind}`)} · {m.label[locale]} · {m.orderNumber}
+                    {t(`mediaKinds.${m.kind}`)}
+                    {m.label ? ` · ${m.label[locale]}` : ""} · {m.orderNumber}
                   </li>
                 ))}
               </ul>
