@@ -415,17 +415,39 @@ const scripts: Partial<Record<ShellPage, ChatScript>> = {
 };
 
 /**
+ * A contractor whose work is unknown: no figures at all, so a missing `work`
+ * never shows one contractor another contractor's numbers.
+ */
+const contractorNoWork: ChatScript = {
+  intro: {
+    question: t("Что важно на этом экране?", "O que importa nesta tela?"),
+    lines: [
+      t(
+        "Здесь пока нет ваших данных: владелец ещё не указал, какую работу вы делаете.",
+        "Ainda não há dados seus aqui: o dono ainda não indicou qual trabalho você faz.",
+      ),
+    ],
+  },
+  chips: [],
+};
+
+/**
  * The script for a page. A contractor gets their own work on every page they
  * open (panel, Social, Goals): own campaigns, or own posts for a content
  * contractor. The other scripts quote company totals and client names that the
- * contractor may not see (docs/PLANNER_DEV.md §4).
+ * contractor may not see (docs/PLANNER_DEV.md §4). `work` has no ads default:
+ * a contractor with no known work gets no figures.
  */
 export function chatScriptFor(
   page: ShellPage,
   role: Role = "owner",
-  work: readonly ContractorWork[] = ["ads"],
+  work: readonly ContractorWork[] = [],
 ): ChatScript {
-  if (role === "contractor") return work.includes("ads") ? partnerPanel : contentPanel;
+  if (role === "contractor") {
+    if (work.includes("ads")) return partnerPanel;
+    if (work.includes("content")) return contentPanel;
+    return contractorNoWork;
+  }
   return scripts[page] ?? fallback;
 }
 
