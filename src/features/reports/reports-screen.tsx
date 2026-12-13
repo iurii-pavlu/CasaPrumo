@@ -4,33 +4,22 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole } from "@/components/shell/demo-role";
-import { DiscussButton } from "@/components/shell/discuss-button";
-import { Card, CardLabel } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { canSeeJournal } from "@/lib/permissions";
+import { canBuildReports, canSeeAiUsage, canSeeJournal } from "@/lib/permissions";
+import { AiUsageTab } from "./ai-usage-tab";
+import { BuilderTab } from "./builder-tab";
 import { backupRunsFor, journalFor } from "./journal-access";
 import { JournalTab } from "./journal-tab";
+import { aiUsageFor } from "./report-access";
 
 const tabIds = ["journal", "builder", "ai-usage"] as const;
 type TabId = (typeof tabIds)[number];
 const tabKey = { journal: "journal", builder: "builder", "ai-usage": "aiUsage" } as const;
 
-/** Stand-in for the report builder and AI usage until A-25b builds them. */
-function SoonCard({ tab }: { tab: "builder" | "aiUsage" }) {
-  const t = useTranslations("reports");
-  return (
-    <Card className="p-4" data-testid={`reports-soon-${tab}`}>
-      <CardLabel>{t(`tabs.${tab}`)}</CardLabel>
-      <p className="text-sm text-muted-foreground">{t(`soon.${tab}`)}</p>
-      <DiscussButton topic={t(`tabs.${tab}`)} className="self-start" />
-    </Card>
-  );
-}
-
 /**
  * Reports (S-21–S-23, docs/03_screens.md): Журнал и копии · Отчёты · Расход ИИ.
- * The journal and backups are owner-only; the accountant gets the report
- * exports only (docs/03_screens.md §8).
+ * The journal, backups and AI usage are owner-only; the accountant gets the
+ * report builder and its exports only (docs/03_screens.md §8).
  */
 export function ReportsScreen() {
   const t = useTranslations("reports");
@@ -39,7 +28,12 @@ export function ReportsScreen() {
   const pathname = usePathname();
   const params = useSearchParams();
 
-  const allowed: readonly TabId[] = canSeeJournal(role) ? tabIds : ["builder"];
+  const allowed = tabIds.filter(
+    (id) =>
+      (id === "journal" && canSeeJournal(role)) ||
+      (id === "builder" && canBuildReports(role)) ||
+      (id === "ai-usage" && canSeeAiUsage(role)),
+  );
   const tabParam = params.get("tab");
   const tab: TabId = (allowed as readonly string[]).includes(tabParam ?? "")
     ? (tabParam as TabId)
@@ -82,12 +76,14 @@ export function ReportsScreen() {
             <JournalTab events={journalFor(role)} runs={backupRunsFor(role)} />
           </TabsContent>
         )}
-        <TabsContent value="builder">
-          <SoonCard tab="builder" />
-        </TabsContent>
+        {allowed.includes("builder") && (
+          <TabsContent value="builder">
+            <BuilderTab role={role} />
+          </TabsContent>
+        )}
         {allowed.includes("ai-usage") && (
           <TabsContent value="ai-usage">
-            <SoonCard tab="aiUsage" />
+            <AiUsageTab rows={aiUsageFor(role)} />
           </TabsContent>
         )}
       </Tabs>
