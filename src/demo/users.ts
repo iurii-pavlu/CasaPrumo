@@ -62,7 +62,7 @@ const contact: Record<string, Pick<AppUser, "email" | "locale" | "totpEnabled" |
   "contractor-content": {
     email: "videos@estudio-exemplo.example",
     locale: "pt-BR",
-    totpEnabled: false,
+    totpEnabled: true,
     lastLoginAt: "2026-12-06T16:05:00-03:00",
   },
   accountant: {

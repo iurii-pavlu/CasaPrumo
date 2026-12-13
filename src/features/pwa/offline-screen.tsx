@@ -30,8 +30,19 @@ export function OfflineScreen() {
 
   useEffect(() => {
     const reload = () => window.location.reload();
+    // Phones do not always fire `online`, so also ask the server every few seconds.
+    // HEAD is never answered by the service worker, so only a real network says yes.
+    const probe = window.setInterval(() => {
+      if (!navigator.onLine) return;
+      fetch(window.location.href, { method: "HEAD", cache: "no-store" })
+        .then((res) => res.ok && reload())
+        .catch(() => undefined);
+    }, 4000);
     window.addEventListener("online", reload);
-    return () => window.removeEventListener("online", reload);
+    return () => {
+      window.clearInterval(probe);
+      window.removeEventListener("online", reload);
+    };
   }, []);
 
   return (
