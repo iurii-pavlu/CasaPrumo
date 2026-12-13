@@ -54,6 +54,9 @@ export function ConnectionForm({ connection, connections, onSave, onTested }: Pr
   const set = <K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
+    // A test ran on the key typed then; another key needs its own test. The
+    // shape below only knows whether a key was typed, not which one.
+    if (key === "apiKey") setTest(null);
   };
 
   const runTest = () => {

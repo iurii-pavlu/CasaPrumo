@@ -94,6 +94,23 @@ test("a new key is kept only as ••••last4 and cleared from the form", as
   expect(errors).toEqual([]);
 });
 
+test("a test result does not carry over to a different key", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openAi(page);
+  const form = page.getByTestId("connection-form");
+  const key = form.getByLabel("API-ключ");
+  await key.fill(fakeKey);
+  await form.getByRole("button", { name: "Проверить подключение" }).click();
+  await expect(page.getByTestId("connection-test")).toBeVisible();
+  await key.fill(`${fakeKey}-other`);
+  await expect(page.getByTestId("connection-test")).toHaveCount(0);
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  const row = page.getByTestId("ai-connections").getByRole("row", { name: /Claude/ });
+  await expect(row).toContainText("Не проверено");
+  await expectNoSecret(page, fakeKey);
+  expect(errors).toEqual([]);
+});
+
 test("adds a connection and changes which model serves what", async ({ page }) => {
   const errors = collectErrors(page);
   await openAi(page);
