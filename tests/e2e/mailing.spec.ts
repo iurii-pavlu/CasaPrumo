@@ -37,7 +37,7 @@ test("templates with the wa.me-only banner and a PT-BR preview", async ({ page }
 
   await page.getByTestId("template-INDICA").getByRole("button", { name: "Взять в очередь" }).click();
   await expect(page.getByTestId("mailing-queue")).toBeVisible();
-  await expect(page.getByLabel("Шаблон", { exact: true })).toHaveValue("INDICA");
+  await expect(page.getByRole("combobox", { name: /^Шаблон/ })).toHaveValue("INDICA");
   expect(errors).toEqual([]);
 });
 
