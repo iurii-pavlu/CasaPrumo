@@ -29,7 +29,12 @@ describe("backup schedule and retention", () => {
 
   it("the alert is one hour after the backup", () => {
     expect(alertTime("02:00")).toBe("03:00");
-    expect(alertTime("05:00")).toBe("06:00");
+    expect(alertTime("03:00")).toBe("04:00");
+  });
+
+  it("the backup ends before the night reboot: nothing after 03:00", () => {
+    const later = { ...defaultBackupSettings, fullAt: "04:00" };
+    expect(validateBackupSettings(later)).toEqual({ fullAt: "time" });
   });
 
   it("never keeps fewer copies than the policy", () => {
@@ -63,10 +68,10 @@ describe("backup schedule and retention", () => {
     ).toThrow();
   });
 
-  it("a later backup time moves the alert: no copy by 06:00 is still pending at 05:30", () => {
-    const early = "2026-12-08T05:30:00-03:00";
-    expect(fullBackupStatus(backupRuns, early).state).toBe("late");
-    expect(fullBackupStatus(backupRuns, early, alertTime("05:00")).state).toBe("pending");
+  it("an earlier backup time moves the alert: no copy by 02:00 is late at 03:30", () => {
+    const early = "2026-12-08T03:30:00-03:00";
+    expect(fullBackupStatus(backupRuns, early).state).toBe("pending");
+    expect(fullBackupStatus(backupRuns, early, alertTime("01:00")).state).toBe("late");
     expect(walLag(backupRuns, now, 1)?.ok).toBe(false);
   });
 });

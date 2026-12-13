@@ -15,6 +15,7 @@ import { company, people } from "@/demo/company";
 import {
   nightRebootAt,
   rebootDowntimeMinutes,
+  rollbackMinutes,
   serverState,
   type HistoryEntry,
   type ServerState,
@@ -29,6 +30,7 @@ import {
   beginInstall,
   cancelNightReboot,
   checkForUpdates,
+  expectedInstallMinutes,
   healthTiles,
   isUpdating,
   releaseOf,
@@ -120,7 +122,7 @@ export function ServerTab() {
   const personName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;
 
   const check = () => {
-    const next = checkForUpdates(state, now);
+    const next = checkForUpdates(role, state, now);
     setState(next);
     toast(
       next.available
@@ -162,7 +164,7 @@ export function ServerTab() {
     pending === "install" && available
       ? {
           title: t("install.confirmTitle", { version: available.version }),
-          body: t("install.confirmBody", { minutes: 8, from: state.installed }),
+          body: t("install.confirmBody", { minutes: expectedInstallMinutes(), from: state.installed }),
           note: t("install.password"),
           confirmLabel: t("install.confirm"),
           destructive: false,
@@ -170,7 +172,7 @@ export function ServerTab() {
       : pending === "rollback" && state.previous
         ? {
             title: t("rollback.confirmTitle", { version: state.previous }),
-            body: t("rollback.confirmBody", { version: state.previous, minutes: 2 }),
+            body: t("rollback.confirmBody", { version: state.previous, minutes: rollbackMinutes }),
             confirmLabel: t("rollback.confirm", { version: state.previous }),
             destructive: true,
           }

@@ -14,6 +14,7 @@ import {
   nightRebootAt,
   rebootDowntimeMinutes,
   releases,
+  rollbackMinutes,
   stepSeconds,
   updateSteps,
   type HistoryEntry,
@@ -52,10 +53,11 @@ export function isUpdating(state: ServerState): boolean {
 }
 
 /**
- * «Проверить обновления» (`check`): records the time of the check and whether
- * a newer release exists. Reading only; the owner gate is the screen's.
+ * «Проверить обновления» (`check`), owner only: records the time of the check
+ * and whether a newer release exists. It installs nothing.
  */
-export function checkForUpdates(state: ServerState, now: string): ServerState {
+export function checkForUpdates(role: Role, state: ServerState, now: string): ServerState {
+  assertOwner(role, "check for updates");
   return { ...state, lastCheckAt: now, available: newestRelease(state.installed) };
 }
 
@@ -63,6 +65,11 @@ export function checkForUpdates(state: ServerState, now: string): ServerState {
 export function runMinutes(steps: readonly StepRun[]): number {
   const seconds = steps.reduce((sum, s) => sum + (s.seconds ?? 0), 0);
   return Math.ceil(seconds / 60);
+}
+
+/** Expected length of a full install (all five steps), for the confirmation: 450 s → 8 min. */
+export function expectedInstallMinutes(): number {
+  return runMinutes(updateSteps.map((step) => ({ step, status: "pending", seconds: stepSeconds[step] })));
 }
 
 /**
@@ -145,7 +152,7 @@ export function rollbackToPrevious(role: Role, state: ServerState, now: string):
     version: state.previous,
     at: now,
     by: "owner",
-    minutes: 2,
+    minutes: rollbackMinutes,
     result: "ok",
   };
   return {

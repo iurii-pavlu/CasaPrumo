@@ -145,6 +145,9 @@ export const nightRebootAt = "04:15";
 /** Expected downtime of a reboot, minutes. */
 export const rebootDowntimeMinutes = 2;
 
+/** Typical time to switch back to the image kept as `previous`, in minutes. */
+export const rollbackMinutes = 2;
+
 /** Alert thresholds of BACKEND §19 (rules live in §16.3). */
 export const healthAlerts = deepFreeze({
   diskFreeMinPercent: 15,

@@ -7,6 +7,7 @@ import {
   cancelNightReboot,
   checkForUpdates,
   compareVersions,
+  expectedInstallMinutes,
   healthTiles,
   newestRelease,
   rollbackToPrevious,
@@ -53,9 +54,18 @@ describe("versions", () => {
   });
 
   it("check finds the newer release and records the time", () => {
-    const checked = checkForUpdates({ ...serverState, available: null }, now);
+    const checked = checkForUpdates("owner", { ...serverState, available: null }, now);
     expect(checked.available).toBe("v0.4.0");
     expect(checked.lastCheckAt).toBe(now);
+  });
+
+  it("check is owner-only, also below the screen", () => {
+    for (const role of roles.filter((r) => r !== "owner"))
+      expect(() => checkForUpdates(role, serverState, now)).toThrow();
+  });
+
+  it("the confirmation quotes the length of all five steps (450 s → 8 min)", () => {
+    expect(expectedInstallMinutes()).toBe(8);
   });
 });
 

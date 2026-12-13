@@ -18,8 +18,12 @@ export interface BackupSettings {
   retention: { daily: number; weekly: number; monthly: number };
 }
 
-/** Night hours offered for the full backup; the alert fires one hour later. */
-export const fullBackupTimes = ["00:00", "01:00", "02:00", "03:00", "04:00", "05:00"] as const;
+/**
+ * Night hours offered for the full backup; the alert fires one hour later.
+ * The latest is 03:00 so that the backup and its 04:00 alert are done before
+ * the night reboot (04:15) and the update check (04:30) on the same server.
+ */
+export const fullBackupTimes = ["00:00", "01:00", "02:00", "03:00"] as const;
 
 /** BACKEND §9 sets 7 daily, 4 weekly, 12 monthly: the panel may keep more, never fewer. */
 export const retentionLimits = {
