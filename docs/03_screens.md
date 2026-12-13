@@ -229,9 +229,11 @@ Table: name, city, district, source, orders, LTV, last order, consent ✓/✗, t
 
 ### S-06 Cases · GUESS · PHASE A
 List of complaints/warranty cases: client, order, type, opened, SLA due (red when overdue), owner, status. Case sheet: description, photos, timeline, resolution, one-tap "Написать в WhatsApp" (PT-BR template). Demo: Rafael "штора задевает подоконник", SLA 24 h (from Billboard).
+Built in A-21: answer time 24 h for a complaint, 72 h for warranty (setting in Phase B); open and past it = red «просрочено», under 6 h left = amber. «Написать в WhatsApp» logs the message and moves an open case to «В работе»; «Закрыть кейс» requires the resolution. The tab label shows the open count («Кейсы · 1») for the selected city. Demo cases in `src/demo/cases.ts`.
 
 ### S-07 Price test · GUESS · PHASE A
 Table per price step (Base, +20%, +40%, +60%, B2B): quotes sent, accepted, conversion, average ticket, "дорого" refusals %. Highlight the "ceiling" step (too-expensive > 50% with ≥ 30 quotes) — greyed with "мало данных" below n. Active step of the week selector (owner).
+Built in A-21: rows come from the orders (`quotes.price_step_id` per order in `src/demo/price-test.ts`): accepted = installation scheduled or paid, refused = lost, the rest is waiting. Conversion = accepted ÷ sent; average ticket over accepted quotes; «дорого» = share of refusals. Ceiling = ≥ 30 quotes and «дорого» > 50% of refusals. The week's step is kept on the device and prices new B2C quotes (S-10 chip); quotes with a saved draft keep their step.
 
 ### S-08 To follow up today · GUESS · PHASE A
 Queue of due follow-ups: client, quote R$, sent date, kind (+24 h retorno / +72 h último), prepared PT-BR text preview, button **Открыть WhatsApp** (marks as sent_marked) and "Клиент ответил" (cancels the rest). Empty: "На сегодня всё дожато".

@@ -3,7 +3,7 @@
  * is one, otherwise an empty draft built from the order (any "Смета" button
  * on the Orders board opens a working calculator).
  */
-import { activePriceStep } from "@/demo/pricing";
+import { activePriceStep, type PriceStepId } from "@/demo/pricing";
 import { clients, orders } from "@/demo/orders";
 import {
   noModifiers,
@@ -42,7 +42,11 @@ export function quoteHref(orderNumber: string): string {
   return `/orders/quote/${orderNumber.replace("#", "")}`;
 }
 
-export function getQuoteContext(id: string): QuoteContext | null {
+/**
+ * `weekStep` is the price step of the week (Orders → Тест цен); a quote with a
+ * seeded draft keeps the step it was priced at.
+ */
+export function getQuoteContext(id: string, weekStep: PriceStepId = activePriceStep): QuoteContext | null {
   const order = orders.find((o) => o.number === `#${id}`);
   const client = order && clients.find((c) => c.id === order.clientId);
   if (!order || !client) return null;
@@ -51,7 +55,7 @@ export function getQuoteContext(id: string): QuoteContext | null {
   const seed: QuoteSeed = seeded ?? {
     orderNumber: order.number,
     title: order.title,
-    priceStep: client.channel === "B2B" ? "b2b" : activePriceStep,
+    priceStep: client.channel === "B2B" ? "b2b" : weekStep,
     items: [],
     modifiers: noModifiers,
     travel: { cityId: order.cityId, ...travel },
