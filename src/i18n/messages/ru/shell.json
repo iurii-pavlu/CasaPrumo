@@ -10,7 +10,8 @@
     "social": "Соцсети",
     "partners": "Партнёры",
     "mailing": "Рассылки",
-    "reports": "Отчёты"
+    "reports": "Отчёты",
+    "partner-panel": "Моя панель"
   },
   "sectionTitles": {
     "goals": "Цели и задачи",
@@ -24,6 +25,7 @@
     "partners": "Партнёры",
     "mailing": "Рассылки",
     "reports": "Отчёты и журнал",
+    "partner-panel": "Панель подрядчика",
     "settings": "Настройки"
   },
   "shell": {

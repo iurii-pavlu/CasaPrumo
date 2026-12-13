@@ -159,10 +159,12 @@ test.describe("phone navigation and roles", () => {
     await expect(page.getByRole("dialog").getByRole("link", { name: "Метрики" })).toHaveCount(0);
   });
 
-  test("the contractor sees only Goals", async ({ page }) => {
+  test("the contractor sees the own panel and Goals only", async ({ page }) => {
     await page.goto("/goals");
     await page.waitForLoadState("networkidle");
     await switchRole(page, "Подрядчик");
+    await expect(page).toHaveURL(/\/partner-panel$/);
+    await expect(bottomBar(page).getByText("Моя панель", { exact: true })).toBeVisible();
     await expect(bottomBar(page).getByText("Цели", { exact: true })).toBeVisible();
     await expect(bottomBar(page).getByText("Заказы", { exact: true })).toHaveCount(0);
   });

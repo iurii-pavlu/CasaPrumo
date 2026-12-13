@@ -10,7 +10,8 @@
     "social": "Redes",
     "partners": "Parceiros",
     "mailing": "Mensagens",
-    "reports": "Relatórios"
+    "reports": "Relatórios",
+    "partner-panel": "Meu painel"
   },
   "sectionTitles": {
     "goals": "Metas e tarefas",
@@ -24,6 +25,7 @@
     "partners": "Parceiros",
     "mailing": "Mensagens",
     "reports": "Relatórios e registro",
+    "partner-panel": "Painel do prestador",
     "settings": "Configurações"
   },
   "shell": {

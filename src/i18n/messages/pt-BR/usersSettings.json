@@ -75,6 +75,7 @@
       "module": "Seção",
       "scope": {
         "ownTasks": "só as próprias tarefas",
+        "ownCampaigns": "só as próprias campanhas",
         "noMargin": "sem margem",
         "noTerms": "sem condições do contrato",
         "readExport": "leitura e exportação",

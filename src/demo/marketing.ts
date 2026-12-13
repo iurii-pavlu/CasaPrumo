@@ -131,11 +131,22 @@ export interface Campaign {
   channel: ChannelId;
   cityId: CityId;
   status: "active" | "paused";
+  /** `people[].id` of the contractor who runs the campaign (row-level access, docs/BACKEND.md §7). */
+  contractorId: string;
   spendCents: number;
   leads: number;
+  /** Leads of this campaign that reached a quote. */
+  quotes: number;
+  /** Orders and revenue attributed to the campaign's code, as in `ChannelWeek`. */
+  orders: number;
+  revenueCents: number;
 }
 
-/** Ad campaigns; spend and leads add up to the Meta and Google Ads rows. */
+/**
+ * Ad campaigns; spend, leads, quotes, orders and revenue add up to the Meta
+ * and Google Ads rows of `channelWeeks`. One freelancer runs every paid
+ * campaign in the demo (`contractor-ads`).
+ */
 export const campaigns: readonly Campaign[] = [
   {
     code: "IG03",
@@ -143,8 +154,12 @@ export const campaigns: readonly Campaign[] = [
     channel: "meta",
     cityId: "blumenau",
     status: "active",
+    contractorId: "contractor-ads",
     spendCents: 12_000,
     leads: 3,
+    quotes: 1,
+    orders: 1,
+    revenueCents: 98_000,
   },
   {
     code: "IG02",
@@ -152,8 +167,12 @@ export const campaigns: readonly Campaign[] = [
     channel: "meta",
     cityId: "blumenau",
     status: "active",
+    contractorId: "contractor-ads",
     spendCents: 9_000,
     leads: 2,
+    quotes: 0,
+    orders: 0,
+    revenueCents: 0,
   },
   {
     code: "GA01",
@@ -161,8 +180,12 @@ export const campaigns: readonly Campaign[] = [
     channel: "googleAds",
     cityId: "blumenau",
     status: "active",
+    contractorId: "contractor-ads",
     spendCents: 9_000,
     leads: 2,
+    quotes: 0,
+    orders: 0,
+    revenueCents: 0,
   },
   {
     code: "IG04",
@@ -170,8 +193,12 @@ export const campaigns: readonly Campaign[] = [
     channel: "meta",
     cityId: "balneario-camboriu",
     status: "active",
+    contractorId: "contractor-ads",
     spendCents: 24_000,
     leads: 3,
+    quotes: 1,
+    orders: 1,
+    revenueCents: 98_000,
   },
   {
     code: "GA02",
@@ -179,8 +206,12 @@ export const campaigns: readonly Campaign[] = [
     channel: "googleAds",
     cityId: "balneario-camboriu",
     status: "paused",
+    contractorId: "contractor-ads",
     spendCents: 6_000,
     leads: 0,
+    quotes: 0,
+    orders: 0,
+    revenueCents: 0,
   },
 ];
 

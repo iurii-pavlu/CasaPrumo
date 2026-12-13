@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { EventCard } from "@/components/blocks/event-card";
 import { Drawer } from "@/components/blocks/drawer";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useCityFilter } from "@/components/shell/city-filter";
+import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import {
@@ -19,6 +21,7 @@ import {
 } from "@/demo/marketing";
 import { formatDayParts } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import { canAccess } from "@/lib/permissions";
 import { ChannelsPanel } from "./channels-panel";
 import { channelRows, percent1, totals } from "./logic";
 
@@ -47,6 +50,7 @@ export function MarketingScreen() {
   const tCities = useTranslations("cities");
   const locale = useLocale();
   const [city] = useCityFilter();
+  const [role] = useDemoRole();
   const [tab, setTab] = useState("channels");
   const [channelFilter, setChannelFilter] = useState<ChannelId | null>(null);
   const [openEvent, setOpenEvent] = useState<MarketingEvent | null>(null);
@@ -86,7 +90,16 @@ export function MarketingScreen() {
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3">
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+          {canAccess(role, "partner-panel") && (
+            <Link
+              href="/partner-panel"
+              className="text-sm font-semibold text-primary underline-offset-2 hover:underline"
+              data-testid="open-contractor-panel"
+            >
+              {t("contractorPanel")}
+            </Link>
+          )}
           <span className="text-sm text-ink-soft" data-testid="marketing-period">
             {t("period", { from, to })}
           </span>
