@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cities, company, financeWeek, funnel7d, people, sprintProfitCents } from "./company";
 import { objectives } from "./goals";
-import { installerJobsToday, installerProfile } from "./installer";
+import { installerAgenda, installerJobsToday, installerProfile } from "./installer";
+import { scheduledJobs } from "./jobs";
 import { clients, orders } from "./orders";
 import {
   averageOkrScore,
@@ -61,6 +62,30 @@ describe("demo seed agrees across screens (docs/03_screens.md §9)", () => {
     expect(installerJobsToday.every((j) => j.cityId === "balneario-camboriu")).toBe(true);
     expect(installerProfile.monthlyTarget).toEqual({ done: 11, target: 30 });
     expect(installerProfile.payout.accruedCents).toBe(242_000);
+  });
+
+  it("keeps the jobs schedule in step with the installer app, Orders and the cash", () => {
+    const today = scheduledJobs.filter((j) => j.date === company.today);
+    expect(today.map((j) => [j.orderNumber, j.time, j.clientFirstName, j.amountCents])).toEqual(
+      installerJobsToday.map((j) => [j.orderNumber, j.scheduledTime, j.clientFirstName, j.amountCents]),
+    );
+    const paidToday = today.filter((j) => j.status === "paid").reduce((s, j) => s + j.amountCents, 0);
+    expect(paidToday).toBe(company.cashChangeTodayCents);
+    expect(installerAgenda.filter((a) => a.date === "2026-12-08")).toHaveLength(2);
+    expect(installerAgenda.every((a) => a.date > company.today)).toBe(true);
+    for (const o of orders.filter((o) => o.status === "job_scheduled")) {
+      const job = scheduledJobs.find((j) => j.orderNumber === o.number);
+      const client = clients.find((c) => c.id === o.clientId);
+      expect(job, o.number).toBeDefined();
+      expect(job?.clientFirstName).toBe(client?.firstName);
+      expect(job?.amountCents).toBe(o.amountCents);
+      expect(job?.cityId).toBe(o.cityId);
+    }
+    const jobOrders = new Set(scheduledJobs.map((j) => j.orderNumber));
+    expect(jobOrders.size).toBe(scheduledJobs.length);
+    for (const o of orders.filter((o) => o.status !== "job_scheduled"))
+      expect(jobOrders.has(o.number), o.number).toBe(false);
+    for (const j of scheduledJobs) expect(people.some((p) => p.id === j.installerId)).toBe(true);
   });
 
   it("keeps referential integrity", () => {

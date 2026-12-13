@@ -105,7 +105,8 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 | A-19 | Orders → New lead sheet (campaign code parsing from pasted wa.me text, phone dedupe hint) + To follow up today tab | S-08, S-09 | A-10 | New lead appears in the pipeline; follow-up "Открыть WhatsApp" marks the item |
 | A-20 | Orders → Clients table + segments builder + LGPD export/delete confirms | S-05 | A-10 | Segment count excludes non-consented clients and shows how many |
 | A-21 | Orders → Cases + Price test | S-06, S-07 | A-10 | Overdue SLA red; price-step table greys small n |
-| A-22 | Jobs → schedule week grid / day list + job detail + stock & tools | S-11, S-12, S-13 | A-07 | Load "13 из 18" consistent with Metrics |
+| A-22a | Jobs → schedule week grid / day list + job detail (reschedule, reassign) — split from A-22, bigger than a day | S-11, S-12 | A-07 | Load "13 из 18" consistent with Metrics |
+| A-22b | Jobs → stock & tools (consumables with low-stock rows, tools issued/returned, "Выдать" / "Вернуть" sheet) | S-13 | A-22a | Low-stock rows amber; stock agrees with the installer app |
 
 ### Slice A2 · Epic A6 — Finance, Reports, Settings, Team, Partners, Mailing, Social, Planner screens, contractor and accountant views
 
