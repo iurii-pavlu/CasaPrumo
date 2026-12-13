@@ -41,7 +41,7 @@ test("users, the permission matrix and devices", async ({ page }) => {
   await expect(page.getByTestId("user-owner")).toContainText("Это вы");
   await expect(page.getByTestId("user-owner")).toContainText("Включена");
   await expect(page.getByTestId("user-installer-1")).toContainText("Мастер 1");
-  await expect(page.getByTestId("user-installer-1")).toContainText("Не обязательна");
+  await expect(page.getByTestId("user-installer-1")).toContainText("Включена");
   await expect(page.getByTestId("user-owner").getByRole("button", { name: "Отключить" })).toHaveCount(0);
 
   const matrix = page.getByTestId("permission-matrix");

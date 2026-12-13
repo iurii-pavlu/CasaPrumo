@@ -6,7 +6,7 @@
     "reactivate": "Reativar",
     "you": "Você",
     "deactivated": "{name} desativado: acesso encerrado, {count, plural, =0 {sem dispositivos ativos} one {saiu de # dispositivo} other {saiu de # dispositivos}}. O histórico continua.",
-    "reactivated": "{name} pode entrar de novo. No login pedimos 2FA, se for obrigatória para o papel.",
+    "reactivated": "{name} pode entrar de novo. No login pedimos o código 2FA.",
     "users": {
       "label": "Acesso ao painel",
       "title": "Usuários · {count}",
@@ -49,7 +49,7 @@
         "ru": "Русский",
         "pt": "Português (Brasil)"
       },
-      "twoFactorNote": "Para este papel a 2FA é obrigatória: no primeiro acesso a pessoa ativa o código do app autenticador.",
+      "twoFactorNote": "A 2FA é obrigatória para todos: no primeiro acesso a pessoa ativa o código no Google Authenticator.",
       "note": "Não é possível convidar um dono: a empresa tem um só. A pessoa recebe o link de acesso por e-mail e cria a própria senha; você não a vê.",
       "submit": "Convidar",
       "cancel": "Cancelar",

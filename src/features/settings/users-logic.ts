@@ -54,7 +54,7 @@ export function userState(user: AppUser): UserState {
   return user.lastLoginAt ? "active" : "invited";
 }
 
-/** 2FA column: on, required but not on yet (owner, manager), or optional. */
+/** 2FA column: on, required but not on yet, or optional (no role is optional since 13/12/2026). */
 export type TwoFactorState = "on" | "required" | "optional";
 
 export function twoFactorState(user: AppUser): TwoFactorState {

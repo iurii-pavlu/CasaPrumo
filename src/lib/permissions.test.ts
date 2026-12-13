@@ -192,9 +192,9 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
       expect(moduleAccess("contractor", page), page).toEqual({ view: false, edit: false, export: false });
   });
 
-  it("lets only the owner manage users; 2FA is required for owner and manager", () => {
+  it("lets only the owner manage users; 2FA is required for every role", () => {
     expect(roles.filter((r) => canManageUsers(r))).toEqual(["owner"]);
-    expect(roles.filter((r) => requiresTwoFactor(r))).toEqual(["owner", "manager"]);
+    expect(roles.filter((r) => requiresTwoFactor(r))).toEqual([...roles]);
   });
 
   it("lets only the owner decide Planner drafts and see the Friday review (BACKEND §1 rule 8)", () => {

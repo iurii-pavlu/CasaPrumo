@@ -181,9 +181,12 @@ export function canSeeFridayReview(role: Role): boolean {
   return role === "owner";
 }
 
-/** Roles that must turn on TOTP 2FA before they work (docs/BACKEND.md §7). */
+/**
+ * Roles that must use TOTP 2FA (authenticator app, e.g. Google Authenticator)
+ * at every sign-in: all of them (owner decision 13/12/2026, docs/BACKEND.md §7).
+ */
 export function requiresTwoFactor(role: Role): boolean {
-  return role === "owner" || role === "manager";
+  return roles.includes(role);
 }
 
 // ── Role × module × view/edit/export (`role_permissions`, docs/BACKEND.md §2) ──

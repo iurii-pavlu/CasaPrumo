@@ -129,7 +129,7 @@ Mock-up sources for these and more screens are in `docs/mockups/` (design-canvas
 | Contractor (ad specialist, content) | Own panel: spend → leads → quotes → orders → revenue, CAC, ROAS for own campaigns; own tasks; reports | Client names/phones, company finances |
 | Accountant | Read-only finance, exports, monthly package | Client conversations, settings |
 
-Rules: permissions are enforced **server-side**; granular per module (view / edit / export); "delete user" = deactivate (history kept); full **audit log**; 2FA for owner.
+Rules: permissions are enforced **server-side**; granular per module (view / edit / export); "delete user" = deactivate (history kept); full **audit log**; 2FA for every user (owner decision 13/12/2026, BACKEND.md §7).
 
 ---
 
@@ -138,7 +138,7 @@ Rules: permissions are enforced **server-side**; granular per module (view / edi
 Write user stories with acceptance criteria for each. Mark each item **Must / Should / Could** for its phase.
 
 ### 5.1 Auth & admin
-Login (email + password, 2FA for admin), password reset, user management, roles, positions, permission matrix, audit log, settings (company data, cities, weekday-by-city logistics, tax regime, pay models, grade and target rules (5.6), city launch rules (3.2), pipeline statuses, message templates).
+Login (email + password, 2FA for every user), password reset, user management, roles, positions, permission matrix, audit log, settings (company data, cities, weekday-by-city logistics, tax regime, pay models, grade and target rules (5.6), city launch rules (3.2), pipeline statuses, message templates).
 - **Settings → AI models:** connections with name, connection type (OpenAI-compatible, OpenAI Responses, Anthropic Messages), endpoint/base URL, write-only API key, model id, limits, daily cost cap, Test connection button; routing table: which connection serves each agent/chat, with fallback. Spec: BACKEND.md 16.1.
 - **Settings → Telegram:** bot token (write-only), recipients linked by one-time deep link, Send test message. Spec: BACKEND.md 16.2.
 - **Settings → Server and updates:** current version, **Check for updates** (GitHub Releases), release notes, Install (backup → pull image → migrate → restart → health check → auto-rollback), reboot when required, update history; server health (CPU load, RAM, disk, containers, DB, queue, latency) with alerts. Spec: BACKEND.md 18–19.
@@ -237,7 +237,7 @@ Owner's decision: ManyChat runs the Instagram Direct funnel; it qualifies the cl
 ## 6. Non-functional requirements
 
 - **Mobile-first, PWA**, fast on low-end Android over 4G (target LCP < 2.5 s). Background illustration lazy-loaded; plain view never waits for it.
-- **Security:** HTTPS, argon2 password hashing, 2FA for admin, server-side RBAC, audit log, secrets in env / secret store, webhook verification (Inter uses mTLS certificates), rate limiting, daily encrypted DB backups with restore test.
+- **Security:** HTTPS, argon2 password hashing, 2FA for every user, server-side RBAC, audit log, secrets in env / secret store, webhook verification (Inter uses mTLS certificates), rate limiting, daily encrypted DB backups with restore test.
 - **Activity journal, logs and backups:** binding spec in BACKEND.md sections 8–9 — append-only journal of who did what, where, when and how (hash-chained, masked, daily journal file); structured app logs; nightly full backup at 03:00 + continuous WAL archiving (≤ 5 min data loss), encrypted offsite copy at another provider, monthly automated restore test, Telegram alerts, Backups card in Reports.
 - **LGPD:** consent flags and dates, data minimisation (birth date optional), export and deletion of a client's data on request, privacy notice.
 - **Observability:** structured logs, error tracking, uptime check.

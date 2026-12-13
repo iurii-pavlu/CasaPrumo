@@ -136,7 +136,7 @@ Rules: every job is idempotent, retries 3× with exponential backoff, writes a `
 
 ## 7. Authentication and authorization
 
-Better Auth or Auth.js; httpOnly secure cookies; argon2id; TOTP 2FA mandatory for owner and manager; session timeout 12 h idle, 30 days max; device list with remote sign-out. RBAC matrix from `role_permissions` + row-level rules (invariant 6). Deactivated users lose access immediately; their history stays.
+Better Auth or Auth.js; httpOnly secure cookies; argon2id; TOTP 2FA (authenticator app, e.g. Google Authenticator) mandatory for every user, owner, staff and contractors alike (owner decision 13/12/2026); session timeout 12 h idle, 30 days max; device list with remote sign-out. RBAC matrix from `role_permissions` + row-level rules (invariant 6). Deactivated users lose access immediately; their history stays.
 
 ---
 

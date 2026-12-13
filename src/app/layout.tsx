@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { Suspense } from "react";
 import { I18nProvider } from "@/components/common/i18n-provider";
 import { Toaster } from "@/components/ui/sonner";
+import { ServiceWorkerRegister } from "@/features/pwa/service-worker-register";
 import "./globals.css";
 
 const inter = Inter({
@@ -27,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full font-sans">
         {/* The language comes from a cookie, so everything below renders per request. */}
         <Suspense fallback={null}>
-          <I18nProvider>{children}</I18nProvider>
+          <I18nProvider>
+            {children}
+            <ServiceWorkerRegister />
+          </I18nProvider>
         </Suspense>
         <Toaster position="bottom-center" duration={3000} />
       </body>

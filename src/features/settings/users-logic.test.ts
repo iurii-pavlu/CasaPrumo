@@ -65,12 +65,13 @@ describe("access (data layer, not only the screen)", () => {
 });
 
 describe("states", () => {
-  it("shows 2FA as on, required (owner, manager) or optional", () => {
+  it("shows 2FA as on, or required while not on yet, for every role", () => {
     const owner = demoUsers.find((u) => u.role === "owner")!;
     const installer = demoUsers.find((u) => u.role === "installer")!;
     expect(twoFactorState(owner)).toBe("on");
-    expect(twoFactorState(installer)).toBe("optional");
-    expect(twoFactorState({ ...installer, role: "manager" })).toBe("required");
+    expect(twoFactorState(installer)).toBe("on");
+    expect(twoFactorState({ ...installer, totpEnabled: false })).toBe("required");
+    expect(twoFactorState({ ...installer, role: "manager", totpEnabled: false })).toBe("required");
   });
 
   it("calls an active user who never signed in invited", () => {
