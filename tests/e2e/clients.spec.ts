@@ -34,7 +34,8 @@ test("all clients, with the consent count and the excluded ones named", async ({
 test("December birthdays: 6 in the segment, 5 go to the mailing", async ({ page }) => {
   await openClients(page);
   await showFilters(page);
-  await page.getByLabel("День рождения").selectOption("12");
+  const builder = page.getByTestId("segment-builder");
+  await builder.getByLabel("День рождения").selectOption("12");
   const summary = page.getByTestId("segment-summary");
   await expect(summary).toContainText("В сегменте 6 клиентов · в рассылку 5");
   await expect(summary.getByTestId("without-consent")).toHaveText("без согласия: 1");
@@ -42,21 +43,22 @@ test("December birthdays: 6 in the segment, 5 go to the mailing", async ({ page 
   await expect(mailing).toHaveAttribute("href", /birthMonth=12.*consent=yes/);
   await page.screenshot({ path: test.info().outputPath("a20-segment-birthdays.png"), fullPage: true });
 
-  await page.getByLabel("Согласие").selectOption("no");
+  await builder.getByLabel("Согласие").selectOption("no");
   await expect(summary).toContainText("В сегменте 1 клиент · в рассылку 0");
-  await expect(page.getByRole("button", { name: "WhatsApp-рассылка · 0" })).toBeDisabled();
+  await expect(builder.getByRole("button", { name: "WhatsApp-рассылка · 0" })).toBeDisabled();
 
-  await page.getByRole("button", { name: "Сбросить" }).first().click();
+  await builder.getByRole("button", { name: "Сбросить" }).click();
   await expect(summary).toContainText("В сегменте 17 клиентов");
 });
 
 test("tags combine and an empty segment offers a reset", async ({ page }) => {
   await openClients(page);
   await showFilters(page);
-  await page.getByRole("button", { name: "Отзыв 5★" }).click();
-  await page.getByRole("button", { name: "Рекомендует нас" }).click();
+  const builder = page.getByTestId("segment-builder");
+  await builder.getByRole("button", { name: "Отзыв 5★" }).click();
+  await builder.getByRole("button", { name: "Рекомендует нас" }).click();
   await expect(page.getByTestId("segment-summary")).toContainText("В сегменте 1 клиент");
-  await page.getByRole("button", { name: "Была жалоба" }).click();
+  await builder.getByRole("button", { name: "Была жалоба" }).click();
   await expect(page.getByTestId("segment-empty")).toBeVisible();
 });
 
