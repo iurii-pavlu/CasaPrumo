@@ -22,7 +22,7 @@ export type LedgerType = "income" | "expense" | "investment";
 /** Categories of docs/PLANNER_DEV.md Appendix A. */
 export const ledgerCategories = {
   income: ["services", "measurementVisit"],
-  expense: ["ads", "consumables", "fuel", "tools", "software", "protection", "taxes", "other"],
+  expense: ["ads", "consumables", "fuel", "tools", "software", "protection", "taxes", "payouts", "other"],
   investment: ["tools", "other"],
 } as const satisfies Record<LedgerType, readonly string[]>;
 
@@ -73,6 +73,100 @@ export const openingCashCents = 344_000;
  * comes from `tax_rules` (Phase D) and must be confirmed with the accountant.
  */
 export const dasMeiMonthlyCents = 8_605;
+
+/**
+ * Tax regime, shaped like a `tax_rules` row (docs/BACKEND.md §2): versioned by
+ * `effectiveFrom`, every figure an estimate to confirm with the accountant.
+ * MEI pays a fixed DAS per month (competence), due on day 20 of the next
+ * month; the yearly revenue ceiling is R$ 81.000 (R$ 6.750 per month of
+ * activity in the year the MEI opens). The next regime is informative only.
+ */
+export interface TaxRule {
+  regime: "MEI";
+  effectiveFrom: string;
+  dasMonthlyCents: number;
+  /** Day of the month after the competence when the DAS is due. */
+  dasDueDay: number;
+  annualRevenueLimitCents: number;
+  /** Ceiling per month of activity in the year the MEI opens. */
+  monthlyRevenueLimitFirstYearCents: number;
+  /** Yearly MEI declaration (DASN-SIMEI) deadline for the previous year, MM-DD. */
+  annualDeclarationDue: string;
+  /** First competence with a DAS: the month the MEI opened (YYYY-MM). */
+  firstCompetence: string;
+  /** Planned move (docs/PLANNER_DEV.md §2): ME/LTDA under Simples Nacional, Anexo III. */
+  next: { regime: "SIMPLES_III"; firstBracketRateBp: number };
+}
+
+export const taxRule: TaxRule = {
+  regime: "MEI",
+  effectiveFrom: "2026-01-01",
+  dasMonthlyCents: dasMeiMonthlyCents,
+  dasDueDay: 20,
+  annualRevenueLimitCents: 8_100_000,
+  monthlyRevenueLimitFirstYearCents: 675_000,
+  annualDeclarationDue: "05-31",
+  firstCompetence: "2026-11",
+  next: { regime: "SIMPLES_III", firstBracketRateBp: 600 },
+};
+
+/**
+ * Pay model of a person, shaped like `pay_models` (docs/BACKEND.md §2). The
+ * installer is an MEI subcontractor paid a share of each paid job
+ * (docs/PLANNER_DEV.md §2); the rate lives in Settings → Company (A-28).
+ */
+export interface PayModel {
+  personId: string;
+  type: "fixed" | "fixed_plus_bonus" | "pct_of_job";
+  effectiveFrom: string;
+}
+
+export const payModels: readonly PayModel[] = [
+  { personId: "installer-1", type: "pct_of_job", effectiveFrom: "2026-11-01" },
+];
+
+export type PayoutStatus = "due" | "paid";
+
+/** One payout, shaped like `payouts` (docs/BACKEND.md §2). */
+export interface Payout {
+  id: string;
+  personId: string;
+  /** Pay period, ISO dates. */
+  period: { from: string; to: string };
+  /**
+   * Jobs done in the period so far, the installer app's monthly count. The
+   * December ledger has fewer paid installer jobs (5): a seed gap left to the
+   * A-36 cross-screen check; Phase B accrues from paid jobs × pay model.
+   */
+  jobs: number;
+  /** Accrued so far, integer centavos. */
+  accruedCents: number;
+  /** Planned payout day. */
+  dueDate: string;
+  status: PayoutStatus;
+  paidOn?: string;
+  method?: PaymentMethod;
+  /** Proof attached (`proof_file_id` not null). */
+  proof?: boolean;
+}
+
+/**
+ * December payout of the installer: 11 jobs, R$ 2.420, paid on 05/01, the
+ * figures of the installer app (docs/mockups/Workshop.dc.html). The accrual
+ * enters costs on the payout day (cash basis), so it is not in the ledger
+ * yet. Phase B computes it from paid jobs and the pay model.
+ */
+export const payouts: readonly Payout[] = [
+  {
+    id: "po-installer-1-2026-12",
+    personId: "installer-1",
+    period: { from: "2026-12-01", to: "2026-12-31" },
+    jobs: 11,
+    accruedCents: 242_000,
+    dueDate: "2027-01-05",
+    status: "due",
+  },
+];
 
 const BLU: CityId = "blumenau";
 const BC: CityId = "balneario-camboriu";
