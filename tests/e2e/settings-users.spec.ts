@@ -37,7 +37,7 @@ test("users, the permission matrix and devices", async ({ page }) => {
   );
 
   const list = page.getByTestId("users-list");
-  await expect(list).toContainText("Пользователи · 4");
+  await expect(list).toContainText("Пользователи · 5");
   await expect(page.getByTestId("user-owner")).toContainText("Это вы");
   await expect(page.getByTestId("user-owner")).toContainText("Включена");
   await expect(page.getByTestId("user-installer-1")).toContainText("Мастер 1");
@@ -56,12 +56,13 @@ test("users, the permission matrix and devices", async ({ page }) => {
     "Нет доступа",
   );
   await expect(page.getByTestId("matrix-partner-panel-contractor")).toContainText("только свои кампании");
+  await expect(page.getByTestId("matrix-social-contractor")).toContainText("только свои публикации");
   await expect(
     page.getByTestId("matrix-partner-panel-manager").locator("[aria-label]").first(),
   ).toHaveAttribute("aria-label", "Нет доступа");
   await expect(matrix.getByRole("row")).toHaveCount(14);
 
-  await expect(page.getByTestId("users-devices")).toContainText("Устройства · 5");
+  await expect(page.getByTestId("users-devices")).toContainText("Устройства · 6");
   await expect(page.getByTestId("device-dev-owner-pc")).toContainText("Это устройство");
   await shoot(page, "users");
   expect(errors).toEqual([]);
@@ -87,7 +88,7 @@ test("invite checks the form and adds an invited user", async ({ page }) => {
   await form.getByLabel("E-mail").fill("gerente@casaprumo.example");
   await form.getByRole("button", { name: "Пригласить" }).click();
   await expect(page.getByText("Приглашение для gerente@casaprumo.example готово")).toBeVisible();
-  await expect(page.getByTestId("users-list")).toContainText("Пользователи · 5");
+  await expect(page.getByTestId("users-list")).toContainText("Пользователи · 6");
   const row = page.getByTestId("users-list").locator("li", { hasText: "Ana Gerente" });
   await expect(row).toContainText("Приглашён");
   await expect(row).toContainText("Обязательна, не включена");
@@ -105,8 +106,8 @@ test("deactivate asks first, closes access and devices, and can be undone", asyn
   await dialog.getByRole("button", { name: "Отключить" }).click();
   await expect(row).toContainText("Отключён");
   await expect(page.getByTestId("device-dev-installer-phone")).toHaveCount(0);
-  await expect(page.getByTestId("users-devices")).toContainText("Устройства · 4");
-  await expect(page.getByTestId("users-list")).toContainText("Пользователи · 4");
+  await expect(page.getByTestId("users-devices")).toContainText("Устройства · 5");
+  await expect(page.getByTestId("users-list")).toContainText("Пользователи · 5");
 
   await row.getByRole("button", { name: "Включить снова" }).click();
   await expect(row).toContainText("Активен");
@@ -151,7 +152,7 @@ test("integrations show env names and no secret field", async ({ page }) => {
 test("Portuguese texts on both tabs", async ({ page, context }) => {
   await context.addCookies([{ name: "NEXT_LOCALE", value: "pt-BR", url: "http://localhost:3100" }]);
   await open(page, "users");
-  await expect(page.getByTestId("users-list")).toContainText("Usuários · 4");
+  await expect(page.getByTestId("users-list")).toContainText("Usuários · 5");
   await expect(page.getByTestId("permission-matrix")).toContainText("Quem vê, altera e exporta o quê");
   await open(page, "integrations");
   await expect(page.getByTestId("integration-inter-status")).toHaveText("Mock · aguardando chaves");

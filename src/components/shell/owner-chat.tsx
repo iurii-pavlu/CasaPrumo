@@ -9,7 +9,7 @@ import { company } from "@/demo/company";
 import type { ShellPage } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useChat } from "./chat-context";
-import { useDemoRole } from "./demo-role";
+import { useDemoRole, useDemoViewer } from "./demo-role";
 
 /**
  * "Discuss the numbers" panel (docs/03_screens.md §5): right panel on
@@ -23,7 +23,8 @@ export function OwnerChat({ section }: { section: ShellPage }) {
   const locale = useLocale();
   const { close, pending, consumePending } = useChat();
   const [role] = useDemoRole();
-  const script = chatScriptFor(section, role);
+  const { work } = useDemoViewer();
+  const script = chatScriptFor(section, role, work);
   const [draft, setDraft] = useState("");
   const toMessage = (a: ChatAnswer) => ({ lines: a.lines.map((l) => l[locale]), source: a.source?.[locale] });
   const intro: ChatMessage[] = [

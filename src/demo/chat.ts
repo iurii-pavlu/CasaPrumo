@@ -4,7 +4,7 @@
  * Phase E replaces this with the agent API; the panel stays the same.
  */
 import type { ShellPage } from "@/lib/permissions";
-import type { LocalizedText, Role } from "./types";
+import type { ContractorWork, LocalizedText, Role } from "./types";
 
 export interface ChatAnswer {
   lines: LocalizedText[];
@@ -370,6 +370,39 @@ const partnerPanel: ChatScript = {
   ],
 };
 
+/**
+ * Content contractor (A-34b): only the posts they made (src/demo/social.ts,
+ * `authorId: "contractor-content"`), no client names, followers or company
+ * figures.
+ */
+const contentPanel: ChatScript = {
+  intro: {
+    question: t("Как работают мои публикации?", "Como estão minhas publicações?"),
+    lines: [
+      t(
+        "Опубликован 1 ваш пост: Shorts с ТВ на стене на YouTube, 1.340 просмотров и 41 лайк. Дальше запланированы 3 поста и 1 черновик.",
+        "Você tem 1 post publicado: o Shorts da TV na parede no YouTube, 1.340 visualizações e 41 curtidas. Em seguida vêm 3 posts agendados e 1 rascunho.",
+      ),
+      t(
+        "Ближайший выход 09/12 в 18:30: таймлапс монтажа в Instagram и Facebook.",
+        "A próxima publicação é em 09/12 às 18:30: o timelapse da instalação no Instagram e no Facebook.",
+      ),
+    ],
+    source: t("Источник: ваши публикации, ноябрь–декабрь", "Fonte: suas publicações, novembro–dezembro"),
+  },
+  chips: [
+    {
+      label: t("Что с TikTok", "O que houve com o TikTok"),
+      lines: [
+        t(
+          "Черновик таймлапса для TikTok на 11/12 выйдет приватным, пока приложение не пройдёт аудит TikTok.",
+          "O rascunho do timelapse para o TikTok em 11/12 sai privado até o app passar na auditoria do TikTok.",
+        ),
+      ],
+    },
+  ],
+};
+
 const scripts: Partial<Record<ShellPage, ChatScript>> = {
   goals,
   orders,
@@ -382,12 +415,39 @@ const scripts: Partial<Record<ShellPage, ChatScript>> = {
 };
 
 /**
- * The script for a page. A contractor gets their own campaigns on every page
- * they open (panel and Goals): the other scripts quote company totals and
- * client names that the contractor may not see (docs/PLANNER_DEV.md §4).
+ * A contractor whose work is unknown: no figures at all, so a missing `work`
+ * never shows one contractor another contractor's numbers.
  */
-export function chatScriptFor(page: ShellPage, role: Role = "owner"): ChatScript {
-  if (role === "contractor") return partnerPanel;
+const contractorNoWork: ChatScript = {
+  intro: {
+    question: t("Что важно на этом экране?", "O que importa nesta tela?"),
+    lines: [
+      t(
+        "Здесь пока нет ваших данных: владелец ещё не указал, какую работу вы делаете.",
+        "Ainda não há dados seus aqui: o dono ainda não indicou qual trabalho você faz.",
+      ),
+    ],
+  },
+  chips: [],
+};
+
+/**
+ * The script for a page. A contractor gets their own work on every page they
+ * open (panel, Social, Goals): own campaigns, or own posts for a content
+ * contractor. The other scripts quote company totals and client names that the
+ * contractor may not see (docs/PLANNER_DEV.md §4). `work` has no ads default:
+ * a contractor with no known work gets no figures.
+ */
+export function chatScriptFor(
+  page: ShellPage,
+  role: Role = "owner",
+  work: readonly ContractorWork[] = [],
+): ChatScript {
+  if (role === "contractor") {
+    if (work.includes("ads")) return partnerPanel;
+    if (work.includes("content")) return contentPanel;
+    return contractorNoWork;
+  }
   return scripts[page] ?? fallback;
 }
 

@@ -11,6 +11,9 @@ import type { LocalizedText } from "./types";
  * (`socialWeek` in src/demo/marketing.ts): Instagram 3 posts, reach 4.210;
  * Facebook 2, reach 820; Google 1, reach 310. A test ties them.
  *
+ * The video posts (YouTube Shorts, the timelapse and the TikTok draft) are
+ * made by the content contractor (`contractor-content`, `authorId`).
+ *
  * Invented, LGPD-safe: handles, texts and numbers are made up; photos are
  * placeholders that name the order they come from.
  */
@@ -187,6 +190,12 @@ export interface SocialPost {
   privateOnly?: boolean;
   /** Published posts only. */
   stats?: PostStats;
+  /**
+   * `people[].id` of the content contractor who made the post; absent for the
+   * company's own posts. A contractor sees only their posts (A-34b,
+   * docs/BACKEND.md §7 row-level access).
+   */
+  authorId?: string;
 }
 
 const ctaWa = "Orçamento pelo WhatsApp, link na bio.";
@@ -205,6 +214,7 @@ export const socialPosts: readonly SocialPost[] = deepFreeze([
   },
   {
     id: "p-02",
+    authorId: "contractor-content",
     network: "youtube",
     status: "published",
     at: "2026-11-25T19:00:00-03:00",
@@ -307,6 +317,7 @@ export const socialPosts: readonly SocialPost[] = deepFreeze([
   },
   {
     id: "p-12",
+    authorId: "contractor-content",
     network: "instagram",
     status: "scheduled",
     at: "2026-12-09T18:30:00-03:00",
@@ -316,6 +327,7 @@ export const socialPosts: readonly SocialPost[] = deepFreeze([
   },
   {
     id: "p-13",
+    authorId: "contractor-content",
     network: "facebook",
     status: "scheduled",
     at: "2026-12-09T18:30:00-03:00",
@@ -334,6 +346,7 @@ export const socialPosts: readonly SocialPost[] = deepFreeze([
   },
   {
     id: "p-15",
+    authorId: "contractor-content",
     network: "tiktok",
     status: "draft",
     at: "2026-12-11T19:00:00-03:00",
@@ -353,6 +366,7 @@ export const socialPosts: readonly SocialPost[] = deepFreeze([
   },
   {
     id: "p-17",
+    authorId: "contractor-content",
     network: "youtube",
     status: "scheduled",
     at: "2026-12-14T19:00:00-03:00",

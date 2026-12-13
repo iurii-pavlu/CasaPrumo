@@ -59,6 +59,12 @@ const contact: Record<string, Pick<AppUser, "email" | "locale" | "totpEnabled" |
     totpEnabled: true,
     lastLoginAt: "2026-12-05T10:20:00-03:00",
   },
+  "contractor-content": {
+    email: "videos@estudio-exemplo.example",
+    locale: "pt-BR",
+    totpEnabled: false,
+    lastLoginAt: "2026-12-06T16:05:00-03:00",
+  },
   accountant: {
     email: "contabil@escritorio-exemplo.example",
     locale: "pt-BR",
@@ -112,6 +118,13 @@ export const demoDevices: readonly UserDevice[] = [
     label: "macOS · Safari",
     place: "Florianópolis",
     lastActiveAt: "2026-12-05T10:48:00-03:00",
+  },
+  {
+    id: "dev-contractor-content-phone",
+    userId: "contractor-content",
+    label: "Android · Chrome",
+    place: "Itajaí",
+    lastActiveAt: "2026-12-06T16:22:00-03:00",
   },
   {
     id: "dev-accountant-pc",

@@ -55,6 +55,10 @@
       "contractor": "Подрядчик",
       "accountant": "Бухгалтер"
     },
+    "contractorWork": {
+      "ads": "реклама",
+      "content": "контент"
+    },
     "noAccessTitle": "Раздел недоступен",
     "noAccessBody": "Роль «{role}» не видит этот раздел.",
     "noAccessHome": "На главную"

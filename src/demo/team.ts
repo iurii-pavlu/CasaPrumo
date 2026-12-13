@@ -82,6 +82,12 @@ export const teamMembers: readonly TeamMember[] = [
     since: "2026-11-20",
   },
   {
+    personId: "contractor-content",
+    position: { ru: "Видео для соцсетей, подрядчик", "pt-BR": "Vídeos para redes sociais, terceirizado" },
+    status: "active",
+    since: "2026-11-23",
+  },
+  {
     personId: "accountant",
     position: { ru: "Бухгалтер, внешний", "pt-BR": "Contador, externo" },
     status: "active",

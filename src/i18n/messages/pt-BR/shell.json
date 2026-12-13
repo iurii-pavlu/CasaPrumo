@@ -55,6 +55,10 @@
       "contractor": "Prestador",
       "accountant": "Contador"
     },
+    "contractorWork": {
+      "ads": "anúncios",
+      "content": "conteúdo"
+    },
     "noAccessTitle": "Seção indisponível",
     "noAccessBody": "O perfil «{role}» não vê esta seção.",
     "noAccessHome": "Ir para o início"

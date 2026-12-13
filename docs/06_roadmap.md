@@ -127,7 +127,7 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 | A-32 | Social — calendar, composer with per-network warnings, stats, connected accounts | S-18 | A-07 | TikTok/GBP warnings shown |
 | A-33 | Goals — Planner plan draft (approve/edit/reject) + Friday review | S-02, S-03 | A-13 | Approved draft tasks appear on Goals |
 | A-34a | Contractor panel for the ad contractor (KPI strip, own campaigns, own tasks, own report CSV; owner preview from Marketing) — split from A-34, the Social part waits for A-32 | S-25 | A-15 | Contractor role sees no client names/phones and no finance; another contractor's panel returns nothing |
-| A-34b | Content-contractor Social view (own posts in the Social calendar) | S-25, S-18 | A-34a, A-32 | Content contractor sees only own posts, no client or finance data |
+| A-34b | Content-contractor Social view (own posts in the Social calendar and in the contractor panel; owner picks which contractor to preview) — built | S-25, S-18 | A-34a, A-32 | Content contractor sees only own posts, no client or finance data |
 | A-35 | Auth screens (static), offline page, PWA install prompt | S-29, S-30 | A-09 | Offline page shown with network off in Playwright |
 
 ### Epic A7 — Phase A acceptance

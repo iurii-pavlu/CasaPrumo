@@ -30,9 +30,9 @@ async function shoot(page: Page, name: string) {
 test("lists the team without rankings", async ({ page }) => {
   const errors = collectErrors(page);
   await open(page, "/team");
-  await expect(page.getByTestId("team-summary")).toHaveText("4 человека · рейтинг между людьми выключен");
+  await expect(page.getByTestId("team-summary")).toHaveText("5 человек · рейтинг между людьми выключен");
   const list = page.getByTestId("team-list");
-  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.getByRole("listitem")).toHaveCount(5);
   await expect(list.getByRole("listitem").first()).toContainText("Iurii");
   const installer = list.getByRole("link", { name: "Открыть карточку: Мастер 1" });
   await expect(installer).toContainText("Pleno");

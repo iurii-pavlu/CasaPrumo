@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { company } from "@/demo/company";
 import { weekTasks } from "@/demo/goals-week";
 import { campaigns, channelWeeks, type Campaign } from "@/demo/marketing";
+import { socialPosts } from "@/demo/social";
 import { channelRows } from "@/features/marketing/logic";
 import { roles } from "@/lib/permissions";
 import {
   contractorPanelFor,
+  contractorPostsFor,
   contractorReportCsv,
   contractorReportFileName,
+  contractorWork,
   demoViewer,
   panelContractorIds,
   panelCsvColumns,
 } from "./panel";
 
 const me = demoViewer("contractor");
+const content = demoViewer("contractor", "contractor-content");
 
 /** Another contractor's campaign, to prove the panel never shows it. */
 const otherCampaign: Campaign = {
@@ -113,9 +118,44 @@ describe("contractor panel (S-25)", () => {
 
   it("lets the owner preview any contractor's panel", () => {
     const owner = demoViewer("owner");
-    expect(panelContractorIds(owner)).toEqual(["contractor-ads"]);
+    expect(panelContractorIds(owner)).toEqual(["contractor-ads", "contractor-content"]);
     expect(contractorPanelFor(owner, "contractor-ads", "all")!.kpis.spendCents).toBe(60_000);
     expect(panelContractorIds(me)).toEqual(["contractor-ads"]);
+    expect(panelContractorIds(content)).toEqual(["contractor-content"]);
+  });
+
+  it("gives the content contractor own posts and tasks, and no campaigns (A-34b)", () => {
+    expect(contractorWork("contractor-content")).toEqual(["content"]);
+    expect(contractorWork("contractor-ads")).toEqual(["ads"]);
+    const posts = contractorPostsFor(content, "contractor-content", socialPosts, company.today)!;
+    expect(posts).toEqual({
+      published: 1,
+      scheduled: 3,
+      drafts: 1,
+      views: 1_340,
+      reach: null,
+      upcoming: expect.any(Array),
+    });
+    expect(posts.upcoming.map((p) => p.id)).toEqual(["p-12", "p-13", "p-15", "p-17"]);
+    for (const p of posts.upcoming)
+      expect(Object.keys(p).sort()).toEqual(["at", "id", "network", "status", "title"]);
+    const panel = contractorPanelFor(content, "contractor-content", "all")!;
+    expect(panel.campaigns).toEqual([]);
+    expect(panel.tasks.map((t) => t.id)).toEqual(["t8"]);
+  });
+
+  it("keeps one contractor's posts from the other and from other roles", () => {
+    expect(contractorPostsFor(me, "contractor-content", socialPosts, company.today)).toBeNull();
+    expect(contractorPostsFor(content, "contractor-ads", socialPosts, company.today)).toBeNull();
+    expect(contractorPanelFor(content, "contractor-ads", "all")).toBeNull();
+    for (const role of ["manager", "installer", "accountant"] as const)
+      expect(
+        contractorPostsFor(demoViewer(role), "contractor-content", socialPosts, company.today),
+        role,
+      ).toBeNull();
+    const owner = contractorPostsFor(demoViewer("owner"), "contractor-content", socialPosts, company.today)!;
+    expect(owner.published).toBe(1);
+    expect(contractorPostsFor(me, "contractor-ads", socialPosts, company.today)!.published).toBe(0);
   });
 
   it("carries no client, company finance or other people's data", () => {
