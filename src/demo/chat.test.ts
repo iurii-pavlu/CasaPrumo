@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { locales } from "@/i18n/config";
 import { visiblePages } from "@/lib/permissions";
-import { chatScriptFor } from "./chat";
+import { contractorPanelFor, demoViewer } from "@/features/contractor/panel";
+import { roas } from "@/features/marketing/logic";
+import { chatScriptFor, type ChatScript } from "./chat";
+import { campaigns } from "./marketing";
 import { orders } from "./orders";
 import { aiSpend } from "./settings";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
@@ -27,5 +30,34 @@ describe("chat scripts", () => {
   it("quote the AI spend on Settings", () => {
     const text = chatScriptFor("settings").intro.lines[0].ru;
     expect(text).toContain(formatMoney(aiSpend.monthCents));
+  });
+
+  it("give the contractor only their own campaigns on every page they open", () => {
+    const panel = contractorPanelFor(demoViewer("contractor"), "contractor-ads", "all")!;
+    const all = (script: ChatScript) =>
+      [script.intro, ...script.chips].flatMap((a) => a.lines.flatMap((l) => Object.values(l))).join(" ");
+    for (const page of visiblePages("contractor")) {
+      const text = all(chatScriptFor(page, "contractor"));
+      expect(text, page).toContain(formatMoneyWhole(panel.kpis.spendCents));
+      expect(text, page).toContain(formatMoneyWhole(panel.kpis.revenueCents));
+      // No client names and no company totals (paid orders and reviews of the sprint, cash).
+      for (const word of [
+        "Beatriz",
+        "Ana",
+        "Patrícia",
+        "Marcos",
+        "Fernanda",
+        "Rafael",
+        "25",
+        "отзыв",
+        "avalia",
+      ])
+        expect(text, `${page}: ${word}`).not.toContain(word);
+    }
+    const ig03 = campaigns.find((c) => c.code === "IG03")!;
+    expect(chatScriptFor("partner-panel", "contractor").intro.lines[1].ru).toContain(
+      String(roas(ig03.revenueCents, ig03.spendCents)).replace(".", ","),
+    );
+    expect(chatScriptFor("partner-panel", "owner")).toBe(chatScriptFor("goals", "contractor"));
   });
 });

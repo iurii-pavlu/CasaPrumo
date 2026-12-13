@@ -66,10 +66,12 @@ test("the manager sees the A1 work screens but no money", async ({ page, context
   await expect(page.getByTestId("no-access")).toBeVisible();
 });
 
-test("the contractor sees only Goals", async ({ page, context }) => {
+test("the contractor sees Goals and the own panel only", async ({ page, context }) => {
   await asRole(context, "contractor");
-  await open(page, "/goals");
-  await expect(page.getByTestId("no-access")).toHaveCount(0);
+  for (const path of ["/goals", "/partner-panel"]) {
+    await open(page, path);
+    await expect(page.getByTestId("no-access")).toHaveCount(0);
+  }
   for (const path of ["/orders", "/marketing", "/metrics"]) {
     await open(page, path);
     await expect(page.getByTestId("no-access")).toBeVisible();

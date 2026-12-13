@@ -260,12 +260,10 @@ export function costPerLeadCents(spendCents: number, leads: number): number | nu
 }
 
 /**
- * The ad contractor's campaigns. In the demo one freelancer runs every paid
- * campaign (`contractor-ads`); campaign figures exist for the Marketing week
+ * The ad contractors' campaigns, each under the contractor who runs it
+ * (`Campaign.contractorId`). Campaign figures exist for the Marketing week
  * only, so `periodsFor` offers only that week and the note says why.
  */
-const CAMPAIGN_OWNER = "contractor-ads";
-
 function contractorsReport(spec: ReportSpec, range: Period): Report {
   const rows: Campaign[] = campaigns.filter((c) => spec.city === "all" || c.cityId === spec.city);
   const spend = sumCents(rows.map((c) => c.spendCents));
@@ -286,7 +284,7 @@ function contractorsReport(spec: ReportSpec, range: Period): Report {
     rows: rows.map((c) => ({
       id: c.code,
       cells: {
-        contractor: text("person", CAMPAIGN_OWNER),
+        contractor: text("person", c.contractorId),
         campaign: { ns: "raw", value: `${c.code} · ${c.name}` },
         channel: text("channel", c.channel),
         city: text("city", c.cityId),

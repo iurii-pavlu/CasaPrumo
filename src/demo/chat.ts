@@ -4,7 +4,7 @@
  * Phase E replaces this with the agent API; the panel stays the same.
  */
 import type { ShellPage } from "@/lib/permissions";
-import type { LocalizedText } from "./types";
+import type { LocalizedText, Role } from "./types";
 
 export interface ChatAnswer {
   lines: LocalizedText[];
@@ -327,6 +327,49 @@ const reports: ChatScript = {
   ],
 };
 
+/**
+ * Contractor panel (S-25): only the contractor's own campaigns
+ * (src/demo/marketing.ts, `contractor-ads`), no client names and no company
+ * totals (docs/PLANNER_DEV.md §4, docs/BACKEND.md §3 invariant 6).
+ */
+const partnerPanel: ChatScript = {
+  intro: {
+    question: t("Как мои кампании сработали за неделю?", "Como foram minhas campanhas na semana?"),
+    lines: [
+      t(
+        "За 30/11–06/12 ваши кампании потратили R$ 600 и дали 10 лидов, 2 сметы и 2 заказа на R$ 1.960. CAC R$ 300, ROAS 3,3.",
+        "Em 30/11–06/12 suas campanhas gastaram R$ 600 e trouxeram 10 leads, 2 orçamentos e 2 pedidos de R$ 1.960. CAC R$ 300, ROAS 3,3.",
+      ),
+      t(
+        "Лучше всех IG03 в Блуменау: R$ 120, 3 лида, 1 заказ, ROAS 8,2.",
+        "O melhor foi o IG03 em Blumenau: R$ 120, 3 leads, 1 pedido, ROAS 8,2.",
+      ),
+    ],
+    source: t("Источник: ваши кампании, 30/11–06/12", "Fonte: suas campanhas, 30/11–06/12"),
+  },
+  chips: [
+    {
+      label: t("Где теряются лиды", "Onde os leads se perdem"),
+      lines: [
+        t(
+          "Из 10 лидов до сметы дошли 2. Обе сметы стали заказами, так что главный разрыв между лидом и сметой.",
+          "Dos 10 leads, 2 chegaram ao orçamento. Os dois orçamentos viraram pedidos, então a maior perda está entre o lead e o orçamento.",
+        ),
+      ],
+      source: t("Источник: ваши кампании, 30/11–06/12", "Fonte: suas campanhas, 30/11–06/12"),
+    },
+    {
+      label: t("Что с GA02", "O que houve com o GA02"),
+      lines: [
+        t(
+          "GA02 в Балнеариу-Камбориу потратил R$ 60 и не дал лидов, сейчас на паузе. Перед запуском проверьте ключевые слова, это ваша задача на неделю.",
+          "O GA02 em Balneário Camboriú gastou R$ 60 sem leads e está pausado. Antes de reativar, revise as palavras-chave: é sua tarefa da semana.",
+        ),
+      ],
+    },
+  ],
+};
+
 const scripts: Partial<Record<ShellPage, ChatScript>> = {
   goals,
   orders,
@@ -334,10 +377,17 @@ const scripts: Partial<Record<ShellPage, ChatScript>> = {
   marketing,
   metrics,
   reports,
+  "partner-panel": partnerPanel,
   settings,
 };
 
-export function chatScriptFor(page: ShellPage): ChatScript {
+/**
+ * The script for a page. A contractor gets their own campaigns on every page
+ * they open (panel and Goals): the other scripts quote company totals and
+ * client names that the contractor may not see (docs/PLANNER_DEV.md §4).
+ */
+export function chatScriptFor(page: ShellPage, role: Role = "owner"): ChatScript {
+  if (role === "contractor") return partnerPanel;
   return scripts[page] ?? fallback;
 }
 
