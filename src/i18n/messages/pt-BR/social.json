@@ -1,0 +1,128 @@
+{
+  "social": {
+    "tabs": {
+      "calendar": "Calendário",
+      "compose": "Novo post",
+      "stats": "Estatísticas"
+    },
+    "networks": {
+      "instagram": "Instagram",
+      "facebook": "Facebook",
+      "googleBusiness": "Google Business",
+      "tiktok": "TikTok",
+      "youtube": "YouTube"
+    },
+    "statuses": {
+      "published": "Publicado",
+      "scheduled": "Agendado",
+      "draft": "Rascunho"
+    },
+    "mediaKinds": {
+      "photo": "Foto",
+      "video": "Vídeo"
+    },
+    "sharedNote": "Os perfis são os mesmos nas duas cidades, por isso a aba de cidade não filtra nada aqui.",
+    "empty": "Ainda não há posts.",
+    "error": "Não foi possível carregar as redes sociais. As outras seções não foram afetadas.",
+    "discuss": "Redes sociais: o que publicamos",
+    "calendar": {
+      "prev": "Mês anterior",
+      "next": "Próximo mês",
+      "today": "hoje",
+      "noPosts": "Nenhum post neste mês.",
+      "legend": "A cor à esquerda é a rede. Tracejado é rascunho; cadeado é post visível só para a conta."
+    },
+    "post": {
+      "privateOnly": "TikTok: o post sai privado até o app passar pela auditoria do TikTok.",
+      "manualGoogle": "Google Business: aguardando acesso à API. No dia da publicação chega um lembrete para postar manualmente.",
+      "text": "Texto (PT-BR)",
+      "media": "Fotos e vídeos",
+      "noMedia": "Sem fotos nem vídeos",
+      "stats": "Estatísticas do post",
+      "notPublished": "As estatísticas aparecem depois da publicação.",
+      "engagement": "Engajamento: {percent}% do alcance (curtidas, comentários, salvamentos, compartilhamentos).",
+      "noEngagement": "Sem alcance não há engajamento."
+    },
+    "stats": {
+      "columns": {
+        "date": "Data",
+        "network": "Rede",
+        "post": "Post",
+        "views": "Visualizações",
+        "reach": "Alcance",
+        "likes": "Curtidas",
+        "comments": "Coment.",
+        "saves": "Salv.",
+        "shares": "Compart.",
+        "engagement": "Engaj."
+      },
+      "kpi": {
+        "followers": "Seguidores no Instagram",
+        "followersSub": "{change} na semana",
+        "weekReach": "Alcance dos posts {period}",
+        "weekPosts": "{count, plural, one {# post} other {# posts}}",
+        "scheduled": "Agendados",
+        "drafts": "{count, plural, one {# rascunho} other {# rascunhos}}"
+      },
+      "weekTitle": "Semana {period}, como no Marketing",
+      "weekRow": "{count, plural, one {# post} other {# posts}} · alcance {reach}",
+      "weekNote": "Os mesmos números de Marketing → Redes sociais: contados pelos posts publicados na semana.",
+      "postsTitle": "Posts publicados",
+      "filter": "Rede",
+      "filterAll": "Todas",
+      "noPosts": "Esta rede ainda não tem posts publicados.",
+      "total": "Total",
+      "footnote": "Engajamento = (curtidas + comentários + salvamentos + compartilhamentos) ÷ alcance. «—»: a rede não tem esse contador. No protótipo os números são de demonstração; os reais virão da API a cada 6 horas.",
+      "followersTitle": "Seguidores por semana",
+      "followersChange": "Crescimento",
+      "followersNote": "O perfil no Google não tem seguidores: lá olhamos visualizações dos posts e ligações."
+    },
+    "accounts": {
+      "title": "Contas conectadas",
+      "status": {
+        "mock": "Mock · aguardando chaves",
+        "partial": "Nem todas preenchidas",
+        "configured": "Chaves configuradas"
+      },
+      "followers": "{value} {count, plural, one {seguidor} other {seguidores}}",
+      "noFollowers": "sem seguidores",
+      "constraints": {
+        "none": "Publicação agendada assim que houver chaves.",
+        "apiAccess": "Google Business: aguardando acesso à API (pedido, até ~14 dias).",
+        "privateUntilAudit": "TikTok: só privado até a auditoria.",
+        "uploadQuota": "YouTube: os envios têm cota diária da API."
+      },
+      "footnote": "As chaves ficam só no .env do servidor.",
+      "settingsLink": "Configurações → Integrações"
+    },
+    "compose": {
+      "networks": "Onde publicar",
+      "text": "Texto do post (PT-BR, os clientes veem)",
+      "textPlaceholder": "Antes e depois: …",
+      "media": "Fotos e vídeos das instalações",
+      "noConsentTag": "sem consentimento do cliente",
+      "mediaNote": "Foto de cliente só é publicada com o consentimento dele. No envio, a localização é removida da foto.",
+      "date": "Data",
+      "time": "Hora (São Paulo)",
+      "schedule": "Agendar",
+      "saveDraft": "Salvar rascunho",
+      "prototypeNote": "No protótipo nada é publicado: o post aparece no calendário e fica neste navegador.",
+      "readOnly": "Quem publica é o dono. O gerente vê o calendário e as estatísticas, mas não agenda posts.",
+      "scheduled": "{count, plural, one {# post agendado} other {# posts agendados}}",
+      "drafted": "{count, plural, one {# rascunho salvo} other {# rascunhos salvos}}",
+      "issues": {
+        "noNetwork": "Escolha pelo menos uma rede.",
+        "emptyText": "Escreva o texto do post.",
+        "textTooLong": "{network}: o texto passa de {limit} caracteres.",
+        "mediaRequired": "{network}: precisa de foto ou vídeo.",
+        "videoRequired": "{network}: precisa de vídeo.",
+        "noConsent": "A foto escolhida não tem consentimento do cliente: o post não pode ser agendado nem salvo.",
+        "badTime": "Informe a data e a hora.",
+        "pastTime": "Esse horário já passou: escolha um futuro.",
+        "privateUntilAudit": "{network}: só privado até a auditoria. O post fica visível só para a nossa conta.",
+        "apiAccess": "{network}: aguardando acesso à API. O post não sai sozinho; no dia chega um lembrete para postar manualmente.",
+        "uploadQuota": "{network}: os envios têm cota diária da API, o vídeo pode sair depois do horário."
+      }
+    }
+  }
+}
