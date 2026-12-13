@@ -9,23 +9,34 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ledgerEntries, type FinancePeriodId, type LedgerEntry } from "@/demo/finance";
+import {
+  ledgerEntries,
+  payouts as seedPayouts,
+  type FinancePeriodId,
+  type LedgerEntry,
+  type Payout,
+} from "@/demo/finance";
+import { people } from "@/demo/company";
 import { clients, orders } from "@/demo/orders";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { canEditFinance } from "@/lib/permissions";
 import { AddEntryDrawer } from "./add-entry-drawer";
 import { LedgerTab } from "./ledger-tab";
-import type { BreakdownDimension, LedgerTypeFilter } from "./logic";
+import { MarkPaidDrawer } from "./mark-paid-drawer";
+import { markPayoutPaid } from "./payouts";
+import { PayoutsTab } from "./payouts-tab";
+import { shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
 import { PnlTab } from "./pnl-tab";
 import { SummaryTab } from "./summary-tab";
+import { TaxesTab } from "./taxes-tab";
 
-const tabIds = ["summary", "ledger", "pnl"] as const;
+const tabIds = ["summary", "ledger", "pnl", "payouts", "taxes"] as const;
 type TabId = (typeof tabIds)[number];
 
 /**
- * Finance (S-14, docs/03_screens.md, no mockup): Сводка, Операции, P&L.
- * Payouts, taxes, unmatched Pix and the accountant package come with A-24.
+ * Finance (S-14, docs/03_screens.md, no mockup): Сводка, Операции, P&L,
+ * Выплаты, Налоги. Unmatched Pix and the accountant package come with A-24b.
  */
 export function FinanceScreen() {
   const t = useTranslations("finance");
@@ -53,6 +64,8 @@ export function FinanceScreen() {
   const [period, setPeriod] = useState<FinancePeriodId>("week");
   const [dimension, setDimension] = useState<BreakdownDimension>("city");
   const [openOrder, setOpenOrder] = useState<string | null>(null);
+  const [payouts, setPayouts] = useState<readonly Payout[]>(seedPayouts);
+  const [paying, setPaying] = useState<Payout | null>(null);
 
   const canEdit = canEditFinance(role);
   const entries = [...added, ...ledgerEntries];
@@ -119,6 +132,14 @@ export function FinanceScreen() {
           />
         </TabsContent>
 
+        <TabsContent value="payouts">
+          <PayoutsTab payouts={payouts} onMarkPaid={canEdit ? setPaying : undefined} />
+        </TabsContent>
+
+        <TabsContent value="taxes">
+          <TaxesTab />
+        </TabsContent>
+
         <TabsContent value="pnl">
           <PnlTab
             period={period}
@@ -138,6 +159,24 @@ export function FinanceScreen() {
             setTypeFilter("all");
             setOnlyMissing(false);
             toast(t("add.added"));
+          }}
+        />
+      )}
+
+      {canEdit && (
+        <MarkPaidDrawer
+          payout={paying}
+          onOpenChange={(next) => !next && setPaying(null)}
+          onConfirm={(payout, input) => {
+            const person = people.find((p) => p.id === payout.personId)?.displayName;
+            const { payout: paid, entry } = markPayoutPaid(payout, input, (p) => ({
+              ru: `Выплата · ${person?.ru ?? p.personId}, ${shortRange(p.period)}`,
+              "pt-BR": `Repasse · ${person?.["pt-BR"] ?? p.personId}, ${shortRange(p.period)}`,
+            }));
+            setPayouts((prev) => prev.map((p) => (p.id === paid.id ? paid : p)));
+            setAdded((prev) => [{ ...entry, id: `new-${prev.length + 1}` }, ...prev]);
+            setPaying(null);
+            toast(t("payouts.marked"));
           }}
         />
       )}

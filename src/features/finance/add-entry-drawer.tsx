@@ -17,6 +17,10 @@ import { clients, orders } from "@/demo/orders";
 import { parseAmountInput } from "./logic";
 
 const types: readonly LedgerType[] = ["expense", "income", "investment"];
+
+/** Payouts are booked from the Выплаты tab only, so a period is never paid twice. */
+const manualCategories = (type: LedgerType): readonly LedgerCategory[] =>
+  ledgerCategories[type].filter((c) => c !== "payouts");
 const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-base";
 
 interface Props {
@@ -118,7 +122,7 @@ export function AddEntryDrawer({ open, onOpenChange, onAdd }: Props) {
             onChange={(e) => setCategory(e.target.value as LedgerCategory)}
             className={fieldClass}
           >
-            {ledgerCategories[type].map((c) => (
+            {manualCategories(type).map((c) => (
               <option key={c} value={c}>
                 {t(`categories.${c}`)}
               </option>

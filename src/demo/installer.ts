@@ -1,4 +1,5 @@
 import { company } from "./company";
+import { payouts } from "./finance";
 import { scheduledJobs } from "./jobs";
 import type { InstallerAgendaJob, InstallerJob, InstallerProfile, InstallerStockItem } from "./types";
 
@@ -12,7 +13,8 @@ export const installerProfile: InstallerProfile = {
   grade: "pleno",
   monthlyTarget: { done: 11, target: 30 },
   assistantQuota: { used: 8, limit: 20 },
-  payout: { accruedCents: 242_000, nextPayoutDate: "2027-01-05" },
+  // Same record as Finance → Выплаты.
+  payout: { accruedCents: payouts[0].accruedCents, nextPayoutDate: payouts[0].dueDate },
   skills: [
     { id: "curtains", confirmed: true },
     { id: "blinds", confirmed: true },

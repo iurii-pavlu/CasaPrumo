@@ -113,7 +113,8 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 | ID | Task | Screens | Depends | Done when |
 |---|---|---|---|---|
 | A-23 | Finance — Сводка, Операции (ledger + add entry with receipt stub), P&L | S-14 | A-07 | Numbers agree with Goals and top bar |
-| A-24 | Finance — Выплаты, Налоги ("оценка" labels), Pix без заказа, Пакет бухгалтеру; accountant read-only mode | S-14 | A-23 | Accountant role cannot edit; export buttons produce demo CSV |
+| A-24a | Finance — Выплаты (payouts: person, period, accrued, due/paid, proof; owner marks paid → ledger expense), Налоги (MEI regime, DAS schedule, revenue ceiling, every figure "оценка") — split from A-24, bigger than a day | S-14 | A-23 | Payout agrees with the installer app (R$ 2.420, 05/01); accountant cannot mark paid |
+| A-24b | Finance — Pix без заказа, Пакет бухгалтеру; accountant read-only mode | S-14 | A-24a | Accountant role cannot edit; export buttons produce demo CSV |
 | A-25 | Reports — backup cards, journal with filters and CSV download, Report builder (static), AI usage | S-21, S-22, S-23 | A-07 | Matches `Log.dc.html`; filters combine |
 | A-26 | Settings — tabs shell + ИИ и уведомления (AI connections, routing, Telegram, notification rules) | S-24 | A-07 | Matches `Settings.dc.html`; key fields write-only (masked after save) |
 | A-27 | Settings — Сервер и обновления + Резервные копии (update flow simulated step by step) | S-24 | A-26 | Matches `Server.dc.html`; "Установить" plays the 5 steps |

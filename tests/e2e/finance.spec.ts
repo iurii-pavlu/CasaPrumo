@@ -122,3 +122,65 @@ test("the manager has no access to Finance", async ({ page, context }) => {
   await expect(page.getByTestId("no-access")).toBeVisible();
   await expect(page.getByTestId("finance-kpis")).toHaveCount(0);
 });
+
+test("payouts: the installer's December payout, marked paid by the owner", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openFinance(page, "?tab=payouts");
+  await expect(page.getByTestId("payouts-kpis")).toContainText("R$ 2.420,00");
+  await expect(page.getByTestId("payouts-kpis")).toContainText("05/01/2027");
+  const table = page.getByTestId("payouts-table");
+  await expect(table).toContainText("Мастер 1");
+  await expect(table).toContainText("11 работ");
+  await expect(table).toContainText("к выплате");
+  await shoot(page, "payouts");
+
+  await table.getByRole("button", { name: "Отметить выплату" }).click();
+  const form = page.getByTestId("mark-paid-form");
+  await expect(form).toContainText("R$ 2.420,00");
+  await expect(page.getByTestId("mark-paid-early")).toBeVisible();
+  await shoot(page, "mark-paid");
+  await form.getByRole("button", { name: "Выплачено R$ 2.420,00" }).click();
+  await expect(page.getByText("Выплата отмечена и добавлена в операции")).toBeVisible();
+  await expect(table).toContainText("выплачено 07/12");
+  await expect(table).toContainText("нет подтверждения");
+  await expect(table.getByRole("button", { name: "Отметить выплату" })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Операции" }).click();
+  const ledger = page.getByTestId("finance-ledger");
+  await expect(ledger).toContainText("Выплата · Мастер 1, 01/12–31/12");
+  await expect(ledger).toContainText("Итого, операций: 28");
+  expect(errors).toEqual([]);
+});
+
+test("taxes: every figure is an estimate; DAS for November is due on 21/12", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openFinance(page, "?tab=taxes");
+  await expect(page.getByTestId("taxes-estimate-banner")).toContainText("оценка, уточнить у бухгалтера");
+  await expect(page.getByTestId("taxes-kpis")).toContainText("R$ 86,05");
+  await expect(page.getByTestId("taxes-kpis")).toContainText("срок 21/12/2026");
+  const das = page.getByTestId("taxes-das");
+  await expect(das).toContainText("11/2026");
+  await expect(das).toContainText("к оплате");
+  await expect(das).toContainText("месяц идёт");
+  await expect(page.getByTestId("taxes-limit")).toContainText("R$ 7.790,00 из R$ 81.000,00");
+  await expect(page.getByTestId("taxes-regime")).toContainText("31/05/2027");
+  await shoot(page, "taxes");
+  expect(errors).toEqual([]);
+});
+
+test("the accountant reads payouts and taxes but cannot mark a payout paid", async ({ page, context }) => {
+  await asRole(context, "accountant");
+  await openFinance(page, "?tab=payouts");
+  await expect(page.getByTestId("payouts-table")).toContainText("R$ 2.420,00");
+  await expect(page.getByRole("button", { name: "Отметить выплату" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Налоги" }).click();
+  await expect(page.getByTestId("taxes-das")).toBeVisible();
+});
+
+test("payouts and taxes in Portuguese", async ({ page, context }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "pt-BR", url: "http://localhost:3100" }]);
+  await openFinance(page, "?tab=taxes");
+  await expect(page.getByTestId("taxes-estimate-banner")).toContainText("confirmar com o contador");
+  await page.getByRole("tab", { name: "Repasses" }).click();
+  await expect(page.getByTestId("payouts-table")).toContainText("a pagar");
+});
