@@ -1,0 +1,19 @@
+{
+  "pwa": {
+    "offline": {
+      "title": "Sem conexão",
+      "lastOnline": "Última conexão: {time}",
+      "body": "Sem internet, os dados de clientes, pedidos e dinheiro não abrem: não guardamos esses dados no celular.",
+      "autoRetry": "A página atualiza sozinha quando a internet voltar.",
+      "retry": "Tentar de novo"
+    },
+    "install": {
+      "title": "Instalar a Casa Prumo",
+      "body": "O painel abre direto da tela do celular, como um app.",
+      "iosBody": "No Safari, toque em «Compartilhar» e depois em «Adicionar à Tela de Início».",
+      "install": "Instalar",
+      "later": "Agora não",
+      "gotIt": "Entendi"
+    }
+  }
+}
