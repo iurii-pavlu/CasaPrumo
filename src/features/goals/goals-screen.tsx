@@ -8,16 +8,19 @@ import { useDemoRole } from "@/components/shell/demo-role";
 import { usePlainView } from "@/components/shell/plain-view";
 import { people } from "@/demo/company";
 import { objectives as seedObjectives } from "@/demo/goals";
-import { weekTasks, type WeekTask } from "@/demo/goals-week";
+import { plannerPlan } from "@/demo/goals-planner";
+import { weekTasks, type TaskStatus, type WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
-import { canSeeCash } from "@/lib/permissions";
+import { canApprovePlannerDrafts, canSeeCash, canSeeFridayReview } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CheckInSheet, type CheckIn } from "./checkin-sheet";
 import { CitiesSheet } from "./cities-sheet";
 import { FinanceWeekCard } from "./finance-week-card";
 import { averageScore, nextTaskStatus, visibleTasks } from "./logic";
 import { ObjectiveCard } from "./objective-card";
+import { approvedTasks, pendingCount } from "./planner-logic";
 import { SprintCard } from "./sprint-card";
+import { usePlannerDecisions } from "./use-planner-decisions";
 import { WeekTasks } from "./week-tasks";
 
 /** Goals, the owner's home (S-01, docs/mockups/Main.dc.html). */
@@ -29,6 +32,16 @@ export function GoalsScreen() {
   const [tasks, setTasks] = useState<WeekTask[]>(() => [...weekTasks]);
   const [checkInKr, setCheckInKr] = useState<KeyResult | null>(null);
   const [citiesOpen, setCitiesOpen] = useState(false);
+  // Status clicks on approved Planner tasks (their list comes from the plan screen, S-02).
+  const [plannerStatus, setPlannerStatus] = useState<Record<string, TaskStatus>>({});
+  const { decisions } = usePlannerDecisions();
+  const allTasks = [
+    ...tasks,
+    ...approvedTasks(plannerPlan.drafts, decisions).map((task) => ({
+      ...task,
+      status: plannerStatus[task.id] ?? task.status,
+    })),
+  ];
 
   const showFinance = canSeeCash(role);
   const score = averageScore(objectives.map((o) => o.score));
@@ -45,10 +58,16 @@ export function GoalsScreen() {
     toast(t("checkIn.saved"));
   };
 
-  const toggleTask = (id: string) =>
+  const toggleTask = (id: string) => {
+    const planner = allTasks.find((task) => task.id === id && task.source === "planner");
+    if (planner) {
+      setPlannerStatus((s) => ({ ...s, [id]: nextTaskStatus(planner.status) }));
+      return;
+    }
     setTasks((list) =>
       list.map((task) => (task.id === id ? { ...task, status: nextTaskStatus(task.status) } : task)),
     );
+  };
 
   const addTask = (assigneeId: string, title: string, krId: string) => {
     setTasks((list) => [
@@ -119,11 +138,15 @@ export function GoalsScreen() {
 
         <div className="[grid-area:tasks]">
           <WeekTasks
-            tasks={visibleTasks(tasks, role, people)}
+            tasks={visibleTasks(allTasks, role, people)}
             keyResults={keyResults}
             onToggle={toggleTask}
             onAdd={addTask}
-            onPlanner={() => toast(t("tasks.plannerSoon"))}
+            planner={
+              canApprovePlannerDrafts(role)
+                ? { pending: pendingCount(plannerPlan.drafts, decisions), review: canSeeFridayReview(role) }
+                : null
+            }
           />
         </div>
       </div>

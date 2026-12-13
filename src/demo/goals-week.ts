@@ -16,6 +16,8 @@ export interface WeekTask {
   /** Key result the task moves. */
   krId: string;
   status: TaskStatus;
+  /** `tasks.source` (BACKEND §2): absent for manual tasks, "planner" for approved Planner drafts. */
+  source?: "planner";
 }
 
 /** Planning week shown on Goals. */
