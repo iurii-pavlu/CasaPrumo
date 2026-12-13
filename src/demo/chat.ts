@@ -208,6 +208,56 @@ const metrics: ChatScript = {
   ],
 };
 
+/** Settings → «ИИ и уведомления» (mockup Settings): AI spend from `aiSpend`. */
+const settings: ChatScript = {
+  intro: {
+    question: t("Сколько мы потратили на ИИ в этом месяце?", "Quanto gastamos com IA neste mês?"),
+    lines: [
+      t(
+        "С 01/12 — R$ 14,20: отчёты Claude R$ 9,80, чаты на DeepSeek R$ 4,40.",
+        "Desde 01/12 — R$ 14,20: relatórios no Claude R$ 9,80, chats no DeepSeek R$ 4,40.",
+      ),
+      t(
+        "Дневной лимит R$ 10 ни разу не был достигнут. Самый дорогой день — пятница, недельный отчёт.",
+        "O limite diário de R$ 10 nunca foi atingido. O dia mais caro é a sexta, com o relatório semanal.",
+      ),
+    ],
+    source: t("Источник: учёт расхода ИИ, 01–07/12", "Fonte: registro de gastos com IA, 01–07/12"),
+  },
+  chips: [
+    {
+      label: t("Расход по людям", "Gasto por pessoa"),
+      lines: [
+        t(
+          "Iurii — R$ 12,90 (отчёты R$ 9,80 и чат R$ 3,10), Мастер 1 — R$ 1,30 (чат и фильтр вопросов). Всего R$ 14,20.",
+          "Iurii — R$ 12,90 (relatórios R$ 9,80 e chat R$ 3,10), Mestre — R$ 1,30 (chat e filtro de perguntas). Total R$ 14,20.",
+        ),
+      ],
+      source: t("Источник: учёт расхода ИИ, 01–07/12", "Fonte: registro de gastos com IA, 01–07/12"),
+    },
+    {
+      label: t("Отказы фильтра у мастеров", "Recusas do filtro dos montadores"),
+      lines: [
+        t(
+          "Фильтр не пропустил 6 вопросов мастера из 41: про цены других клиентов и не про работу. На отказ основная модель не вызывается.",
+          "O filtro barrou 6 de 41 perguntas do montador: sobre preços de outros clientes e fora do trabalho. Na recusa o modelo principal não é chamado.",
+        ),
+      ],
+      source: t("Источник: чат мастера, 01–07/12", "Fonte: chat do montador, 01–07/12"),
+    },
+    {
+      label: t("Проверить все подключения", "Testar todas as conexões"),
+      lines: [
+        t(
+          "Все три подключения отвечают: DeepSeek Flash 420 мс, DeepSeek Pro 610 мс, Claude 880 мс.",
+          "As três conexões respondem: DeepSeek Flash 420 ms, DeepSeek Pro 610 ms, Claude 880 ms.",
+        ),
+      ],
+      source: t("Источник: последняя проверка, 07/12 17:40", "Fonte: último teste, 07/12 17:40"),
+    },
+  ],
+};
+
 const fallback: ChatScript = {
   intro: {
     question: t("Что важно на этом экране?", "O que importa nesta tela?"),
@@ -284,6 +334,7 @@ const scripts: Partial<Record<ShellPage, ChatScript>> = {
   marketing,
   metrics,
   reports,
+  settings,
 };
 
 export function chatScriptFor(page: ShellPage): ChatScript {

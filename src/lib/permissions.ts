@@ -82,6 +82,15 @@ export function canSeeAiUsage(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Settings (AI connections, keys, Telegram, notification rules, server) are
+ * read and changed by the owner only (docs/BACKEND.md §16). The settings
+ * rules check it before every write, not only the screen.
+ */
+export function canEditSettings(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Order margin in the quote is owner-only (docs/03_screens.md S-10). */
 export function canSeeMargin(role: Role): boolean {
   return role === "owner";
