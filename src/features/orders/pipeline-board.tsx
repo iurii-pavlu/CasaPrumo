@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { clients } from "@/demo/orders";
-import { orderStatuses, type OrderStatus } from "@/demo/types";
+import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
 import { cn } from "@/lib/utils";
 import { collapsedPaid, type BoardOrder } from "./logic";
 import { OrderCard } from "./order-card";
@@ -11,19 +10,18 @@ import { OrderCard } from "./order-card";
 interface Props {
   /** Orders after the search filter. */
   orders: BoardOrder[];
+  clientById: ReadonlyMap<string, Client>;
   selected: string | null;
   desktop: boolean;
   onOpen: (number: string) => void;
   onDrop: (number: string, to: OrderStatus) => void;
 }
 
-const clientById = new Map(clients.map((c) => [c.id, c]));
-
 /**
  * Six-column pipeline (S-04). Desktop: columns side by side, drag a card to
  * move it. Phone: a column selector with counts above one vertical list.
  */
-export function PipelineBoard({ orders, selected, desktop, onOpen, onDrop }: Props) {
+export function PipelineBoard({ orders, clientById, selected, desktop, onOpen, onDrop }: Props) {
   const t = useTranslations("orders");
   const [mobileColumn, setMobileColumn] = useState<OrderStatus>("new_lead");
   const [paidExpanded, setPaidExpanded] = useState(false);

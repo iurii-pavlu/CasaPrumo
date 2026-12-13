@@ -110,9 +110,61 @@
       "next": "Próximo passo"
     },
     "toast": {
-      "moved": "Pedido {number} → {status}",
-      "newLeadSoon": "O formulário de novo pedido chega em breve"
+      "moved": "Pedido {number} → {status}"
     },
-    "kpiAllCities": "Os indicadores abaixo são de todas as cidades; o funil, da cidade escolhida."
+    "kpiAllCities": "Os indicadores abaixo são de todas as cidades; o funil, da cidade escolhida.",
+    "leadForm": {
+      "title": "Novo pedido",
+      "description": "Cole o texto do WhatsApp: o código da campanha e o telefone são preenchidos sozinhos.",
+      "paste": "Texto do WhatsApp ou link wa.me",
+      "pastePlaceholder": "Olá! Quero instalar um trilho no cortineiro (IG03)",
+      "codeFound": "Código da campanha encontrado: {code}",
+      "codeUnknown": "O código {code} não está entre as campanhas. O pedido será salvo com ele; confira o link do anúncio.",
+      "phone": "Telefone",
+      "duplicate": "Cliente já cadastrado: {name}. O pedido será adicionado a ele.",
+      "name": "Nome",
+      "city": "Cidade",
+      "district": "Bairro ou condomínio",
+      "task": "Serviço",
+      "taskPlaceholder": "Ex.: trilho no cortineiro 3 m",
+      "source": "Origem",
+      "campaignCode": "Código da campanha",
+      "photos": "Fotos",
+      "photosHint": "As fotos ficam neste aparelho (demo).",
+      "photosCount": "{count, plural, one {# foto selecionada} other {# fotos selecionadas}}, ficam neste aparelho (demo)",
+      "consent": "Aceita receber mensagens",
+      "consentSince": "desde {date}",
+      "cancel": "Cancelar",
+      "save": "Salvar pedido",
+      "errors": {
+        "phone": "Informe um número brasileiro, ex.: (47) 99123-4567",
+        "name": "Informe o nome",
+        "task": "Descreva o serviço"
+      },
+      "saved": "Pedido {number} · {name} adicionado em «Novo pedido»",
+      "savedExisting": "Pedido {number} adicionado ao cliente {name}",
+      "otherCity": "Ele é de outra cidade: escolha «Todas as cidades» para ver o card."
+    },
+    "followUps": {
+      "rule": "Lembretes de orçamentos sem resposta: após 24 h e após 72 h, só no horário comercial. Textos para o cliente em português.",
+      "todayLabel": "Retornos de hoje",
+      "upcoming": "Próximos da semana",
+      "empty": "Tudo em dia: nenhum retorno pendente hoje",
+      "sent": "orçamento {date}",
+      "dueToday": "hoje {time}",
+      "dueOn": "{weekday} {date} {time}",
+      "kind": {
+        "retorno_24h": "+24 h · retorno",
+        "ultimo_72h": "+72 h · último"
+      },
+      "status": {
+        "sent_marked": "enviado",
+        "cancelled": "cliente respondeu"
+      },
+      "openWhatsApp": "Abrir WhatsApp",
+      "replied": "Cliente respondeu",
+      "sentToast": "Demo: o link {link} não abre. Marcado como enviado.",
+      "repliedToast": "Os demais lembretes de {number} foram cancelados"
+    }
   }
 }
