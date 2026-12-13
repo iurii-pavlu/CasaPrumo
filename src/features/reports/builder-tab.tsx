@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -55,6 +55,7 @@ export function BuilderTab({ role }: { role: Role }) {
   const [city, setCity] = useCityFilter();
   const [type, setType] = useState<ReportType>("pnl");
   const [period, setPeriod] = useState<ReportSpec["period"]>("week");
+  const id = useId();
   const spec: ReportSpec = { type, period, city };
   const report = reportFor(role, spec);
   if (!report) return null;
@@ -70,9 +71,10 @@ export function BuilderTab({ role }: { role: Role }) {
       <Card className="gap-3 p-4">
         <h1 className="text-lg font-bold">{t("title")}</h1>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
-            {t("type")}
+          <div className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+            <label htmlFor={`${id}-type`}>{t("type")}</label>
             <select
+              id={`${id}-type`}
               className={selectClass}
               value={type}
               onChange={(e) => setType(e.target.value as ReportType)}
@@ -83,10 +85,11 @@ export function BuilderTab({ role }: { role: Role }) {
                 </option>
               ))}
             </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
-            {t("period")}
+          </div>
+          <div className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+            <label htmlFor={`${id}-period`}>{t("period")}</label>
             <select
+              id={`${id}-period`}
               className={selectClass}
               value={period}
               onChange={(e) => setPeriod(e.target.value as ReportSpec["period"])}
@@ -97,10 +100,11 @@ export function BuilderTab({ role }: { role: Role }) {
                 </option>
               ))}
             </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
-            {t("city")}
+          </div>
+          <div className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+            <label htmlFor={`${id}-city`}>{t("city")}</label>
             <select
+              id={`${id}-city`}
               className={selectClass}
               value={city}
               onChange={(e) => setCity(e.target.value as CityFilter)}
@@ -114,7 +118,7 @@ export function BuilderTab({ role }: { role: Role }) {
                   </option>
                 ))}
             </select>
-          </label>
+          </div>
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             <Button variant="outline" size="sm" onClick={download}>
               {t("csv")}

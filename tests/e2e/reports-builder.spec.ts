@@ -46,14 +46,14 @@ test("the P&L report matches the week on Goals and Finance", async ({ page }) =>
 
 test("type, period and city change the preview", async ({ page }) => {
   await open(page, "/reports?tab=builder");
-  await page.getByLabel("Тип отчёта").selectOption("orders");
-  await page.getByLabel("Период").selectOption("sprint");
+  await page.getByLabel("Тип отчёта", { exact: true }).selectOption("orders");
+  await page.getByLabel("Период", { exact: true }).selectOption("sprint");
   await expect(page.getByTestId("report-totals")).toContainText("Итого: 7 заказов");
-  await page.getByLabel("Город").selectOption("blumenau");
+  await page.getByLabel("Город", { exact: true }).selectOption("blumenau");
   await expect(page.getByTestId("report-caption")).toContainText("Блуменау");
   await expect(page.getByTestId("report-notes")).toContainText("только операции этого города");
 
-  await page.getByLabel("Тип отчёта").selectOption("contractors");
+  await page.getByLabel("Тип отчёта", { exact: true }).selectOption("contractors");
   await expect(page.getByTestId("report-notes")).toContainText("показана неделя 30/11–06/12");
   await expect(page.getByTestId("report-preview")).toContainText("IG03 · Cortineiro embutido · Reels");
   await shoot(page, "builder-contractors");
@@ -75,7 +75,7 @@ test("downloads the previewed report as CSV", async ({ page }) => {
 
 test("PDF opens a printable page", async ({ page }) => {
   await open(page, "/reports?tab=builder");
-  await page.getByLabel("Тип отчёта").selectOption("channels");
+  await page.getByLabel("Тип отчёта", { exact: true }).selectOption("channels");
   await page.getByRole("link", { name: "PDF (печать)" }).click();
   await expect(page).toHaveURL(/\/print\/report\?type=channels&period=week&city=all/);
   const doc = page.getByTestId("report-print");
@@ -99,7 +99,7 @@ test("AI usage: December against the daily cap", async ({ page }) => {
   await expect(page.getByTestId("ai-usage-totals")).toContainText("R$ 14,20");
   await shoot(page, "ai-usage");
 
-  await page.getByLabel("Человек").selectOption({ label: "Мастер 1" });
+  await page.getByLabel("Человек", { exact: true }).selectOption({ label: "Мастер 1" });
   await expect(page.getByTestId("ai-usage-row")).toHaveCount(6);
   await expect(page.getByTestId("ai-usage-totals")).toContainText("R$ 1,65");
   expect(errors).toEqual([]);
