@@ -270,6 +270,7 @@ Demo numbers must agree with S-01 (week revenue R$ 4.870) and the cash in the to
 
 ### S-15 Team · GUESS · PHASE A
 List: photo, name, position, grade (Júnior/Pleno/Sênior), monthly target progress, status. Person card: skills matrix (confirmed by N paid 5★ jobs), monthly target, stats (orders, revenue, average ticket, rating, punctuality, rework), pay model, tools issued. Rankings hidden by default (setting). Owner only (person sees own card in the installer app → Perfil).
+Built in A-29: read-only. Photo is an initials tile in Phase A. Stats are month to date from verified events only; rating is the average of confirmed review stars, punctuality and rework are whole percents of jobs done. A skill is confirmed by `skillConfirmJobs` (3) paid 5★ jobs of its type. Pay model shows its type and start date only (rate in Settings → Company, A-28; payouts in Finance → Выплаты). Rankings: `showRankings` false keeps the seed order with no places; true would place people with stats by jobs done. Contractor and accountant have no grade, target or stats.
 
 ### S-16 Marketing — channels and events · MOCKUP: Billboard · PHASE A
 Period chip "Прошлая неделя · 30/11–06/12".

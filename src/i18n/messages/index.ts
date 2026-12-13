@@ -13,6 +13,7 @@ import ptReports from "./pt-BR/reports.json";
 import ptSettings from "./pt-BR/settings.json";
 import ptShell from "./pt-BR/shell.json";
 import ptStock from "./pt-BR/stock.json";
+import ptTeam from "./pt-BR/team.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
@@ -28,6 +29,7 @@ import ruReports from "./ru/reports.json";
 import ruSettings from "./ru/settings.json";
 import ruShell from "./ru/shell.json";
 import ruStock from "./ru/stock.json";
+import ruTeam from "./ru/team.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -53,6 +55,7 @@ export const messages = {
     ...ruReports,
     ...ruBackups,
     ...ruSettings,
+    ...ruTeam,
   },
   "pt-BR": {
     ...ptCommon,
@@ -70,6 +73,7 @@ export const messages = {
     ...ptReports,
     ...ptBackups,
     ...ptSettings,
+    ...ptTeam,
   },
 };
 
