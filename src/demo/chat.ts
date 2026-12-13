@@ -232,7 +232,59 @@ const fallback: ChatScript = {
   ],
 };
 
-const scripts: Partial<Record<ShellPage, ChatScript>> = { goals, orders, finance, marketing, metrics };
+/** Reports (S-21): answers come from src/demo/journal.ts and src/demo/backups.ts. */
+const reports: ChatScript = {
+  intro: {
+    question: t("Кто сегодня менял сметы?", "Quem mexeu em orçamentos hoje?"),
+    lines: [
+      t(
+        "Сегодня одна смета: в 17:20 Iurii подготовил смету для Patrícia на R$ 530, это ниже цели R$ 750.",
+        "Hoje houve um orçamento: às 17:20 Iurii preparou o orçamento da Patrícia de R$ 530, abaixo da meta de R$ 750.",
+      ),
+      t("Других правок смет за день нет.", "Não houve outras alterações de orçamentos no dia."),
+    ],
+    source: t("Источник: журнал действий, 07/12", "Fonte: histórico de ações, 07/12"),
+  },
+  chips: [
+    {
+      label: t("Действия мастера за неделю", "Ações do instalador na semana"),
+      lines: [
+        t(
+          "Неделя началась сегодня: Мастер 1 закончил 2 монтажа и начал третий. #0147 с 09:02 до 11:12, Pix R$ 980 пришёл в 11:15. #0148 с 14:05 до 16:02, Pix ещё ждём. #0149 в работе с 16:41.",
+          "A semana começou hoje: o instalador concluiu 2 instalações e começou a terceira. #0147 das 09:02 às 11:12, Pix de R$ 980 às 11:15. #0148 das 14:05 às 16:02, Pix ainda pendente. #0149 em andamento desde 16:41.",
+        ),
+      ],
+      source: t("Источник: журнал действий, 07/12", "Fonte: histórico de ações, 07/12"),
+    },
+    {
+      label: t("Входы с новых устройств", "Entradas de novos dispositivos"),
+      lines: [
+        t(
+          "Один вход: Iurii в 08:14 с iPhone, новое устройство, с кодом второго фактора. Если это были не вы, смените пароль и выйдите на других устройствах.",
+          "Uma entrada: Iurii às 08:14 pelo iPhone, novo dispositivo, com código do segundo fator. Se não foi você, troque a senha e saia dos outros dispositivos.",
+        ),
+      ],
+    },
+    {
+      label: t("Ошибки за сутки", "Erros nas últimas 24 h"),
+      lines: [
+        t(
+          "Ошибок нет: все записи с результатом OK. Копия в 03:00 прошла проверку, отставание непрерывной записи 2 мин.",
+          "Nenhum erro: todos os registros com resultado OK. O backup das 03:00 passou na verificação e o atraso da gravação contínua é de 2 min.",
+        ),
+      ],
+    },
+  ],
+};
+
+const scripts: Partial<Record<ShellPage, ChatScript>> = {
+  goals,
+  orders,
+  finance,
+  marketing,
+  metrics,
+  reports,
+};
 
 export function chatScriptFor(page: ShellPage): ChatScript {
   return scripts[page] ?? fallback;

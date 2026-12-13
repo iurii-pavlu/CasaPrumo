@@ -114,7 +114,8 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 |---|---|---|---|---|
 | A-23 | Finance — Сводка, Операции (ledger + add entry with receipt stub), P&L | S-14 | A-07 | Numbers agree with Goals and top bar |
 | A-24 | Finance — Выплаты, Налоги ("оценка" labels), Pix без заказа, Пакет бухгалтеру; accountant read-only mode | S-14 | A-23 | Accountant role cannot edit; export buttons produce demo CSV |
-| A-25 | Reports — backup cards, journal with filters and CSV download, Report builder (static), AI usage | S-21, S-22, S-23 | A-07 | Matches `Log.dc.html`; filters combine |
+| A-25a | Reports → journal and backups (backup cards, journal with combined filters, read-only record view, CSV of the day) — split from A-25, bigger than a day | S-21 | A-07 | Matches `Log.dc.html`; filters combine |
+| A-25b | Reports → report builder (static) + AI usage | S-22, S-23 | A-25a | Builder previews a table and exports; AI usage shows month total vs daily cap |
 | A-26 | Settings — tabs shell + ИИ и уведомления (AI connections, routing, Telegram, notification rules) | S-24 | A-07 | Matches `Settings.dc.html`; key fields write-only (masked after save) |
 | A-27 | Settings — Сервер и обновления + Резервные копии (update flow simulated step by step) | S-24 | A-26 | Matches `Server.dc.html`; "Установить" plays the 5 steps |
 | A-28 | Settings — Компания (cities, stages and launch rule, price list, steps, modifiers, travel fees, statuses, working hours), Пользователи и права (matrix), Интеграции (adapter rows with env var names, no secret fields) | S-24 | A-26 | Changing target ticket R$ 750 updates the quote warning (shared seed state) |

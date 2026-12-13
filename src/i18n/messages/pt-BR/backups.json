@@ -1,0 +1,36 @@
+{
+  "backups": {
+    "label": "Backups",
+    "full": {
+      "label": "Último backup completo",
+      "today": "Hoje, {time}",
+      "yesterday": "Ontem, {time}",
+      "date": "{date}, {time}",
+      "none": "Nenhum backup",
+      "ok": "Concluído · {size} MB",
+      "okChecked": "Concluído · {size} MB · verificação OK",
+      "pending": "O backup de hoje será às {time}",
+      "late": "Nenhum backup concluído até {time}, verifique o servidor",
+      "failed": "O backup de hoje falhou; acima está o último concluído"
+    },
+    "wal": {
+      "label": "Gravação contínua",
+      "value": "{minutes} min",
+      "ok": "Atraso da cópia em relação à base, normal até {max} min",
+      "bad": "Atraso acima do normal de {max} min",
+      "none": "Não configurada"
+    },
+    "restore": {
+      "label": "Teste de restauração",
+      "ok": "Concluído · próximo {next}",
+      "overdue": "Hora de testar a restauração",
+      "never": "Ainda não testado"
+    },
+    "offsite": {
+      "label": "Cópia em outro provedor",
+      "encrypted": "Criptografada",
+      "unchecked": "Não verificada hoje",
+      "retention": "Retenção: {daily, plural, one {# dia} other {# dias}}, {weekly, plural, one {# semana} other {# semanas}}, {monthly, plural, one {# mês} other {# meses}}"
+    }
+  }
+}
