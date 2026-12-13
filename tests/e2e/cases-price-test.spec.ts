@@ -47,6 +47,10 @@ test("Rafael's complaint is overdue, gets a WhatsApp answer and is closed", asyn
   await confirm.click();
   await expect(sheet.getByTestId("case-resolution")).toContainText("Подняли карниз на 3 см");
   await page.keyboard.press("Escape");
+  // Esc closes only the sheet. Before the A-32 shell fix it sometimes also sent the page to Goals
+  // (the one red run of this test on main, f93ca14); keep that guarded.
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/\/orders\?tab=cases$/);
 
   await expect(page.getByRole("tab", { name: "Кейсы", exact: true })).toBeVisible();
   await expect(page.getByTestId("cases-none-open")).toHaveText("Открытых кейсов нет");

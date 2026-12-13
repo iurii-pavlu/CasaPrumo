@@ -65,6 +65,13 @@ type TabId = (typeof tabIds)[number];
 const kr = (id: string) => objectives.flatMap((o) => o.keyResults).find((k) => k.id === id);
 const defaultOrder = seedOrders.find((o) => o.clientId === defaultSelectedClientId && o.status !== "paid");
 
+/** `?order=0145` from a job's «Открыть заказ», when that order is on the board. */
+function linkedOrderNumber(param: string | null): string | null {
+  if (!param) return null;
+  const number = `#${param}`;
+  return seedOrders.some((o) => o.number === number) ? number : null;
+}
+
 /**
  * Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and
  * client drawer, the clients table with segments (S-05), the new-lead sheet
@@ -83,8 +90,16 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [board, setBoard] = useState<BoardOrder[]>(() => seedOrders.map((o) => ({ ...o })));
-  const [selected, setSelected] = useState<string | null>(defaultOrder?.number ?? null);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const linkedOrder = linkedOrderNumber(params.get("order"));
+  const [selected, setSelected] = useState<string | null>(() => linkedOrder ?? defaultOrder?.number ?? null);
+  // A linked order opens at once; on phones that means the client sheet (useDesktop() is still
+  // false during hydration, so read the width directly).
+  const [sheetOpen, setSheetOpen] = useState(
+    () =>
+      linkedOrder !== null &&
+      typeof window !== "undefined" &&
+      !window.matchMedia("(min-width: 1024px)").matches,
+  );
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{ number: string; to: "lost" | "paid" } | null>(null);
   const [pixFor, setPixFor] = useState<string | null>(null);
@@ -258,6 +273,16 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
     setSelected(number);
     if (!desktop) setSheetOpen(true);
   };
+
+  // Deep link from a job (Jobs → «Открыть заказ», /orders?order=0145) was read into the first
+  // state above; drop it from the address so a reload or a tab switch does not reopen the order.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (!sp.has("order")) return;
+    sp.delete("order");
+    const qs = sp.toString();
+    window.history.replaceState(null, "", qs ? `/orders?${qs}` : "/orders");
+  }, []);
 
   const newLead = () => setLeadOpen(true);
   const onLeadOpenChange = (next: boolean) => {

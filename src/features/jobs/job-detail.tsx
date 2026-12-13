@@ -17,7 +17,7 @@ import { formatDayParts } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ReassignDialog, RescheduleDialog, useWhen } from "./job-dialogs";
-import { canChange, minutesBetweenTimes } from "./logic";
+import { canChange, minutesBetweenTimes, orderHref } from "./logic";
 import { cityCode, JobStatusBadge, useDuration } from "./parts";
 import { useJobs } from "./use-jobs";
 
@@ -71,6 +71,7 @@ export function JobDetail({ id }: { id: string }) {
   const { weekday, date } = formatDayParts(job.date, locale);
   const installer = people.find((p) => p.id === job.installerId);
   const changeable = canChange(job);
+  const orderLink = orderHref(job.orderNumber);
   const worked = job.startedAt && job.finishedAt ? minutesBetweenTimes(job.startedAt, job.finishedAt) : null;
 
   const pix =
@@ -231,9 +232,13 @@ export function JobDetail({ id }: { id: string }) {
                 <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reassign")}>
                   {t("reassign")}
                 </Button>
-                <Button variant="ghost" asChild>
-                  <Link href="/orders">{t("openOrder")}</Link>
-                </Button>
+                {orderLink && (
+                  <Button variant="ghost" asChild>
+                    <Link href={orderLink} data-testid="job-open-order">
+                      {t("openOrder")}
+                    </Link>
+                  </Button>
+                )}
               </div>
               {!changeable && <p className="text-xs text-muted-foreground">{t("locked")}</p>}
             </Card>
