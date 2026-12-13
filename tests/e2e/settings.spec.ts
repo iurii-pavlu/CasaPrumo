@@ -196,9 +196,10 @@ test("notification rules change frequency, time and quiet hours", async ({ page 
   expect(errors).toEqual([]);
 });
 
-test("other tabs wait for their tasks; unknown tabs are not found", async ({ page }) => {
+test("every tab has its screen; unknown tabs are not found", async ({ page }) => {
   await page.goto("/settings/users");
-  await expect(page.getByTestId("settings-placeholder")).toContainText("Пользователи и права");
+  await expect(page.getByTestId("users-tab")).toBeVisible();
+  await expect(page.getByTestId("settings-placeholder")).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "Вкладки настроек" })
     .getByRole("link", { name: "ИИ и уведомления" })
