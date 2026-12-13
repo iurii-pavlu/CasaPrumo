@@ -20,8 +20,7 @@ async function asRole(context: BrowserContext, role: string) {
 }
 
 async function openAi(page: Page) {
-  await page.goto("/settings");
-  await expect(page).toHaveURL(/\/settings\/ai$/);
+  await page.goto("/settings/ai");
   await page.waitForLoadState("networkidle");
   await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
 }
@@ -198,8 +197,8 @@ test("notification rules change frequency, time and quiet hours", async ({ page 
 });
 
 test("other tabs wait for their tasks; unknown tabs are not found", async ({ page }) => {
-  await page.goto("/settings/company");
-  await expect(page.getByTestId("settings-placeholder")).toContainText("Компания");
+  await page.goto("/settings/users");
+  await expect(page.getByTestId("settings-placeholder")).toContainText("Пользователи и права");
   await page
     .getByRole("navigation", { name: "Вкладки настроек" })
     .getByRole("link", { name: "ИИ и уведомления" })

@@ -16,6 +16,7 @@ import {
   pricingSettings,
   services,
   type PriceStepId,
+  type PricingSettings,
   type Service,
 } from "@/demo/pricing";
 import type { QuoteItem, QuoteModifiers } from "@/demo/quotes";
@@ -48,7 +49,7 @@ export interface QuoteTotals {
   gapToTargetCents: number;
 }
 
-type Settings = typeof pricingSettings;
+type Settings = PricingSettings;
 
 export function unitPriceCents(service: Service, channel: Channel, step: PriceStepId): number {
   if (channel === "B2B" || step === "b2b") return service.b2bPriceCents;

@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { company } from "@/demo/company";
-import { pricingSettings } from "@/demo/pricing";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { formatBp, toPricingSettings } from "@/features/settings/company-logic";
+import { useCompanySettings } from "@/features/settings/use-company-settings";
 import { calculateQuote } from "./calc";
-import { getQuoteContext, initialDraft, quoteHref } from "./model";
+import { getQuoteContext, initialDraft, quoteHref, withCompanyTravel } from "./model";
 import { inputFor, weekdayName } from "./use-quote";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
@@ -27,9 +28,9 @@ const pdf = {
   qty: "Qtd.",
   unit: "Valor unit.",
   sum: "Total",
-  highCeiling: "Pé-direito acima de 3,2 m (+30%)",
+  highCeiling: (pct: string) => `Pé-direito acima de 3,2 m (+${pct}%)`,
   porcelain: (n: number) => `Furação em porcelanato (${n} ${n === 1 ? "ponto" : "pontos"})`,
-  urgent: "Atendimento urgente (+25%)",
+  urgent: (pct: string) => `Atendimento urgente (+${pct}%)`,
   travel: (weekday: string) => `Deslocamento (${weekday})`,
   free: "Grátis",
   total: "Total",
@@ -47,18 +48,30 @@ function addDays(isoDate: string, days: number): string {
 export function QuotePdfPreview({ id }: { id: string }) {
   const t = useTranslations("quote");
   const [weekStep] = useActivePriceStep();
-  const ctx = getQuoteContext(id, weekStep);
+  const [companySettings] = useCompanySettings();
+  const found = getQuoteContext(id, weekStep);
   const [saved] = useSavedDraft(id);
-  if (!ctx) return null;
+  if (!found) return null;
+  const ctx = withCompanyTravel(found, companySettings);
+  const settings = toPricingSettings(companySettings);
   const draft = saved ?? initialDraft(ctx.seed);
-  const totals = calculateQuote(inputFor(ctx, draft));
+  const totals = calculateQuote(inputFor(ctx, draft), settings);
   const m = draft.modifiers;
   const rows: [string, string][] = [
-    ...(m.highCeiling ? [[pdf.highCeiling, formatMoney(totals.highCeilingCents)] as [string, string]] : []),
+    ...(m.highCeiling
+      ? [
+          [pdf.highCeiling(formatBp(settings.highCeilingBp)), formatMoney(totals.highCeilingCents)] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
     ...(m.porcelainPoints > 0
       ? [[pdf.porcelain(m.porcelainPoints), formatMoney(totals.porcelainCents)] as [string, string]]
       : []),
-    ...(m.urgent ? [[pdf.urgent, formatMoney(totals.urgentCents)] as [string, string]] : []),
+    ...(m.urgent
+      ? [[pdf.urgent(formatBp(settings.urgentBp)), formatMoney(totals.urgentCents)] as [string, string]]
+      : []),
     [
       pdf.travel(weekdayName(ctx.seed.travel.date, "pt-BR")),
       totals.travelFeeCents ? formatMoney(totals.travelFeeCents) : pdf.free,
@@ -94,7 +107,7 @@ export function QuotePdfPreview({ id }: { id: string }) {
               </h1>
               <p className="text-muted-foreground">
                 {pdf.issued} {formatDate(company.today)} · {pdf.validUntil}{" "}
-                {formatDate(addDays(company.today, pricingSettings.validityDays))}
+                {formatDate(addDays(company.today, settings.validityDays))}
               </p>
             </div>
           </header>

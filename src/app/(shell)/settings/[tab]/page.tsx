@@ -3,10 +3,10 @@ import { SettingsTabPlaceholder } from "@/features/settings/settings-tab-placeho
 import { isSettingsTab, settingsTabs } from "@/features/settings/tabs";
 
 /** Tabs with their own `settings/<tab>/page.tsx`, which takes precedence over this route. */
-const builtTabs: readonly string[] = ["ai", "server", "backups"];
+const builtTabs: readonly string[] = ["ai", "company", "server", "backups"];
 
 /**
- * Tabs without a screen yet (Компания, Пользователи и права, Интеграции: A-28).
+ * Tabs without a screen yet (Пользователи и права, Интеграции: A-28b).
  * A built tab adds its own page and joins `builtTabs`.
  */
 export function generateStaticParams() {

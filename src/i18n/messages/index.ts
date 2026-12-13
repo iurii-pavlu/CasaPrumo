@@ -2,6 +2,7 @@ import ptBackupSettings from "./pt-BR/backupSettings.json";
 import ptBackups from "./pt-BR/backups.json";
 import ptBlocks from "./pt-BR/blocks.json";
 import ptCommon from "./pt-BR/common.json";
+import ptCompanySettings from "./pt-BR/companySettings.json";
 import ptFinance from "./pt-BR/finance.json";
 import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
@@ -20,6 +21,7 @@ import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
 import ruCommon from "./ru/common.json";
+import ruCompanySettings from "./ru/companySettings.json";
 import ruFinance from "./ru/finance.json";
 import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
@@ -62,6 +64,7 @@ export const messages = {
     ...ruTeam,
     ...ruServer,
     ...ruBackupSettings,
+    ...ruCompanySettings,
   },
   "pt-BR": {
     ...ptCommon,
@@ -82,6 +85,7 @@ export const messages = {
     ...ptTeam,
     ...ptServer,
     ...ptBackupSettings,
+    ...ptCompanySettings,
   },
 };
 
