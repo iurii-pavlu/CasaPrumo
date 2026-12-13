@@ -62,10 +62,19 @@ export function activePartnerCount(list: readonly Partner[]): number {
   return list.filter((p) => p.status === "active").length;
 }
 
-/** "10%", "7,5%": commission in basis points as a percent; "—" without terms. */
+/**
+ * "10%", "7,5%": commission in basis points as a percent; "—" without terms.
+ * Whole and fraction parts come from integer math (docs/BACKEND.md §1: no
+ * floats with rates); only the decimal separator follows the locale.
+ */
 export function commissionText(bp: number | null | undefined, locale: string): string {
   if (bp === null || bp === undefined) return "—";
-  return `${(bp / 100).toLocaleString(locale, { maximumFractionDigits: 2 })}%`;
+  const whole = Math.trunc(bp / 100);
+  const rest = bp % 100;
+  if (rest === 0) return `${whole}%`;
+  const sep = (1.5).toLocaleString(locale).charAt(1);
+  const fraction = String(rest).padStart(2, "0").replace(/0$/, "");
+  return `${whole}${sep}${fraction}%`;
 }
 
 export interface NewPartnerForm {
@@ -85,8 +94,10 @@ export type NewPartnerError = "name" | "contactName" | "phone" | "commission";
 export function parseCommission(input: string): number | null {
   const text = input.replace("%", "").replace(",", ".").trim();
   if (!text) return null;
-  if (!/^\d{1,2}(\.\d{1,2})?$/.test(text)) return Number.NaN;
-  const bp = Math.round(Number(text) * 100);
+  const match = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) return Number.NaN;
+  // Integer math only: "7.5" → 7 * 100 + 50, never 7.5 * 100.
+  const bp = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
   return bp > 5_000 ? Number.NaN : bp;
 }
 

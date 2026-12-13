@@ -70,13 +70,20 @@ describe("commission", () => {
     expect(parseCommission("7,5")).toBe(750);
     expect(parseCommission(" 8 % ")).toBe(800);
     expect(parseCommission("")).toBeNull();
+    expect(parseCommission("12,25")).toBe(1_225);
+    expect(parseCommission("50")).toBe(5_000);
+    expect(parseCommission("50,01")).toBeNaN();
     expect(parseCommission("60")).toBeNaN();
+    expect(parseCommission("7,555")).toBeNaN();
     expect(parseCommission("abc")).toBeNaN();
   });
 
   it("shows a rate or a dash", () => {
     expect(commissionText(1_000, "ru")).toBe("10%");
     expect(commissionText(750, "pt-BR")).toBe("7,5%");
+    expect(commissionText(1_225, "ru")).toBe("12,25%");
+    expect(commissionText(805, "pt-BR")).toBe("8,05%");
+    expect(commissionText(0, "ru")).toBe("0%");
     expect(commissionText(null, "ru")).toBe("—");
   });
 });
