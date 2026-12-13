@@ -7,6 +7,7 @@ import ptFinance from "./pt-BR/finance.json";
 import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
 import ptJobs from "./pt-BR/jobs.json";
+import ptMailing from "./pt-BR/mailing.json";
 import ptMarketing from "./pt-BR/marketing.json";
 import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
@@ -30,6 +31,7 @@ import ruFinance from "./ru/finance.json";
 import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
 import ruJobs from "./ru/jobs.json";
+import ruMailing from "./ru/mailing.json";
 import ruMarketing from "./ru/marketing.json";
 import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
@@ -73,6 +75,7 @@ export const messages = {
     ...ruServer,
     ...ruBackupSettings,
     ...ruCompanySettings,
+    ...ruMailing,
     ...ruUsersSettings,
     ...ruIntegrationSettings,
     ...ruPartners,
@@ -98,6 +101,7 @@ export const messages = {
     ...ptServer,
     ...ptBackupSettings,
     ...ptCompanySettings,
+    ...ptMailing,
     ...ptUsersSettings,
     ...ptIntegrationSettings,
     ...ptPartners,
