@@ -59,6 +59,15 @@ export function matchesQuery(order: Order, client: Client | undefined, query: st
   return haystack.includes(q);
 }
 
+/** Search over a client alone (Clients tab): name, district and phone digits. */
+export function matchesClientQuery(client: Client, query: string): boolean {
+  const q = normalise(query.trim());
+  if (!q) return true;
+  return normalise(
+    [client.firstName, client.district ?? "", client.phoneMasked.replace(/\D/g, "")].join(" "),
+  ).includes(q);
+}
+
 function normalise(value: string): string {
   return value
     .normalize("NFD")

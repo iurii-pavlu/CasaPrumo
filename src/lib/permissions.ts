@@ -54,6 +54,11 @@ export function canSeeMargin(role: Role): boolean {
   return role === "owner";
 }
 
+/** LGPD data export and erasure on request are owner-only (docs/03_screens.md S-05). */
+export function canManageClientData(role: Role): boolean {
+  return role === "owner";
+}
+
 /** Where a role lands after switching to it. */
 export function homeFor(role: Role): string {
   if (role === "installer") return "/m";
