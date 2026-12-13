@@ -68,7 +68,8 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
         e.preventDefault();
         if (chatAllowed) chat.toggle();
       } else if (e.key === "Escape") {
-        close();
+        // A Radix layer that just closed on this Esc marks it handled; don't also leave the page.
+        if (!e.defaultPrevented) close();
       } else if (
         (e.key === "v" || e.key === "V") &&
         !e.ctrlKey &&

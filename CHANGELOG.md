@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ### Changed
 
+- Esc in a side drawer (a post, an order, a report entry) now only closes the drawer; before, it also sent you to your home screen. Developers: the shell skips an Esc that a Radix layer already handled (`defaultPrevented`).
 - OKR scores on Goals use the mockup colours: green from 0,7, blue from 0,5 (on track, e.g. 0,64), amber from 0,3, red below (owner decision).
 - City tabs now work: the chosen city is kept across sections and on this device, and the Orders pipeline shows only that city's orders (the KPI strip stays for all cities and says so).
 - Top bar and text colour now use the logo ink #24302C and the logo sky blue #C1E5FF is available as a tint (owner decision Q9).

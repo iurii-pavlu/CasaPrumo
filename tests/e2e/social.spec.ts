@@ -65,6 +65,9 @@ test("a post opens its card with text and stats; the TikTok draft says it is pri
   await expect(page.getByTestId("post-stats")).toContainText("640");
   await shoot(page, "post");
   await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  // Esc closes the drawer only; the shell must not also leave Social.
+  await expect(page).toHaveURL(/\/social/);
 
   await opener.filter({ hasText: "Таймлапс для TikTok" }).click();
   await expect(page.getByTestId("post-private")).toBeVisible();
