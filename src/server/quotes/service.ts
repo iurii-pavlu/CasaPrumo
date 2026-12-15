@@ -397,7 +397,8 @@ export async function saveQuoteDraft(
     };
     await tx
       .update(quotes)
-      .set({ ...values, updatedAt: new Date() })
+      // A changed draft drops its PDF (B-16): the old file and its client link show the old numbers.
+      .set({ ...values, pdfFileId: null, updatedAt: new Date() })
       .where(eq(quotes.id, before.id));
     // Draft lines are replaced as a whole; the journal keeps the old ones.
     await tx.delete(quoteItems).where(eq(quoteItems.quoteId, before.id));

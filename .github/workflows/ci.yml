@@ -24,6 +24,14 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      - name: Upload the sample quote PDF (B-16)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quote-pdf-sample
+          path: test-results/pdf/
+          if-no-files-found: error
+          retention-days: 14
       - run: npm run i18n:check
 
   services:

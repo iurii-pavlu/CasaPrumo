@@ -14,31 +14,7 @@ import { getQuoteContext, initialDraft, quoteHref, withCompanyTravel } from "./m
 import { inputFor, weekdayName } from "./use-quote";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
-
-/**
- * Client document text, always PT-BR (CLAUDE.md: client-facing texts in
- * Brazilian Portuguese). Phase B renders the same layout with react-pdf.
- */
-const pdf = {
-  title: "Orçamento",
-  client: "Cliente",
-  city: "Cidade",
-  issued: "Emitido em",
-  validUntil: "Válido até",
-  service: "Serviço",
-  qty: "Qtd.",
-  unit: "Valor unit.",
-  sum: "Total",
-  highCeiling: (pct: string) => `Pé-direito acima de 3,2 m (+${pct}%)`,
-  porcelain: (n: number) => `Furação em porcelanato (${n} ${n === 1 ? "ponto" : "pontos"})`,
-  urgent: (pct: string) => `Atendimento urgente (+${pct}%)`,
-  travel: (weekday: string) => `Deslocamento (${weekday})`,
-  free: "Grátis",
-  total: "Total",
-  payment: "Pagamento via Pix após a instalação.",
-  footer: "Casa Prumo · Instalações em Blumenau e Balneário Camboriú, SC",
-  cities: { blumenau: "Blumenau", "balneario-camboriu": "Balneário Camboriú" } as Record<string, string>,
-};
+import { quotePdfText as pdf } from "./pdf-text";
 
 function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T12:00:00Z`);
