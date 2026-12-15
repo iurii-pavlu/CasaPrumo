@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
@@ -39,25 +40,40 @@ import type { Client, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
-import { CaseSheet } from "./case-sheet";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
-import { CasesTab } from "./cases-tab";
 import { ClientPanel } from "./client-panel";
-import { ClientsTab } from "./clients-tab";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
-import { FollowUpsTab } from "./follow-ups-tab";
-import { EraseDataDialog, ExportDataDialog } from "./lgpd-dialogs";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
-import { PaidOverrideDialog, RefusalDialog } from "./move-dialogs";
 import { buildLead, type NewLeadForm } from "./new-lead";
-import { NewLeadSheet } from "./new-lead-sheet";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
 import { priceTestRows } from "./price-test";
-import { PriceTestTab } from "./price-test-tab";
-import { PixSheet } from "./pix-sheet";
 import { buildClientRows, clientExport, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
+
+// A-37b: tabs other than the pipeline and the closed sheets and dialogs load on demand, so the
+// first visit downloads less JS on a slow phone. Tabs keep server rendering for ?tab= links.
+const CasesTab = dynamic(() => import("./cases-tab").then((mod) => mod.CasesTab));
+const ClientsTab = dynamic(() => import("./clients-tab").then((mod) => mod.ClientsTab));
+const FollowUpsTab = dynamic(() => import("./follow-ups-tab").then((mod) => mod.FollowUpsTab));
+const PriceTestTab = dynamic(() => import("./price-test-tab").then((mod) => mod.PriceTestTab));
+const CaseSheet = dynamic(() => import("./case-sheet").then((mod) => mod.CaseSheet), { ssr: false });
+const EraseDataDialog = dynamic(() => import("./lgpd-dialogs").then((mod) => mod.EraseDataDialog), {
+  ssr: false,
+});
+const ExportDataDialog = dynamic(() => import("./lgpd-dialogs").then((mod) => mod.ExportDataDialog), {
+  ssr: false,
+});
+const NewLeadSheet = dynamic(() => import("./new-lead-sheet").then((mod) => mod.NewLeadSheet), {
+  ssr: false,
+});
+const PaidOverrideDialog = dynamic(() => import("./move-dialogs").then((mod) => mod.PaidOverrideDialog), {
+  ssr: false,
+});
+const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
+const RefusalDialog = dynamic(() => import("./move-dialogs").then((mod) => mod.RefusalDialog), {
+  ssr: false,
+});
 
 const tabIds = ["pipeline", "clients", "cases", "price-test", "follow-ups"] as const;
 type TabId = (typeof tabIds)[number];

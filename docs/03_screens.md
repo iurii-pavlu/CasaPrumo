@@ -25,7 +25,7 @@ Markers used in this file:
 - **Small-n rule:** any percentage is shown with its counts (`5 из 14`) and greyed when n is below the metric's `min_n` (BACKEND §20).
 - **"Discuss with AI":** every KPI number and table row has this action (context menu / long-press). In Phase A it opens the chat panel with a prefilled question and a canned answer.
 - **States.** Each screen defines three states. Defaults unless the screen says otherwise:
-  - *Loading:* skeleton cards in the final layout (no spinners over the whole window). Phase A shows it for ~300 ms on first open of a section so the state is testable; a `?state=loading` query param forces it.
+  - *Loading:* skeleton cards in the final layout (no spinners over the whole window). A `?state=loading` query param shows it for review and tests; the screens themselves render their content at once (A-37b: the first paint must be the real screen for LCP < 2,5 s on a slow phone).
   - *Empty:* one sentence saying why it is empty + one primary action (e.g. "Пока нет заявок · + Новая заявка"). `?state=empty` forces it.
   - *Error:* inline card "Не удалось загрузить · Повторить" scoped to the failed block; the rest of the screen stays usable. `?state=error` forces it. `ASSUMPTION`: the `?state=` switch exists so the owner and Playwright can review states without code.
 - **Permissions:** blocks a role cannot see are not rendered (not blurred). Section 8 is the matrix.
