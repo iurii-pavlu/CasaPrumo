@@ -1,15 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { activePriceStep, priceSteps, type PriceStepId } from "@/demo/pricing";
+import { stepsInForce, type WeeklyStepId } from "./price-list";
+import { usePriceList } from "./price-list-context";
 
-/** Steps the owner can make the week's step; B2B prices apply by client, not by week. */
-export type WeeklyStepId = Exclude<PriceStepId, "b2b">;
-export const weeklySteps = Object.keys(priceSteps) as WeeklyStepId[];
+export type { WeeklyStepId } from "./price-list";
 
 const KEY = "cp:price-step";
 const listeners = new Set<() => void>();
-const fallback = activePriceStep as WeeklyStepId;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -20,17 +18,22 @@ function subscribe(listener: () => void) {
   };
 }
 
-function read(): WeeklyStepId {
-  const value = window.localStorage.getItem(KEY);
-  return (weeklySteps as string[]).includes(value ?? "") ? (value as WeeklyStepId) : fallback;
-}
-
 /**
  * Price step of the week (`price_steps.active_from/active_to`, docs/BACKEND.md
  * §2). Chosen by the owner on Orders → Тест цен; new quotes of B2C clients
- * are priced at it. Phase A keeps it on this device.
+ * are priced at it. The choice is kept on this device; a step that is not in
+ * force in the price list falls back to the list's default.
  */
 export function useActivePriceStep(): [WeeklyStepId, (step: WeeklyStepId) => void] {
+  const list = usePriceList();
+  const inForce = stepsInForce(list);
+  const fallback: WeeklyStepId = inForce.includes(list.defaultStep)
+    ? list.defaultStep
+    : (inForce[0] ?? "base");
+  const read = (): WeeklyStepId => {
+    const value = window.localStorage.getItem(KEY);
+    return (inForce as string[]).includes(value ?? "") ? (value as WeeklyStepId) : fallback;
+  };
   const step = useSyncExternalStore(subscribe, read, () => fallback);
   const setStep = (next: WeeklyStepId) => {
     window.localStorage.setItem(KEY, next);

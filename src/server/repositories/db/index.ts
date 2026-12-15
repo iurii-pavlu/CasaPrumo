@@ -21,6 +21,7 @@ import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
+import { loadPriceList } from "./pricing";
 
 export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
   /** Checks the section, then reads it in a transaction that names the reader. */
@@ -51,6 +52,9 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     marketing: { load: () => read("marketing", async () => demoMarketingData) },
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
     reports: { load: () => read("reports", (tx) => loadReportsData(tx)) },
-    settings: { company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())) },
+    settings: {
+      company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
+      priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
+    },
   };
 }

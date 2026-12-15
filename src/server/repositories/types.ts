@@ -11,6 +11,7 @@ import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
+import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import type { SocialData } from "@/features/social/data";
@@ -82,6 +83,11 @@ export interface SettingsRepository {
    * on the device, as in Phase A.
    */
   company(): Promise<CompanySettings | null>;
+  /**
+   * Services, base and B2B prices and the price-test steps in force now
+   * (`services`, `price_steps`). Null in the demo: the screens use the demo list.
+   */
+  priceList(): Promise<PriceList | null>;
 }
 
 export interface ReportsRepository {

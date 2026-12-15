@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { PriceListProvider } from "@/features/quote/price-list-context";
 import { QuotePdfPreview } from "@/features/quote/quote-pdf";
 import { CompanySettingsProvider } from "@/features/settings/company-settings-context";
 import { repositories } from "@/server/repositories";
@@ -19,7 +20,9 @@ export default async function QuotePdfPage({ params }: PageProps<"/print/quote/[
   if (!source) notFound();
   return (
     <CompanySettingsProvider value={await repos.settings.company()}>
-      <QuotePdfPreview source={source} />
+      <PriceListProvider value={await repos.settings.priceList()}>
+        <QuotePdfPreview source={source} />
+      </PriceListProvider>
     </CompanySettingsProvider>
   );
 }

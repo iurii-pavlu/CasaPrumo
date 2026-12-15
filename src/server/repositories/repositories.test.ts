@@ -78,6 +78,7 @@ describe("demo repositories", () => {
     expect(reports.campaigns).toBe(campaigns);
     // The demo keeps Settings → Компания on the device.
     expect(await demoRepositories.settings.company()).toBeNull();
+    expect(await demoRepositories.settings.priceList()).toBeNull();
   });
 
   it("open a quote by its route id", async () => {

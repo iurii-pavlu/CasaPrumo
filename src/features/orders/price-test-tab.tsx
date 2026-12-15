@@ -8,7 +8,8 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { weeklySteps, type WeeklyStepId } from "@/features/quote/use-active-price-step";
+import { stepsInForce, type WeeklyStepId } from "@/features/quote/price-list";
+import { usePriceList } from "@/features/quote/price-list-context";
 import { ceilingStep, priceTestTotals, type PriceTestRow } from "./price-test";
 
 interface Props {
@@ -43,6 +44,7 @@ function Share({ numerator, denominator }: { numerator: number; denominator: num
 export function PriceTestTab({ rows, start, minQuotes, weekStep, onWeekStepChange, table }: Props) {
   const t = useTranslations("orders.priceTest");
   const tStep = useTranslations("quote.priceSteps");
+  const priceList = usePriceList();
   const totals = priceTestTotals(rows);
   const ceiling = ceilingStep(rows);
 
@@ -114,7 +116,7 @@ export function PriceTestTab({ rows, start, minQuotes, weekStep, onWeekStepChang
         onChange={(e) => onWeekStepChange(e.target.value as WeeklyStepId)}
         className="min-h-11 rounded-md border border-input bg-card px-2 text-[13px] md:min-h-9"
       >
-        {weeklySteps.map((s) => (
+        {stepsInForce(priceList).map((s) => (
           <option key={s} value={s}>
             {tStep(s)}
           </option>
