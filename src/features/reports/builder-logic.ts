@@ -372,8 +372,14 @@ export function reportCsv(report: Report, labels: ReportCsvLabels): string {
 
 /** e.g. casa-prumo-pnl-2026-11-30-2026-12-06-all.csv */
 export function reportFileName(report: Report, extension: "csv" | "pdf" = "csv"): string {
-  const { type, city } = report.spec;
-  return `casa-prumo-${type}-${report.range.from}-${report.range.to}-${city}.${extension}`;
+  return specFileName(report.spec, extension);
+}
+
+/** The file name of the report `requested` gives (its period as `normalizeSpec` settles it). */
+export function specFileName(requested: ReportSpec, extension: "csv" | "pdf" = "csv"): string {
+  const { type, period, city } = normalizeSpec(requested);
+  const range = financePeriods[period];
+  return `casa-prumo-${type}-${range.from}-${range.to}-${city}.${extension}`;
 }
 
 /** Spec from the print page's query; unknown values fall back to the defaults. */

@@ -28,7 +28,8 @@ import { cn } from "@/lib/utils";
 import { ConnectionForm } from "./connection-form";
 import { recordTest, saveConnection, setRoute, type ConnectionDraft } from "./logic";
 import { RulesCard } from "./rules-card";
-import { TelegramCard } from "./telegram-card";
+import type { TelegramCardData } from "@/server/settings/telegram";
+import { ServerTelegramCard, TelegramCard } from "./telegram-card";
 
 const selectClass = "min-h-11 rounded-md border border-input bg-card px-2.5 text-[13px] text-ink md:min-h-9";
 
@@ -50,8 +51,9 @@ function StatusText({ status }: { status: ConnectionStatus }) {
  * AI connections and their edit form, which model serves what, the AI spend
  * line, the Telegram bot with recipients and the notification rules.
  * Changes stay in the browser in the prototype; keys and tokens never do.
+ * With the database `telegram` carries the owner's real bot (B-06c).
  */
-export function AiNotificationsTab() {
+export function AiNotificationsTab({ telegram = null }: { telegram?: TelegramCardData | null }) {
   const t = useTranslations("settings");
   const [role] = useDemoRole();
   const [connections, setConnections] = useState<readonly AiConnection[]>(aiConnections);
@@ -244,13 +246,17 @@ export function AiNotificationsTab() {
         </div>
 
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(340px,1fr)_minmax(0,1.7fr)]">
-          <TelegramCard
-            role={role}
-            bot={bot}
-            onBot={setBot}
-            recipients={recipients}
-            onRecipients={setRecipients}
-          />
+          {telegram ? (
+            <ServerTelegramCard initial={telegram} />
+          ) : (
+            <TelegramCard
+              role={role}
+              bot={bot}
+              onBot={setBot}
+              recipients={recipients}
+              onRecipients={setRecipients}
+            />
+          )}
           <RulesCard role={role} rules={rules} onRules={setRules} />
         </div>
       </div>

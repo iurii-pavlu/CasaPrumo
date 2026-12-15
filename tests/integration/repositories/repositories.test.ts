@@ -10,6 +10,7 @@ import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
 import { auditContextFromRequest, auditedExport, type DbExecutor } from "@/server/audit";
 import { clientDataFile } from "@/server/exports/client-data";
 import { ledgerFile, packageFile } from "@/server/exports/finance";
+import { reportFile } from "@/server/exports/report";
 import { sumCents } from "@/lib/money";
 import { objectives as demoObjectives } from "@/demo/goals";
 import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
@@ -310,5 +311,34 @@ describe("database repositories", () => {
         );
       expect(entries.map((e) => e.entityType).sort()).toEqual(["accountant_package", "ledger"]);
       expect(entries.every((e) => e.action === "export" && e.section === "finance")).toBe(true);
+    }));
+
+  it("journal a report builder export with its row count", () =>
+    seeded(async (tx) => {
+      const context = auditContextFromRequest(new Headers({ "user-agent": "vitest" }), {
+        actorType: "user",
+        actorId: null,
+        actorRole: null,
+      });
+      const fileName = "casa-prumo-pnl-test.csv";
+      const file = await auditedExport(
+        tx,
+        context,
+        { section: "reports", entityType: "report", fileName, format: "csv" },
+        async (inner) =>
+          reportFile(
+            await dbRepositories(inner).reports.load(),
+            "accountant",
+            { type: "pnl", period: "week", city: "all" },
+            "ru",
+          )!,
+      );
+      expect(file.content).toContain("Выручка;4870,00");
+      const [entry] = await tx
+        .select()
+        .from(schema.auditEvents)
+        .where(eq(schema.auditEvents.entityId, fileName));
+      expect(entry).toMatchObject({ action: "export", section: "reports", entityType: "report" });
+      expect(entry.summaryRu).toContain(`${file.rowCount} строк`);
     }));
 });
