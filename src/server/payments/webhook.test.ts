@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import duplicate from "./fixtures/webhook-duplicate.json";
+import paid from "./fixtures/webhook-paid.json";
+import partial from "./fixtures/webhook-partial.json";
+import refund from "./fixtures/webhook-refund.json";
+import unknownTxid from "./fixtures/webhook-unknown-txid.json";
+import { PixError } from "./errors";
+import {
+  checkWebhookDelivery,
+  MAX_WEBHOOK_BYTES,
+  parseReceivedPix,
+  parseWebhookBody,
+  webhookSecretMatches,
+} from "./webhook";
+
+const SECRET = "s3cr3t-webhook-path-segment-0123456789";
+const entry = paid.pix[0];
+const body = (pix: unknown[]) => JSON.stringify({ pix });
+
+function codeOf(run: () => unknown): string | undefined {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof PixError) return error.code;
+    throw error;
+  }
+  return undefined;
+}
+
+describe("webhook shared secret", () => {
+  it("matches only the configured secret", () => {
+    expect(webhookSecretMatches(SECRET, SECRET)).toBe(true);
+    expect(webhookSecretMatches(SECRET, SECRET + "x")).toBe(false);
+    expect(webhookSecretMatches(SECRET, "")).toBe(false);
+    expect(webhookSecretMatches(SECRET, null)).toBe(false);
+  });
+
+  it("fails closed when no secret, or a short one, is configured", () => {
+    expect(webhookSecretMatches("", "")).toBe(false);
+    expect(webhookSecretMatches(undefined, "anything")).toBe(false);
+    expect(webhookSecretMatches("short", "short")).toBe(false);
+  });
+
+  it("checks the secret before reading the body", () => {
+    expect(codeOf(() => checkWebhookDelivery(SECRET, { body: "not json", providedSecret: "wrong" }))).toBe(
+      "WEBHOOK_UNAUTHORIZED",
+    );
+    expect(codeOf(() => checkWebhookDelivery(SECRET, { body: "not json", providedSecret: SECRET }))).toBe(
+      "WEBHOOK_INVALID",
+    );
+  });
+});
+
+describe("webhook body: recorded payloads", () => {
+  it("paid: one Pix in centavos with the payer's name masked", () => {
+    const batch = parseWebhookBody(JSON.stringify(paid));
+    expect(batch.duplicatesDropped).toBe(0);
+    expect(batch.payments).toEqual([
+      {
+        e2eId: "E99999999202612151432Ab3Cd5Ef7Gh",
+        txid: "CP0148ORDER00000000000000001",
+        amountCents: 45_000,
+        paidAt: new Date("2026-12-15T17:32:10.512Z"),
+        pixKey: "2b7c4f0e-9a1d-4c3b-8e2f-6d5a4b3c2d1e",
+        payerInfo: "Instalação #0148",
+        payerNameMasked: "Mariana L.",
+        refunds: [],
+      },
+    ]);
+  });
+
+  it("duplicate: a repeat inside one delivery is dropped", () => {
+    const batch = parseWebhookBody(JSON.stringify(duplicate));
+    expect(batch.payments).toHaveLength(1);
+    expect(batch.duplicatesDropped).toBe(1);
+  });
+
+  it("duplicate across deliveries: parsing is stateless, B-24 dedupes by e2e_id (invariant 4)", () => {
+    const first = parseWebhookBody(JSON.stringify(paid)).payments[0];
+    const again = parseWebhookBody(JSON.stringify(paid)).payments[0];
+    expect(again.e2eId).toBe(first.e2eId);
+  });
+
+  it("unknown txid: kept for matching; a Pix with no txid has txid null", () => {
+    const { payments } = parseWebhookBody(JSON.stringify(unknownTxid));
+    expect(payments.map((p) => [p.txid, p.amountCents])).toEqual([
+      ["CP9999UNKNOWN0000000000000099", 12_000],
+      [null, 8_050],
+    ]);
+    expect(payments[1].paidAt.toISOString()).toBe("2026-12-15T21:12:41.003Z");
+    expect(payments[1].payerNameMasked).toBeNull();
+  });
+
+  it("partial: the amount paid, not the charge's", () => {
+    expect(parseWebhookBody(JSON.stringify(partial)).payments[0].amountCents).toBe(20_000);
+  });
+
+  it("refund: the refund is reported with the original EndToEndId", () => {
+    const [pix] = parseWebhookBody(JSON.stringify(refund)).payments;
+    expect(pix.e2eId).toBe(entry.endToEndId);
+    expect(pix.refunds).toEqual([{ id: "DEV0148A1", amountCents: 45_000, status: "DEVOLVIDO" }]);
+  });
+});
+
+describe("webhook body: refused", () => {
+  it.each([
+    ["empty", ""],
+    ["not JSON", "{pix"],
+    ["no pix list", JSON.stringify({ foo: [] })],
+    ["empty pix list", body([])],
+    ["bad EndToEndId", body([{ ...entry, endToEndId: "E123" }])],
+    ["amount without decimals", body([{ ...entry, valor: "450" }])],
+    ["amount with one decimal", body([{ ...entry, valor: "450.5" }])],
+    ["negative amount", body([{ ...entry, valor: "-1.00" }])],
+    ["zero amount", body([{ ...entry, valor: "0.00" }])],
+    ["amount as a number", body([{ ...entry, valor: 450 }])],
+    ["bad time", body([{ ...entry, horario: "15/12/2026 14:32" }])],
+    ["no key", body([{ ...entry, chave: "" }])],
+    ["same EndToEndId with another amount", body([entry, { ...entry, valor: "1.00" }])],
+    ["bad refund amount", body([{ ...entry, devolucoes: [{ id: "D1", valor: "x", status: "DEVOLVIDO" }] }])],
+  ])("%s", (_label, text) => {
+    expect(codeOf(() => parseWebhookBody(text))).toBe("WEBHOOK_INVALID");
+  });
+
+  it("a body over the size limit", () => {
+    const big = body([{ ...entry, infoPagador: "x" }]).replace('"x"', `"${"x".repeat(MAX_WEBHOOK_BYTES)}"`);
+    expect(codeOf(() => parseWebhookBody(big))).toBe("WEBHOOK_INVALID");
+  });
+
+  it("does not echo the body in the error", () => {
+    try {
+      parseWebhookBody(body([{ ...entry, endToEndId: "E123", infoPagador: "segredo do pagador" }]));
+      expect.unreachable();
+    } catch (error) {
+      expect(JSON.stringify((error as PixError).toBody())).not.toContain("segredo");
+    }
+  });
+});
+
+describe("webhook body: tolerated", () => {
+  it("a txid outside the charge format becomes null (static QR, Pix to the key)", () => {
+    const { payments } = parseWebhookBody(body([{ ...entry, txid: "***" }]));
+    expect(payments[0].txid).toBeNull();
+  });
+
+  it("unknown extra fields are ignored", () => {
+    const { payments } = parseWebhookBody(
+      body([{ ...entry, componentesValor: { original: { valor: "450.00" } } }]),
+    );
+    expect(payments[0].amountCents).toBe(45_000);
+  });
+});
+
+describe("single received Pix", () => {
+  it("reads a GET /pix/{e2eid} answer and refuses anything else", () => {
+    expect(parseReceivedPix(entry)?.amountCents).toBe(45_000);
+    expect(parseReceivedPix({ ...entry, valor: "1" })).toBeNull();
+    expect(parseReceivedPix("text")).toBeNull();
+  });
+});
