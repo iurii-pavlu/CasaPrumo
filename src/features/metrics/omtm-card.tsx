@@ -5,10 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { usePlainView } from "@/components/shell/plain-view";
 import { Card, CardLabel } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { metricsChannels, omtm, omtmTrend } from "@/demo/metrics";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { MIN_N_CHANNEL, pct, scaleY } from "./logic";
+import { useMetricsData } from "./metrics-context";
 
 const MIN = 10;
 const MAX = 50;
@@ -33,6 +33,7 @@ function useChartSize() {
 /** Trend of the OMTM with target and alert lines; plain view shows the same data as a table. */
 function TrendChart() {
   const t = useTranslations("metrics.omtm");
+  const { omtm, omtmTrend } = useMetricsData();
   const locale = useLocale();
   const [plain] = usePlainView();
   const { W, H, ticks } = useChartSize();
@@ -119,6 +120,7 @@ function TrendChart() {
 export function OmtmCard() {
   const t = useTranslations("metrics");
   const tO = useTranslations("metrics.omtm");
+  const { omtm, channels: metricsChannels } = useMetricsData();
   const value = pct(omtm.agreed, omtm.leads);
   const channels = metricsChannels.filter((c) => c.leads > 0);
   return (

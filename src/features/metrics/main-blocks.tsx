@@ -6,16 +6,10 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { useChat } from "@/components/shell/chat-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { funnel7d } from "@/demo/company";
-import {
-  cacLimitsCents,
-  leadingIndicators,
-  metricsAlerts,
-  metricsChannels,
-  type MetricsChannel,
-} from "@/demo/metrics";
+import type { MetricsChannel } from "@/demo/metrics";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useMetricsData } from "./metrics-context";
 import { biggestLoss, funnelRows, pct } from "./logic";
 
 const dash = "—";
@@ -23,6 +17,7 @@ const dash = "—";
 /** Open alerts: owner thresholds (sent to Telegram) and AI anomalies. */
 export function AlertsCard({ onCreateExperiment }: { onCreateExperiment: () => void }) {
   const t = useTranslations("metrics.alerts");
+  const { alerts: metricsAlerts } = useMetricsData();
   const locale = useLocale();
   const { discuss } = useChat();
   return (
@@ -81,8 +76,9 @@ const barColours = ["#C9B1D9", "#B58BCB", "#A56BBD", "#94479F", "#7E2F84", "#5E1
 /** 7-day funnel from the first message to the review, with the biggest loss. */
 export function FunnelCard() {
   const t = useTranslations("metrics.funnel");
-  const rows = funnelRows(funnel7d);
-  const loss = biggestLoss(funnel7d);
+  const { funnel } = useMetricsData();
+  const rows = funnelRows(funnel);
+  const loss = biggestLoss(funnel);
   return (
     <Card className="gap-3 p-5" data-testid="funnel">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -126,6 +122,7 @@ export function FunnelCard() {
 /** Six leading indicators. */
 export function LeadingCard() {
   const t = useTranslations("metrics.leading");
+  const { leading: leadingIndicators } = useMetricsData();
   return (
     <Card className="gap-0 p-4" data-testid="leading">
       <CardLabel className="pb-2">{t("title")}</CardLabel>
@@ -148,6 +145,7 @@ export function LeadingCard() {
 export function ChannelsCard() {
   const t = useTranslations("metrics.channels");
   const tShort = useTranslations("metrics.channelsLong");
+  const { channels: metricsChannels, cacLimitsCents } = useMetricsData();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
   const cac = (c: Pick<MetricsChannel, "spendCents" | "paid">) =>
     c.spendCents && c.paid > 0 ? Math.round(c.spendCents / c.paid) : null;

@@ -7,8 +7,9 @@ import { SmallNValue } from "@/components/blocks/small-n-value";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { campaigns, socialWeek, type Campaign, type ChannelId } from "@/demo/marketing";
+import type { Campaign, ChannelId } from "@/demo/marketing";
 import { formatMoneyWhole } from "@/lib/format";
+import type { MarketingData } from "./data";
 import { cac, roas, type ChannelRow, type ChannelTotals, type CityFilter } from "./logic";
 
 /** Percentages below this many leads are greyed (docs/BACKEND.md min_n, demo value). */
@@ -24,11 +25,24 @@ interface Props {
   onTabChange: (tab: string) => void;
   channelFilter: ChannelId | null;
   onChannelFilter: (channel: ChannelId | null) => void;
+  campaigns: readonly Campaign[];
+  socialWeek: MarketingData["socialWeek"];
 }
 
 /** Right column of S-16: Каналы · Кампании · Соцсети. A channel opens its campaigns. */
 export function ChannelsPanel(props: Props) {
-  const { rows, total, city, cityLabel, tab, onTabChange, channelFilter, onChannelFilter } = props;
+  const {
+    rows,
+    total,
+    city,
+    cityLabel,
+    tab,
+    onTabChange,
+    channelFilter,
+    onChannelFilter,
+    campaigns,
+    socialWeek,
+  } = props;
   const t = useTranslations("marketing");
   const locale = useLocale();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));

@@ -1,8 +1,9 @@
 /**
  * Report builder of Reports → Отчёты (S-22, docs/PLANNER_DEV.md §5.13):
  * type × period × city → one table that the screen previews and exports to
- * CSV or PDF. Pure functions over the demo seed so Phase B can run them over
- * the reporting views (`v_*`). Money is integer centavos.
+ * CSV or PDF. Pure functions over `ReportSources`, which the server loads
+ * from a repository (B-06c: the demo set or the database); the demo set is the
+ * default for tests. Money is integer centavos.
  *
  * Every figure comes from the same functions as the screen it overlaps, so
  * they agree: P&L and channels/installers use `pnlTotals`, `byCategory` and
@@ -14,7 +15,7 @@ import { clients, orders } from "@/demo/orders";
 import { people } from "@/demo/company";
 import { financePeriods, ledgerEntries, type FinancePeriodId, type LedgerEntry } from "@/demo/finance";
 import { campaigns, marketingPeriod, type Campaign } from "@/demo/marketing";
-import type { LocalizedText, Order } from "@/demo/types";
+import type { Client, LocalizedText, Order, Person } from "@/demo/types";
 import {
   breakdown,
   byCategory,
@@ -25,6 +26,18 @@ import {
 } from "@/features/finance/logic";
 import { csvMoney, toCsv, type CsvValue } from "@/lib/csv";
 import { roundCents, sumCents } from "@/lib/money";
+
+/** The records a report reads: Orders, Finance, Team and Marketing data. */
+export interface ReportSources {
+  orders: readonly Order[];
+  clients: readonly Client[];
+  ledger: readonly LedgerEntry[];
+  people: readonly Person[];
+  campaigns: readonly Campaign[];
+}
+
+/** The Phase A demo set: the default of the tests. */
+export const demoReportSources: ReportSources = { orders, clients, ledger: ledgerEntries, people, campaigns };
 
 export const reportTypes = ["pnl", "orders", "channels", "contractors", "installers"] as const;
 export type ReportType = (typeof reportTypes)[number];
@@ -104,7 +117,7 @@ const text = (ns: "category" | "channel" | "city" | "person" | "status", key: st
 const line = (key: ReportLine, count?: number): TextRef => ({ ns: "line", key, count });
 
 /** Ledger entries of a city: entries tied to another city or to none drop out. */
-function entriesIn(city: CityFilter, entries: readonly LedgerEntry[] = ledgerEntries): LedgerEntry[] {
+function entriesIn(city: CityFilter, entries: readonly LedgerEntry[]): LedgerEntry[] {
   return entries.filter((e) => city === "all" || e.cityId === city);
 }
 
@@ -112,8 +125,8 @@ function cityNotes(city: CityFilter): ReportNote[] {
   return city === "all" ? [] : ["cityOnlyAllocated"];
 }
 
-function pnlReport(spec: ReportSpec, range: Period): Report {
-  const entries = entriesIn(spec.city);
+function pnlReport(spec: ReportSpec, range: Period, src: ReportSources): Report {
+  const entries = entriesIn(spec.city, src.ledger);
   const totals = pnlTotals(entries, range);
   const lines = (type: "income" | "expense"): ReportRow[] =>
     byCategory(entries, type, range).map((l) => ({
@@ -147,8 +160,8 @@ export function paidOrdersIn(range: Period, city: CityFilter, source: readonly O
     .sort((a, b) => a.paidAt!.localeCompare(b.paidAt!) || a.number.localeCompare(b.number));
 }
 
-function ordersReport(spec: ReportSpec, range: Period): Report {
-  const paid = paidOrdersIn(range, spec.city);
+function ordersReport(spec: ReportSpec, range: Period, src: ReportSources): Report {
+  const paid = paidOrdersIn(range, spec.city, src.orders);
   return {
     spec,
     range,
@@ -166,7 +179,7 @@ function ordersReport(spec: ReportSpec, range: Period): Report {
       cells: {
         paidAt: o.paidAt!,
         number: { ns: "raw", value: o.number },
-        client: { ns: "raw", value: clients.find((c) => c.id === o.clientId)?.firstName ?? "—" },
+        client: { ns: "raw", value: src.clients.find((c) => c.id === o.clientId)?.firstName ?? "—" },
         city: text("city", o.cityId),
         job: { ns: "localized", value: o.title },
         source: { ns: "localized", value: o.source },
@@ -186,8 +199,8 @@ function breakdownTotals(entries: readonly LedgerEntry[], range: Period) {
   return { income: t.incomeCents, expense: t.expenseCents, result: t.profitCents };
 }
 
-function channelsReport(spec: ReportSpec, range: Period): Report {
-  const entries = entriesIn(spec.city);
+function channelsReport(spec: ReportSpec, range: Period, src: ReportSources): Report {
+  const entries = entriesIn(spec.city, src.ledger);
   return {
     spec,
     range,
@@ -218,9 +231,9 @@ function jobsOf(personId: string, entries: readonly LedgerEntry[], range: Period
   ).length;
 }
 
-function installersReport(spec: ReportSpec, range: Period): Report {
-  const entries = entriesIn(spec.city);
-  const installers = new Set(people.filter((p) => p.role === "installer").map((p) => p.id));
+function installersReport(spec: ReportSpec, range: Period, src: ReportSources): Report {
+  const entries = entriesIn(spec.city, src.ledger);
+  const installers = new Set(src.people.filter((p) => p.role === "installer").map((p) => p.id));
   const rows = breakdown(entries, "person", range).filter((r) => installers.has(r.key));
   const sum = (pick: (r: (typeof rows)[number]) => number) => sumCents(rows.map(pick));
   return {
@@ -264,8 +277,8 @@ export function costPerLeadCents(spendCents: number, leads: number): number | nu
  * (`Campaign.contractorId`). Campaign figures exist for the Marketing week
  * only, so `periodsFor` offers only that week and the note says why.
  */
-function contractorsReport(spec: ReportSpec, range: Period): Report {
-  const rows: Campaign[] = campaigns.filter((c) => spec.city === "all" || c.cityId === spec.city);
+function contractorsReport(spec: ReportSpec, range: Period, src: ReportSources): Report {
+  const rows: Campaign[] = src.campaigns.filter((c) => spec.city === "all" || c.cityId === spec.city);
   const spend = sumCents(rows.map((c) => c.spendCents));
   const leads = rows.reduce((n, c) => n + c.leads, 0);
   return {
@@ -304,20 +317,20 @@ function contractorsReport(spec: ReportSpec, range: Period): Report {
  * no dated records for is replaced by a supported one (`normalizeSpec`), and
  * the report's `spec` says which period it really covers.
  */
-export function buildReport(requested: ReportSpec): Report {
+export function buildReport(requested: ReportSpec, src: ReportSources = demoReportSources): Report {
   const spec = normalizeSpec(requested);
   const range = financePeriods[spec.period];
   switch (spec.type) {
     case "pnl":
-      return pnlReport(spec, range);
+      return pnlReport(spec, range, src);
     case "orders":
-      return ordersReport(spec, range);
+      return ordersReport(spec, range, src);
     case "channels":
-      return channelsReport(spec, range);
+      return channelsReport(spec, range, src);
     case "installers":
-      return installersReport(spec, range);
+      return installersReport(spec, range, src);
     case "contractors":
-      return contractorsReport(spec, range);
+      return contractorsReport(spec, range, src);
   }
 }
 

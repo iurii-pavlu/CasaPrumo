@@ -7,13 +7,13 @@
 import { aiUsageDays, type AiUsageDay } from "@/demo/ai-usage";
 import type { Role } from "@/demo/types";
 import { canBuildReports, canSeeAiUsage } from "@/lib/permissions";
-import { buildReport, type Report, type ReportSpec } from "./builder-logic";
+import { buildReport, type Report, type ReportSources, type ReportSpec } from "./builder-logic";
 
 const none: readonly never[] = Object.freeze([]);
 
 /** The report for owner and accountant; null for every other role. */
-export function reportFor(role: Role, spec: ReportSpec): Report | null {
-  return canBuildReports(role) ? buildReport(spec) : null;
+export function reportFor(role: Role, spec: ReportSpec, sources: ReportSources): Report | null {
+  return canBuildReports(role) ? buildReport(spec, sources) : null;
 }
 
 /** AI usage rows: all of them for the owner, none otherwise. */

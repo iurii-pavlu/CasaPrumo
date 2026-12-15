@@ -7,10 +7,12 @@ import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
-import { experimentOfWeek, pastExperiments, type Experiment } from "@/demo/metrics";
+import type { Experiment } from "@/demo/metrics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { AlertsTab } from "./alerts-tab";
+import type { MetricsData } from "./data";
+import { MetricsDataProvider, useMetricsData } from "./metrics-context";
 import { AlertsCard, ChannelsCard, FunnelCard, LeadingCard } from "./main-blocks";
 import { AiVisibilityCard, ExperimentCard, SourcesStrip, UnitEconomicsCard } from "./more-blocks";
 import { OmtmCard } from "./omtm-card";
@@ -20,7 +22,16 @@ type TabId = (typeof tabIds)[number];
 const periods = ["today", "days7", "sprint", "days30", "custom"] as const;
 
 /** Metrics (S-17, docs/mockups/Metrics.dc.html): main tab and four more tabs. */
-export function MetricsScreen() {
+export function MetricsScreen({ data }: { data: MetricsData }) {
+  return (
+    <MetricsDataProvider data={data}>
+      <MetricsTabs />
+    </MetricsDataProvider>
+  );
+}
+
+function MetricsTabs() {
+  const { experimentOfWeek, pastExperiments } = useMetricsData();
   const t = useTranslations("metrics");
   const tExp = useTranslations("metrics.experiment");
   const locale = useLocale();
