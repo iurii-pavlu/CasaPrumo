@@ -26,6 +26,39 @@ jobs:
       - run: npm test
       - run: npm run i18n:check
 
+  services:
+    # B-01: `npm run db:up` from a clean checkout (no .env) must start both services, and the
+    # generated .env must reach them: Postgres with DATABASE_URL, the bucket with the S3 key.
+    name: Dev services (Docker Compose)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/db.mts up
+      - name: Postgres answers with the generated DATABASE_URL
+        run: |
+          set -a; . ./.env; set +a
+          docker run --rm --network host postgres:17-alpine psql "$DATABASE_URL" -tAc "select 1" | grep -qx 1
+      - name: Storage takes and returns a file with the S3 key, refuses anonymous reads
+        run: |
+          set -a; . ./.env; set +a
+          echo "probe" > probe.txt
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -T probe.txt "$S3_ENDPOINT/$S3_BUCKET/probe.txt"
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$S3_ENDPOINT/$S3_BUCKET/probe.txt" | grep -qx probe
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$S3_ENDPOINT/$S3_BUCKET/probe.txt")" = 403
+      - name: Data survives db:down and db:up
+        run: |
+          node scripts/db.mts down
+          node scripts/db.mts up
+          set -a; . ./.env; set +a
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$S3_ENDPOINT/$S3_BUCKET/probe.txt" | grep -qx probe
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: node scripts/db.mts down
+
   e2e:
     name: Playwright smoke (390 px and 1440 px)
     runs-on: ubuntu-latest

@@ -54,7 +54,7 @@ tests/e2e/                       Playwright smoke tests
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
 
-**No deadline** (owner, Q2): the dashboard is finished first and connected to the live business later. Phases run in order A → B → C → D → E; the sprint OKRs only shape the demo data and the metrics. Everything runs locally on the owner's PC (`D:\PRUMO`, PostgreSQL and MinIO in Docker Compose) until the production VPS in Brazil is set up in B-38.
+**No deadline** (owner, Q2): the dashboard is finished first and connected to the live business later. Phases run in order A → B → C → D → E; the sprint OKRs only shape the demo data and the metrics. Everything runs locally on the owner's PC (`D:\PRUMO`, PostgreSQL and S3 file storage in Docker Compose) until the production VPS in Brazil is set up in B-38.
 
 ---
 
@@ -152,7 +152,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 
 | ID | Task | Depends | Files | Done when |
 |---|---|---|---|---|
-| B-01 | Docker Compose (PostgreSQL, MinIO) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
+| B-01 | Docker Compose (PostgreSQL, S3 file storage: SeaweedFS, ADR 0004) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
 | B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migration up/down on a clean DB in CI |
 | B-03 🔍 | Audit journal service: `audit_events` append-only, hash chain, masking, same-transaction helper; DB role cannot alter it | B-02 | `src/server/audit/*` | Integration tests (BACKEND §3.7, §8) |
 | B-04 | Schema part 2: clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs | B-02 | `src/db/schema/*` | Seed script loads the Phase A demo set into the DB |
@@ -179,7 +179,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | B-13 | Lead intake service: manual form, campaign-code parsing, phone dedupe, audit, "new lead" event | B-06, B-10 | Unit tests for parser and dedupe |
 | B-14 | Pipeline actions server-side (status moves, refusal reason, paid override audited) | B-13 | Invariant 2 enforced and tested |
 | B-15 🔍 | Quote engine server-side (price steps, B2B, modifiers, travel fee, target check, upsell suggestions) — money in centavos | B-05 | Unit tests cover all modifiers and rounding |
-| B-16 | PDF quote (react-pdf, PT-BR, company data, 7-day validity) + signed link stored in MinIO | B-15 | PDF snapshot test |
+| B-16 | PDF quote (react-pdf, PT-BR, company data, 7-day validity) + signed link stored in the S3 file storage | B-15 | PDF snapshot test |
 | B-17 | Send to WhatsApp: wa.me link with PT-BR text + PDF link; `quotes.sent_at`; message log | B-16 | e2e quote → PDF → wa.me link (BACKEND §13) |
 | B-18 | Follow-ups: +24 h / +72 h within working hours, auto-cancel on response, "To follow up today" queue | B-17, B-07 | Unit tests for timing across weekends |
 | B-19 🔍 | Margin engine (BACKEND §4.5): live in quote, snapshot on close, nightly recompute | B-15 | Unit tests; owner-only visibility test |
@@ -189,7 +189,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 
 | ID | Task | Depends | Done when |
 |---|---|---|---|
-| B-21 | Job start/finish API + installer screens wired; photo upload to MinIO with EXIF strip; min after-photos setting | B-11 | e2e start → finish at 390 px |
+| B-21 | Job start/finish API + installer screens wired; photo upload to the S3 file storage with EXIF strip; min after-photos setting | B-11 | e2e start → finish at 390 px |
 | B-22 🔍 | Banco Inter adapter interface + mock (cob create, webhook payloads recorded) | B-05 | Contract tests with recorded payloads |
 | B-23 🔍 | Pix immediate charge on Finish (txid rule, one active charge per order, QR on phone) | B-21, B-22 | Invariant 3 tested |
 | B-24 🔍 | Pix webhook endpoint: validation, idempotency by `e2e_id`, txid matching, order paid / partially paid, ledger income, payout accrual, audit | B-23 | Tests: paid, duplicate, unknown txid, partial |
