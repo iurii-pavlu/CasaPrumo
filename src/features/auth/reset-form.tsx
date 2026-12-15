@@ -1,23 +1,25 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { requestResetAction } from "./actions";
 import { authInputClass } from "./auth-frame";
 
 /**
  * Password reset request (S-29). The confirmation is the same whether or not
- * the address exists, so the screen never tells who has an account. Static:
- * nothing is sent in Phase A.
+ * the address exists, so the screen never tells who has an account. Real
+ * mode (B-08) e-mails a link to an active account; the demo sends nothing.
  */
 export function ResetForm() {
   const t = useTranslations("auth.reset");
   const tLogin = useTranslations("auth.login");
   const [email, setEmail] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"invalid" | "rateLimited" | "failed" | null>(null);
   const [sent, setSent] = useState(false);
+  const [pending, startTransition] = useTransition();
   const ids = { email: useId(), error: useId() };
 
   if (sent) {
@@ -40,11 +42,18 @@ export function ResetForm() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.includes("@")) {
-      setError(true);
+      setError("invalid");
       return;
     }
-    setEmail("");
-    setSent(true);
+    startTransition(async () => {
+      const result = await requestResetAction({ email });
+      if (result.status === "rate_limited" || result.status === "error") {
+        setError(result.status === "error" ? "failed" : "rateLimited");
+        return;
+      }
+      setEmail("");
+      setSent(true);
+    });
   };
 
   return (
@@ -61,19 +70,19 @@ export function ResetForm() {
           value={email}
           onChange={(e) => {
             setEmail(e.target.value);
-            setError(false);
+            setError(null);
           }}
-          aria-invalid={error}
+          aria-invalid={error === "invalid"}
           aria-describedby={error ? ids.error : undefined}
           className={authInputClass}
         />
       </label>
       {error && (
         <p id={ids.error} role="alert" className="text-sm text-destructive">
-          {t("invalid")}
+          {error === "invalid" ? t("invalid") : tLogin(error)}
         </p>
       )}
-      <Button type="submit" size="touch" className="w-full">
+      <Button type="submit" size="touch" className="w-full" disabled={pending}>
         {t("submit")}
       </Button>
       <Link

@@ -535,8 +535,10 @@ describe("a full order lifecycle", () => {
         stock: 88,
       });
 
+      // One transaction: ts and created_at tie, and UUIDv7 ids are random within a millisecond,
+      // so the funnel stage (an enum in funnel order, not its text) breaks the tie instead of the id.
       const steps = await q(
-        "select stage::text from metric_events where lead_id = $1 order by ts, created_at, id",
+        "select stage::text from metric_events where lead_id = $1 order by ts, created_at, metric_events.stage",
         [lead],
       );
       expect(steps.rows.map((r) => r.stage)).toEqual([

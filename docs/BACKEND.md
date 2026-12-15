@@ -141,6 +141,8 @@ Rules: every job is idempotent, retries 3× with exponential backoff, writes a `
 
 Better Auth or Auth.js; httpOnly secure cookies; argon2id; TOTP 2FA (authenticator app, e.g. Google Authenticator) mandatory for every user, owner, staff and contractors alike (owner decision 13/12/2026); session timeout 12 h idle, 30 days max; device list with remote sign-out. RBAC matrix from `role_permissions` + row-level rules (invariant 6). Deactivated users lose access immediately; their history stays.
 
+Implemented (B-08, `docs/adr/0008-auth.md`): Better Auth called only from server actions through `src/server/auth/service.ts` (no `/api/auth/*` route, no sign-up); argon2id (m = 19 MiB, t = 2, p = 1), passwords 10–128 characters; session row with a sliding 12 h deadline, 30 days at most, cookie `cp.session_token` (httpOnly, SameSite=Lax, Secure on HTTPS), no cookie cache so sign-out and deactivation act at once; only `active` users get a session; rate limit 5/min per client address on sign-in and on password reset (`auth_rate_limits`); reset link valid 1 h, single use, token hashed in `auth_verifications`, ends every session of the person; journal entries `login`, `login_failed`, `logout`, `password_reset_requested`, `password_reset`, `password_set`. Without `APP_DATABASE_URL` and `BETTER_AUTH_SECRET` the panel stays the clickable demo. TOTP: B-09; route guards and `role_permissions` checks: B-10.
+
 ---
 
 ## 8. Activity journal and logs

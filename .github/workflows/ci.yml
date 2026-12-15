@@ -41,6 +41,7 @@ jobs:
         run: |
           grep -qE '^APP_DB_PASSWORD=[0-9a-f]{48}$' .env
           grep -q '^APP_DATABASE_URL=postgresql://casaprumo_web:' .env
+          grep -qE '^BETTER_AUTH_SECRET=[0-9a-f]{48}$' .env
       - name: Postgres answers with the generated DATABASE_URL
         run: |
           set -a; . ./.env; set +a
@@ -119,6 +120,60 @@ jobs:
           npm run db:seed
           if npm run db:seed; then echo "a second db:seed must refuse a database with data"; exit 1; fi
       - run: npm run test:integration
+
+  e2e-auth:
+    # B-08: the real sign-in end to end (login, sign-out, password reset by the e-mailed link)
+    # against PostgreSQL with the migrations and the demo seed.
+    name: Playwright real sign-in (390 px and 1440 px)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: casaprumo
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: casaprumo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casaprumo -d casaprumo"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://casaprumo:ci-only-password@localhost:5432/casaprumo
+      APP_DB_USER: casaprumo_web
+      APP_DB_PASSWORD: ci-only-app-password
+      APP_DATABASE_URL: postgresql://casaprumo_web:ci-only-app-password@localhost:5432/casaprumo
+      BETTER_AUTH_SECRET: ci-only-auth-secret-not-for-any-server-0001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm run test:e2e:auth -- --trace off
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-auth-report
+          # Not the mock e-mails: they hold (used, CI-only) reset links.
+          path: |
+            test-results/
+            !test-results/mail-outbox/
+            playwright-report/
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-auth
+          path: test-results/screens/
+          if-no-files-found: ignore
+          retention-days: 7
 
   e2e:
     name: Playwright smoke (390 px and 1440 px)
