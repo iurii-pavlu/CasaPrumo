@@ -99,6 +99,13 @@
       "when": 1797372523134,
       "tag": "0013_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797377148271,
+      "tag": "0014_two_factor",
+      "breakpoints": true
     }
   ]
 }

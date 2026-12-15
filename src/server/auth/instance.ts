@@ -4,8 +4,8 @@
  * mounted, so sign-up, OAuth and the library's other endpoints do not exist
  * on the network. Better Auth does three things for us: checks the password
  * against the stored hash, creates and looks up sessions (with the sliding
- * 12 h idle deadline), and signs the session cookie. TOTP comes from its
- * two-factor plugin in B-09.
+ * 12 h idle deadline), and signs the session cookie. The second step (TOTP,
+ * backup codes, B-09) is ours (two-factor.ts), not the library's plugin.
  */
 import { eq } from "drizzle-orm";
 import { betterAuth } from "better-auth/minimal";
@@ -53,6 +53,11 @@ export function createAuth(db: Database, env: RealAuthEnv) {
       updateAge: SESSION_REFRESH_SECONDS,
       // Every request reads the session row, so a sign-out or a deactivation takes effect at once (§7).
       cookieCache: { enabled: false },
+      // Read with every session (B-09): null means the authenticator code is still owed.
+      additionalFields: {
+        twoFactorAt: { type: "date", input: false, required: false },
+        twoFactorFailures: { type: "number", input: false, required: false },
+      },
     },
     account: { modelName: "authAccounts", accountLinking: { enabled: false } },
     verification: { modelName: "authVerifications", storeIdentifier: "hashed" },

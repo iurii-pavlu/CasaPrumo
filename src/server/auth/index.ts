@@ -9,6 +9,7 @@ import type { AuthDeps } from "./service";
 
 export { authMode } from "./config";
 export * from "./service";
+export * from "./two-factor";
 
 const globalKey = Symbol.for("casa-prumo.auth");
 type Holder = { [globalKey]?: Promise<AuthDeps> };

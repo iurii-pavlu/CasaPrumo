@@ -4,7 +4,7 @@
  * `users` is its user model, these are its session, account and verification
  * models. Ids are UUIDv7 from the database, like every other table.
  */
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
 import { users } from "./people";
 
@@ -24,6 +24,14 @@ export const authSessions = pgTable(
     expiresAt: instant("expires_at").notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    /**
+     * When the second step (authenticator code or backup code, B-09) passed.
+     * Null: the password was right but the code is still owed; such a
+     * session opens nothing but `/login/2fa`, and only for 10 minutes.
+     */
+    twoFactorAt: instant("two_factor_at"),
+    /** Wrong codes typed on this session's code screen; at 5 the session ends. */
+    twoFactorFailures: integer("two_factor_failures").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -95,4 +103,44 @@ export const authRateLimits = pgTable(
     count: integer("count").notNull().default(0),
   },
   (t) => [index("auth_rate_limits_window_start_idx").on(t.windowStart)],
+);
+
+/**
+ * A person's authenticator secret (B-09, docs/adr/0012-two-factor.md). One
+ * row per person. `secret` is AES-256-GCM with SECRETS_MASTER_KEY
+ * (`src/server/secrets`, purpose bound to the person). Until `confirmed_at`
+ * the row is an enrolment in progress, tied to the session that started it,
+ * so a secret shown to one browser is never confirmed from another.
+ */
+export const authTwoFactor = pgTable("auth_two_factor", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  /** The session that started an unconfirmed enrolment; null once confirmed. */
+  enrolSessionId: uuid("enrol_session_id").references(() => authSessions.id, { onDelete: "set null" }),
+  confirmedAt: instant("confirmed_at"),
+  /** The last time step whose code was accepted: a code works once (RFC 6238 §5.2). */
+  lastStep: bigint("last_step", { mode: "number" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * One-time backup codes (B-09): ten per person, made when the authenticator
+ * is confirmed. Stored as HMAC-SHA256 with a key from SECRETS_MASTER_KEY; the
+ * codes themselves are shown once.
+ */
+export const authBackupCodes = pgTable(
+  "auth_backup_codes",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: instant("used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("auth_backup_codes_user_code_key").on(t.userId, t.codeHash)],
 );

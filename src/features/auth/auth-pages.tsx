@@ -24,13 +24,9 @@ export function LoginScreen({ mode }: { mode: AuthMode }) {
 
 export function TwoFactorScreen({ mode }: { mode: AuthMode }) {
   const t = useTranslations("auth");
-  // The code is checked from B-09 on; until then the real sign-in says so.
   return (
-    <AuthFrame
-      title={t("twoFactor.title")}
-      note={mode === "demo" ? t("demoNote") : t("twoFactorPendingNote")}
-    >
-      <TwoFactorForm />
+    <AuthFrame title={t("twoFactor.title")} note={mode === "demo" ? t("demoNote") : null}>
+      <TwoFactorForm mode={mode} />
     </AuthFrame>
   );
 }

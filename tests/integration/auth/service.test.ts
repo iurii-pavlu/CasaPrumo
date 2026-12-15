@@ -19,6 +19,8 @@ import {
   type AuthDeps,
   type CookieToSet,
 } from "@/server/auth/service";
+import { base32Decode, totpCode, totpStep } from "@/server/auth/totp";
+import { resetTwoFactor, secondFactorState, submitSecondFactor } from "@/server/auth/two-factor";
 import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
@@ -41,6 +43,7 @@ const env: RealAuthEnv = {
   appDatabaseUrl: withDb(appDatabaseUrl(), scratch),
   secret: "test-secret-0123456789abcdef0123456789abcdef",
   baseUrl: "https://panel.casaprumo.example",
+  masterKey: Buffer.alloc(32, 7),
 };
 const PASSWORD = "senha-forte-do-teste";
 
@@ -96,26 +99,57 @@ async function lastEntry(action: string) {
   return entry;
 }
 
-async function signedIn(user: { email: string }, ip?: string) {
-  const result = await signIn(deps, { email: user.email, password: PASSWORD }, request([], ip));
-  if (result.status !== "ok") throw new Error(`sign-in failed: ${result.status}`);
-  return result;
+/** Authenticator secrets of the test people, as their phones would hold them. */
+const phones = new Map<string, string>();
+
+/** The code the person's phone shows now; the replay guard is wound back so tests can sign in often. */
+async function phoneCode(userId: string) {
+  await ownerDb
+    .update(schema.authTwoFactor)
+    .set({ lastStep: null })
+    .where(eq(schema.authTwoFactor.userId, userId));
+  return totpCode(base32Decode(phones.get(userId)!)!, totpStep(Date.now()));
+}
+
+/** Password step, then the second step: enrols the phone the first time, the app code after. */
+async function completeSecondFactor(userId: string, cookies: CookieToSet[], ip?: string) {
+  const state = await secondFactorState(deps, request(cookies));
+  if (state.status === "enrol") phones.set(userId, state.secret);
+  if (state.status === "none") throw new Error("no half-open session");
+  const code =
+    state.status === "enrol"
+      ? totpCode(base32Decode(state.secret)!, totpStep(Date.now()))
+      : await phoneCode(userId);
+  const done = await submitSecondFactor(deps, { code }, request(cookies, ip));
+  if (done.status !== "ok") throw new Error(`second step failed: ${done.status}`);
+  return done;
+}
+
+async function signedIn(user: { id: string; email: string }, ip?: string, cookies: CookieToSet[] = []) {
+  const result = await signIn(deps, { email: user.email, password: PASSWORD }, request(cookies, ip));
+  if (result.status !== "second_factor") throw new Error(`sign-in failed: ${result.status}`);
+  const done = await completeSecondFactor(user.id, result.cookies, ip);
+  return { ...result, ...done, cookies: result.cookies };
 }
 
 beforeEach(() => clearMockOutbox());
 
 describe("sign-in", () => {
-  it("signs an active person in, sets a 30-day httpOnly cookie and journals the login", async () => {
+  it("signs an active person in after the code, sets a 30-day httpOnly cookie and journals the login", async () => {
     const user = await person();
     const result = await signIn(
       deps,
       { email: `  ${user.email.toUpperCase()} `, password: PASSWORD },
       request([], "203.0.113.200"),
     );
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") return;
+    expect(result.status).toBe("second_factor");
+    if (result.status !== "second_factor") return;
     expect(result.userId).toBe(user.id);
-    expect(result.role).toBe("manager");
+    // Password alone journals no login and opens nothing.
+    expect((await lastEntry("login"))?.entityId).not.toBe(user.id);
+    expect(await getCurrentSession(deps, request(result.cookies))).toBeNull();
+    const done = await completeSecondFactor(user.id, result.cookies, "203.0.113.200");
+    expect(done.role).toBe("manager");
     const cookie = result.cookies.find((c) => c.name.endsWith("cp.session_token"))!;
     expect(cookie.name).toBe("__Secure-cp.session_token");
     expect(cookie.options).toMatchObject({
@@ -199,12 +233,12 @@ describe("sign-in", () => {
     // Another address is not affected; the window resets after a minute.
     expect(
       (await signIn(deps, { email: user.email, password: PASSWORD }, request([], "192.0.2.56"))).status,
-    ).toBe("ok");
+    ).toBe("second_factor");
     await ownerDb.execute(
       sql`update auth_rate_limits set window_start = now() - interval '61 seconds' where key = ${`login:${ip}`}`,
     );
     expect((await signIn(deps, { email: user.email, password: PASSWORD }, request([], ip))).status).toBe(
-      "ok",
+      "second_factor",
     );
   });
 });
@@ -277,9 +311,7 @@ describe("sessions", () => {
   it("ends the browser's earlier session when it signs in again", async () => {
     const user = await person();
     const first = await signedIn(user);
-    const again = await signIn(deps, { email: user.email, password: PASSWORD }, request(first.cookies));
-    expect(again.status).toBe("ok");
-    if (again.status !== "ok") return;
+    const again = await signedIn(user, undefined, first.cookies);
     expect(await getCurrentSession(deps, request(first.cookies))).toBeNull();
     expect(await getCurrentSession(deps, request(again.cookies))).not.toBeNull();
   });
@@ -356,7 +388,7 @@ describe("password reset", () => {
     expect(await getCurrentSession(deps, request(device.cookies))).toBeNull();
     expect((await signIn(deps, { email: user.email, password: PASSWORD }, request())).status).toBe("invalid");
     expect((await signIn(deps, { email: user.email, password: "nova-senha-longa" }, request())).status).toBe(
-      "ok",
+      "second_factor",
     );
     const entry = await lastEntry("password_reset");
     expect(entry).toMatchObject({ entityId: user.id, result: "ok" });
@@ -398,6 +430,236 @@ describe("password reset", () => {
     expect(await resetPassword(deps, { token, password: "nova-senha-longa" }, request())).toEqual({
       status: "invalid_token",
     });
+  });
+});
+
+describe("second step (B-09)", () => {
+  async function passwordStep(user: { email: string }, cookies: CookieToSet[] = []) {
+    const result = await signIn(deps, { email: user.email, password: PASSWORD }, request(cookies));
+    if (result.status !== "second_factor") throw new Error(`sign-in failed: ${result.status}`);
+    return result.cookies;
+  }
+  const nowCode = (secret: string, shift = 0) =>
+    totpCode(base32Decode(secret)!, totpStep(Date.now()) + shift);
+
+  it("enrols the phone at the first sign-in: secret encrypted, ten hashed backup codes, journalled", async () => {
+    const user = await person();
+    const cookies = await passwordStep(user);
+    const state = await secondFactorState(deps, request(cookies));
+    expect(state.status).toBe("enrol");
+    if (state.status !== "enrol") return;
+    expect(state.secret).toMatch(/^[A-Z2-7]{32}$/);
+    expect(state.uri).toContain(`secret=${state.secret}`);
+    // The same half-open session sees the same secret on reload.
+    expect(await secondFactorState(deps, request(cookies))).toEqual(state);
+
+    const [stored] = await ownerDb
+      .select()
+      .from(schema.authTwoFactor)
+      .where(eq(schema.authTwoFactor.userId, user.id));
+    expect(stored.secret).not.toContain(state.secret);
+    expect(stored.confirmedAt).toBeNull();
+
+    // A backup code means nothing before enrolment; a wrong code costs one of five tries.
+    expect(await submitSecondFactor(deps, { code: "abcde-fghjk" }, request(cookies))).toEqual({
+      status: "invalid",
+      attemptsLeft: 4,
+    });
+    const done = await submitSecondFactor(deps, { code: nowCode(state.secret) }, request(cookies));
+    expect(done.status).toBe("ok");
+    if (done.status !== "ok") return;
+    expect(done.backupCodes).toHaveLength(10);
+    expect(new Set(done.backupCodes).size).toBe(10);
+    phones.set(user.id, state.secret);
+
+    const codes = await ownerDb
+      .select()
+      .from(schema.authBackupCodes)
+      .where(eq(schema.authBackupCodes.userId, user.id));
+    expect(codes).toHaveLength(10);
+    for (const code of done.backupCodes!) expect(JSON.stringify(codes)).not.toContain(code.replace("-", ""));
+    const [account] = await ownerDb.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(account.totpEnabled).toBe(true);
+    expect(await lastEntry("two_factor_enabled")).toMatchObject({ entityId: user.id, actorId: user.id });
+    expect(await lastEntry("login")).toMatchObject({ entityId: user.id });
+    const entries = await ownerDb.select().from(schema.auditEvents);
+    expect(JSON.stringify(entries)).not.toContain(state.secret);
+    expect(await getCurrentSession(deps, request(cookies))).toMatchObject({ userId: user.id });
+    // Once confirmed, the next sign-in asks for the code and shows no secret.
+    const next = await passwordStep(user);
+    expect(await secondFactorState(deps, request(next))).toEqual({ status: "verify" });
+  });
+
+  it("binds an unconfirmed secret to the session that was shown it", async () => {
+    const user = await person();
+    const first = await passwordStep(user);
+    const shown = await secondFactorState(deps, request(first));
+    const second = await passwordStep(user);
+    const other = await secondFactorState(deps, request(second));
+    if (shown.status !== "enrol" || other.status !== "enrol") throw new Error("expected enrolment");
+    expect(other.secret).not.toBe(shown.secret);
+    // The first browser's secret is no longer the one being set up.
+    expect((await submitSecondFactor(deps, { code: nowCode(shown.secret) }, request(first))).status).toBe(
+      "invalid",
+    );
+    expect((await submitSecondFactor(deps, { code: nowCode(other.secret) }, request(second))).status).toBe(
+      "ok",
+    );
+  });
+
+  it("refuses a code that was already used", async () => {
+    const user = await person();
+    await signedIn(user);
+    const code = await phoneCode(user.id);
+    const first = await passwordStep(user);
+    expect((await submitSecondFactor(deps, { code }, request(first))).status).toBe("ok");
+    const second = await passwordStep(user);
+    expect(await submitSecondFactor(deps, { code }, request(second))).toEqual({
+      status: "invalid",
+      attemptsLeft: 4,
+    });
+    expect((await lastEntry("login_failed")).errorCode).toBe("TWO_FACTOR_INVALID");
+  });
+
+  it("accepts each backup code once and journals how many are left", async () => {
+    const user = await person();
+    const { backupCodes } = await signedIn(user);
+    const [code] = backupCodes!;
+    const first = await passwordStep(user);
+    expect((await submitSecondFactor(deps, { code: ` ${code.toUpperCase()} ` }, request(first))).status).toBe(
+      "ok",
+    );
+    expect((await lastEntry("login")).summaryRu).toContain("осталось кодов: 9");
+    const second = await passwordStep(user);
+    expect((await submitSecondFactor(deps, { code }, request(second))).status).toBe("invalid");
+  });
+
+  it("ends the half-open session after five wrong codes", async () => {
+    const user = await person();
+    await signedIn(user);
+    const cookies = await passwordStep(user);
+    for (let left = 4; left >= 1; left--)
+      expect(await submitSecondFactor(deps, { code: "000000" }, request(cookies))).toEqual({
+        status: "invalid",
+        attemptsLeft: left,
+      });
+    expect(await submitSecondFactor(deps, { code: "000000" }, request(cookies))).toEqual({
+      status: "too_many",
+    });
+    expect((await lastEntry("login_failed")).errorCode).toBe("TWO_FACTOR_TOO_MANY");
+    // The right code no longer helps: the password is needed again.
+    expect(await submitSecondFactor(deps, { code: await phoneCode(user.id) }, request(cookies))).toEqual({
+      status: "expired",
+    });
+  });
+
+  it("slows an account down after 10 wrong codes in 15 minutes, from any device", async () => {
+    const user = await person();
+    await signedIn(user);
+    for (let round = 0; round < 2; round++) {
+      const cookies = await passwordStep(user);
+      for (let i = 0; i < 5; i++) await submitSecondFactor(deps, { code: "000000" }, request(cookies));
+    }
+    const cookies = await passwordStep(user);
+    const before = await ownerDb.$count(
+      schema.auditEvents,
+      eq(schema.auditEvents.errorCode, "ACCOUNT_RATE_LIMITED"),
+    );
+    for (let i = 0; i < 2; i++)
+      expect(await submitSecondFactor(deps, { code: await phoneCode(user.id) }, request(cookies))).toEqual({
+        status: "rate_limited",
+      });
+    expect(
+      await ownerDb.$count(schema.auditEvents, eq(schema.auditEvents.errorCode, "ACCOUNT_RATE_LIMITED")),
+    ).toBe(before + 1);
+    await ownerDb.execute(
+      sql`update auth_rate_limits set window_start = now() - interval '16 minutes' where key = ${`2fa-user:${user.id}`}`,
+    );
+    expect(
+      (await submitSecondFactor(deps, { code: await phoneCode(user.id) }, request(cookies))).status,
+    ).toBe("ok");
+  });
+
+  it("slows an account down after 10 wrong passwords in 15 minutes, from any address", async () => {
+    const user = await person();
+    for (let i = 0; i < 10; i++)
+      expect(
+        (await signIn(deps, { email: user.email, password: "wrong-password-1" }, request())).status,
+      ).toBe("invalid");
+    expect(await signIn(deps, { email: user.email, password: PASSWORD }, request())).toEqual({
+      status: "rate_limited",
+    });
+    expect((await lastEntry("login_failed")).errorCode).toBe("ACCOUNT_RATE_LIMITED");
+    // An address without an account gets the same answer after as many tries.
+    const unknown = `ninguem-${seq}@casaprumo.example`;
+    for (let i = 0; i < 10; i++) await signIn(deps, { email: unknown, password: PASSWORD }, request());
+    expect(await signIn(deps, { email: unknown, password: PASSWORD }, request())).toEqual({
+      status: "rate_limited",
+    });
+  });
+
+  it("gives a half-open session ten minutes", async () => {
+    const user = await person();
+    const cookies = await passwordStep(user);
+    await ownerDb.execute(
+      sql`update auth_sessions set created_at = now() - interval '11 minutes' where user_id = ${user.id}`,
+    );
+    expect(await secondFactorState(deps, request(cookies))).toEqual({ status: "none" });
+    expect(await ownerDb.$count(schema.authSessions, eq(schema.authSessions.userId, user.id))).toBe(0);
+  });
+
+  it("signs out a half-open session without journalling a logout", async () => {
+    const user = await person();
+    const cookies = await passwordStep(user);
+    const before = await ownerDb.$count(schema.auditEvents, eq(schema.auditEvents.action, "logout"));
+    await signOut(deps, request(cookies));
+    expect(await ownerDb.$count(schema.authSessions, eq(schema.authSessions.userId, user.id))).toBe(0);
+    expect(await ownerDb.$count(schema.auditEvents, eq(schema.auditEvents.action, "logout"))).toBe(before);
+  });
+
+  it("refuses a sign-in whose password changed while it was being checked", async () => {
+    const user = await person();
+    const racing: AuthDeps = {
+      ...deps,
+      auth: {
+        ...deps.auth,
+        api: {
+          ...deps.auth.api,
+          signInEmail: (async (...args: Parameters<typeof deps.auth.api.signInEmail>) => {
+            const result = await deps.auth.api.signInEmail(...args);
+            await ownerDb.execute(
+              sql`update auth_accounts set updated_at = now() + interval '1 second' where user_id = ${user.id}`,
+            );
+            return result;
+          }) as typeof deps.auth.api.signInEmail,
+        },
+      } as unknown as AuthDeps["auth"],
+    };
+    expect(await signIn(racing, { email: user.email, password: PASSWORD }, request())).toEqual({
+      status: "invalid",
+    });
+    expect((await lastEntry("login_failed")).errorCode).toBe("PASSWORD_CHANGED");
+    expect(await ownerDb.$count(schema.authSessions, eq(schema.authSessions.userId, user.id))).toBe(0);
+  });
+
+  it("lets the owner reset a person's 2FA: every device signed out, the next sign-in enrols again", async () => {
+    const owner = await person();
+    const user = await person();
+    const { cookies } = await signedIn(user);
+    const result = await resetTwoFactor(
+      ownerDb,
+      { actorType: "user", actorId: owner.id, actorRole: "owner", channel: "web" },
+      user.id,
+      "owner",
+    );
+    expect(result).toEqual({ status: "ok", name: user.name, endedSessions: 1 });
+    expect(await getCurrentSession(deps, request(cookies))).toBeNull();
+    const [account] = await ownerDb.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(account.totpEnabled).toBe(false);
+    expect(await ownerDb.$count(schema.authBackupCodes, eq(schema.authBackupCodes.userId, user.id))).toBe(0);
+    expect(await lastEntry("two_factor_reset")).toMatchObject({ entityId: user.id, result: "ok" });
+    const next = await passwordStep(user);
+    expect((await secondFactorState(deps, request(next))).status).toBe("enrol");
   });
 });
 

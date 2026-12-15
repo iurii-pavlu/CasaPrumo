@@ -3,14 +3,16 @@ import { join } from "node:path";
 import { Client } from "pg";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
+import { codeField, passSecondFactor, phoneCode, resetTwoFactorFor } from "./two-factor";
 
-/** B-08: the real sign-in, sign-out and password reset against PostgreSQL. */
+/** B-08, B-09: the real sign-in with Google Authenticator, sign-out and password reset against PostgreSQL. */
 
 const OUTBOX = "test-results/mail-outbox";
 
 async function shoot(page: Page, name: string) {
   const width = page.viewportSize()?.width ?? 0;
-  await page.screenshot({ path: `test-results/screens/b08-${name}-${width}.png`, fullPage: true });
+  const task = name.startsWith("2fa") ? "b09" : "b08";
+  await page.screenshot({ path: `test-results/screens/${task}-${name}-${width}.png`, fullPage: true });
 }
 
 async function signIn(page: Page, email: string, password: string) {
@@ -51,11 +53,13 @@ function resetLink(email: string): string {
   throw new Error(`no reset e-mail to ${email}`);
 }
 
-test("real sign-in: wrong password refused, right one signs in, sign-out ends the session", async ({
+test("real sign-in: wrong password refused, the phone set up at the first sign-in, sign-out ends the session", async ({
   page,
   context,
 }, info) => {
   const { email, home } = info.project.metadata as { email: string; home: string };
+  // As after a lost phone: the owner's console command clears 2FA, the next sign-in sets it up again.
+  resetTwoFactorFor(email);
 
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Вход в панель" })).toBeVisible();
@@ -70,15 +74,20 @@ test("real sign-in: wrong password refused, right one signs in, sign-out ends th
 
   await signIn(page, email, E2E_PASSWORD);
   await expect(page).toHaveURL(/\/login\/2fa$/);
-  await expect(page.getByTestId("auth-note")).toContainText("Пароль уже проверен");
+  await expect(page.getByTestId("auth-note")).toHaveCount(0);
+  // The password alone opens nothing: the panel still sends to the login.
+  const half = await context.newPage();
+  await half.goto(home);
+  await expect(half).toHaveURL(/\/login$/);
+  await half.close();
   const session = (await context.cookies()).find((c) => c.name === "cp.session_token");
   expect(session?.httpOnly).toBe(true);
   expect(session?.sameSite).toBe("Lax");
   // 30 days, the longest a session can last (docs/adr/0008-auth.md).
   expect(session!.expires * 1000 - Date.now()).toBeGreaterThan(29 * 24 * 3600 * 1000);
 
-  await page.getByRole("textbox", { name: "Код из 6 цифр" }).fill("123456");
-  await page.getByRole("button", { name: "Подтвердить" }).click();
+  const backupCodes = await passSecondFactor(page, email, (name) => shoot(page, name));
+  expect(backupCodes).toHaveLength(10);
   await expect(page).toHaveURL(new RegExp(`${home}$`));
 
   if (home === "/m") await page.goto("/m/perfil");
@@ -91,6 +100,21 @@ test("real sign-in: wrong password refused, right one signs in, sign-out ends th
   const after = await afterSignOut(email);
   expect(after.sessions).toBe(0);
   expect(after.logouts).toBeGreaterThan(0);
+
+  // The next sign-in asks for the code: a wrong one is refused, a backup code works once.
+  await signIn(page, email, E2E_PASSWORD);
+  await expect(page).toHaveURL(/\/login\/2fa$/);
+  await expect(page.getByTestId("totp-secret")).toHaveCount(0);
+  const wrong = (await phoneCode(email)) === "000000" ? "111111" : "000000";
+  await codeField(page).fill(wrong);
+  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(page.getByText("Неверный код. Осталось попыток: 4.")).toBeVisible();
+  await shoot(page, "2fa-wrong-code");
+  await page.getByRole("button", { name: "Нет телефона? Ввести резервный код" }).click();
+  await page.getByRole("textbox", { name: "Резервный код" }).fill(backupCodes![0]);
+  await shoot(page, "2fa-backup-entry");
+  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(page).toHaveURL(new RegExp(`${home}$`));
 });
 
 test("password reset by the e-mailed link signs in with the new password only", async ({ page }, info) => {

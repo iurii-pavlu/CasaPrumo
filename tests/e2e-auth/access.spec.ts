@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
+import { passSecondFactor } from "./two-factor";
 
 /**
  * B-10: the server gates every page and API by the signed-in person's role
@@ -19,9 +20,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Пароль").fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/login\/2fa$/);
-  await page.getByRole("textbox", { name: "Код из 6 цифр" }).fill("123456");
-  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await passSecondFactor(page, email);
 }
 
 // Its own client address per width, so these sign-ins never share sign-in.spec.ts's rate-limit window.
