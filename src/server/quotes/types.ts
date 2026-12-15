@@ -1,13 +1,7 @@
-import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
-import type { PgDatabase } from "drizzle-orm/pg-core";
-import type * as schema from "@/db/schema";
+import type { AuditRecorder, DbExecutor } from "@/server/audit";
 
-/**
- * A database or an open transaction. Same type as `DbExecutor` of the audit
- * service (B-03, `src/server/audit/types.ts`); kept here so the quote service
- * does not wait for it.
- */
-export type QuoteDb = PgDatabase<NodePgQueryResultHKT, typeof schema>;
+/** A database or an open transaction (the audit service's `DbExecutor`, B-03). */
+export type QuoteDb = DbExecutor;
 
 /** One journal entry the quote service records (a subset of B-03's `AuditEventInput`). */
 export interface QuoteAuditEvent {
@@ -28,3 +22,8 @@ export interface QuoteAuditEvent {
 export interface QuoteAuditRecorder {
   record(event: QuoteAuditEvent): void;
 }
+
+/** Compile-time check that B-03's recorder fits where the quote service records. */
+export type AuditRecorderFits = AuditRecorder extends QuoteAuditRecorder ? true : never;
+const auditRecorderFits: AuditRecorderFits = true;
+void auditRecorderFits;

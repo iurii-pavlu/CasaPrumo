@@ -22,6 +22,9 @@ const localKeys = [
   "POSTGRES_DB",
   "POSTGRES_PORT",
   "DATABASE_URL",
+  "APP_DB_USER",
+  "APP_DB_PASSWORD",
+  "APP_DATABASE_URL",
   "S3_PORT",
   "S3_ENDPOINT",
   "S3_REGION",
@@ -67,11 +70,17 @@ function ensureEnv(): void {
   };
   const get = (key: string) => valueOf(text, key) ?? "";
   fill("POSTGRES_PASSWORD", secret);
+  fill("APP_DB_PASSWORD", secret);
   fill("S3_SECRET_ACCESS_KEY", secret);
   fill(
     "DATABASE_URL",
     () =>
       `postgresql://${get("POSTGRES_USER")}:${get("POSTGRES_PASSWORD")}@localhost:${get("POSTGRES_PORT")}/${get("POSTGRES_DB")}`,
+  );
+  fill(
+    "APP_DATABASE_URL",
+    () =>
+      `postgresql://${encodeURIComponent(get("APP_DB_USER"))}:${encodeURIComponent(get("APP_DB_PASSWORD"))}@localhost:${get("POSTGRES_PORT")}/${get("POSTGRES_DB")}`,
   );
   fill("S3_ENDPOINT", () => `http://localhost:${get("S3_PORT")}`);
 
@@ -118,6 +127,7 @@ if (command === "up") {
   console.log(
     "\nRunning:\n" +
       `  PostgreSQL    localhost:${get("POSTGRES_PORT")}, database ${get("POSTGRES_DB")} (DATABASE_URL in .env)\n` +
+      "                run `npm run db:migrate` to build the tables and the app's login (APP_DATABASE_URL)\n" +
       `  File storage  ${get("S3_ENDPOINT")}, bucket ${get("S3_BUCKET")} (S3_* in .env)\n` +
       "Stop with npm run db:down; the data is kept.",
   );
