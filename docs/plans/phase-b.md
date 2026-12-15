@@ -2,7 +2,9 @@
 
 > **Кратко (RU).** План фазы B: порядок задач B-01…B-40 из `06_roadmap.md`, разбитый на волны по 3 параллельных треда без конфликтов, плюс слой данных ИИ-агента и три новые задачи, которых нет в роадмапе (комиссии партнёров, агент обновлений, мониторинг сервера). Задачи больше одного дня разбиты на a/b. Задачи про деньги, вход, права, Pix, вебхуки и бэкапы помечены 🔍 (отдельный тред сверяет PR с `BACKEND.md`). В конце — решения владельца с вариантами и ценами (сервер, домен, хранилище бэкапов, почта, Banco Inter). Фаза B стартует только после согласия владельца с этим планом.
 
-Status: **draft, waiting for the owner's approval** (15/12/2026). No Phase B code starts before it.
+Status: **approved by the owner on 15/12/2026** (plan and recommendations 1–6). B-42…B-44 and the dependency list are now in `docs/06_roadmap.md`.
+
+**Stubs (owner, 15/12/2026):** no company domain and no Banco Inter PJ account yet. Pix stays on the Inter mock, the public address comes from configuration (`APP_BASE_URL`), e-mail on the SMTP mock; B-25b, B-38b and the real-Pix part of the gate wait until the owner has them, then they are connected and tested.
 
 Sources: `docs/06_roadmap.md` §4 (tasks and gate), `docs/BACKEND.md` (binding spec), `docs/PLANNER_DEV.md`, review notes from Phase A PRs (A-24b, A-27, A-28b, A-30, A-31, A-33, A-34a, A-35), `docs/acceptance/phase-a.md` §6.
 
@@ -22,7 +24,7 @@ Sources: `docs/06_roadmap.md` §4 (tasks and gate), `docs/BACKEND.md` (binding s
 
 ## 2. Tasks in order, by wave
 
-Splits marked **(split)** are new: the roadmap task is bigger than one day. **(new)** tasks are not in the roadmap yet; B-42…B-44 are proposed IDs, added to the roadmap after the owner's approval. B-41a/b (agent data layer) were added to the roadmap on 15/12/2026 (PR #47).
+Splits marked **(split)** are new: the roadmap task is bigger than one day. **(new)** tasks are not in the roadmap yet; B-42…B-44 were added to the roadmap after the owner's approval (15/12/2026). B-41a/b (agent data layer) were added to the roadmap on 15/12/2026 (PR #47).
 
 | Wave | Task | Title | Delivers |
 |---|---|---|---|
@@ -92,6 +94,8 @@ Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and
 5. `docs/acceptance/phase-b.md` signed by the owner. No ClickUp migration (Q12).
 
 ## 4. Owner decisions (prices checked 15/12/2026; USD at ≈ R$ 5,74, close of 11/12/2026)
+
+Decided 15/12/2026: recommendations accepted. Playwright LCP check; Team not split by city; demo data left to B-06; VPS Hostinger KVM 2 (bought at B-38b, re-check price); domain: none yet, a new `.com.br` or a subdomain chosen before B-38b; Backblaze B2; Brevo; Inter API requested once the company has an Inter PJ account; dependency list approved; B-42…B-44 added.
 
 Sizing from BACKEND §1, §9, §18, §19: one Next.js app + one worker + PostgreSQL + MinIO + Caddy + updater agent in Docker. Images are built in CI (GHCR), so the server does not compile. Minimum 2 vCPU / 4 GB RAM / 80 GB SSD; 8 GB RAM gives room for Postgres cache and backups. Region: Brazil (São Paulo is ~600 km from Blumenau).
 
