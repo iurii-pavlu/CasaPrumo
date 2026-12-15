@@ -186,7 +186,8 @@ Roadmap A-36 asks for Lighthouse mobile on Hoje and Orders, LCP < 2,5 s on throt
 - Throttling as Lighthouse mobile with DevTools throttling: latency 150 ms × 3,75 = 562,5 ms, download 1,6 Mbps × 0,9, upload 750 kbps × 0,9, CPU 4× slower (Chrome DevTools Protocol, no new package).
 - Each run opens a new browser context with the cache off, so it is a first visit; the server is warmed once before.
 - LCP is read in the page with `PerformanceObserver` (`largest-contentful-paint`) after the screen is shown, the network is idle and one more second.
-- Three runs per screen; the median must be under 2 500 ms. A guard fails the test if the time to first byte is under one round trip, i.e. throttling did not apply.
+- Chrome's emulation slows downloads but in CI did not delay the page's own HTML request, so the test holds the HTML back for one round trip (562,5 ms) itself.
+- Three runs per screen; the median must be under 2 500 ms. Guards fail the test if the HTML came back faster than one round trip or the JS downloaded faster than the 4G rate allows, i.e. throttling did not apply.
 - It checks LCP only, not the rest of a Lighthouse report (CLS, TBT, accessibility, SEO).
 - The CI runner is not a real phone, and a run on a busy runner can be slower; a red result shows the numbers per run, the time to first byte and the LCP element.
 

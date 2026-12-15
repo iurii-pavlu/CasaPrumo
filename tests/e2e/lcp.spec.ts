@@ -74,6 +74,17 @@ async function measure(browser: Browser, path: string, ready: string): Promise<R
     await throttleNetwork(cdp);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
 
+    // Chrome's emulation slows the downloads but in CI did not delay the page's own HTML request
+    // (time to first byte ~10 ms in three runs), so the document gets the round-trip delay here.
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        if (route.request().resourceType() === "document")
+          await new Promise((resolve) => setTimeout(resolve, NETWORK.latency));
+        await route.continue();
+      },
+    );
+
     await page.goto(path, { waitUntil: "load" });
     await expect(page.getByTestId(ready)).toBeVisible({ timeout: 30_000 });
     // LCP can still move after load (late fonts, hydration); give it a moment before reading.
@@ -144,9 +155,11 @@ test.describe("load speed on a throttled phone (LCP)", () => {
         contentType: "application/json",
       });
 
-      // Guard: throttling must slow the download of the page's JS to about the 4G rate.
-      for (const r of runs)
+      // Guard: throttling must apply, to the HTML (one round trip) and to the JS (about the 4G rate).
+      for (const r of runs) {
+        expect.soft(r.ttfb, "the page's HTML was not delayed").toBeGreaterThan(NETWORK.latency * 0.9);
         expect.soft(r.jsMs, "network throttling did not apply").toBeGreaterThan(r.jsMinMs * 0.8);
+      }
       expect(median, summary).toBeLessThan(BUDGET_MS);
     });
   }
