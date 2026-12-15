@@ -11,23 +11,14 @@
  * - The tax rule has no table before Phase D (`tax_rules`): the MEI estimate of
  *   the demo set, to confirm with the accountant.
  */
-import { z } from "zod";
 import { taxRule } from "@/demo/finance";
 import type { FinanceCalendar } from "@/features/finance/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { settingAt } from "@/server/quotes/rules";
 import { currentSprint } from "./goals";
 import { lastFullWeek } from "./goals-overview";
+import { OPENING_CASH_KEY, openingCashValue } from "./finance-settings";
 import { localDate, localInstant } from "./shared";
-
-export const OPENING_CASH_KEY = "finance.opening_cash";
-
-export const openingCashValue = z
-  .object({
-    cents: z.number().int().safe(),
-    on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  })
-  .strict();
 
 export async function loadFinanceCalendar(
   db: DbExecutor,

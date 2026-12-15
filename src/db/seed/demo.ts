@@ -49,7 +49,7 @@ import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
-import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-calendar";
+import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
 import {
   ACTIVE_PARTNERS_METRIC,
   AVERAGE_TICKET_METRIC,

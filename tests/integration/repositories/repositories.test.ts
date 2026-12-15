@@ -31,7 +31,7 @@ import type { City } from "@/demo/types";
 import { demoFinanceCalendar } from "@/features/finance/data";
 import { cashBalance, pnlTotals } from "@/features/finance/logic";
 import { loadFinanceData } from "@/server/repositories/db/finance";
-import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-calendar";
+import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
 import { loadOrdersKpi } from "@/server/repositories/db/orders-kpi";
 import { demoOrdersKpi } from "@/features/orders/kpi";
 
