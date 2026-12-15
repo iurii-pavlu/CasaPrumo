@@ -18,6 +18,9 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run dev:lan` | Dev server on the home Wi-Fi (live reload) |
 | `npm run db:up` | Start PostgreSQL and file storage in Docker (creates `.env` on the first run) |
 | `npm run db:down` | Stop them; the data is kept |
+| `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
+| `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
+| `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
 | `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
 | `npm run format` | Format code with Prettier |
@@ -31,7 +34,10 @@ Phase B needs PostgreSQL and S3 file storage. Both run in Docker on this PC; the
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) for Windows (WSL 2 backend, the installer's default) and start it. Wait until it shows "Engine running".
 2. `npm run db:up`. The first run creates `.env` from `.env.example` with random local passwords, downloads the images (a few hundred MB, once) and waits until both services answer.
-3. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
+3. `npm run db:migrate` creates or updates the tables. Run it after every `git pull` that brings a new file in `drizzle/`; when the database is current it changes nothing.
+4. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
+
+Migrations are forward-only: a merged file in `drizzle/` is never edited, a fix is a new migration. Schema code lives in `src/db/schema/`; `npm run db:generate` turns a change there into the next migration, and CI fails if the two disagree.
 
 What runs (ports on `127.0.0.1` only, not reachable from the Wi-Fi):
 
@@ -71,8 +77,11 @@ src/styles/       design-token helpers (contrast check)
 src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>.json
 src/demo/         Phase A demo seed + selectors (single source of numbers)
 src/lib/          shared helpers (money, dates)
+src/db/           database schema (Drizzle) and client; not used by screens until B-06
+drizzle/          SQL migrations, applied in order by `npm run db:migrate`
 tests/e2e/        Playwright smoke tests
-scripts/          cross-platform Node scripts (LAN preview, i18n check, db:up/db:down)
+tests/integration/  tests against a real PostgreSQL
+scripts/          cross-platform Node scripts (LAN preview, i18n check, db:up/db:down, db:migrate)
 docker-compose.yml  local PostgreSQL and S3 file storage
 docs/             product brief, backend spec, mockups, planning deliverables
 ```
