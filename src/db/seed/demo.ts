@@ -24,6 +24,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { serviceCases } from "@/demo/cases";
 import { cities as demoCities, company, people } from "@/demo/company";
+import { stages as demoStages } from "@/demo/company-settings";
 import { clientRecords } from "@/demo/clients";
 import { scheduledJobs, type JobStatus } from "@/demo/jobs";
 import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
@@ -47,7 +48,7 @@ import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
-import { ACTIVE_PARTNERS_METRIC } from "@/server/goals/metric-keys";
+import { ACTIVE_PARTNERS_METRIC, LEAD_TO_AGREED_QUOTE_METRIC } from "@/server/goals/metric-keys";
 import * as schema from "../schema";
 
 export type SeedDb = Pick<NodePgDatabase<typeof schema>, "insert" | "select" | "execute">;
@@ -676,10 +677,27 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
       endsOn: addDays(local(sprintStart), company.sprint.length - 1)
         .toISOString()
         .slice(0, 10),
-      omtmMetricKey: "lead_to_agreed_quote",
+      omtmMetricKey: LEAD_TO_AGREED_QUOTE_METRIC,
     })
     .returning();
-  await db.insert(schema.stages).values({ name: "Stage 0", okrSetId: sprint.id });
+  // Stages of the city map (Settings → Компания): the first runs this sprint's OKR set.
+  const stageRows = await db
+    .insert(schema.stages)
+    .values(
+      demoStages.map((stage) => ({
+        name: `Stage ${stage.number}`,
+        okrSetId: stage.status === "launched" ? sprint.id : null,
+        launchRule: { rule: stage.ruleKey },
+      })),
+    )
+    .returning();
+  await db
+    .insert(schema.stageCities)
+    .values(
+      demoStages.flatMap((stage, i) =>
+        stage.cityIds.map((slug) => ({ stageId: stageRows[i].id, cityId: cityId(slug) })),
+      ),
+    );
   const objectiveRows = await db
     .insert(schema.objectives)
     .values(
@@ -709,8 +727,10 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         unit: kr.unit,
         targetValue: krValue(kr.unit, kr.target),
         currentValue: krValue(kr.unit, kr.current),
-        // KR5 «Партнёры» is the count of active partners (the Partners screen shows its target).
-        metricBinding: kr.id === "kr5" ? ACTIVE_PARTNERS_METRIC : null,
+        // KR5 «Партнёры» is the count of active partners (the Partners screen shows its target);
+        // KR3 «Обращение → смета» is the sprint's OMTM (the funnel line goes under its objective).
+        metricBinding:
+          kr.id === "kr5" ? ACTIVE_PARTNERS_METRIC : kr.id === "kr3" ? LEAD_TO_AGREED_QUOTE_METRIC : null,
       })),
     )
     .returning();

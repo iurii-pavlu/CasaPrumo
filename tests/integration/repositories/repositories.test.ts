@@ -26,6 +26,9 @@ import { loadTeamData } from "@/server/repositories/db/team";
 import { databaseUrl } from "../db/helpers";
 import { services as demoServices, priceSteps as demoSteps } from "@/demo/pricing";
 import { loadPriceList } from "@/server/repositories/db/pricing";
+import { cities as demoCities, company } from "@/demo/company";
+import type { City } from "@/demo/types";
+import { pnlTotals } from "@/features/finance/logic";
 
 // B-06a on a real PostgreSQL: the database repositories read the demo seed
 // back in the shapes the Phase A screens use, and an export writes its
@@ -178,6 +181,42 @@ describe("database repositories", () => {
         expect(data.krShortLabels[task.krId]?.ru).toBeTruthy();
         expect(data.assigneeLines[task.assigneeId]?.ru).toContain(" · ");
       }
+    }));
+
+  it("read the Goals overview: sprint day, city stages, the week's money and the funnel line", () =>
+    seeded(async (tx) => {
+      const now = new Date("2026-12-07T20:42:00Z");
+      const { overview, objectives } = await loadGoalsData(tx, systemScope, now);
+      expect(overview.sprint).toEqual(company.sprint);
+      const stageOf = (list: readonly City[]) =>
+        Object.fromEntries(list.map((c) => [c.id, c.launchConditionKey ?? c.status]));
+      expect(stageOf(overview.cities)).toEqual(stageOf(demoCities));
+
+      const week = { from: "2026-11-30", to: "2026-12-06" };
+      const totals = pnlTotals(demoLedger, week);
+      expect(overview.financeWeek).toEqual({
+        ...week,
+        revenueCents: totals.incomeCents,
+        costsCents: totals.expenseCents,
+      });
+      expect(overview.sprintProfitCents).toBe(
+        pnlTotals(demoLedger, { from: "2026-11-26", to: "2026-12-07" }).profitCents,
+      );
+
+      // The line goes under the objective of the sprint's OMTM KR; events count from the sprint's first day.
+      const funnelObjective = objectives.find((o) => o.id === overview.funnelObjectiveId);
+      expect(funnelObjective?.title).toEqual(demoObjectives.find((o) => o.id === "o2")!.title);
+      expect(overview.sprintFunnel).toEqual({ contacts: 0, agreedQuotes: 0 });
+      const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
+      await tx.insert(schema.metricEvents).values([
+        { stage: "dialog_started", ts: new Date("2026-11-26T03:30:00Z"), source: "bot" },
+        { stage: "dialog_started", ts: new Date("2026-11-26T02:30:00Z"), source: "bot" },
+        { stage: "quote_accepted", ts: new Date("2026-12-07T12:00:00Z"), source: "app", orderId: order.id },
+      ]);
+      expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
+        contacts: 1,
+        agreedQuotes: 1,
+      });
     }));
 
   it("read Team: everyone, the installer's month and the tools held", () =>

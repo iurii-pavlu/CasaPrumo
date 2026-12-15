@@ -54,7 +54,7 @@ import { quotes, travelByCity } from "@/demo/quotes";
 import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
 import type { FinanceData } from "@/features/finance/data";
-import type { GoalsData } from "@/features/goals/data";
+import { demoGoalsOverview, type GoalsData } from "@/features/goals/data";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
 import type { MarketingData } from "@/features/marketing/data";
@@ -112,6 +112,7 @@ const goalsData: GoalsData = {
   assigneeInitials,
   krShortLabels,
   planner: plannerPlan,
+  overview: demoGoalsOverview,
 };
 
 const teamData: TeamData = { people, members: teamMembers, payModels, tools: toolRecords };
