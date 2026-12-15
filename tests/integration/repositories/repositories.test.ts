@@ -23,6 +23,8 @@ import { mailingLog as demoMailingLog, mailingTemplates as demoMailingTemplates 
 import { loadPartnersData } from "@/server/repositories/db/partners";
 import { loadTeamData } from "@/server/repositories/db/team";
 import { databaseUrl } from "../db/helpers";
+import { services as demoServices, priceSteps as demoSteps } from "@/demo/pricing";
+import { loadPriceList } from "@/server/repositories/db/pricing";
 
 // B-06a on a real PostgreSQL: the database repositories read the demo seed
 // back in the shapes the Phase A screens use, and an export writes its
@@ -333,5 +335,31 @@ describe("database repositories", () => {
         .where(eq(schema.auditEvents.entityId, fileName));
       expect(entry).toMatchObject({ action: "export", section: "reports", entityType: "report" });
       expect(entry.summaryRu).toContain(`${file.rowCount} строк`);
+    }));
+
+  it("read the price list and the steps in force", () =>
+    seeded(async (tx) => {
+      const at = new Date("2026-12-07T12:00:00Z");
+      const list = await loadPriceList(tx, at);
+      const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+      expect([...list.services].sort(byId)).toEqual([...demoServices].sort(byId));
+      expect(list.services.at(-1)?.combo).toBe(true);
+      expect(list.steps).toEqual(demoSteps);
+      expect(list.defaultStep).toBe("base");
+
+      // A service taken off the list stays for saved drafts but is not offered; an ended step is gone.
+      await tx
+        .update(schema.services)
+        .set({ active: false })
+        .where(eq(schema.services.code, "shelves-mirrors"));
+      await tx
+        .update(schema.priceSteps)
+        .set({ activeTo: new Date("2026-12-01T00:00:00Z") })
+        .where(eq(schema.priceSteps.code, "plus60"));
+      const later = await loadPriceList(tx, at);
+      expect(later.services.find((s) => s.id === "shelves-mirrors")).toMatchObject({ inactive: true });
+      expect(later.services.find((s) => s.id === "shelves-mirrors")?.upsell).toBeUndefined();
+      expect(later.steps.plus60).toBeUndefined();
+      expect(later.steps.plus40).toBe(demoSteps.plus40);
     }));
 });

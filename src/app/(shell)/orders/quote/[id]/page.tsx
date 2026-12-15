@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { PriceListProvider } from "@/features/quote/price-list-context";
 import { QuoteScreen } from "@/features/quote/quote-screen";
 import { CompanySettingsProvider } from "@/features/settings/company-settings-context";
 import { repositories } from "@/server/repositories";
@@ -19,7 +20,9 @@ export default async function QuotePage({ params }: PageProps<"/orders/quote/[id
   if (!source) notFound();
   return (
     <CompanySettingsProvider value={await repos.settings.company()}>
-      <QuoteScreen source={source} />
+      <PriceListProvider value={await repos.settings.priceList()}>
+        <QuoteScreen source={source} />
+      </PriceListProvider>
     </CompanySettingsProvider>
   );
 }
