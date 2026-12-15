@@ -1,0 +1,115 @@
+/**
+ * Telegram alerts to the owner about backups (B-36a, docs/BACKEND.md §9 and §16.3: "backup
+ * failed" is urgent, so it ignores quiet hours). Until the notification rules and send queue
+ * of B-32 exist, the backup jobs send straight to the owner's linked chats through the B-30
+ * client; with no bot token that client is the stand-in, which only logs. Every alert is also
+ * written to the worker's log, so it is never lost when nobody has linked Telegram yet.
+ * TODO(B-32): emit these as `notification_outbox` events instead.
+ */
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { telegramRecipients, users } from "@/db/schema";
+import { JOBS_TIME_ZONE } from "@/server/jobs/types";
+import type { BotLocale, TelegramClient } from "@/server/telegram";
+import type { BackupDb } from "./types";
+
+export type BackupAlert =
+  /** The nightly base backup failed on its last attempt. */
+  | { kind: "backup_failed"; error: string; attempts: number; lastOkAt: Date | null }
+  /** 04:00 and no successful base backup today. */
+  | { kind: "backup_overdue"; running: boolean; lastOkAt: Date | null }
+  /** WAL files are not being archived: the ~5 minute promise is broken. */
+  | { kind: "wal_failing"; detail: string }
+  /** Archiving works again after `wal_failing`. */
+  | { kind: "wal_recovered" };
+
+export interface AlertResult {
+  recipients: number;
+  sent: number;
+  /** Telegram provider used: `mock` writes the message to the log only. */
+  provider: string;
+}
+
+/** Longest error detail put into a message. */
+const MAX_DETAIL = 300;
+const cut = (text: string) => (text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL - 1)}…` : text);
+
+function when(at: Date | null, locale: BotLocale): string {
+  if (!at) return locale === "ru" ? "ещё не было" : "ainda nenhum";
+  return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "pt-BR", {
+    timeZone: JOBS_TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(at);
+}
+
+/** The message text in the owner's language. Plain text (B-30: no parse mode). */
+export function alertText(alert: BackupAlert, locale: BotLocale): string {
+  const ru = locale === "ru";
+  switch (alert.kind) {
+    case "backup_failed":
+      return ru
+        ? `Casa Prumo: ночной бэкап базы не удался (попыток: ${alert.attempts}). Причина: ${cut(alert.error)}\nПоследний удачный бэкап: ${when(alert.lastOkAt, locale)}. Проверьте, что база данных и Docker работают, и запустите бэкап вручную.`
+        : `Casa Prumo: o backup noturno do banco falhou (tentativas: ${alert.attempts}). Motivo: ${cut(alert.error)}\nÚltimo backup bem-sucedido: ${when(alert.lastOkAt, locale)}. Verifique se o banco de dados e o Docker estão funcionando e rode o backup manualmente.`;
+    case "backup_overdue":
+      return ru
+        ? `Casa Prumo: к 04:00 нет удачного бэкапа базы за сегодня${alert.running ? " (бэкап ещё идёт)" : ""}. Последний удачный: ${when(alert.lastOkAt, locale)}.`
+        : `Casa Prumo: às 04:00 não há backup do banco de hoje${alert.running ? " (o backup ainda está em andamento)" : ""}. Último bem-sucedido: ${when(alert.lastOkAt, locale)}.`;
+    case "wal_failing":
+      return ru
+        ? `Casa Prumo: журнал изменений базы (WAL) не копируется в бэкап, можно потерять больше 5 минут данных. ${cut(alert.detail)}`
+        : `Casa Prumo: o registro de alterações do banco (WAL) não está sendo copiado para o backup; podem se perder mais de 5 minutos de dados. ${cut(alert.detail)}`;
+    case "wal_recovered":
+      return ru
+        ? "Casa Prumo: копирование журнала изменений базы (WAL) в бэкап снова работает."
+        : "Casa Prumo: a cópia do registro de alterações do banco (WAL) para o backup voltou a funcionar.";
+  }
+}
+
+/**
+ * Sends `alert` to every active owner's linked Telegram chat. Never throws: a backup alert
+ * must not turn into a second failure. Returns how many chats got it.
+ */
+export async function notifyOwner(
+  db: BackupDb,
+  client: TelegramClient,
+  alert: BackupAlert,
+): Promise<AlertResult> {
+  console.error(
+    JSON.stringify({ level: "error", msg: "backup alert", alert: alert.kind, text: alertText(alert, "ru") }),
+  );
+  const result: AlertResult = { recipients: 0, sent: 0, provider: client.provider };
+  try {
+    const chats = await db
+      .select({ chatId: telegramRecipients.chatId, locale: users.locale })
+      .from(telegramRecipients)
+      .innerJoin(users, eq(users.id, telegramRecipients.userId))
+      .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")))
+      .orderBy(asc(telegramRecipients.linkedAt));
+    result.recipients = chats.length;
+    for (const chat of chats) {
+      try {
+        await client.sendMessage({ chatId: chat.chatId, text: alertText(alert, chat.locale) });
+        result.sent += 1;
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            level: "error",
+            msg: "backup alert not delivered",
+            error: (error as Error).message,
+          }),
+        );
+      }
+    }
+    if (chats.length === 0)
+      console.error(
+        JSON.stringify({ level: "error", msg: "backup alert: the owner has not linked Telegram" }),
+      );
+  } catch (error) {
+    console.error(
+      JSON.stringify({ level: "error", msg: "backup alert failed", error: (error as Error).message }),
+    );
+  }
+  return result;
+}

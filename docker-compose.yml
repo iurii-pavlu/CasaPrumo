@@ -7,17 +7,38 @@
 name: casa-prumo
 
 services:
+  # PostgreSQL 17 (the official Alpine image) plus WAL-G for backups (B-36a, docs/adr/0009-backups-local.md):
+  # every finished WAL file is copied to the backup volume at once, and at least every 5 minutes
+  # (archive_timeout) while data changes; `npm run backup` and the 03:00 job add a full base backup.
+  # `npm run db:up` builds the image the first time (a few minutes, needs internet) and reuses it after.
   postgres:
-    image: postgres:17-alpine
+    build: docker/postgres
+    # Change this tag whenever docker/postgres/Dockerfile changes, so every PC builds the new image.
+    image: casa-prumo-postgres:17-walg-3.0.11
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=wal-g wal-push %p
+      - -c
+      - archive_timeout=300
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?run npm run db:up once to create .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run npm run db:up once to create .env}
       POSTGRES_DB: ${POSTGRES_DB:?run npm run db:up once to create .env}
+      # WAL-G: where backups go (the backup-data volume) and how it reaches PostgreSQL (the local
+      # socket, no password). B-36b adds encryption and the offsite copy.
+      WALG_FILE_PREFIX: /backups/pg
+      PGHOST: /var/run/postgresql
+      PGUSER: ${POSTGRES_USER:?run npm run db:up once to create .env}
+      PGDATABASE: ${POSTGRES_DB:?run npm run db:up once to create .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - backup-data:/backups
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 3s
@@ -50,3 +71,6 @@ services:
 volumes:
   postgres-data:
   storage-data:
+  # Base backups and archived WAL (B-36a). Same PC as the database: protects against mistakes and a
+  # broken database, not against losing the disk; the encrypted offsite copy is B-36b.
+  backup-data:
