@@ -24,6 +24,12 @@ const PUBLIC_PAGES = new Set([
 /** Server actions that must work signed out: sign-in, reset, sign-out, and the language cookie. */
 const PUBLIC_ACTION_FILES = new Set(["features/auth/actions.ts", "i18n/actions.ts"]);
 
+/**
+ * Route handlers open without signing in. `q/[token]`: the quote PDF link a
+ * client opens (B-16); the token is an HMAC-signed, expiring capability.
+ */
+const PUBLIC_ROUTES = new Set(["q/[token]/route.ts"]);
+
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
@@ -62,7 +68,9 @@ describe("every route and action has a gate (B-10)", () => {
 
   it("route handlers call authorize", () => {
     const handlers = files.filter((f) => /\/route\.ts$/.test(f));
-    const open = handlers.filter((f) => !/await authorize(Route)?\(/.test(readFileSync(f, "utf8")));
+    const open = handlers.filter(
+      (f) => !PUBLIC_ROUTES.has(route(f)) && !/await authorize(Route)?\(/.test(readFileSync(f, "utf8")),
+    );
     expect(open.map(route)).toEqual([]);
   });
 
