@@ -204,3 +204,19 @@ describe("field names", () => {
       wa_link: "https://wa.me/•••••••••0000",
     }));
 });
+
+describe("e-mail addresses", () => {
+  it("keep only the first letter and the domain, in text and in fields", () => {
+    expect(maskText("Enviado para joana.silva+obra@gmail.com e ops@casaprumo.com.br")).toBe(
+      "Enviado para j•••@gmail.com e o•••@casaprumo.com.br",
+    );
+    expect(maskValue({ email: { before: "ana@example.com", after: "ana.r@example.org" } })).toEqual({
+      email: { before: "a•••@example.com", after: "a•••@example.org" },
+    });
+  });
+
+  it("leave handles and package versions alone", () => {
+    const text = "@casaprumo no Instagram, pacote @types/node@22";
+    expect(maskText(text)).toBe(text);
+  });
+});
