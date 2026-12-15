@@ -114,6 +114,10 @@ jobs:
         run: |
           psql "$DATABASE_URL" -c "create database casaprumo_second"
           DATABASE_URL="${DATABASE_URL%/*}/casaprumo_second" npm run db:migrate
+      - name: The demo seed loads into the clean database and refuses a second run
+        run: |
+          npm run db:seed
+          if npm run db:seed; then echo "a second db:seed must refuse a database with data"; exit 1; fi
       - run: npm run test:integration
 
   e2e:

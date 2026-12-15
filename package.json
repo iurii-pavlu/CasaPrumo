@@ -11,6 +11,7 @@
     "db:up": "node scripts/db.mts up",
     "db:down": "node scripts/db.mts down",
     "db:migrate": "node scripts/migrate.mts",
+    "db:seed": "node --import ./scripts/ts-paths.mts scripts/seed.mts",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "build": "next build",

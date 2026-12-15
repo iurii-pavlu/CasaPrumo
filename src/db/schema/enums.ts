@@ -58,3 +58,85 @@ export const runStatus = pgEnum("run_status", ["running", "ok", "failed"]);
 
 /** docs/BACKEND.md §9 */
 export const backupKind = pgEnum("backup_kind", ["full", "wal", "files", "verify", "restore_test"]);
+
+// ── Core schema part 2 (B-04): clients, sales, pricing, orders and jobs ──
+// Values match the Phase A types (src/demo/*.ts); `enums.test.ts` keeps the lists equal.
+
+/** `clients.access_status`: building access for the installer (`AccessStatus`). */
+export const accessStatus = pgEnum("access_status", ["cleared", "pending", "house"]);
+
+/** `clients.channel` (`Channel`). */
+export const clientChannel = pgEnum("client_channel", ["B2C", "B2B"]);
+
+/** `clients.source` and `leads.source` (`leadSources` in src/demo/leads.ts; BACKEND §2, §22). */
+export const leadSource = pgEnum("lead_source", [
+  "ig_ads",
+  "google_ads",
+  "google_maps",
+  "instagram_dm",
+  "site",
+  "referral",
+  "partner",
+  "ai_assistant",
+  "other",
+]);
+
+/** How the client agreed to mailings (`ConsentSource`, invariant 5). */
+export const consentSource = pgEnum("consent_source", ["whatsapp", "leadForm", "afterJob"]);
+
+/** A lead until it becomes an order, is lost or turns out to be a repeat. */
+export const leadStatus = pgEnum("lead_status", ["open", "converted", "lost", "duplicate"]);
+
+/** `partnerTypes` in src/demo/partners.ts. */
+export const partnerType = pgEnum("partner_type", [
+  "designer",
+  "architect",
+  "curtainShop",
+  "store",
+  "factory",
+]);
+
+/** `partnerStatuses` in src/demo/partners.ts. */
+export const partnerStatus = pgEnum("partner_status", ["active", "prospect", "paused"]);
+
+/** What one `qty` of a service is. */
+export const serviceUnit = pgEnum("service_unit", ["piece", "meter", "point", "job"]);
+
+/** The price test steps (`priceTestSteps` in src/demo/price-test.ts). */
+export const priceStepCode = pgEnum("price_step_code", ["base", "plus20", "plus40", "plus60", "b2b"]);
+
+/** The client's answer to a quote; null while it waits. */
+export const quoteResponse = pgEnum("quote_response", ["accepted", "refused"]);
+
+/** Why a quote was refused or an order lost (`refusalReasons`, PLANNER_DEV Appendix A). */
+export const refusalReason = pgEnum("refusal_reason", [
+  "too_expensive",
+  "chose_another",
+  "postponed",
+  "timing",
+  "not_our_profile",
+  "no_reply",
+]);
+
+/**
+ * Order pipeline. The six board columns (`orderStatuses`) plus the states
+ * between the job and the money: finished and waiting for the Pix, and
+ * partially paid (invariant 2).
+ */
+export const orderStatus = pgEnum("order_status", [
+  "new_lead",
+  "quote_sent",
+  "visit_scheduled",
+  "job_scheduled",
+  "awaiting_payment",
+  "partially_paid",
+  "paid",
+  "lost",
+]);
+
+export const paymentMethod = pgEnum("payment_method", ["pix", "cash", "card", "transfer"]);
+
+export const nfseStatus = pgEnum("nfse_status", ["not_issued", "issued", "cancelled"]);
+
+/** Review request after payment (BACKEND §4.4); `not_yet` and `sent` as on the Jobs screen. */
+export const reviewStatus = pgEnum("review_status", ["not_yet", "sent", "received"]);

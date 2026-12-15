@@ -10,11 +10,19 @@ export function databaseUrl(): string {
   return url;
 }
 
-/** Runs `fn` in a transaction that is always rolled back, so tests leave nothing behind. */
+/**
+ * Runs `fn` in a transaction that is always rolled back, so tests leave nothing behind.
+ * The transaction first empties every table but the append-only journal (TRUNCATE is
+ * rolled back too), so the tests also pass on a dev database loaded with `npm run db:seed`.
+ */
 export async function rolledBack<T>(pool: pg.Pool, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const { rows } = await client.query(
+      "select string_agg(format('%I', tablename), ', ') as list from pg_tables where schemaname = 'public' and tablename <> 'audit_events'",
+    );
+    if (rows[0].list) await client.query(`truncate ${rows[0].list}`);
     return await fn(client);
   } finally {
     await client.query("ROLLBACK");
