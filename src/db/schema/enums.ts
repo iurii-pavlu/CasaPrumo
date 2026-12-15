@@ -31,6 +31,9 @@ export const userStatus = pgEnum("user_status", ["invited", "active", "inactive"
 
 export const userLocale = pgEnum("user_locale", ["ru", "pt-BR"]);
 
+/** What a contractor does (`ContractorWork` in src/demo/types.ts): ads, content or both (B-11). */
+export const contractorWork = pgEnum("contractor_work", ["ads", "content"]);
+
 /** docs/BACKEND.md §8.1 */
 export const auditActorType = pgEnum("audit_actor_type", ["user", "system", "job", "webhook", "agent"]);
 

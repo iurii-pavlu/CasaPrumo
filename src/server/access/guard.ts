@@ -11,8 +11,11 @@
 import { notFound, redirect } from "next/navigation";
 import type { ShellPage } from "@/lib/permissions";
 import { decidePage, type PageRule } from "./decide";
+import { AccessDenied } from "./errors";
 import { allows, type Action } from "./matrix";
 import { requestAccess, type SignedInViewer } from "./session";
+
+export { AccessDenied };
 
 /**
  * Gate of a page or layout. Signed out: to /login. Not allowed: to the
@@ -21,19 +24,17 @@ import { requestAccess, type SignedInViewer } from "./session";
 export async function guardPage(rule: PageRule, currentPath?: string): Promise<SignedInViewer | null> {
   const access = await requestAccess();
   if (access.mode === "demo") return null;
-  const decision = decidePage(rule, access.viewer?.role ?? null, access.matrix, currentPath);
+  const decision = decidePage(
+    rule,
+    access.viewer?.role ?? null,
+    access.matrix,
+    currentPath,
+    access.viewer?.work,
+  );
   if (decision.kind === "login") redirect("/login");
   if (decision.kind === "redirect") redirect(decision.to);
   if (decision.kind === "notFound") notFound();
   return access.viewer;
-}
-
-/** Refused by `authorize`: 401 when signed out, 403 when the role may not. */
-export class AccessDenied extends Error {
-  constructor(readonly status: 401 | 403) {
-    super(status === 401 ? "Not signed in" : "Not allowed");
-    this.name = "AccessDenied";
-  }
 }
 
 /**

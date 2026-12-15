@@ -1,4 +1,11 @@
-/** The database repositories (B-06a, B-06b, B-06c) over one connection: the app's pool or a test transaction. */
+/**
+ * The database repositories (B-06a, B-06b, B-06c) over one connection: the
+ * app's pool or a test transaction. Every load runs in its own transaction
+ * limited to the reader's rows (B-11, `withRowScope`): the repository refuses
+ * a section the role never reads, filters the query, and PostgreSQL's
+ * row-level security (migration 0013) checks the same rule again.
+ */
+import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
@@ -12,24 +19,38 @@ import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
+import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
 
-export function dbRepositories(db: DbExecutor): Repositories {
+export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
+  /** Checks the section, then reads it in a transaction that names the reader. */
+  const read = <T>(section: RowSection, load: (tx: DbExecutor) => Promise<T>): Promise<T> => {
+    try {
+      assertSection(scope, section);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return withRowScope(db, scope, load);
+  };
   return {
     source: "db",
-    orders: { load: () => loadOrdersData(db) },
-    jobs: { load: () => loadJobsData(db) },
-    quotes: { ids: () => quoteIds(db), load: (id) => loadQuoteSource(db, id) },
-    finance: { load: () => loadFinanceData(db) },
-    goals: { load: () => loadGoalsData(db) },
-    team: { load: () => loadTeamData(db) },
-    partners: { load: () => loadPartnersData(db) },
-    mailing: { load: () => loadMailingData(db) },
-    metrics: { load: () => loadMetricsData(db) },
-    // No tables before Phase C (ads, GA4) and D5 (social): the demo set until then.
-    marketing: { load: async () => demoMarketingData },
-    social: { load: async () => demoSocialData },
-    reports: { load: () => loadReportsData(db) },
-    settings: { company: () => loadCompanySettings(db, new Date()) },
+    orders: { load: () => read("orders", (tx) => loadOrdersData(tx)) },
+    jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
+    quotes: {
+      ids: () => read("quotes", (tx) => quoteIds(tx)),
+      load: (id) => read("quotes", (tx) => loadQuoteSource(tx, id)),
+    },
+    finance: { load: () => read("finance", (tx) => loadFinanceData(tx)) },
+    goals: { load: () => read("goals", (tx) => loadGoalsData(tx, scope)) },
+    team: { load: () => read("team", (tx) => loadTeamData(tx)) },
+    partners: { load: () => read("partners", (tx) => loadPartnersData(tx)) },
+    mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
+    metrics: { load: () => read("metrics", (tx) => loadMetricsData(tx)) },
+    // No tables before Phase C (ads, GA4) and D5 (social): the demo set until then,
+    // cut to the reader's own posts for a contractor.
+    marketing: { load: () => read("marketing", async () => demoMarketingData) },
+    social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
+    reports: { load: () => read("reports", (tx) => loadReportsData(tx)) },
+    settings: { company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())) },
   };
 }

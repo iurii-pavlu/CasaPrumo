@@ -25,6 +25,7 @@ import {
   type QuoteResult,
 } from "@/lib/quote-engine";
 import { allows, loadPermissionMatrix } from "../access/matrix";
+import { rowScopeOf, setRowScope, withRowScope, type RowScope } from "../access/rows";
 import { QuoteError } from "./errors";
 import { loadQuoteSettings, loadTravelFeeCents } from "./rules";
 import type { QuoteAuditRecorder, QuoteDb } from "./types";
@@ -124,7 +125,8 @@ function parseInput(input: unknown) {
   return result.data;
 }
 
-async function assertCanQuote(db: QuoteDb, actorId: string): Promise<void> {
+/** Checks the person may quote and returns their rows' scope (B-11): orders and quotes are read as them. */
+async function assertCanQuote(db: QuoteDb, actorId: string): Promise<RowScope> {
   const [actor] = await db
     .select({ role: users.role, status: users.status })
     .from(users)
@@ -137,6 +139,7 @@ async function assertCanQuote(db: QuoteDb, actorId: string): Promise<void> {
     !allows(await loadPermissionMatrix(db), actor.role, "orders", "edit")
   )
     throw new QuoteError("FORBIDDEN", "Only an active person with edit rights on Orders may price quotes");
+  return rowScopeOf({ role: actor.role, personId: actorId });
 }
 
 async function loadOrder(db: QuoteDb, orderId: string) {
@@ -308,10 +311,12 @@ export async function priceQuote(
   at: Date = new Date(),
 ): Promise<PricedQuote> {
   const data = parseInput(input);
-  await assertCanQuote(db, actorId);
-  let currentStepId: string | null = null;
-  if (data.quoteId) currentStepId = (await loadDraft(db, data.quoteId, data.orderId, false)).priceStepId;
-  return (await prepare(db, data, currentStepId, at)).view;
+  const scope = await assertCanQuote(db, actorId);
+  return withRowScope(db, scope, async (tx) => {
+    let currentStepId: string | null = null;
+    if (data.quoteId) currentStepId = (await loadDraft(tx, data.quoteId, data.orderId, false)).priceStepId;
+    return (await prepare(tx, data, currentStepId, at)).view;
+  });
 }
 
 async function loadDraft(db: QuoteDb, quoteId: string, orderId: string, lock: boolean) {
@@ -353,7 +358,8 @@ export async function saveQuoteDraft(
   at: Date = new Date(),
 ): Promise<SavedQuote> {
   const data = parseInput(input);
-  await assertCanQuote(tx, actorId);
+  // Inside the caller's transaction (withAudit): the rest of it reads and writes as this person.
+  await setRowScope(tx, await assertCanQuote(tx, actorId));
   const before = data.quoteId ? await loadDraft(tx, data.quoteId, data.orderId, true) : null;
   const { order, step, items, modifiers, result, view } = await prepare(
     tx,
