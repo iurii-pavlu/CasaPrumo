@@ -1,4 +1,4 @@
-# ADR 0009 — Permissions on the server
+# ADR 0010 — Permissions on the server
 
 Status: accepted · 15/12/2026 · task B-10
 

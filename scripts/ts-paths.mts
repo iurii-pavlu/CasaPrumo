@@ -23,7 +23,9 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     let base: string | null = null;
     if (specifier.startsWith("@/")) base = new URL(specifier.slice(2), src).href;
-    else if (/^\.{1,2}\//.test(specifier) && context.parentURL?.startsWith("file:"))
+    // Only our own TypeScript: packages in node_modules resolve as usual (a CommonJS package such
+    // as grammy cannot take the file: URL this would hand it).
+    else if (/^\.{1,2}\//.test(specifier) && context.parentURL?.startsWith(src.href))
       base = new URL(specifier, context.parentURL).href;
     if (base) {
       const found = [base, `${base}.ts`, `${base}/index.ts`].find(isFile);
