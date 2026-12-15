@@ -33,6 +33,7 @@ export async function assertAppRole(db: DbExecutor): Promise<void> {
     can_change: boolean;
     member: boolean;
     guarded: boolean;
+    preset_scope: boolean;
   }>(sql`
     select current_user as "user",
            r.rolsuper or r.rolbypassrls as superuser,
@@ -42,7 +43,9 @@ export async function assertAppRole(db: DbExecutor): Promise<void> {
            pg_has_role(current_user, 'casaprumo_app', 'MEMBER') as member,
            (select count(*) from pg_trigger t
              where t.tgrelid = c.oid and t.tgenabled <> 'D'
-               and t.tgname in ('audit_events_no_update_delete', 'audit_events_no_truncate')) = 2 as guarded
+               and t.tgname in ('audit_events_no_update_delete', 'audit_events_no_truncate')) = 2 as guarded,
+           coalesce(current_setting('casaprumo.scope_role', true), '') <> ''
+             or coalesce(current_setting('casaprumo.scope_user', true), '') <> '' as preset_scope
       from pg_roles r, pg_class c
      where r.rolname = current_user and c.oid = to_regclass('public.audit_events')`);
   const role = rows[0];
@@ -53,6 +56,9 @@ export async function assertAppRole(db: DbExecutor): Promise<void> {
     role.can_change && "may change audit_events",
     !role.member && "is not a member of casaprumo_app",
     !role.guarded && "would write to audit_events with its append-only triggers off",
+    // A row scope set for the whole session (connection option or ALTER ROLE … SET) would turn
+    // "no scope, no rows" into a standing scope (B-11, migration 0013).
+    role.preset_scope && "starts every session with a row scope already set",
   ].filter(Boolean);
   if (problems.length > 0)
     throw new Error(

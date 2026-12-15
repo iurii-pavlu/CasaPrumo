@@ -1,5 +1,5 @@
 {
-  "id": "0946ead8-ec4a-4cc5-b6bc-a62ec2481077",
+  "id": "c7f2fc59-c07e-4dfa-80b2-46f937c13b0e",
   "prevId": "377ba34f-6ca2-4a82-af1e-e83aff162de4",
   "version": "7",
   "dialect": "postgresql",
@@ -135,6 +135,14 @@
           "notNull": true,
           "default": "'invited'"
         },
+        "contractor_work": {
+          "name": "contractor_work",
+          "type": "contractor_work[]",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "locale": {
           "name": "locale",
           "type": "user_locale",
@@ -193,6 +201,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "users_contractor_work_role": {
+          "name": "users_contractor_work_role",
+          "value": "\"users\".\"role\" = 'contractor' or cardinality(\"users\".\"contractor_work\") = 0"
+        },
         "users_phone_e164_format": {
           "name": "users_phone_e164_format",
           "value": "\"users\".\"phone_e164\" is null or \"users\".\"phone_e164\" ~ '^\\+[1-9][0-9]{7,14}$'"
@@ -345,87 +357,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.auth_backup_codes": {
-      "name": "auth_backup_codes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code_hash": {
-          "name": "code_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "auth_backup_codes_user_code_key": {
-          "name": "auth_backup_codes_user_code_key",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "code_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "auth_backup_codes_user_id_users_id_fk": {
-          "name": "auth_backup_codes_user_id_users_id_fk",
-          "tableFrom": "auth_backup_codes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.auth_rate_limits": {
       "name": "auth_rate_limits",
       "schema": "",
@@ -516,19 +447,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "two_factor_at": {
-          "name": "two_factor_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "two_factor_failures": {
-          "name": "two_factor_failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -588,90 +506,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.auth_two_factor": {
-      "name": "auth_two_factor",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "secret": {
-          "name": "secret",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "enrol_session_id": {
-          "name": "enrol_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_step": {
-          "name": "last_step",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "auth_two_factor_user_id_users_id_fk": {
-          "name": "auth_two_factor_user_id_users_id_fk",
-          "tableFrom": "auth_two_factor",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "auth_two_factor_enrol_session_id_auth_sessions_id_fk": {
-          "name": "auth_two_factor_enrol_session_id_auth_sessions_id_fk",
-          "tableFrom": "auth_two_factor",
-          "tableTo": "auth_sessions",
-          "columnsFrom": [
-            "enrol_session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -8086,6 +7920,14 @@
         "whatsapp",
         "leadForm",
         "afterJob"
+      ]
+    },
+    "public.contractor_work": {
+      "name": "contractor_work",
+      "schema": "public",
+      "values": [
+        "ads",
+        "content"
       ]
     },
     "public.follow_up_kind": {

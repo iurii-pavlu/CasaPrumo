@@ -27,6 +27,6 @@ B-09 is split in two PRs. B-09a (this ADR): the code at every sign-in, enrolment
 ## Consequences
 
 - Losing `SECRETS_MASTER_KEY` means nobody can pass the code: every person is reset from the console and enrols again. Changing it has the same effect. The runbooks tell the owner to keep a copy in a password manager.
-- Migration 0012 adds `auth_two_factor`, `auth_backup_codes` and two columns on `auth_sessions`. Sessions open before the migration have no `two_factor_at`, so they count as half-open and end: everyone signs in again once and sets up the app.
+- Migration 0014 adds `auth_two_factor`, `auth_backup_codes` and two columns on `auth_sessions`. Sessions open before the migration have no `two_factor_at`, so they count as half-open and end: everyone signs in again once and sets up the app.
 - Enrolment trusts the password: someone who knows the password of a person who has not set up the app yet (a new person, or after a reset) could set up their own phone. Passwords are set by the owner or by the reset link to the person's own e-mail; the `two_factor_enabled` entry shows when and from where. Invitations (B-12) should be accepted promptly.
 - Not in B-09a: devices list, remote sign-out, password change in Settings, the reset button, "new device" notification (B-09b); the QR code (owner's answer on the library).

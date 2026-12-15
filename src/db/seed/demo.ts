@@ -23,7 +23,7 @@
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { serviceCases } from "@/demo/cases";
-import { cities as demoCities, company } from "@/demo/company";
+import { cities as demoCities, company, people } from "@/demo/company";
 import { clientRecords } from "@/demo/clients";
 import { scheduledJobs, type JobStatus } from "@/demo/jobs";
 import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
@@ -224,6 +224,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         name: u.name.ru,
         email: u.email,
         role: u.role,
+        contractorWork: [...(people.find((p) => p.id === u.id)?.work ?? [])],
         position: u.position.ru,
         status: u.status,
         locale: u.locale,
