@@ -10,13 +10,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { people } from "@/demo/company";
 import { financePeriods } from "@/demo/finance";
 import { shortRange } from "@/features/finance/logic";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Cell, ColumnKind, Report, ReportCsvLabels, TextRef } from "./builder-logic";
+import { useReportsData } from "./reports-context";
 
 /**
  * Words of a report: column headers, names from other sections and the
@@ -33,6 +33,7 @@ export function useReportLabels(): ReportCsvLabels & {
   const tMarketing = useTranslations("marketing");
   const tCities = useTranslations("cities");
   const locale = useLocale();
+  const { people } = useReportsData();
 
   const text = (ref: TextRef): string => {
     switch (ref.ns) {

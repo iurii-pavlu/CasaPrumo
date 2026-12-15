@@ -6,7 +6,7 @@ import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
 import { ledgerEntries as demoLedger, payouts as demoPayouts } from "@/demo/finance";
 import { scheduledJobs } from "@/demo/jobs";
-import { orders as demoOrders } from "@/demo/orders";
+import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
 import { auditContextFromRequest, auditedExport, type DbExecutor } from "@/server/audit";
 import { clientDataFile } from "@/server/exports/client-data";
 import { ledgerFile, packageFile } from "@/server/exports/finance";
@@ -17,6 +17,8 @@ import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
 import { dbRepositories } from "@/server/repositories/db";
 import { loadGoalsData } from "@/server/repositories/db/goals";
+import { loadMetricsData } from "@/server/repositories/db/metrics";
+import { mailingLog as demoMailingLog, mailingTemplates as demoMailingTemplates } from "@/demo/mailing";
 import { loadPartnersData } from "@/server/repositories/db/partners";
 import { loadTeamData } from "@/server/repositories/db/team";
 import { databaseUrl } from "../db/helpers";
@@ -204,6 +206,58 @@ describe("database repositories", () => {
         expect(clients.has(client)).toBe(true);
         expect(partners.has(partner)).toBe(true);
       }
+    }));
+
+  it("read Mailing: the marketing templates and the send log of the queue", () =>
+    seeded(async (tx) => {
+      const data = await dbRepositories(tx).mailing.load();
+      const byCode = <T extends { code: string }>(list: readonly T[]) =>
+        [...list].sort((a, b) => a.code.localeCompare(b.code));
+      // Follow-up templates are not marketing, so they stay off the screen.
+      expect(byCode(data.templates)).toEqual(byCode(demoMailingTemplates));
+      const nameOf = new Map(data.clients.map((c) => [c.id, c.firstName]));
+      const demoNameOf = new Map(demoClients.map((c) => [c.id, c.firstName]));
+      expect(data.log.map((e) => [e.at, e.templateCode, e.status, nameOf.get(e.clientId)])).toEqual(
+        demoMailingLog.map((e) => [e.at, e.templateCode, e.status, demoNameOf.get(e.clientId)]),
+      );
+      expect(data.clients.length).toBeGreaterThan(0);
+      expect(Object.keys(data.clientRecords)).toHaveLength(data.clients.length);
+    }));
+
+  it("read Metrics: the 7-day funnel from the event stream", () =>
+    seeded(async (tx) => {
+      const now = new Date("2026-12-07T20:00:00Z");
+      expect((await loadMetricsData(tx, now)).funnel).toEqual({
+        dialogs: 0,
+        leads: 0,
+        quotes: 0,
+        agreed: 0,
+        paid: 0,
+        reviews: 0,
+      });
+      const at = (days: number) => new Date(now.getTime() - days * 86_400_000);
+      const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
+      await tx.insert(schema.metricEvents).values([
+        { stage: "dialog_started", ts: at(1), source: "bot" },
+        { stage: "dialog_started", ts: at(6.9), source: "bot" },
+        { stage: "dialog_started", ts: at(8), source: "bot" },
+        { stage: "quote_sent", ts: at(2), source: "app", orderId: order.id },
+        { stage: "repeat_order", ts: at(2), source: "app", orderId: order.id },
+      ]);
+      const data = await loadMetricsData(tx, now);
+      expect(data.funnel).toEqual({ dialogs: 2, leads: 0, quotes: 1, agreed: 0, paid: 0, reviews: 0 });
+      expect(data.omtm.targetPercent).toBe(25);
+    }));
+
+  it("read Reports: the same orders and ledger as Finance", () =>
+    seeded(async (tx) => {
+      const repos = dbRepositories(tx);
+      const reports = await repos.reports.load();
+      const finance = await repos.finance.load();
+      expect(reports.ledger).toEqual(finance.ledger);
+      expect(reports.orders).toEqual(finance.orders);
+      expect(reports.ledger.length).toBe(demoLedger.length);
+      expect(reports.campaigns.length).toBeGreaterThan(0);
     }));
 
   it("journal the ledger and accountant package exports", () =>

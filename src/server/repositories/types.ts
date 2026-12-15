@@ -1,13 +1,18 @@
 /**
- * Repository interfaces (B-06a, B-06b): what a screen may read, whatever the source.
+ * Repository interfaces (B-06a, B-06b, B-06c): what a screen may read, whatever the source.
  * Two implementations: the demo set (`demo.ts`) and PostgreSQL (`db/`).
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
 import type { JobsData } from "@/features/jobs/data";
+import type { MailingData } from "@/features/mailing/data";
+import type { MarketingData } from "@/features/marketing/data";
+import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
+import type { ReportsData } from "@/features/reports/data";
+import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 
 export type DataSource = "demo" | "db";
@@ -49,6 +54,31 @@ export interface PartnersRepository {
   load(): Promise<PartnersData>;
 }
 
+export interface MailingRepository {
+  /** Templates, the send log and the clients the segments pick from (S-20). */
+  load(): Promise<MailingData>;
+}
+
+export interface MetricsRepository {
+  /** Funnel, OMTM, channels, alerts and experiments (S-17). */
+  load(): Promise<MetricsData>;
+}
+
+export interface MarketingRepository {
+  /** Channels, campaigns, site and social week, events feed (S-16). */
+  load(): Promise<MarketingData>;
+}
+
+export interface SocialRepository {
+  /** Posts, media, accounts and followers (S-18). */
+  load(): Promise<SocialData>;
+}
+
+export interface ReportsRepository {
+  /** Records the report builder sums (S-22). */
+  load(): Promise<ReportsData>;
+}
+
 export interface Repositories {
   source: DataSource;
   orders: OrdersRepository;
@@ -58,4 +88,9 @@ export interface Repositories {
   goals: GoalsRepository;
   team: TeamRepository;
   partners: PartnersRepository;
+  mailing: MailingRepository;
+  metrics: MetricsRepository;
+  marketing: MarketingRepository;
+  social: SocialRepository;
+  reports: ReportsRepository;
 }

@@ -8,15 +8,17 @@ import { Drawer } from "@/components/blocks/drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { aiVisibility, dataSources, unitEconomics, type Experiment } from "@/demo/metrics";
+import type { Experiment } from "@/demo/metrics";
 import { formatClock, formatDate } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginCents, pct } from "./logic";
+import { useMetricsData } from "./metrics-context";
 
 /** "Do assistants recommend us?" — weekly check (S-17). */
 export function AiVisibilityCard() {
   const t = useTranslations("metrics.ai");
+  const { aiVisibility } = useMetricsData();
   const [drawer, setDrawer] = useState<"competitors" | "plan" | "answers" | null>(null);
   const total = aiVisibility.questions * aiVisibility.perAssistant.length;
   const mentions = aiVisibility.perAssistant.reduce((a, p) => a + p.mentions, 0);
@@ -186,6 +188,7 @@ export function ExperimentCard({
 /** Sprint unit economics with the margin ÷ CAC check. */
 export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) {
   const t = useTranslations("metrics.unit");
+  const { unitEconomics } = useMetricsData();
   const locale = useLocale();
   const u = unitEconomics;
   // The target is the owner's setting (Settings → Компания), shared with the quote.
@@ -251,6 +254,7 @@ const statusDot = { ok: "bg-success", manual: "bg-warning", waiting: "bg-[#9AA5A
 /** Where the numbers come from and how fresh they are. */
 export function SourcesStrip() {
   const t = useTranslations("metrics.sources");
+  const { dataSources } = useMetricsData();
   const locale = useLocale();
   return (
     <Card className="gap-2 p-4" data-testid="data-sources">

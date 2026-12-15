@@ -9,11 +9,10 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { clientRecords, orderServices } from "@/demo/clients";
 import { company } from "@/demo/company";
-import { mailingLog, mailingTemplates, type MailingLogEntry } from "@/demo/mailing";
-import { clients, orders } from "@/demo/orders";
+import type { MailingLogEntry } from "@/demo/mailing";
 import { buildClientRows, matchesSegment, segmentFromParams } from "@/features/orders/segments";
+import type { MailingData } from "./data";
 import { buildQueue, logEntry, markSent, nextToOpen, openChat, waDigits, type QueueItem } from "./logic";
 import { LogTab } from "./log-tab";
 import { QueueTab } from "./queue-tab";
@@ -29,7 +28,8 @@ const segmentKeys = ["city", "lastOrder", "birthMonth", "service", "spend", "tag
  * the owner opens each chat on the phone, sends it there and marks it here.
  * Clients without marketing consent never enter the queue (LGPD).
  */
-export function MailingScreen() {
+export function MailingScreen({ data }: { data: MailingData }) {
+  const { clients, orders, clientRecords, orderServices, templates } = data;
   const t = useTranslations("mailing");
   const router = useRouter();
   const pathname = usePathname();
@@ -47,12 +47,12 @@ export function MailingScreen() {
         orders,
         { records: clientRecords, orderServices },
       ).filter((r) => matchesSegment(r, { ...segment, consent: "any" })),
-    [city, segment],
+    [city, segment, clients, orders, clientRecords, orderServices],
   );
 
-  const [templateCode, setTemplateCode] = useState(mailingTemplates[0].code);
+  const [templateCode, setTemplateCode] = useState(templates[0]?.code ?? "");
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [log, setLog] = useState<MailingLogEntry[]>(() => [...mailingLog]);
+  const [log, setLog] = useState<MailingLogEntry[]>(() => [...data.log]);
 
   const tabParam = params.get("tab");
   const tab: TabId = (tabIds as readonly string[]).includes(tabParam ?? "")
@@ -66,12 +66,13 @@ export function MailingScreen() {
     router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
   };
 
-  const template = mailingTemplates.find((tpl) => tpl.code === templateCode) ?? mailingTemplates[0];
+  const template = templates.find((tpl) => tpl.code === templateCode) ?? templates[0];
   const addLog = (item: QueueItem, status: MailingLogEntry["status"]) => {
     setLog((list) => [...list, logEntry(item, status, company.now, list.length + 1)]);
   };
 
   const prepare = () => {
+    if (!template) return;
     const next = buildQueue(rows, template);
     setQueue(next);
     toast(t("queue.toast.prepared", { count: next.length, code: template.code }));
@@ -104,6 +105,7 @@ export function MailingScreen() {
         </div>
       }
       empty={{ text: t("empty") }}
+      isEmpty={templates.length === 0}
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3" data-testid="mailing">
@@ -131,15 +133,15 @@ export function MailingScreen() {
             </TabsList>
           </div>
           <TabsContent value="templates">
-            <TemplatesTab templates={mailingTemplates} onUse={pickTemplate} />
+            <TemplatesTab templates={templates} onUse={pickTemplate} />
           </TabsContent>
           <TabsContent value="queue">
             <QueueTab
               rows={rows}
               segment={segment}
               fromClients={fromClients}
-              templates={mailingTemplates}
-              templateCode={template.code}
+              templates={templates}
+              templateCode={template?.code ?? ""}
               onTemplateChange={setTemplateCode}
               queue={queue}
               onPrepare={prepare}
@@ -149,7 +151,7 @@ export function MailingScreen() {
             />
           </TabsContent>
           <TabsContent value="log">
-            <LogTab entries={log} />
+            <LogTab entries={log} clients={clients} />
           </TabsContent>
         </Tabs>
       </div>

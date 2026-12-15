@@ -9,6 +9,7 @@ import { shortRange } from "@/features/finance/logic";
 import type { ReportSpec } from "./builder-logic";
 import { ReportNotes } from "./builder-tab";
 import { reportFor } from "./report-access";
+import { useReportsData } from "./reports-context";
 import { ReportTable, useReportLabels } from "./report-table";
 
 const noop = () => () => {};
@@ -35,9 +36,10 @@ export function ReportPrint({ spec }: { spec: ReportSpec }) {
   const labels = useReportLabels();
   const [role] = useDemoRole();
   const hydrated = useHydrated();
+  const sources = useReportsData();
   if (!hydrated)
     return <div className="min-h-dvh bg-page" aria-busy="true" data-testid="report-print-loading" />;
-  const report = reportFor(role, spec);
+  const report = reportFor(role, spec, sources);
 
   return (
     <div className="min-h-dvh bg-page px-4 py-6 print:bg-white print:p-0">

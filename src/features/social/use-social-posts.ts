@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { socialPosts as seed, type SocialPost } from "@/demo/social";
+import type { SocialPost } from "@/demo/social";
 
 const KEY = "cp:social:added";
 const EMPTY: readonly SocialPost[] = [];
@@ -33,11 +33,11 @@ function read(): readonly SocialPost[] {
 }
 
 /**
- * Seeded posts plus the ones drafted or scheduled in «Новый пост». Prototype
+ * `seed` (the repository's posts) plus the ones drafted or scheduled in «Новый пост». Prototype
  * only: they stay in this browser and nothing is published (Phase D writes
  * `social_posts` and the worker publishes them).
  */
-export function useSocialPosts(): {
+export function useSocialPosts(seed: readonly SocialPost[]): {
   posts: readonly SocialPost[];
   add: (posts: readonly SocialPost[]) => void;
 } {

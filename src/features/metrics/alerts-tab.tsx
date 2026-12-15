@@ -6,15 +6,18 @@ import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { closedAlerts, type ThresholdId, thresholds as seedThresholds } from "@/demo/metrics";
+import type { ThresholdId } from "@/demo/metrics";
 import { formatDayParts } from "@/lib/dates";
+import type { MetricsData } from "./data";
 import { AlertsCard } from "./main-blocks";
+import { useMetricsData } from "./metrics-context";
 
-type Threshold = (typeof seedThresholds)[number];
+type Threshold = MetricsData["thresholds"][number];
 
 /** «Тревоги и пороги»: open alerts, the owner's thresholds (editable here, local in Phase A) and history. */
 export function AlertsTab({ onCreateExperiment }: { onCreateExperiment: () => void }) {
   const t = useTranslations("metrics.thresholds");
+  const { thresholds: seedThresholds, closedAlerts } = useMetricsData();
   const locale = useLocale();
   const [values, setValues] = useState<Record<ThresholdId, number>>(
     () => Object.fromEntries(seedThresholds.map((th) => [th.id, th.value])) as Record<ThresholdId, number>,

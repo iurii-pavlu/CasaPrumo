@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Card, CardLabel } from "@/components/ui/card";
-import { followerWeeks, type SocialAccount } from "@/demo/social";
+import type { SocialAccount } from "@/demo/social";
+import type { SocialData } from "./data";
 import { integrations, integrationStatus } from "@/features/settings/integrations";
 import { followerChange } from "./logic";
 import { NetworkName } from "./parts";
@@ -19,9 +20,11 @@ const noVariablesSet: ReadonlySet<string> = new Set();
  */
 export function AccountsCard({
   accounts,
+  followerWeeks,
   canOpenSettings,
 }: {
   accounts: readonly SocialAccount[];
+  followerWeeks: SocialData["followerWeeks"];
   canOpenSettings: boolean;
 }) {
   const t = useTranslations("social.accounts");
