@@ -153,7 +153,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | ID | Task | Depends | Files | Done when |
 |---|---|---|---|---|
 | B-01 | Docker Compose (PostgreSQL, S3 file storage: SeaweedFS, ADR 0004) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
-| B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migration up/down on a clean DB in CI |
+| B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migrations up on a clean DB in CI, a second run changes nothing (forward-only, no down migrations: `docs/plans/phase-b.md`) |
 | B-03 🔍 | Audit journal service: `audit_events` append-only, hash chain, masking, same-transaction helper; DB role cannot alter it | B-02 | `src/server/audit/*` | Integration tests (BACKEND §3.7, §8) |
 | B-04 | Schema part 2: clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs | B-02 | `src/db/schema/*` | Seed script loads the Phase A demo set into the DB |
 | B-05 | Schema part 3: payments, pix_charges, unmatched_payments, ledger, payouts, pay_models, follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins, inventory_items, stock_movements, tool_assignments | B-04 | `src/db/schema/*` | Integration test inserts a full order lifecycle |
