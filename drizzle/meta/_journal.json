@@ -71,6 +71,13 @@
       "when": 1797363021539,
       "tag": "0009_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797365968545,
+      "tag": "0010_telegram",
+      "breakpoints": true
     }
   ]
 }
