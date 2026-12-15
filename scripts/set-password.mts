@@ -8,7 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { createAppDb } from "@/server/db";
+import { assertAppRole, createAppDb } from "@/server/db";
 import { setPasswordFromConsole } from "@/server/auth/admin";
 import { PASSWORD_MIN_LENGTH } from "@/server/auth/config";
 
@@ -48,6 +48,7 @@ if (process.stdin.isTTY && (await ask("Repeat it: ")) !== password) {
 
 const db = createAppDb();
 try {
+  await assertAppRole(db);
   const result = await setPasswordFromConsole(db, email, password);
   const messages = {
     ok: "",

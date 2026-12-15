@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Client } from "pg";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
 
@@ -17,6 +18,24 @@ async function signIn(page: Page, email: string, password: string) {
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Пароль").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
+}
+
+/** How many `logout` entries this person got in the last minutes, and how many sessions they still have. */
+async function afterSignOut(email: string) {
+  const client = new Client({ connectionString: process.env.APP_DATABASE_URL });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ logouts: string; sessions: string }>(
+      `select (select count(*) from audit_events a where a.action = 'logout' and a.entity_id = u.id::text
+                 and a.occurred_at > now() - interval '5 minutes') as logouts,
+              (select count(*) from auth_sessions s where s.user_id = u.id) as sessions
+         from users u where u.email = $1`,
+      [email],
+    );
+    return { logouts: Number(rows[0].logouts), sessions: Number(rows[0].sessions) };
+  } finally {
+    await client.end();
+  }
 }
 
 /** The reset link of the newest mock e-mail to this address. */
@@ -68,6 +87,10 @@ test("real sign-in: wrong password refused, right one signs in, sign-out ends th
   await expect
     .poll(async () => (await context.cookies()).some((c) => c.name === "cp.session_token"))
     .toBe(false);
+  // The server ended the session itself and journalled it; the browser did not only forget the cookie.
+  const after = await afterSignOut(email);
+  expect(after.sessions).toBe(0);
+  expect(after.logouts).toBeGreaterThan(0);
 });
 
 test("password reset by the e-mailed link signs in with the new password only", async ({ page }, info) => {

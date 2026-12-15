@@ -3,9 +3,9 @@
  * yet, so every message goes to the mock: kept in memory (tests read it) and,
  * outside production, printed to the server console so a developer can open
  * a reset link. In production the mock prints only that a message was held,
- * never its body: reset links are secrets. With MAIL_MOCK_DIR set, each
- * message is also saved there as a JSON file (the e2e tests read the reset
- * link from it). The SMTP adapter (SMTP_* variables) replaces the mock at
+ * never its body and keeps no copy: reset links are secrets. With
+ * MAIL_MOCK_DIR set (a deliberate choice: a PC, or the e2e run), each message
+ * is also saved there as a JSON file. The SMTP adapter (SMTP_* variables) replaces the mock at
  * B-12, when the mailbox exists.
  */
 import { randomUUID } from "node:crypto";
@@ -24,9 +24,13 @@ const outbox: MailMessage[] = [];
 const OUTBOX_MAX = 50;
 
 export async function sendMail(message: MailMessage): Promise<void> {
-  outbox.push(message);
-  if (outbox.length > OUTBOX_MAX) outbox.shift();
-  if (process.env.NODE_ENV === "production") {
+  const production = process.env.NODE_ENV === "production";
+  // A production server keeps no copy of a held message in memory: reset links are secrets.
+  if (!production) {
+    outbox.push(message);
+    if (outbox.length > OUTBOX_MAX) outbox.shift();
+  }
+  if (production) {
     console.warn(`[mail mock] ${message.kind} e-mail held: no SMTP server is set up yet (B-12).`);
   } else {
     console.info(`[mail mock] To: ${message.to}\nSubject: ${message.subject}\n\n${message.text}\n`);

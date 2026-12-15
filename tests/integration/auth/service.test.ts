@@ -54,6 +54,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  // A connection still closing when the scratch database is dropped gets 57P01: expected here.
+  for (const pool of [deps?.db.$client, ownerDb?.$client]) pool?.on("error", () => {});
   await deps?.db.$client.end();
   await ownerDb?.$client.end();
   await admin.query(`drop database if exists ${scratch} with (force)`);
@@ -271,6 +273,34 @@ describe("sessions", () => {
     // Signing out again (or without a session) only clears the cookie.
     expect((await signOut(deps, request(first.cookies))).cookies).toHaveLength(1);
   });
+
+  it("ends the browser's earlier session when it signs in again", async () => {
+    const user = await person();
+    const first = await signedIn(user);
+    const again = await signIn(deps, { email: user.email, password: PASSWORD }, request(first.cookies));
+    expect(again.status).toBe("ok");
+    if (again.status !== "ok") return;
+    expect(await getCurrentSession(deps, request(first.cookies))).toBeNull();
+    expect(await getCurrentSession(deps, request(again.cookies))).not.toBeNull();
+  });
+
+  it("treats a failed session lookup as signed out", async () => {
+    const user = await person();
+    const { cookies } = await signedIn(user);
+    const broken: AuthDeps = {
+      ...deps,
+      auth: {
+        ...deps.auth,
+        api: {
+          ...deps.auth.api,
+          getSession: async () => {
+            throw new Error("database gone");
+          },
+        },
+      } as unknown as AuthDeps["auth"],
+    };
+    expect(await getCurrentSession(broken, request(cookies))).toBeNull();
+  });
 });
 
 describe("password reset", () => {
@@ -336,6 +366,26 @@ describe("password reset", () => {
       .from(schema.authAccounts)
       .where(and(eq(schema.authAccounts.userId, user.id), eq(schema.authAccounts.providerId, "credential")));
     expect(account.password).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+  });
+
+  it("ends every other link of the person when one is used (two requests at once)", async () => {
+    const user = await person();
+    await requestPasswordReset(deps, { email: user.email }, request());
+    const first = tokenFrom(mockOutbox()[0].text);
+    // A second link that slipped in beside the first, as two simultaneous requests can leave.
+    await ownerDb.insert(schema.authVerifications).values({
+      identifier: "cp-reset:" + "0".repeat(64),
+      value: user.id,
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+    expect(
+      (await resetPassword(deps, { token: first, password: "nova-senha-longa" }, request())).status,
+    ).toBe("ok");
+    const left = await ownerDb
+      .select()
+      .from(schema.authVerifications)
+      .where(eq(schema.authVerifications.value, user.id));
+    expect(left).toHaveLength(0);
   });
 
   it("refuses an expired link", async () => {

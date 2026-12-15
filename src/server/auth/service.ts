@@ -5,8 +5,9 @@
  *
  * Journal:
  * - `login`: written with `last_login_at` in one transaction right after
- *   Better Auth created the session; if that transaction fails, the session
- *   is deleted again, so no session lives without its entry.
+ *   Better Auth created (and committed) the session; if that transaction
+ *   fails, the session is deleted again and its cookie is never sent. A
+ *   crash between the two can leave a session row nobody holds a cookie for.
  * - `login_failed`: a wrong address or password, a refused account, or the
  *   first attempt over the rate limit (later ones in the same minute are not
  *   journalled, so a flood cannot flood the journal).
@@ -90,8 +91,24 @@ function requestContext(incoming: Headers): AuditContext {
   return auditContextFromRequest(incoming, { actorType: "user", actorId: null });
 }
 
+/** The rate-limit key of an address: IPv4 as is, IPv6 by its /64 (one host usually holds a whole /64). */
+export function rateLimitAddress(ip: string | null | undefined): string {
+  if (!ip) return "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::")
+    ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right]
+    : left;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
 async function limited(db: DbExecutor, kind: "login" | "reset", ip: string | null | undefined) {
-  const hit = await hitRateLimit(db, `${kind}:${ip ?? "unknown"}`, LOGIN_RATE_LIMIT);
+  const hit = await hitRateLimit(db, `${kind}:${rateLimitAddress(ip)}`, LOGIN_RATE_LIMIT);
   // A new window for this address: a cheap moment to drop keys that have been quiet for a day.
   if (hit.count === 1) await pruneRateLimits(db);
   return hit;
@@ -134,10 +151,11 @@ async function cookiesFrom(auth: Auth, headers: Headers): Promise<CookieToSet[]>
 
 /** Sign-in with e-mail and password (S-29). Same answer for a wrong address and a wrong password. */
 export async function signIn(
-  { db, auth }: AuthDeps,
+  deps: AuthDeps,
   input: { email: unknown; password: unknown },
   incoming: Headers,
 ): Promise<SignInResult> {
+  const { db, auth } = deps;
   const context = requestContext(incoming);
   const hit = await limited(db, "login", context.ip);
   if (!hit.allowed) {
@@ -187,12 +205,15 @@ export async function signIn(
   }
 
   const person = account && account.id === signedIn.userId ? account : await findById(db, signedIn.userId);
+  // A sign-in from a browser that already had a session replaces it: the old one ends here.
+  const previous = await getCurrentSession(deps, incoming);
   try {
     await withAudit(
       db,
       { ...context, actorId: signedIn.userId, actorRole: person.role },
       async (tx, audit) => {
         await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, signedIn.userId));
+        if (previous) await tx.delete(authSessions).where(eq(authSessions.id, previous.sessionId));
         audit.record({
           section: "auth",
           action: "login",
@@ -203,7 +224,7 @@ export async function signIn(
       },
     );
   } catch (error) {
-    // No session without its journal entry (invariant 7).
+    // No usable session without its journal entry (invariant 7): the cookie is not sent.
     await db.delete(authSessions).where(eq(authSessions.token, signedIn.token));
     throw error;
   }
@@ -234,7 +255,14 @@ export async function getCurrentSession(
 ): Promise<CurrentSession | null> {
   if (!incoming.get("cookie")) return null;
   const context = requestContext(incoming);
-  const data = await auth.api.getSession({ headers: authHeaders(incoming, context.ip) });
+  let data: Awaited<ReturnType<Auth["api"]["getSession"]>>;
+  try {
+    data = await auth.api.getSession({ headers: authHeaders(incoming, context.ip) });
+  } catch (error) {
+    // E.g. the row was deleted between the read and the refresh (sign-out in another tab): signed out.
+    console.error("[auth] session lookup failed:", errorLabel(error));
+    return null;
+  }
   if (!data) return null;
   const { session, user } = data;
   const tooOld = Date.now() - new Date(session.createdAt).getTime() > SESSION_MAX_SECONDS * 1000;
@@ -270,12 +298,24 @@ export async function signOut(deps: AuthDeps, incoming: Headers): Promise<{ cook
       });
     });
   }
+  return { cookies: await clearSessionCookie(auth) };
+}
+
+/** The cookie that removes this device's session cookie. */
+export async function clearSessionCookie(auth: Auth): Promise<CookieToSet[]> {
   const { name, secure } = await sessionCookieName(auth);
-  return {
-    cookies: [
-      { name, value: "", options: { maxAge: 0, path: "/", httpOnly: true, secure, sameSite: "lax" } },
-    ],
-  };
+  return [{ name, value: "", options: { maxAge: 0, path: "/", httpOnly: true, secure, sameSite: "lax" } }];
+}
+
+/**
+ * What may be logged of an error: its class and the PostgreSQL code, never
+ * its message (a database error's message carries the query's parameters).
+ */
+export function errorLabel(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const cause = error.cause as { code?: unknown } | undefined;
+  const code = (error as { code?: unknown }).code ?? cause?.code;
+  return typeof code === "string" ? `${error.name} (${code})` : error.name;
 }
 
 const resetIdentifier = (token: string) => RESET_PREFIX + createHash("sha256").update(token).digest("hex");
@@ -392,6 +432,12 @@ export async function resetPassword(
         .from(users)
         .where(eq(users.id, used.userId));
       if (!person || person.status !== "active") throw new InvalidResetToken();
+      // Any other link of this person (two requests at once) ends with this one.
+      await tx
+        .delete(authVerifications)
+        .where(
+          and(eq(authVerifications.value, person.id), like(authVerifications.identifier, `${RESET_PREFIX}%`)),
+        );
       await storePassword(tx, person.id, passwordHash);
       await tx.update(users).set({ emailVerified: true }).where(eq(users.id, person.id));
       const ended = await tx

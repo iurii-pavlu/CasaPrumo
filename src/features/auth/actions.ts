@@ -10,6 +10,8 @@ import { cookies, headers } from "next/headers";
 import type { Role } from "@/demo/types";
 import {
   authDeps,
+  clearSessionCookie,
+  errorLabel,
   requestPasswordReset,
   resetPassword,
   signIn,
@@ -34,7 +36,7 @@ export async function signInAction(input: { email: string; password: string }): 
     await applyCookies(result.cookies);
     return { status: "ok", role: result.role };
   } catch (error) {
-    console.error("[auth] sign-in failed", error);
+    console.error("[auth] sign-in failed:", errorLabel(error));
     return { status: "error" };
   }
 }
@@ -42,7 +44,13 @@ export async function signInAction(input: { email: string; password: string }): 
 export async function signOutAction(): Promise<void> {
   const deps = await authDeps();
   if (!deps) return;
-  await applyCookies((await signOut(deps, await headers())).cookies);
+  try {
+    await applyCookies((await signOut(deps, await headers())).cookies);
+  } catch (error) {
+    // The cookie goes anyway: this browser is signed out even if the server could not end the row.
+    console.error("[auth] sign-out failed:", errorLabel(error));
+    await applyCookies(await clearSessionCookie(deps.auth));
+  }
 }
 
 export type ResetRequestActionResult = { status: "demo" | "sent" | "rate_limited" | "error" };
@@ -53,7 +61,7 @@ export async function requestResetAction(input: { email: string }): Promise<Rese
   try {
     return await requestPasswordReset(deps, input, await headers());
   } catch (error) {
-    console.error("[auth] reset request failed", error);
+    console.error("[auth] reset request failed:", errorLabel(error));
     return { status: "error" };
   }
 }
@@ -71,7 +79,7 @@ export async function resetPasswordAction(input: {
   try {
     return await resetPassword(deps, input, await headers());
   } catch (error) {
-    console.error("[auth] password reset failed", error);
+    console.error("[auth] password reset failed:", errorLabel(error));
     return { status: "error" };
   }
 }

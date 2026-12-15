@@ -79,8 +79,15 @@ export function createAuth(db: Database, env: RealAuthEnv) {
         },
       },
     },
+    // Errors only, and never their details: a database error carries the query's parameters,
+    // such as a session token (BACKEND §8.2: app logs follow the journal's masking).
+    logger: {
+      level: "error",
+      log: (level, message) => console.error(`[auth] ${level}: ${message.split("\n")[0]?.slice(0, 120)}`),
+    },
     advanced: {
       cookiePrefix: COOKIE_PREFIX,
+      useSecureCookies: env.baseUrl.startsWith("https://"),
       database: { generateId: false },
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
