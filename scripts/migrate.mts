@@ -9,12 +9,19 @@
  * APP_DB_USER with APP_DB_PASSWORD, a member of the group role `casaprumo_app`, so the
  * app never connects as the owner of the tables. The password is sent as a SCRAM
  * verifier, never in plain text, so it cannot end up in a server log.
+ * Then it installs or upgrades the background job tables (pg-boss, B-07) in their own schema
+ * `pgboss` and gives the app role `casaprumo_app` read/write on them, so the worker runs without
+ * the right to create tables. pg-boss versions its own schema; nothing of it is in drizzle/.
  */
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { PgBoss } from "pg-boss";
+
+/** Same name as JOBS_SCHEMA in src/server/jobs/types.ts. */
+const JOBS_SCHEMA = "pgboss";
 
 // Variables already set in the environment win over .env (loadEnvFile never overrides them).
 // When DATABASE_URL comes from the environment (a server, CI), the app login comes from
@@ -110,6 +117,43 @@ try {
 } catch (error) {
   console.error("The migrations are applied, but the app's database login could not be set up:\n", error);
   process.exitCode = 1;
-} finally {
-  await pool.end();
+}
+
+if (!process.exitCode) {
+  try {
+    await installJobTables(url, pool);
+    console.log("Job tables are up to date.");
+  } catch (error) {
+    console.error("Installing the background job tables (pg-boss) failed.\n", error);
+    process.exitCode = 1;
+  }
+}
+await pool.end();
+
+async function installJobTables(connectionString: string, client: pg.Pool) {
+  // start() with migrate on (the default) creates the schema or brings it to this pg-boss version.
+  const boss = new PgBoss({
+    connectionString,
+    schema: JOBS_SCHEMA,
+    max: 1,
+    supervise: false,
+    schedule: false,
+    registerInstance: false,
+  });
+  boss.on("error", (error) => console.error(error));
+  await boss.start();
+  await boss.stop({ graceful: false });
+
+  // casaprumo_app comes from drizzle/0002; the grants repeat harmlessly on every run.
+  for (const sql of [
+    `GRANT USAGE ON SCHEMA ${JOBS_SCHEMA} TO casaprumo_app`,
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${JOBS_SCHEMA} TO casaprumo_app`,
+    `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA ${JOBS_SCHEMA} TO casaprumo_app`,
+    `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${JOBS_SCHEMA} TO casaprumo_app`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${JOBS_SCHEMA} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO casaprumo_app`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${JOBS_SCHEMA} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO casaprumo_app`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${JOBS_SCHEMA} GRANT EXECUTE ON FUNCTIONS TO casaprumo_app`,
+  ]) {
+    await client.query(sql);
+  }
 }

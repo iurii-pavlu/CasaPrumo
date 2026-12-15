@@ -32,7 +32,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 2 | B-02 | Drizzle + core schema part 1 | Migrations pipeline (up on a clean DB in CI); users, roles/permissions, cities, stages, settings, files, `audit_events`; also `job_runs`, `backup_runs` and the DB role grants (app role: INSERT/SELECT only on `audit_events`), so B-03 and B-07 need no migration of their own |
 | 3 | B-03 🔍 | Audit journal service | Append-only journal with hash chain, masking, `withAudit()` same-transaction helper, nightly chain check; integration tests (BACKEND §8) |
 | 3 | B-04 | Schema part 2 | clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs; seed loads the Phase A demo set |
-| 3 | B-07 | Background jobs | pg-boss worker process, `job_runs` logging, retries, America/Sao_Paulo schedules, sample job; schedule `audit_chain_check` (00:20 daily, `runAuditChainCheck` from B-03) |
+| 3 | B-07 | Background jobs | pg-boss worker process, `job_runs` logging, retries, America/Sao_Paulo schedules, sample job |
 | 4 | B-05a 🔍 (split) | Schema part 3a: money | payments, pix_charges, unmatched_payments, ledger_entries, pay_models, payouts, partner commissions (all `amount_cents`) |
 | 4 | B-05b (split) | Schema part 3b: the rest | follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins, inventory_items, stock_movements, tool_assignments; test inserts a full order lifecycle |
 | 4 | B-08 🔍 | Real sign-in | ADR (Better Auth preferred, R6), argon2id, sessions 12 h idle / 30 d max, login + reset wired, rate limit 5/min/IP, `login` / `login_failed` audit |

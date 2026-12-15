@@ -19,6 +19,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:up` | Start PostgreSQL and file storage in Docker (creates `.env` on the first run) |
 | `npm run db:down` | Stop them; the data is kept |
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
+| `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
@@ -54,6 +55,20 @@ If something goes wrong:
 - "port is already allocated": another program uses 5432 or 8333. Set `POSTGRES_PORT` or `S3_PORT` in `.env`, empty `DATABASE_URL`, `APP_DATABASE_URL` or `S3_ENDPOINT` so they are rebuilt, and run `npm run db:up` again.
 - Logs: `docker compose logs postgres` or `docker compose logs storage`.
 - Changing `POSTGRES_PASSWORD` later does not change the password of an existing database. To start from an empty database and storage, run `docker compose down --volumes`; this **deletes all local data**.
+
+## Background jobs (Phase B)
+
+Scheduled and queued work (follow-ups, Pix reconciliation, backups, BACKEND.md §5) runs in a separate worker process next to the app, on [pg-boss](https://github.com/timgit/pg-boss) in the same PostgreSQL.
+
+1. `npm run db:up` and `npm run db:migrate`. Migrate also creates the job tables, in their own schema `pgboss`, apart from the app tables.
+2. `npm run worker` in a second terminal (the app keeps running in the first). It prints the jobs and their schedules and runs them until Ctrl+C, which lets a running job finish first.
+3. `npm run worker -- sample_noop` also queues one run of the sample job at once, instead of waiting for the next full hour.
+
+Every attempt is a row in the `job_runs` table: job name, attempt number, start and end, `ok` or `failed` with the error. Schedules are in America/Sao_Paulo time whatever the PC's clock says. A failed job is retried 3 times, after about 1–2, 2–4 and 4–8 minutes; after the last failure the worker logs an alert (Telegram comes with B-31). A run longer than 15 minutes is stopped and counts as failed.
+
+Adding a job: write it in `src/server/jobs/` (see `sample-noop.ts`, a `JobDefinition`), add it to `registry.ts`, keep it idempotent (a retry may repeat work). Node runs the worker's TypeScript directly, no build step (`scripts/worker.mts`).
+
+If the worker says the job tables are missing or out of date, run `npm run db:migrate` (also after updating dependencies).
 
 ## Test on a phone
 
