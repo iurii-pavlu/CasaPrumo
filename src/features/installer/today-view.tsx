@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { CircleCheck } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { Badge } from "@/components/ui/badge";
-import { installerJobsToday, installerProfile } from "@/demo/installer";
 import { formatMoney } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
 import { CurrentJobCard } from "./current-job-card";
@@ -16,13 +15,17 @@ import { useWorkday } from "./workday-context";
 export function TodayView() {
   const t = useTranslations("installer");
   const pixError = useSearchParams().get("pix") === "error";
-  const { state, dispatch } = useWorkday();
-  const jobs = installerJobsToday;
+  const { data, state, dispatch, pending } = useWorkday();
+  const jobs = data.jobs;
   const current = jobs.find((j) => j.id === state.currentId);
-  const later = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id].status !== "paid");
-  const done = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id].status === "paid");
-  const { target } = installerProfile.monthlyTarget;
-  const pct = Math.min(100, Math.round((state.doneThisMonth / target) * 100));
+  const later = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id]?.status !== "paid");
+  const done = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id]?.status === "paid");
+  const { grade, monthlyTarget: target } = data.profile;
+  const targetTitle = grade ? t("monthlyTarget", { grade: t(`grades.${grade}`) }) : t("monthlyDone");
+  const pct = target ? Math.min(100, Math.round((state.doneThisMonth / target) * 100)) : 0;
+  // With the database, a job waiting for its Pix can be opened again from the list (no job running).
+  const canSelect =
+    data.source === "db" && (!state.currentId || state.jobs[state.currentId]?.status !== "running");
 
   return (
     <ScreenState
@@ -39,7 +42,7 @@ export function TodayView() {
     >
       <div className="flex items-baseline justify-between">
         <h1 className="text-lg font-bold">{t("todayTitle", { count: jobs.length })}</h1>
-        <span className="text-xs text-muted-foreground">{t("routeHint")}</span>
+        {data.source === "demo" && <span className="text-xs text-muted-foreground">{t("routeHint")}</span>}
       </div>
 
       {current ? (
@@ -50,6 +53,9 @@ export function TodayView() {
           position={jobs.indexOf(current) + 1}
           total={jobs.length}
           dispatch={dispatch}
+          pending={pending}
+          minPhotosAfter={state.minPhotosAfter}
+          source={data.source}
           pixError={pixError}
         />
       ) : (
@@ -73,6 +79,7 @@ export function TodayView() {
           {later.map((job) => (
             <div
               key={job.id}
+              data-testid="later-job"
               className="flex justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-[13px]"
             >
               <span>
@@ -82,8 +89,17 @@ export function TodayView() {
                 <br />
                 <span className="text-muted-foreground">{job.summary}</span>
               </span>
-              <span className="self-center">
+              <span className="flex flex-col items-end gap-1.5 self-center">
                 <AccessBadge status={job.accessStatus} />
+                {canSelect && state.jobs[job.id]?.status === "awaitingPayment" && (
+                  <button
+                    type="button"
+                    className="min-h-10 text-[12.5px] font-semibold text-primary underline"
+                    onClick={() => dispatch({ type: "select", id: job.id })}
+                  >
+                    {t("openJob")}
+                  </button>
+                )}
               </span>
             </div>
           ))}
@@ -114,23 +130,25 @@ export function TodayView() {
 
       <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-3.5 py-3 text-[13px]">
         <div className="flex justify-between">
-          <b className="font-semibold">
-            {t("monthlyTarget", { grade: t(`grades.${installerProfile.grade}`) })}
-          </b>
+          <b className="font-semibold">{targetTitle}</b>
           <span className="text-muted-foreground" data-testid="monthly-target">
-            {t("monthlyTargetValue", { done: state.doneThisMonth, target })}
+            {target
+              ? t("monthlyTargetValue", { done: state.doneThisMonth, target })
+              : t("monthlyDoneValue", { done: state.doneThisMonth })}
           </span>
         </div>
-        <div
-          className="h-2 rounded bg-[#E6EAEE]"
-          role="progressbar"
-          aria-label={t("monthlyTarget", { grade: t(`grades.${installerProfile.grade}`) })}
-          aria-valuemin={0}
-          aria-valuemax={target}
-          aria-valuenow={state.doneThisMonth}
-        >
-          <div className="h-2 rounded bg-gold" style={{ width: `${pct}%` }} />
-        </div>
+        {target ? (
+          <div
+            className="h-2 rounded bg-[#E6EAEE]"
+            role="progressbar"
+            aria-label={targetTitle}
+            aria-valuemin={0}
+            aria-valuemax={target}
+            aria-valuenow={state.doneThisMonth}
+          >
+            <div className="h-2 rounded bg-gold" style={{ width: `${pct}%` }} />
+          </div>
+        ) : null}
       </div>
     </ScreenState>
   );

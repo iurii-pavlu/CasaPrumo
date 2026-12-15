@@ -1,14 +1,18 @@
 /**
- * Installer workday state for the Phase A prototype (docs/BACKEND.md 4.4):
- * ready → Start (records started_at) → after photos → Finish → Pix QR →
- * paid (in Phase B the Banco Inter webhook confirms it; here a demo button).
- * Pure functions so the rules are unit-tested and reusable in Phase B.
+ * Installer workday state (docs/BACKEND.md 4.4): ready → Start (records
+ * started_at) → after photos → Finish → Pix QR → paid (the Banco Inter webhook
+ * confirms it from B-24; in the demo a button). Pure functions, unit-tested.
+ * With the database (B-21a) the server decides every step and the screen
+ * applies its answer with `sync`; the local steps run only in the demo.
  */
 
 import type { ChecklistItemId } from "@/demo/types";
 
-/** Setting "min photos after" (docs/BACKEND.md 4.4), default 2. */
+/** Default of the setting "min photos after" (docs/BACKEND.md 4.4, `jobs.rules` from B-21a). */
 export const MIN_PHOTOS_AFTER = 2;
+
+/** Items every job's checklist asks for before Finish (docs/03_screens.md S-26). */
+export const JOB_CHECKLIST: readonly ChecklistItemId[] = ["vacuum", "floorProtection", "photos"];
 
 export type JobStatus = "ready" | "running" | "awaitingPayment" | "paid";
 
@@ -29,6 +33,8 @@ export interface Workday {
   currentId: string | null;
   /** Monthly target counter, increments when a job is paid. */
   doneThisMonth: number;
+  /** Setting "min photos after" (`jobs.rules`). */
+  minPhotosAfter: number;
 }
 
 export type WorkdayAction =
@@ -37,12 +43,19 @@ export type WorkdayAction =
   | { type: "addPhoto" }
   | { type: "finish"; at: string }
   | { type: "paymentReceived"; at: string }
-  | { type: "next" };
+  | { type: "next" }
+  /** The server's answer for one job (B-21a): replaces its progress as it is. */
+  | { type: "sync"; id: string; progress: JobProgress }
+  /** Fresh data from the server (a reload): the whole day again. */
+  | { type: "reset"; workday: Workday }
+  /** Open another job of the day (one that waits for its Pix), unless one is running. */
+  | { type: "select"; id: string };
 
 export function createWorkday(
   jobs: readonly { id: string; checklist: readonly ChecklistItemId[] }[],
   doneThisMonth: number,
   initialChecked: ChecklistItemId[] = [],
+  minPhotosAfter: number = MIN_PHOTOS_AFTER,
 ): Workday {
   const progress: Record<string, JobProgress> = {};
   for (const job of jobs) {
@@ -54,7 +67,24 @@ export function createWorkday(
     };
   }
   const order = jobs.map((j) => j.id);
-  return { jobs: progress, order, currentId: order[0] ?? null, doneThisMonth };
+  return { jobs: progress, order, currentId: order[0] ?? null, doneThisMonth, minPhotosAfter };
+}
+
+/**
+ * The day as the server stored it. The job on screen: the one running, else
+ * the first not started, else the first waiting for its Pix (a finished job
+ * never blocks the next one after a reload).
+ */
+export function workdayFrom(
+  order: readonly string[],
+  progress: Record<string, JobProgress>,
+  doneThisMonth: number,
+  minPhotosAfter: number,
+): Workday {
+  const ids = order.filter((id) => progress[id]);
+  const first = (status: JobStatus) => ids.find((id) => progress[id].status === status);
+  const currentId = first("running") ?? first("ready") ?? first("awaitingPayment") ?? null;
+  return { jobs: { ...progress }, order: ids, currentId, doneThisMonth, minPhotosAfter };
 }
 
 export function missingChecklist(job: JobProgress): ChecklistItemId[] {
@@ -62,10 +92,8 @@ export function missingChecklist(job: JobProgress): ChecklistItemId[] {
 }
 
 /** Finish needs the after-photos (setting) and the full checklist (docs/03_screens.md S-26). */
-export function canFinish(job: JobProgress): boolean {
-  return (
-    job.status === "running" && job.photosAfter >= MIN_PHOTOS_AFTER && missingChecklist(job).length === 0
-  );
+export function canFinish(job: JobProgress, minPhotosAfter: number = MIN_PHOTOS_AFTER): boolean {
+  return job.status === "running" && job.photosAfter >= minPhotosAfter && missingChecklist(job).length === 0;
 }
 
 function updateCurrent(state: Workday, patch: (job: JobProgress) => JobProgress | null): Workday {
@@ -97,13 +125,26 @@ export function workdayReducer(state: Workday, action: WorkdayAction): Workday {
       );
     case "finish":
       return updateCurrent(state, (job) =>
-        canFinish(job) ? { ...job, status: "awaitingPayment", finishedAt: action.at } : null,
+        canFinish(job, state.minPhotosAfter)
+          ? { ...job, status: "awaitingPayment", finishedAt: action.at }
+          : null,
       );
     case "paymentReceived": {
       const current = state.currentId ? state.jobs[state.currentId] : undefined;
       if (!current || current.status !== "awaitingPayment") return state;
       const next = updateCurrent(state, (job) => ({ ...job, status: "paid", paidAt: action.at }));
       return { ...next, doneThisMonth: state.doneThisMonth + 1 };
+    }
+    case "sync": {
+      if (!state.jobs[action.id]) return state;
+      return { ...state, jobs: { ...state.jobs, [action.id]: action.progress } };
+    }
+    case "reset":
+      return action.workday;
+    case "select": {
+      const current = state.currentId ? state.jobs[state.currentId] : undefined;
+      if (!state.jobs[action.id] || current?.status === "running") return state;
+      return { ...state, currentId: action.id };
     }
     case "next": {
       const current = state.currentId ? state.jobs[state.currentId] : undefined;

@@ -8,9 +8,29 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { installerProfile } from "@/demo/installer";
 import { isBelowMin, toolsHeldBy } from "@/features/stock/logic";
 import { useStock } from "@/features/stock/use-stock";
+import { useWorkday } from "./workday-context";
 
 /** Materials and tools issued to the installer, with a one-tap "used one" log (S-28 Estoque). */
 export function StockView() {
+  const { data } = useWorkday();
+  // The phone's stock moves to the database with the stock tasks; until then only the demo has it.
+  if (data.source === "db") return <StockNotYet />;
+  return <DemoStockView />;
+}
+
+function StockNotYet() {
+  const t = useTranslations("installer.stock");
+  return (
+    <>
+      <h1 className="text-lg font-bold">{t("title")}</h1>
+      <Card className="p-4 text-sm text-muted-foreground" data-testid="stock-not-yet">
+        {t("notYet")}
+      </Card>
+    </>
+  );
+}
+
+function DemoStockView() {
   const t = useTranslations("installer.stock");
   const locale = useLocale();
   const stock = useStock();
