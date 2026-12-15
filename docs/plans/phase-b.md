@@ -1,0 +1,142 @@
+# Phase B — execution plan
+
+> **Кратко (RU).** План фазы B: порядок задач B-01…B-40 из `06_roadmap.md`, разбитый на волны по 3 параллельных треда без конфликтов, плюс слой данных ИИ-агента и три новые задачи, которых нет в роадмапе (комиссии партнёров, агент обновлений, мониторинг сервера). Задачи больше одного дня разбиты на a/b. Задачи про деньги, вход, права, Pix, вебхуки и бэкапы помечены 🔍 (отдельный тред сверяет PR с `BACKEND.md`). В конце — решения владельца с вариантами и ценами (сервер, домен, хранилище бэкапов, почта, Banco Inter). Фаза B стартует только после согласия владельца с этим планом.
+
+Status: **draft, waiting for the owner's approval** (15/12/2026). No Phase B code starts before it.
+
+Sources: `docs/06_roadmap.md` §4 (tasks and gate), `docs/BACKEND.md` (binding spec), `docs/PLANNER_DEV.md`, review notes from Phase A PRs (A-24b, A-27, A-28b, A-30, A-31, A-33, A-34a, A-35), `docs/acceptance/phase-a.md` §6.
+
+---
+
+## 1. Rules for Phase B work
+
+- Same workflow as Phase A: one task = one thread = one branch = one small PR, Conventional Commits, CI green (typecheck, lint, unit, Playwright smoke), `CHANGELOG.md` and docs in the same PR, squash-merge.
+- At most **3 tasks in parallel**, and never two tasks that edit the same folder. The waves below respect this.
+- 🔍 = after CI is green, a separate review thread checks the PR against `docs/BACKEND.md` before merge (money, auth, permissions, Pix, webhooks, payroll, taxes, backups, security).
+- ⏸ = needs the owner first (purchase, real credentials, hosting).
+- **Migrations:** Drizzle, forward-only. Two schema PRs may run in parallel; the one merged second rebases on `main` and regenerates its migration. A merged migration is never edited.
+- **Integration tests** run against PostgreSQL as a GitHub Actions service container (no new test dependency).
+- **Phase A screens stay the contract:** B-06 swaps demo selectors for repositories behind the same view-model interfaces; Phase A e2e must stay green.
+- Everything runs locally (Docker Compose) until B-38; adapters (Inter, Telegram, SMTP, S3) run on mocks until credentials exist.
+- No staging environment (roadmap R9): local + one production VPS. The Vercel preview was only for the Phase A phone test and is not part of Phase B.
+
+## 2. Tasks in order, by wave
+
+Splits marked **(split)** are new: the roadmap task is bigger than one day. **(new)** tasks are not in the roadmap yet; B-42…B-44 are proposed IDs, added to the roadmap after the owner's approval. B-41a/b (agent data layer) were added to the roadmap on 15/12/2026 (PR #47).
+
+| Wave | Task | Title | Delivers |
+|---|---|---|---|
+| 1 | B-01 | Docker Compose for dev | PostgreSQL + MinIO in Docker, `.env.example`, `npm run db:up` / `db:down` cross-platform, README section for Windows Docker Desktop |
+| 2 | B-02 | Drizzle + core schema part 1 | Migrations pipeline (up on a clean DB in CI); users, roles/permissions, cities, stages, settings, files, `audit_events`; also `job_runs`, `backup_runs` and the DB role grants (app role: INSERT/SELECT only on `audit_events`), so B-03 and B-07 need no migration of their own |
+| 3 | B-03 🔍 | Audit journal service | Append-only journal with hash chain, masking, `withAudit()` same-transaction helper, nightly chain check; integration tests (BACKEND §8) |
+| 3 | B-04 | Schema part 2 | clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs; seed loads the Phase A demo set |
+| 3 | B-07 | Background jobs | pg-boss worker process, `job_runs` logging, retries, America/Sao_Paulo schedules, sample job |
+| 4 | B-05a 🔍 (split) | Schema part 3a: money | payments, pix_charges, unmatched_payments, ledger_entries, pay_models, payouts, partner commissions (all `amount_cents`) |
+| 4 | B-05b (split) | Schema part 3b: the rest | follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins, inventory_items, stock_movements, tool_assignments; test inserts a full order lifecycle |
+| 4 | B-08 🔍 | Real sign-in | ADR (Better Auth preferred, R6), argon2id, sessions 12 h idle / 30 d max, login + reset wired, rate limit 5/min/IP, `login` / `login_failed` audit |
+| 5 | B-06a (split) | Repositories: Orders, Clients, Quotes, Jobs | Demo selectors replaced by DB repositories for these sections; every export goes through one export service that writes an `export` audit event |
+| 5 | B-09 🔍 | 2FA (Google Authenticator) for **all** roles | TOTP enrolment at first sign-in, backup codes, attempt limit, devices list, remote sign-out, sign-out of all devices on password change, owner resets a person's 2FA with audit, written owner-lost-phone procedure, "new device" audit + notification hook |
+| 5 | B-10 🔍 | Permissions on the server | `role_permissions` checked on every route and action; manager rights as PLANNER_DEV §4 (A-28b); public routes only `/login`, `/login/2fa`, `/reset`, `/offline`, `/sw.js`, icons; demo role switcher removed outside demo mode |
+| 6 | B-06b (split) | Repositories: Finance, Goals, Team, Partners | Same swap; Phase A e2e stays green |
+| 6 | B-06c (split) | Repositories: Marketing, Metrics, Social, Mailing, Reports, Settings | Same swap; no screen changes |
+| 6 | B-12 🔍 | Users & permissions wired | Invite (SMTP via mock until the mailbox exists), deactivate = access lost at once, matrix edits with audit |
+| 7 | B-11 🔍 | Row-level security | Postgres RLS for installer rows and contractor aggregates + repository guards (own campaigns, own posts, A-34a/b); e2e: an installer cannot see another installer's job |
+| 7 | B-13 | Lead intake service | Manual form, campaign-code parsing, phone dedupe, audit, "new lead" event |
+| 7 | B-15 🔍 | Quote engine on the server | Price steps, B2B, modifiers, travel fee, target check, upsells; centavos; reuses A-11 calc tests |
+| 8 | B-14 | Pipeline actions on the server | Status moves, refusal reason, audited paid override (invariant 2) |
+| 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed MinIO link |
+| 8 | B-41a 🔍 | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 9 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only |
+| 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
+| 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
+| 10 | B-20 | Cases | Complaints and warranty with SLA, overdue flag |
+| 10 | B-18 | Follow-ups | +24 h / +72 h in working hours, auto-cancel on reply, "To follow up today" queue |
+| 10 | B-21b (split) | Photo upload | MinIO upload, resize to WebP ≤ 2000 px, EXIF/GPS stripped, 15 MB limit |
+| 11 | B-22 🔍 | Banco Inter adapter + mock | Adapter interface, `cob` create, recorded webhook payloads, contract tests |
+| 11 | B-27 🔍 | Ledger | Entries with receipts, categories (PLANNER_DEV App. A), P&L wired, totals in centavos |
+| 11 | B-30 | Telegram adapter + mock | grammY, write-only token setting, deep-link linking, test message |
+| 12 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
+| 12 | B-32 | Notification rules + outbox | instant / hourly / daily / weekly, quiet hours, urgent, dedupe |
+| 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
+| 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
+| 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
+| 14 | B-25a 🔍 (split) | Reconcile + unmatched inbox (mock) | Reconcile job every 15 min; matching an unmatched Pix updates the same income record (A-24b) |
+| 14 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
+| 15 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
+| 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
+| 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
+| 16 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
+| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
+| 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
+| 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-39 | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
+| 17 | B-37 🔍 | Restore rehearsal | Automated restore test (CI + monthly job), `docs/RUNBOOK_RESTORE.md`, rehearsal on a clean Docker host, timed |
+| 18 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |
+| 18 | B-44 (new) | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/health`; the source for the server-health view that BACKEND §11.1 builds later |
+| 19 | B-38b 🔍⏸ (split) | Go live on the VPS | Owner buys the VPS and points the domain; deploy, TLS, backups + offsite there, restore rehearsal repeated on the VPS |
+| 19 | B-43 🔍 (new) | Updater agent (BACKEND §18) | Host service on a Unix socket, check / install / rollback / reboot; install stops if backup or image digest check fails; owner re-enters password + 2FA (A-27); Settings → Server and updates wired |
+| 20 | B-25b 🔍⏸ (split) | Real Banco Inter | Owner sets Inter credentials and certificate path on the server (outside the repo); mTLS webhook; one real R$ 1 Pix end to end |
+| 21 | B-40 | Phase B acceptance | Checklist `docs/acceptance/phase-b.md`, demo on the VPS, one real Pix end to end |
+
+About 52 PRs (42 roadmap tasks, 7 splits, 3 new tasks). Order inside a wave does not matter; the next wave's task starts as soon as its own dependencies are merged (a wave is a guide, not a wait for the slowest task).
+
+Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and taxes (D1–D3), real AI calls and the AI chat role filter (E1–E4), ads/GA4/social APIs (C, D5).
+
+## 3. Phase B exit gate (roadmap §2)
+
+1. Full order lifecycle works end to end: lead → quote → PDF → wa.me → order → job → Pix charge → webhook → paid → ledger income → payout accrual → review request → KR moves. First locally on mocks (e2e), then **one real Pix** on the VPS (B-25b).
+2. **Restore from backup rehearsed** and timed (B-37), once locally and once on the VPS (target RPO ~5 min, RTO ~2 h, BACKEND §9).
+3. Panel reachable over HTTPS on the owner's domain; nightly backups and offsite copy run there.
+4. Every user signs in with login + password + Google Authenticator code; every role is denied what it may not do (server-side tests, RLS e2e).
+5. `docs/acceptance/phase-b.md` signed by the owner. No ClickUp migration (Q12).
+
+## 4. Owner decisions (prices checked 15/12/2026; USD at ≈ R$ 5,74, close of 11/12/2026)
+
+Sizing from BACKEND §1, §9, §18, §19: one Next.js app + one worker + PostgreSQL + MinIO + Caddy + updater agent in Docker. Images are built in CI (GHCR), so the server does not compile. Minimum 2 vCPU / 4 GB RAM / 80 GB SSD; 8 GB RAM gives room for Postgres cache and backups. Region: Brazil (São Paulo is ~600 km from Blumenau).
+
+### 4.1 Production VPS (bought at B-38b, near the end of Phase B)
+
+| Option | Plan | Price | Notes |
+|---|---|---|---|
+| **Hostinger** (recommended) | KVM 2: 2 vCPU, 8 GB, 100 GB NVMe | R$ 43,99/month with 24 months paid upfront (R$ 1.055,76, up to 12 instalments); renews at R$ 77,99/month | Brazil data centre (city not named on the page); weekly backups included; no monthly billing |
+| Vultr São Paulo | Regular: 2 vCPU, 4 GB, 80 GB | US$ 20/month ≈ R$ 115 (4 vCPU / 8 GB: US$ 40 ≈ R$ 230) | Billed monthly in USD, cancel any time; São Paulo confirmed |
+| Locaweb Cloud | Medium: 2 vCPU, 4 GB, 80 GB (Large 2 vCPU / 8 GB: R$ 160) | R$ 80/month | Brazilian company, billed in BRL; data-centre city not stated on the page (`UNVERIFIED`) |
+
+Sources: [Hostinger VPS (BR)](https://www.hostinger.com/br/vps-hosting), [Hostinger VPS Brazil](https://www.hostinger.com/vps/servers/brazil), [Vultr pricing](https://www.vultr.com/pricing/), [Vultr São Paulo](https://blogs.vultr.com/ol-brasil-vultrs-20th-cloud-location-is-in-so-paulo), [Locaweb Cloud prices](https://www.locaweb.com.br/locaweb-cloud/precos/). Prices are re-checked before purchase.
+
+### 4.2 Domain
+- Subdomain of a domain the company already has (e.g. `painel.<domain>`): free, one DNS record.
+- New `.com.br` at Registro.br: R$ 40/year ([Registro.br](https://registro.br/dominio/)).
+Recommendation: a subdomain if the company already has a site domain; otherwise a new `.com.br`.
+
+### 4.3 Offsite backup storage (different provider than the VPS, BACKEND §9)
+- **Backblaze B2** (recommended): US$ 6,95 per TB-month, first 10 GB free, no minimum duration ([Backblaze](https://www.backblaze.com/pricing.md)). Expected size in year one is well under 10 GB, so likely free at first.
+- Cloudflare R2: 10 GB free, then US$ 0,0185 per GB-month for new accounts from 01/01/2027, free egress ([Cloudflare R2](https://developers.cloudflare.com/r2/pricing/)).
+Needed at B-36b (adapter is built on MinIO first).
+
+### 4.4 E-mail (SMTP) for invites and password reset
+- **Brevo free** (recommended): 300 e-mails/day, paid plans from US$ 9/month ([Brevo](https://www.brevo.com/free-smtp-server)). Needs a sender address on the company domain (DNS records). Needed at B-12 / B-08 reset; mock until then.
+
+### 4.5 Banco Inter Pix credentials
+Built and tested on the mock (B-22…B-25a). Real use needs a Banco Inter PJ account with API access (client id/secret, certificate, Pix key) and the VPS (public HTTPS + mTLS). Recommendation: request API access when B-24 is merged, so the credentials are ready at B-25b. Bank fees for Pix were not checked here.
+
+### 4.6 Dependencies for Phase B (one approval for the list)
+All free and open source: `drizzle-orm` + `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (ADR at B-08), `@node-rs/argon2`, `otplib` (TOTP), `zod` (if not already present), `@react-pdf/renderer`, `grammy`, `sharp` (image resize, EXIF strip), `pino`, AWS S3 client (`@aws-sdk/client-s3`) for MinIO / B2. Server-side tools in Docker images, not npm: `wal-g`, `age`, `rclone`, Caddy. Error tracker (Sentry free tier or self-hosted GlitchTip) and external uptime monitor are chosen at B-38a.
+
+### 4.7 Three tasks not in the roadmap
+Partner commissions, updater agent (BACKEND §18) and server health (BACKEND §19) are in BACKEND.md but have no roadmap task. Recommendation: add them to Phase B (B-42 in wave 14, B-43 and B-44 in waves 18–19); B-44 also collects the server-health data that the agent view for the server (BACKEND §11.1) will read, because the panel is meant for daily use on the server.
+
+## 5. Already decided (no question)
+
+- Sign-in for **every** role: login + password + Google Authenticator TOTP (owner, 13/12/2026; BACKEND §7). Roadmap B-09 still says "owner and manager"; the roadmap is updated to "all roles".
+- From Phase A reviews, carried into the tasks above: TOTP enrolment at first sign-in, backup codes, attempt limit, owner resets 2FA with audit, owner-lost-phone procedure, sign-out of all devices on password change (B-09); public routes and removal of the demo role switcher, manager rights per PLANNER_DEV §4 (B-10); matrix edits with audit, SMTP invites (B-12); repository row filter + Postgres RLS (B-11); every CSV export logged (B-06a…c); Pix matched from the unmatched inbox updates the same income record (B-25a); commission accrual and audit on partner terms (B-42); check-ins saved and recomputing progress (B-28); template editing (B-35); install stops on failed backup or digest check, re-auth before install (B-43).
+- Production runs on the owner's own rented VPS; Vercel was only for the Phase A test.
+- No GitHub Pro: `main` stays without branch protection; the rule "never push to `main`" is kept by process.
+
+## 6. Open Phase A items
+
+1. **Performance check (A-36 §7).** Options: Lighthouse as a dev dependency (~19,5 MB + ~20 packages, minutes of CI); a Playwright LCP check with 4G + CPU throttling (no new dependency, under a minute); or skip until the server. Recommendation: Playwright check, as one small PR before B-01.
+2. **Team by city.** One installer works both cities, so Team is not split by the city tabs. Recommendation: keep.
+3. **Demo data alignment.** Recommendation: leave it; B-06 makes every screen read one database, which removes the differences listed in `phase-a.md` §6.
+4. **Sign-off.** The roadmap gate is the owner's sign-off of `docs/acceptance/phase-a.md`. The owner reviewed the preview on 15/12/2026 and is satisfied so far; his "yes" to this plan is recorded as Phase A acceptance unless he lists fixes.
