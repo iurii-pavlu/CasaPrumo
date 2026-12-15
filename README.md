@@ -19,11 +19,13 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:up` | Start PostgreSQL and file storage in Docker (creates `.env` on the first run) |
 | `npm run db:down` | Stop them; the data is kept |
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
+| `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
 | `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
+| `npm run test:e2e:auth` | The real sign-in end to end (after `db:migrate` and `db:seed`) |
 | `npm run format` | Format code with Prettier |
 | `npm run i18n:check` | Fail on translation keys missing in RU or PT-BR, or unused |
 
@@ -37,8 +39,9 @@ Phase B needs PostgreSQL and S3 file storage. Both run in Docker on this PC; the
 2. `npm run db:up`. The first run creates `.env` from `.env.example` with random local passwords, downloads the images (a few hundred MB, once) and waits until both services answer.
 3. `npm run db:migrate` creates or updates the tables, and the app's own database login (`APP_DB_USER`), which may add to the activity journal but never change it. Run it after every `git pull` that brings a new file in `drizzle/`; when the database is current it changes nothing.
 4. Optional: `npm run db:seed` loads the Phase A demo data (invented clients, orders, quotes and the week's jobs) into the empty database. It refuses a database that already has data, so it never doubles or overwrites anything.
-5. To see the database in the panel instead of the demo data, set `CP_DATA_SOURCE=db` in `.env` and restart `npm run dev` (or `npm run build` and `npm run start`). For now this covers Orders, Clients, Quotes and Jobs (B-06a); the other sections follow in B-06b/c. Without it, or with `CP_DATA_SOURCE=demo`, the panel shows the demo data and needs no database.
-6. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
+5. Sign-in: with the database in `.env` (`APP_DATABASE_URL`, `BETTER_AUTH_SECRET`, both filled by `db:up`) the login screen checks real passwords. Give yourself one with `npm run auth:set-password -- iurii@casaprumo.example` (after `db:seed`, or for your own account). There is no mailbox yet: set `MAIL_MOCK_DIR=mail-outbox` in `.env` and the «Забыли пароль?» e-mail appears in that folder. To see the clickable demo instead, set `CP_AUTH_MODE=demo`.
+6. To see the database in the panel instead of the demo data, set `CP_DATA_SOURCE=db` in `.env` and restart `npm run dev` (or `npm run build` and `npm run start`). For now this covers Orders, Clients, Quotes and Jobs (B-06a); the other sections follow in B-06b/c. Without it, or with `CP_DATA_SOURCE=demo`, the panel shows the demo data and needs no database.
+7. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
 
 Migrations are forward-only: a merged file in `drizzle/` is never edited, a fix is a new migration. Schema code lives in `src/db/schema/`; `npm run db:generate` turns a change there into the next migration, and CI fails if the two disagree.
 

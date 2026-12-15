@@ -6,9 +6,10 @@ import { Check } from "lucide-react";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { installerProfile } from "@/demo/installer";
+import { SignOutButton } from "@/features/auth/sign-out-button";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole, splitMinutes } from "@/lib/format";
 import { useWorkday } from "./workday-context";
@@ -81,6 +82,7 @@ export function ProfileView() {
           {tInst("profileSwitchRole")}
         </Link>
       </Button>
+      <SignOutButton withIcon className={buttonVariants({ size: "touch", variant: "ghost" })} />
     </>
   );
 }

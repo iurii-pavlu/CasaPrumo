@@ -14,6 +14,7 @@
     "db:seed": "node --import ./scripts/ts-paths.mts scripts/seed.mts",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
+    "auth:set-password": "node --import ./scripts/ts-paths.mts scripts/set-password.mts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -23,12 +24,15 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "test:e2e": "playwright test",
+    "test:e2e:auth": "playwright test --config playwright.auth.config.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run i18n:check",
     "i18n:check": "node scripts/i18n-check.mts",
     "preview:lan": "node scripts/lan.mts preview",
     "worker": "node scripts/worker.mts"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
