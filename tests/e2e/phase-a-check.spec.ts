@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 import { sectionIds } from "../../src/config/sections";
 import { canOpenPage, type ShellPage } from "../../src/lib/permissions";
 
@@ -112,7 +112,7 @@ async function open(page: Page, path: string) {
   await page.goto(path);
   await page.waitForLoadState("networkidle");
   await expect(page.locator("body")).toBeVisible();
-  // Screens show a short skeleton on first open.
+  // No screen may stay on its loading skeleton.
   await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
 }
 

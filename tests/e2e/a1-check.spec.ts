@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 /**
  * A-18: slice A1 check. Every A1 screen opens in both languages without
@@ -28,7 +28,7 @@ async function open(page: Page, path: string) {
   await page.goto(path);
   await page.waitForLoadState("networkidle");
   await expect(page.locator("main").first()).toBeVisible();
-  // Screens show a short skeleton on first open.
+  // No screen may stay on its loading skeleton.
   await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
 }
 

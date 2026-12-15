@@ -1,8 +1,9 @@
 /**
  * Orders, their installers and jobs (docs/BACKEND.md §2 "Orders & jobs", §3,
- * §4.4, B-04). Payments, Pix charges and payouts come in B-05a; the rule that
- * an order is `paid` only when confirmed payments cover `final_amount_cents`
- * (invariant 2) is enforced by the payment services then.
+ * §4.4, B-04). Payments, Pix charges and payouts are in money.ts (B-05a). The
+ * rule that an order is `paid` only when confirmed payments cover
+ * `final_amount_cents`, unless the owner overrides it (invariant 2), is a
+ * deferred trigger (migration 0006); the services still check it first.
  */
 import { sql } from "drizzle-orm";
 import {
@@ -48,6 +49,12 @@ export const orders = pgTable(
     paymentMethod: paymentMethod("payment_method"),
     /** When the order became fully paid. */
     paidAt: instant("paid_at"),
+    /**
+     * Owner override of invariant 2: marked paid without confirmed payments
+     * covering the amount (e.g. cash not yet recorded). Audited by the service.
+     */
+    paidOverrideBy: uuid("paid_override_by").references(() => users.id, { onDelete: "restrict" }),
+    paidOverrideReason: text("paid_override_reason"),
     nfseStatus: nfseStatus("nfse_status").notNull().default("not_issued"),
     reviewStatus: reviewStatus("review_status").notNull().default("not_yet"),
     lostReason: refusalReason("lost_reason"),
@@ -72,6 +79,12 @@ export const orders = pgTable(
       sql`${t.status} not in ('awaiting_payment', 'partially_paid', 'paid') or ${t.finalAmountCents} is not null`,
     ),
     check("orders_paid_at", sql`(${t.status} = 'paid') = (${t.paidAt} is not null)`),
+    check(
+      "orders_paid_override",
+      sql`(${t.paidOverrideBy} is null) = (${t.paidOverrideReason} is null)
+        and (${t.paidOverrideBy} is null or ${t.status} = 'paid')
+        and (${t.paidOverrideReason} is null or length(trim(${t.paidOverrideReason})) > 0)`,
+    ),
     check("orders_lost_reason", sql`(${t.status} = 'lost') = (${t.lostReason} is not null)`),
     check(
       "orders_margin_snapshot_object",
