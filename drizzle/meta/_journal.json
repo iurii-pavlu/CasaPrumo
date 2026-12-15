@@ -22,6 +22,20 @@
       "when": 1797345709903,
       "tag": "0002_app_role_and_audit_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797347366861,
+      "tag": "0003_core_schema_part_2",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797347377268,
+      "tag": "0004_order_installer_shares",
+      "breakpoints": true
     }
   ]
 }
