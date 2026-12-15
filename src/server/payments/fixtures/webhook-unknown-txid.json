@@ -1,0 +1,19 @@
+{
+  "pix": [
+    {
+      "endToEndId": "E99999999202612151510Zz9Yy8Xx7Ww",
+      "txid": "CP9999UNKNOWN0000000000000099",
+      "valor": "120.00",
+      "chave": "2b7c4f0e-9a1d-4c3b-8e2f-6d5a4b3c2d1e",
+      "horario": "2026-12-15T18:10:00.000Z",
+      "pagador": { "nome": "PEDRO ALVES" }
+    },
+    {
+      "endToEndId": "E99999999202612151512Qq1Rr2Ss3Tt",
+      "valor": "80.50",
+      "chave": "2b7c4f0e-9a1d-4c3b-8e2f-6d5a4b3c2d1e",
+      "horario": "2026-12-15T18:12:41.003-03:00",
+      "infoPagador": "sinal cortina"
+    }
+  ]
+}
