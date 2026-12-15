@@ -11,6 +11,7 @@ import {
   type QuoteAuditEvent,
   type QuoteInput,
 } from "@/server/quotes";
+import { rolePermissionRows } from "@/lib/permissions";
 import { databaseUrl, rolledBack } from "../db/helpers";
 
 const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
@@ -113,6 +114,8 @@ async function fixture(client: pg.PoolClient) {
     JSON.stringify({ "test-city": { feeCents: 5_000, costCents: 3_500 } }),
   ]);
   const db = drizzle({ client, schema });
+  // The default role matrix (B-10): pricing a quote is an edit of Orders.
+  await db.insert(schema.rolePermissions).values(rolePermissionRows());
   return {
     db,
     owner,
@@ -386,6 +389,25 @@ describe("quote engine on the server (B-15)", () => {
       expect(
         await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, { ...input, quoteId: saved.quoteId }, AT)),
       ).toBe("QUOTE_ALREADY_SENT");
+    }));
+
+  it("follows the role matrix: a manager without edit rights on Orders may not quote (B-10)", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const input = {
+        orderId: f.orderB2C,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      expect((await priceQuote(f.db, f.manager, input, AT)).totalCents).toBeGreaterThan(0);
+      await client.query(
+        "update role_permissions set can_edit = false where role = 'manager' and module = 'orders'",
+      );
+      expect(await codeOf(priceQuote(f.db, f.manager, input, AT))).toBe("FORBIDDEN");
+      // The owner keeps every right whatever the rows say.
+      await client.query("delete from role_permissions where role = 'owner'");
+      expect((await priceQuote(f.db, f.owner, input, AT)).totalCents).toBeGreaterThan(0);
     }));
 
   it("lets only an active owner or manager quote, and only on an open order", () =>

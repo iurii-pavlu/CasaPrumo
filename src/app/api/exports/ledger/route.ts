@@ -1,18 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, resolveLocale } from "@/i18n/config";
+import { apiError, authorizeRoute, routeActor } from "@/server/access";
 import { exportDay, runExport } from "@/server/exports";
 import { ledgerFile, ledgerFileName, parseLedgerFilters } from "@/server/exports/finance";
 
 /**
  * GET /api/exports/ledger?city=all&type=all&missing=0: Finance → Операции
  * as CSV (S-14), the rows of the tab's filters in the reader's language,
- * journalled as an `export` event. Like the client export (B-06a), the caller
- * is not known until the real sign-in (B-08) and the server-side permission
- * check (B-10, owner and accountant only) are in front of it.
+ * journalled as an `export` event naming who asked. Needs export rights on
+ * Finance (owner and accountant; B-10), checked before the filters are read.
  */
 export async function GET(request: NextRequest) {
+  const access = await authorizeRoute(request, "finance", "export");
+  if (!access.ok) return access.response;
   const filters = parseLedgerFilters(request.nextUrl.searchParams);
-  if (!filters) return NextResponse.json({ error: "bad_filters" }, { status: 400 });
+  if (!filters) return apiError(400, "BAD_FILTERS", "The filters are not valid.");
   const locale = resolveLocale(request.cookies.get(LOCALE_COOKIE)?.value);
   const fileName = ledgerFileName(exportDay());
   const file = await runExport(
@@ -23,7 +25,7 @@ export async function GET(request: NextRequest) {
       format: "csv",
       filters: { city: filters.city, type: filters.type, onlyMissing: filters.onlyMissing, locale },
     },
-    { headers: request.headers, actor: { actorType: "user", actorId: null, actorRole: null } },
+    { headers: request.headers, actor: routeActor(access.viewer) },
     async (repositories) => ledgerFile(await repositories.finance.load(), filters, locale),
   );
   return new NextResponse(file.content, {

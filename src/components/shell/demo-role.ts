@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { Role } from "@/demo/types";
 import { isRole } from "@/lib/permissions";
 import { demoViewer, type Viewer } from "@/lib/viewer";
+import { useSignedInViewer } from "./viewer-context";
 
 const KEY = "cp:demo-role";
 /** Which person of the role, where the seed has several (the ad and the content contractor). */
@@ -28,10 +29,17 @@ function readPerson(): string | null {
   return window.localStorage.getItem(PERSON_KEY);
 }
 
-/** Prototype-only role (no auth in Phase A), remembered on this device. */
+/**
+ * Who is looking: the signed-in person's role (B-10, set by the server; the
+ * setter does nothing), or in the demo the prototype role remembered on this
+ * device.
+ */
 export function useDemoRole(): [Role, (role: Role, personId?: string) => void] {
-  const role = useSyncExternalStore(subscribe, read, () => "owner" as Role);
+  const signedIn = useSignedInViewer();
+  const stored = useSyncExternalStore(subscribe, read, () => "owner" as Role);
+  const role = signedIn?.role ?? stored;
   const setRole = (next: Role, personId?: string) => {
+    if (signedIn) return;
     window.localStorage.setItem(KEY, next);
     if (personId) window.localStorage.setItem(PERSON_KEY, personId);
     else window.localStorage.removeItem(PERSON_KEY);
@@ -40,9 +48,13 @@ export function useDemoRole(): [Role, (role: Role, personId?: string) => void] {
   return [role, setRole];
 }
 
-/** The demo role's person: the role, who they are and, for a contractor, their work. */
+/**
+ * The person looking: signed in (B-10), or the demo role's person with, for a
+ * contractor, their work.
+ */
 export function useDemoViewer(): Viewer {
+  const signedIn = useSignedInViewer();
   const [role] = useDemoRole();
   const personId = useSyncExternalStore(subscribe, readPerson, () => null);
-  return demoViewer(role, personId);
+  return signedIn ?? demoViewer(role, personId);
 }

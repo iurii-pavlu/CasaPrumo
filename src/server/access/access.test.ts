@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { rolePermissionRows, roles, shellPages } from "@/lib/permissions";
+import { decidePage, homeOf } from "./decide";
+import { allows, matrixFromRows } from "./matrix";
+
+const defaults = matrixFromRows(rolePermissionRows());
+const none = matrixFromRows([]);
+
+describe("server role matrix (B-10)", () => {
+  it("gives every role exactly the cells of the default matrix", () => {
+    for (const row of rolePermissionRows()) {
+      expect(allows(defaults, row.role, row.module, "view")).toBe(row.canView);
+      expect(allows(defaults, row.role, row.module, "edit")).toBe(row.canEdit || row.role === "owner");
+      expect(allows(defaults, row.role, row.module, "export")).toBe(row.canExport || row.role === "owner");
+    }
+  });
+
+  it("manager: orders, schedule and messaging but no payroll, P&L or settings (PLANNER_DEV §4, A-28b)", () => {
+    expect(allows(defaults, "manager", "orders", "edit")).toBe(true);
+    expect(allows(defaults, "manager", "jobs", "edit")).toBe(true);
+    expect(allows(defaults, "manager", "mailing", "edit")).toBe(true);
+    expect(allows(defaults, "manager", "marketing", "view")).toBe(true);
+    expect(allows(defaults, "manager", "marketing", "edit")).toBe(false);
+    for (const page of ["finance", "team", "reports", "settings"] as const)
+      expect(allows(defaults, "manager", page, "view")).toBe(false);
+  });
+
+  it("fails closed without rows, except for the owner, and keeps Settings the owner's", () => {
+    for (const role of roles)
+      for (const page of shellPages) expect(allows(none, role, page, "view")).toBe(role === "owner");
+    const widened = matrixFromRows([
+      { role: "manager", module: "settings", canView: true, canEdit: true, canExport: false },
+      { role: "manager", module: "finance", canView: false, canEdit: true, canExport: true },
+    ]);
+    expect(allows(widened, "manager", "settings", "view")).toBe(false);
+    // Edit or export without view is no access (the table's own check refuses such a row too).
+    expect(allows(widened, "manager", "finance", "edit")).toBe(false);
+  });
+});
+
+describe("page gate (B-10)", () => {
+  it("sends a signed-out visitor to the login screen, whatever the page", () => {
+    expect(decidePage({ module: "goals" }, null, defaults)).toEqual({ kind: "login" });
+    expect(decidePage({ signedIn: true }, null, defaults)).toEqual({ kind: "login" });
+    expect(decidePage({ installerApp: true }, null, defaults)).toEqual({ kind: "login" });
+  });
+
+  it("lets a role in only where the matrix says, else sends it home", () => {
+    expect(decidePage({ module: "orders" }, "manager", defaults)).toEqual({ kind: "allow" });
+    expect(decidePage({ module: "finance" }, "manager", defaults)).toEqual({
+      kind: "redirect",
+      to: "/goals",
+    });
+    expect(decidePage({ module: "orders" }, "installer", defaults)).toEqual({ kind: "redirect", to: "/m" });
+    expect(decidePage({ module: "orders" }, "accountant", defaults)).toEqual({
+      kind: "redirect",
+      to: "/finance",
+    });
+    expect(decidePage({ module: "finance" }, "accountant", defaults)).toEqual({ kind: "allow" });
+    expect(decidePage({ module: "finance", action: "edit" }, "accountant", defaults).kind).toBe("redirect");
+    expect(decidePage({ module: "goals", ownerOnly: true }, "manager", defaults)).toEqual({
+      kind: "redirect",
+      to: "/goals",
+    });
+    expect(decidePage({ module: "goals", ownerOnly: true }, "owner", defaults)).toEqual({ kind: "allow" });
+  });
+
+  it("opens the phone app to installers and the owner only", () => {
+    expect(decidePage({ installerApp: true }, "installer", defaults)).toEqual({ kind: "allow" });
+    expect(decidePage({ installerApp: true }, "owner", defaults)).toEqual({ kind: "allow" });
+    expect(decidePage({ installerApp: true }, "contractor", defaults)).toEqual({
+      kind: "redirect",
+      to: "/partner-panel",
+    });
+  });
+
+  it("lands each role where Phase A did (homeFor)", () => {
+    expect(homeOf(defaults, "owner")).toBe("/goals");
+    expect(homeOf(defaults, "manager")).toBe("/goals");
+    expect(homeOf(defaults, "contractor")).toBe("/partner-panel");
+    expect(homeOf(defaults, "accountant")).toBe("/finance");
+    expect(homeOf(defaults, "installer")).toBe("/m");
+  });
+
+  it("never loops: no home, or already home, is a 404", () => {
+    expect(homeOf(none, "manager")).toBeNull();
+    expect(decidePage({ module: "orders" }, "manager", none)).toEqual({ kind: "notFound" });
+    expect(decidePage({ module: "finance" }, "manager", defaults, "/goals")).toEqual({ kind: "notFound" });
+  });
+});
+
+describe("route gate helpers (B-10)", () => {
+  it("refuses only requests another site started", async () => {
+    const { isCrossSite } = await import("./http");
+    const at = (site?: string) => ({ headers: new Headers(site ? { "sec-fetch-site": site } : {}) });
+    expect(isCrossSite(at())).toBe(false);
+    expect(isCrossSite(at("same-origin"))).toBe(false);
+    expect(isCrossSite(at("none"))).toBe(false);
+    expect(isCrossSite(at("cross-site"))).toBe(true);
+    expect(isCrossSite(at("same-site"))).toBe(true);
+  });
+});

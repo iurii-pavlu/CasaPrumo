@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Check } from "lucide-react";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { useSignedInViewer } from "@/components/shell/viewer-context";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
@@ -19,6 +20,8 @@ export function ProfileView() {
   const t = useTranslations("installer.profile");
   const tInst = useTranslations("installer");
   const [, setRole] = useDemoRole();
+  // The switch to the owner's panel is a demo shortcut; signed in, the role is the account's (B-10).
+  const demo = useSignedInViewer() === null;
   const { state } = useWorkday();
   const { grade, monthlyTarget, skills, month, payout } = installerProfile;
   const worked = splitMinutes(month.minutesWorked);
@@ -77,11 +80,13 @@ export function ProfileView() {
         <LocaleSwitch />
       </Card>
 
-      <Button asChild size="touch" variant="outline">
-        <Link href="/goals" onClick={() => setRole("owner")}>
-          {tInst("profileSwitchRole")}
-        </Link>
-      </Button>
+      {demo && (
+        <Button asChild size="touch" variant="outline">
+          <Link href="/goals" onClick={() => setRole("owner")}>
+            {tInst("profileSwitchRole")}
+          </Link>
+        </Button>
+      )}
       <SignOutButton withIcon className={buttonVariants({ size: "touch", variant: "ghost" })} />
     </>
   );
