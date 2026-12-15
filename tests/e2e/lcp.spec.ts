@@ -25,7 +25,15 @@ const SCREENS = [
   { name: "Orders", path: "/orders", ready: "orders-screen" },
 ] as const;
 
-type Run = { lcp: number; fcp: number; ttfb: number; jsKb: number; element: string };
+type Run = {
+  lcp: number;
+  fcp: number;
+  ttfb: number;
+  jsKb: number;
+  jsMs: number;
+  jsMinMs: number;
+  element: string;
+};
 
 declare global {
   interface Window {
@@ -33,20 +41,17 @@ declare global {
   }
 }
 
-/**
- * Network.emulateNetworkConditions is deprecated in current Chrome and did not throttle in CI
- * (time to first byte stayed at a few ms), so the per-rule form comes first.
- */
+/** Slow 4G for every request of the page, cache off. */
 async function throttleNetwork(cdp: CDPSession) {
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-  try {
-    await cdp.send("Network.emulateNetworkConditionsByRule", {
+  // Both forms: the deprecated one is still honoured by some Chrome builds, the per-rule one by newer ones.
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, ...NETWORK }).catch(() => {});
+  await cdp
+    .send("Network.emulateNetworkConditionsByRule", {
       matchedNetworkConditions: [{ urlPattern: "", ...NETWORK }],
-    });
-  } catch {
-    await cdp.send("Network.emulateNetworkConditions", { offline: false, ...NETWORK });
-  }
+    })
+    .catch(() => {});
 }
 
 async function measure(browser: Browser, path: string, ready: string): Promise<Run> {
@@ -83,14 +88,20 @@ async function measure(browser: Browser, path: string, ready: string): Promise<R
         (r) => r.initiatorType === "script",
       );
       const jsBytes = scripts.reduce((sum, r) => sum + r.encodedBodySize, 0);
-      return { ttfb: nav.responseStart, fcp, jsKb: jsBytes / 1024 };
+      const jsMs = scripts.length
+        ? Math.max(...scripts.map((r) => r.responseEnd)) - Math.min(...scripts.map((r) => r.requestStart))
+        : 0;
+      return { ttfb: nav.responseStart, fcp, jsBytes, jsMs };
     });
     expect(lcp, "the browser reported no LCP entry").toBeTruthy();
     return {
       lcp: Math.round(lcp!.time),
       fcp: Math.round(timing.fcp),
       ttfb: Math.round(timing.ttfb),
-      jsKb: Math.round(timing.jsKb),
+      jsKb: Math.round(timing.jsBytes / 1024),
+      jsMs: Math.round(timing.jsMs),
+      // Shortest time the JS could take at the throttled rate; far less means the network was not throttled.
+      jsMinMs: Math.round((timing.jsBytes / NETWORK.downloadThroughput) * 1000),
       element: lcp!.element,
     };
   } finally {
@@ -117,10 +128,11 @@ test.describe("load speed on a throttled phone (LCP)", () => {
 
       const sorted = runs.map((r) => r.lcp).sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
-      const list = (key: "lcp" | "fcp" | "ttfb") => runs.map((r) => r[key]).join(", ");
+      const list = (key: "lcp" | "fcp" | "ttfb" | "jsMs") => runs.map((r) => r[key]).join(", ");
       const summary =
         `${screen.name}: LCP median ${median} ms (LCP ${list("lcp")}; FCP ${list("fcp")}; ` +
-        `TTFB ${list("ttfb")} ms; JS ${runs[0].jsKb} KB compressed; element ${runs[0].element})`;
+        `TTFB ${list("ttfb")} ms; JS ${runs[0].jsKb} KB compressed in ${list("jsMs")} ms, ` +
+        `≥ ${runs[0].jsMinMs} ms if throttled; element ${runs[0].element})`;
       console.log(summary);
       testInfo.annotations.push({ type: "LCP", description: summary });
       await testInfo.attach(`lcp-${screen.name.toLowerCase()}.json`, {
@@ -132,9 +144,9 @@ test.describe("load speed on a throttled phone (LCP)", () => {
         contentType: "application/json",
       });
 
-      // Guard: if throttling silently did not apply, the time to first byte would be a few ms, not ≥ one RTT.
+      // Guard: throttling must slow the download of the page's JS to about the 4G rate.
       for (const r of runs)
-        expect.soft(r.ttfb, "network throttling did not apply").toBeGreaterThan(NETWORK.latency * 0.9);
+        expect.soft(r.jsMs, "network throttling did not apply").toBeGreaterThan(r.jsMinMs * 0.8);
       expect(median, summary).toBeLessThan(BUDGET_MS);
     });
   }
