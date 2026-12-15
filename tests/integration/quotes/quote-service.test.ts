@@ -1,0 +1,535 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { afterAll, describe, expect, it } from "vitest";
+import * as schema from "@/db/schema";
+import {
+  priceQuote,
+  QuoteError,
+  QUOTE_RULES_KEY,
+  saveQuoteDraft,
+  TRAVEL_KEY,
+  type QuoteAuditEvent,
+  type QuoteInput,
+} from "@/server/quotes";
+import { databaseUrl, rolledBack } from "../db/helpers";
+
+const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
+afterAll(() => pool.end());
+
+const AT = new Date("2026-12-15T15:00:00Z");
+const rules = {
+  targetTicketCents: 75_000,
+  highCeilingBp: 3_000,
+  porcelainPerPointCents: 8_000,
+  urgentBp: 2_500,
+  validityDays: 7,
+};
+const DAY = 86_400_000;
+const none = { highCeiling: false, porcelainPoints: 0, urgent: false };
+
+/** Audit recorder in place of B-03's `withAudit`: keeps what the service records. */
+function recorder() {
+  const events: QuoteAuditEvent[] = [];
+  return { events, record: (e: QuoteAuditEvent) => void events.push(e) };
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await promise;
+  } catch (error) {
+    return error instanceof QuoteError ? error.code : `other: ${(error as Error).message}`;
+  }
+  return undefined;
+}
+
+/** People, a city with a travel fee, B2C and B2B clients with orders, a price list, steps and settings. */
+async function fixture(client: pg.PoolClient) {
+  const one = async (sql: string, params: unknown[] = []) =>
+    (await client.query(sql, params)).rows[0].id as string;
+  const user = (name: string, role: string, status = "active") =>
+    one("insert into users (name, email, role, status) values ($1, $2, $3, $4) returning id", [
+      name,
+      `${name.toLowerCase().replace(/\W/g, "")}@test.example`,
+      role,
+      status,
+    ]);
+  const owner = await user("Dono Teste", "owner");
+  const manager = await user("Gerente Teste", "manager");
+  const formerManager = await user("Ex Gerente", "manager", "inactive");
+  const installer = await user("Mestre Teste", "installer");
+  const city = await one(
+    "insert into cities (code, slug, name) values ('TST', 'test-city', 'Test') returning id",
+  );
+  const b2c = await one(
+    "insert into clients (name, phone_e164, city_id) values ('Cliente B2C', '+5547900000001', $1) returning id",
+    [city],
+  );
+  const b2b = await one(
+    "insert into clients (name, phone_e164, city_id, channel) values ('Loja B2B', '+5547900000002', $1, 'B2B') returning id",
+    [city],
+  );
+  const order = (clientId: string, extra = "", values: unknown[] = []) =>
+    one(
+      `insert into orders (client_id, city_id, title${extra ? ", " + extra : ""}) values ($1, $2, 'Teste'${values.map((_, i) => `, $${i + 3}`).join("")}) returning id`,
+      [clientId, city, ...values],
+    );
+  const orderB2C = await order(b2c);
+  const orderB2B = await order(b2b);
+  const lostOrder = await order(b2c, "status, lost_reason", ["lost", "too_expensive"]);
+  const service = (
+    code: string,
+    base: number,
+    b2bPrice: number,
+    flags: { upsell?: boolean; combo?: boolean; active?: boolean } = {},
+  ) =>
+    one(
+      `insert into services (code, name_ru, name_pt, base_price_cents, b2b_price_cents, upsell, combo, active)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+      [code, code, code, base, b2bPrice, flags.upsell ?? false, flags.combo ?? false, flags.active ?? true],
+    );
+  const tv = await service("tv-test", 38_000, 32_000);
+  const blind = await service("blind-test", 15_000, 12_000);
+  const odd = await service("odd-test", 1_002, 1_001);
+  const shelves = await service("shelves-test", 25_000, 20_000, { upsell: true });
+  const combo = await service("combo-test", 119_000, 99_000, { upsell: true, combo: true });
+  const retired = await service("retired-test", 10_000, 9_000, { active: false });
+  const step = (code: string, bp: number, from: Date, to: Date | null = null) =>
+    one(
+      "insert into price_steps (code, name, multiplier_bp, active_from, active_to) values ($1, $2, $3, $4, $5) returning id",
+      [code, code, bp, from, to],
+    );
+  const start = new Date(AT.getTime() - 20 * DAY);
+  await step("base", 10_000, start);
+  await step("plus20", 12_000, start);
+  // +40 ran last week and ended; +60 starts next week.
+  await step("plus40", 14_000, start, new Date(AT.getTime() - DAY));
+  await step("plus60", 16_000, new Date(AT.getTime() + 7 * DAY));
+  await step("b2b", 10_000, start);
+  await client.query("insert into settings (key, value, effective_from) values ($1, $2, $3), ($4, $5, $3)", [
+    QUOTE_RULES_KEY,
+    JSON.stringify(rules),
+    start,
+    TRAVEL_KEY,
+    JSON.stringify({ "test-city": { feeCents: 5_000, costCents: 3_500 } }),
+  ]);
+  const db = drizzle({ client, schema });
+  return {
+    db,
+    owner,
+    manager,
+    formerManager,
+    installer,
+    orderB2C,
+    orderB2B,
+    lostOrder,
+    tv,
+    blind,
+    odd,
+    shelves,
+    combo,
+    retired,
+  };
+}
+
+describe("quote engine on the server (B-15)", () => {
+  it("saves a draft priced from the database: subtotal = Σ lines, total = subtotal + modifiers + travel", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const audit = recorder();
+      const input: QuoteInput = {
+        orderId: f.orderB2C,
+        priceStep: "plus20",
+        items: [
+          { serviceId: f.tv, qty: 1, ptPhrase: 'a TV 65" com cabos embutidos' },
+          { serviceId: f.blind, qty: 2, note: "sala" },
+        ],
+        modifiers: { highCeiling: true, porcelainPoints: 1, urgent: false },
+      };
+      const saved = await saveQuoteDraft(f.db, audit, f.owner, input, AT);
+
+      // +20: 456 + 2 × 180 = 816; high ceiling 30% = 244,80; porcelain 80; travel 50.
+      expect(saved).toMatchObject({
+        created: true,
+        channel: "B2C",
+        priceStep: "plus20",
+        itemsSubtotalCents: 81_600,
+        highCeilingCents: 24_480,
+        porcelainCents: 8_000,
+        urgentCents: 0,
+        modifiersCents: 32_480,
+        travelFeeCents: 5_000,
+        totalCents: 119_080,
+        targetOk: true,
+        upsells: [],
+      });
+
+      const { rows: quote } = await client.query(
+        `select q.subtotal_cents::int as subtotal, q.modifiers_cents::int as modifiers, q.travel_fee_cents::int as travel,
+                q.total_cents::int as total, q.target_ok, q.modifiers as chosen, q.created_by, q.sent_at, s.code::text as step
+           from quotes q join price_steps s on s.id = q.price_step_id where q.id = $1`,
+        [saved.quoteId],
+      );
+      expect(quote[0]).toEqual({
+        subtotal: 81_600,
+        modifiers: 32_480,
+        travel: 5_000,
+        total: 119_080,
+        target_ok: true,
+        chosen: { highCeiling: true, porcelainPoints: 1, urgent: false },
+        created_by: f.owner,
+        sent_at: null,
+        step: "plus20",
+      });
+      const { rows: lines } = await client.query(
+        `select position, qty, unit_price_cents::int as unit, note, pt_phrase from quote_items where quote_id = $1 order by position`,
+        [saved.quoteId],
+      );
+      expect(lines).toEqual([
+        { position: 0, qty: 1, unit: 45_600, note: null, pt_phrase: 'a TV 65" com cabos embutidos' },
+        { position: 1, qty: 2, unit: 18_000, note: "sala", pt_phrase: null },
+      ]);
+      expect(lines.reduce((s, l) => s + l.qty * l.unit, 0)).toBe(quote[0].subtotal);
+
+      expect(audit.events).toHaveLength(1);
+      expect(audit.events[0]).toMatchObject({
+        section: "orders",
+        action: "create",
+        entityType: "quote",
+        entityId: saved.quoteId,
+        diff: { before: null, after: { priceStep: "plus20", totalCents: 119_080 } },
+      });
+      expect(audit.events[0].summaryRu).toMatch(/^Создана смета заказа #\d{4}: R\$\s1\.190,80$/);
+    }));
+
+  it("rounds half a centavo away from zero, per unit and per modifier", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      await client.query("update price_steps set multiplier_bp = 12500 where code = 'plus20'");
+      const priced = await priceQuote(
+        f.db,
+        f.manager,
+        {
+          orderId: f.orderB2C,
+          priceStep: "plus20",
+          items: [{ serviceId: f.odd, qty: 3 }],
+          modifiers: { highCeiling: true, porcelainPoints: 0, urgent: true },
+        },
+        AT,
+      );
+      // 1.002 × 1,25 = 1.252,5 → 1.253; × 3 = 3.759; 30% = 1.127,7 → 1.128; 25% = 939,75 → 940.
+      expect(priced.lines[0].unitPriceCents).toBe(1_253);
+      expect(priced).toMatchObject({ itemsSubtotalCents: 3_759, highCeilingCents: 1_128, urgentCents: 940 });
+      expect(priced.totalCents).toBe(3_759 + 1_128 + 940 + 5_000);
+    }));
+
+  it("prices without saving, with the target gap and upsells", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const priced = await priceQuote(
+        f.db,
+        f.manager,
+        {
+          orderId: f.orderB2C,
+          priceStep: "base",
+          items: [
+            { serviceId: f.tv, qty: 1 },
+            { serviceId: f.blind, qty: 1 },
+          ],
+          modifiers: none,
+        },
+        AT,
+      );
+      // 530 + travel 50 = 580: R$ 170 short of R$ 750.
+      expect(priced).toMatchObject({ totalCents: 58_000, targetOk: false, gapToTargetCents: 17_000 });
+      expect(priced.upsells.map((u) => [u.serviceCode, u.priceCents, u.totalAfterCents])).toEqual([
+        ["shelves-test", 25_000, 83_000],
+        ["combo-test", 119_000, 124_000],
+      ]);
+      const { rows } = await client.query("select count(*)::int as n from quotes");
+      expect(rows[0].n).toBe(0);
+    }));
+
+  it("prices B2B clients at B2B prices and keeps them off the B2C steps", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const items = [
+        { serviceId: f.tv, qty: 1 },
+        { serviceId: f.blind, qty: 1 },
+      ];
+      const saved = await saveQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        { orderId: f.orderB2B, items, modifiers: none },
+        AT,
+      );
+      expect(saved).toMatchObject({
+        channel: "B2B",
+        priceStep: "b2b",
+        itemsSubtotalCents: 44_000,
+        totalCents: 49_000,
+      });
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            recorder(),
+            f.owner,
+            { orderId: f.orderB2B, priceStep: "plus20", items, modifiers: none },
+            AT,
+          ),
+        ),
+      ).toBe("PRICE_STEP_NOT_ALLOWED");
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            recorder(),
+            f.owner,
+            { orderId: f.orderB2C, priceStep: "b2b", items, modifiers: none },
+            AT,
+          ),
+        ),
+      ).toBe("PRICE_STEP_NOT_ALLOWED");
+    }));
+
+  it("needs a B2C step that is in force at the moment of the quote", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const base = { orderId: f.orderB2C, items: [{ serviceId: f.tv, qty: 1 }], modifiers: none };
+      expect(await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, base, AT))).toBe("PRICE_STEP_REQUIRED");
+      expect(
+        await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, { ...base, priceStep: "plus40" }, AT)),
+      ).toBe("PRICE_STEP_NOT_ACTIVE");
+      expect(
+        await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, { ...base, priceStep: "plus60" }, AT)),
+      ).toBe("PRICE_STEP_NOT_ACTIVE");
+    }));
+
+  it("changes a draft: replaces its lines, keeps its step after the step ended, journals before and after", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const first = await saveQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        { orderId: f.orderB2C, priceStep: "plus20", items: [{ serviceId: f.tv, qty: 1 }], modifiers: none },
+        AT,
+      );
+      await client.query("update price_steps set active_to = $1 where code = 'plus20'", [
+        new Date(AT.getTime() + 1000),
+      ]);
+      const audit = recorder();
+      const later = new Date(AT.getTime() + DAY);
+      const changed = await saveQuoteDraft(
+        f.db,
+        audit,
+        f.manager,
+        {
+          orderId: f.orderB2C,
+          quoteId: first.quoteId,
+          items: [
+            { serviceId: f.blind, qty: 1 },
+            { serviceId: f.shelves, qty: 1 },
+          ],
+          modifiers: { ...none, urgent: true },
+        },
+        later,
+      );
+      // Still at +20: 180 + 300 = 480; urgent 25% = 120; travel 50.
+      expect(changed).toMatchObject({
+        created: false,
+        quoteId: first.quoteId,
+        priceStep: "plus20",
+        totalCents: 65_000,
+      });
+      const { rows } = await client.query(
+        "select count(*)::int as quotes, (select count(*)::int from quote_items) as lines from quotes",
+      );
+      expect(rows[0]).toEqual({ quotes: 1, lines: 2 });
+      expect(audit.events[0]).toMatchObject({
+        action: "update",
+        diff: {
+          before: { totalCents: 50_600, items: [{ serviceCode: "tv-test", qty: 1, unitPriceCents: 45_600 }] },
+          after: { totalCents: 65_000, modifiers: { urgent: true } },
+        },
+      });
+      expect(audit.events[0].summaryRu).toMatch(/R\$\s506,00 → R\$\s650,00$/);
+    }));
+
+  it("never changes a sent quote or another order's quote", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const input = {
+        orderId: f.orderB2C,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      const saved = await saveQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            recorder(),
+            f.owner,
+            { ...input, orderId: f.orderB2B, quoteId: saved.quoteId },
+            AT,
+          ),
+        ),
+      ).toBe("QUOTE_NOT_FOUND");
+      await client.query("update quotes set sent_at = $1, valid_until = $2 where id = $3", [
+        AT,
+        new Date(AT.getTime() + 7 * DAY),
+        saved.quoteId,
+      ]);
+      expect(
+        await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, { ...input, quoteId: saved.quoteId }, AT)),
+      ).toBe("QUOTE_ALREADY_SENT");
+    }));
+
+  it("lets only an active owner or manager quote, and only on an open order", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const input = {
+        orderId: f.orderB2C,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      expect(await codeOf(saveQuoteDraft(f.db, recorder(), f.installer, input, AT))).toBe("FORBIDDEN");
+      expect(await codeOf(saveQuoteDraft(f.db, recorder(), f.formerManager, input, AT))).toBe("FORBIDDEN");
+      expect(await codeOf(priceQuote(f.db, f.installer, input, AT))).toBe("FORBIDDEN");
+      expect(
+        await codeOf(saveQuoteDraft(f.db, recorder(), f.owner, { ...input, orderId: f.lostOrder }, AT)),
+      ).toBe("ORDER_CLOSED");
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            recorder(),
+            f.owner,
+            { ...input, orderId: "0193f0a0-0000-7000-8000-000000000000" },
+            AT,
+          ),
+        ),
+      ).toBe("ORDER_NOT_FOUND");
+      expect((await saveQuoteDraft(f.db, recorder(), f.manager, input, AT)).created).toBe(true);
+    }));
+
+  it("refuses bad input, unknown and retired services, and records nothing", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const audit = recorder();
+      const input = {
+        orderId: f.orderB2C,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      expect(
+        await codeOf(
+          saveQuoteDraft(f.db, audit, f.owner, { ...input, items: [{ serviceId: f.tv, qty: 0 }] }, AT),
+        ),
+      ).toBe("INVALID_INPUT");
+      expect(
+        await codeOf(
+          saveQuoteDraft(f.db, audit, f.owner, { ...input, modifiers: { ...none, porcelainPoints: -1 } }, AT),
+        ),
+      ).toBe("INVALID_INPUT");
+      // Prices are never taken from the caller.
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            audit,
+            f.owner,
+            { ...input, items: [{ serviceId: f.tv, qty: 1, unitPriceCents: 1 }] } as unknown as QuoteInput,
+            AT,
+          ),
+        ),
+      ).toBe("INVALID_INPUT");
+      expect(
+        await codeOf(
+          saveQuoteDraft(f.db, audit, f.owner, { ...input, items: [{ serviceId: f.retired, qty: 1 }] }, AT),
+        ),
+      ).toBe("SERVICE_INACTIVE");
+      expect(
+        await codeOf(
+          saveQuoteDraft(
+            f.db,
+            audit,
+            f.owner,
+            { ...input, items: [{ serviceId: "0193f0a0-0000-7000-8000-000000000001", qty: 1 }] },
+            AT,
+          ),
+        ),
+      ).toBe("SERVICE_NOT_FOUND");
+      expect(audit.events).toEqual([]);
+      const { rows } = await client.query("select count(*)::int as n from quotes");
+      expect(rows[0].n).toBe(0);
+    }));
+
+  it("reads the settings in force at the moment, and stops on a broken one", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const input = {
+        orderId: f.orderB2C,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      // A newer target from yesterday wins; one from tomorrow does not count yet.
+      await client.query(
+        "insert into settings (key, value, version, effective_from) values ($1, $2, 2, $3), ($1, $4, 3, $5)",
+        [
+          QUOTE_RULES_KEY,
+          JSON.stringify({ ...rules, targetTicketCents: 40_000 }),
+          new Date(AT.getTime() - DAY),
+          JSON.stringify({ ...rules, targetTicketCents: 99_000 }),
+          new Date(AT.getTime() + DAY),
+        ],
+      );
+      const priced = await priceQuote(f.db, f.owner, input, AT);
+      expect(priced).toMatchObject({ targetTicketCents: 40_000, targetOk: true, totalCents: 43_000 });
+
+      await client.query(
+        "insert into settings (key, value, version, effective_from) values ($1, $2, 4, $3)",
+        [QUOTE_RULES_KEY, JSON.stringify({ ...rules, urgentBp: "25%" }), new Date(AT.getTime() - 1000)],
+      );
+      expect(await codeOf(priceQuote(f.db, f.owner, input, AT))).toBe("SETTINGS_INVALID");
+
+      // A row that holds only some rules is refused, not filled from code defaults.
+      await client.query(
+        "insert into settings (key, value, version, effective_from) values ($1, $2, 5, $3)",
+        [QUOTE_RULES_KEY, JSON.stringify({ targetTicketCents: 40_000 }), new Date(AT.getTime() - 500)],
+      );
+      expect(await codeOf(priceQuote(f.db, f.owner, input, AT))).toBe("SETTINGS_INVALID");
+    }));
+
+  it("works as the app's database role", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      await client.query("set local role casaprumo_app");
+      const first = await saveQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        { orderId: f.orderB2C, priceStep: "base", items: [{ serviceId: f.tv, qty: 1 }], modifiers: none },
+        AT,
+      );
+      const changed = await saveQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        {
+          orderId: f.orderB2C,
+          quoteId: first.quoteId,
+          items: [{ serviceId: f.blind, qty: 1 }],
+          modifiers: none,
+        },
+        AT,
+      );
+      expect(changed.totalCents).toBe(20_000);
+    }));
+});

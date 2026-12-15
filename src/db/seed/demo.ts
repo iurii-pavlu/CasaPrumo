@@ -5,7 +5,8 @@
  * payments of the paid and waiting orders, pay models, payouts and the ledger
  * (B-05a); the sprint with its OKRs and the week's tasks, service cases, the
  * review of #0131, message templates, the REVISAO mailing and quote
- * follow-ups, stock with its opening counts, and tools (B-05b). Everything comes from
+ * follow-ups, stock with its opening counts, and tools (B-05b); the quote
+ * settings, and the saved draft priced by the quote engine (B-15). Everything comes from
  * `src/demo/` so the database and the prototype tell the same story; only what
  * the demo never needed is filled in here (full invented phone numbers, lead
  * sources by order, lead and quote dates). All people, phones and addresses
@@ -39,11 +40,13 @@ import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
 import { priceTestStart, quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { priceSteps as demoStepMultipliers, services as demoServices, pricingSettings } from "@/demo/pricing";
-import { quotes as demoQuotes } from "@/demo/quotes";
+import { quotes as demoQuotes, travelByCity } from "@/demo/quotes";
 import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
 import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
+import { computeQuote } from "@/lib/quote-engine";
+import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
 import * as schema from "../schema";
 
 export type SeedDb = Pick<NodePgDatabase<typeof schema>, "insert" | "select" | "execute">;
@@ -166,6 +169,7 @@ export interface SeedCounts {
   leads: number;
   services: number;
   priceSteps: number;
+  settings: number;
   orders: number;
   quotes: number;
   quoteItems: number;
@@ -341,6 +345,36 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     .returning();
   const stepId = (code: string) => stepRows.find((s) => s.code === code)!.id;
 
+  // Quote settings of Settings → Компания (B-15 reads them; Phase A kept them on the device).
+  const settingRows = await db
+    .insert(schema.settings)
+    .values([
+      {
+        key: QUOTE_RULES_KEY,
+        value: {
+          targetTicketCents: pricingSettings.targetTicketCents,
+          highCeilingBp: pricingSettings.highCeilingBp,
+          porcelainPerPointCents: pricingSettings.porcelainPerPointCents,
+          urgentBp: pricingSettings.urgentBp,
+          validityDays: pricingSettings.validityDays,
+        },
+        effectiveFrom: local(priceTestStart, "00:00"),
+        createdBy: ownerId,
+      },
+      {
+        key: TRAVEL_KEY,
+        value: Object.fromEntries(
+          Object.entries(travelByCity).map(([city, t]) => [
+            city,
+            { feeCents: t!.feeCents, costCents: t!.costCents },
+          ]),
+        ),
+        effectiveFrom: local(priceTestStart, "00:00"),
+        createdBy: ownerId,
+      },
+    ])
+    .returning();
+
   // Orders, each with the lead it came from.
   const jobByOrder = new Map(scheduledJobs.map((j) => [j.orderNumber, j]));
   const orderInput = [
@@ -450,24 +484,42 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     });
   const sentQuotes = await db.insert(schema.quotes).values(quoteValues).returning();
 
+  // The saved draft is priced by the quote engine, as the server prices every quote (B-15).
+  const priceList = serviceRows.map((s) => ({ ...s, id: s.code, rowId: s.id }));
   let quoteItems = 0;
   for (const draft of demoQuotes) {
-    const lines = draft.items.map((item, position) => {
-      const service = serviceRows.find((s) => s.code === item.serviceId)!;
-      const unitPriceCents = Math.round((service.basePriceCents * steps[draft.priceStep]) / 10_000);
-      return { position, serviceId: service.id, qty: item.qty, unitPriceCents, item };
-    });
-    const subtotal = lines.reduce((sum, l) => sum + l.qty * l.unitPriceCents, 0);
+    const client = clientInput.find(
+      (c) => c.key === orderInput.find((o) => o.number === draft.orderNumber)!.clientKey,
+    )!;
+    const priced = computeQuote(
+      {
+        channel: client.row.channel ?? "B2C",
+        step: { code: draft.priceStep, multiplierBp: steps[draft.priceStep] },
+        items: draft.items,
+        modifiers: draft.modifiers,
+        travelFeeCents: draft.travel.feeCents,
+      },
+      priceList,
+      pricingSettings,
+    );
+    const lines = priced.lines.map((l, position) => ({
+      position,
+      serviceId: l.service.rowId,
+      qty: l.item.qty,
+      unitPriceCents: l.unitPriceCents,
+      item: l.item,
+    }));
     const [quote] = await db
       .insert(schema.quotes)
       .values({
         orderId: orderId(draft.orderNumber),
         priceStepId: stepId(draft.priceStep),
         modifiers: draft.modifiers,
-        subtotalCents: subtotal,
-        travelFeeCents: draft.travel.feeCents,
-        totalCents: subtotal + draft.travel.feeCents,
-        targetOk: subtotal + draft.travel.feeCents >= pricingSettings.targetTicketCents,
+        subtotalCents: priced.itemsSubtotalCents,
+        modifiersCents: priced.modifiersCents,
+        travelFeeCents: priced.travelFeeCents,
+        totalCents: priced.totalCents,
+        targetOk: priced.targetOk,
         createdBy: ownerId,
       })
       .returning();
@@ -841,6 +893,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     leads: leadRows.length,
     services: serviceRows.length,
     priceSteps: stepRows.length,
+    settings: settingRows.length,
     orders: orderRows.length,
     quotes: sentQuotes.length + demoQuotes.length,
     quoteItems,
