@@ -29,6 +29,7 @@
       "csv": "Baixar CSV",
       "pdf": "PDF (imprimir)",
       "downloaded": "Relatório baixado: {file}",
+      "downloadFailed": "Não foi possível baixar o relatório. Tente de novo.",
       "plannerComment": "Comentário do Planner",
       "plannerSoon": "Chega na fase E, quando a IA for ligada.",
       "nothing": "Sem dados para este período e cidade.",
