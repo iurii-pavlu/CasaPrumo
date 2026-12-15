@@ -31,7 +31,7 @@ test("login → 2FA code → Goals for the owner, with the new-device notice", a
   const errors = collectErrors(page);
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Вход в панель" })).toBeVisible();
-  await expect(page.getByTestId("auth-demo-note")).toBeVisible();
+  await expect(page.getByTestId("auth-note")).toContainText("Демо-режим");
   await shoot(page, "login");
 
   await page.getByRole("button", { name: "Войти" }).click();
