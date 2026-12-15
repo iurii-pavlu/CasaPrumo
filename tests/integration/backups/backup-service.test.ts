@@ -252,12 +252,16 @@ describe("WAL archive watch", () => {
     await rolledBack(async (tx) => {
       const { owner } = await people(tx);
       const telegram = new TelegramMockAdapter({ log: quiet });
-      const check = (status: ArchiverStatus) =>
-        checkWalArchiving(tx, {
+      // Each check runs 5 minutes after the one before, as the job does.
+      let checks = 0;
+      const check = (status: ArchiverStatus) => {
+        const at = new Date(now.getTime() + 5 * 60_000 * checks++);
+        return checkWalArchiving(tx, {
           client: async () => telegram,
-          now: () => now,
+          now: () => at,
           readStatus: async () => status,
         });
+      };
 
       expect((await check(healthy)).changed).toBe(true); // first check records the start
       expect((await check(healthy)).changed).toBe(false);
