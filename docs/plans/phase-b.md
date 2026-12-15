@@ -58,7 +58,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 11 | B-27 🔍 | Ledger | Entries with receipts, categories (PLANNER_DEV App. A), P&L wired, totals in centavos |
 | 11 | B-30 | Telegram adapter + mock | grammY, write-only token setting, deep-link linking, test message |
 | 12 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
-| 12 | B-32 | Notification rules + outbox | instant / hourly / daily / weekly, quiet hours, urgent, dedupe |
+| 12 | B-32 | Notification rules + outbox | instant / hourly / daily / weekly, quiet hours, urgent, dedupe; urgent alert to the owner when `audit_chain_check` reports a broken chain |
 | 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
 | 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
 | 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
