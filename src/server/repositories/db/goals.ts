@@ -1,8 +1,9 @@
 /**
  * Goals from PostgreSQL (B-06b): the current sprint's objectives and key
  * results and the week's tasks, in the shapes the Phase A Goals screen reads
- * (`GoalsData`). Check-ins and scoring come with B-28, task writes with B-29;
- * the Planner stays off (`planner: null`) until Phase E.
+ * (`GoalsData`), and the overview cards (`goals-overview.ts`, B-06c).
+ * Check-ins and scoring come with B-28, task writes with B-29; the Planner
+ * stays off (`planner: null`) until Phase E.
  */
 import { and, asc, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -11,6 +12,7 @@ import type { KeyResult, LocalizedText, Objective, Person } from "@/demo/types";
 import type { GoalsData } from "@/features/goals/data";
 import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadGoalsOverview } from "./goals-overview";
 import { localDate, peopleOf } from "./shared";
 
 /**
@@ -136,5 +138,6 @@ export async function loadGoalsData(db: DbExecutor, now: Date = new Date()): Pro
     assigneeInitials: Object.fromEntries(people.map((p) => [p.id, initialsOf(p.displayName.ru)])),
     krShortLabels: Object.fromEntries(keyResults.map((kr) => [kr.id, shortLabel(kr.label)])),
     planner: null,
+    overview: await loadGoalsOverview(db, { now, sprints, sprint, keyResults: krRows }),
   };
 }
