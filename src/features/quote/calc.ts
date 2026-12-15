@@ -1,17 +1,18 @@
 /**
- * Quote calculator (docs/BACKEND.md §4.2) and margin estimate (§4.5).
- * Pure functions over integer centavos; Phase B reuses them on the server (B-15).
- *
- * Order of application:
- * 1. unit price = B2B price for B2B clients, else base price × weekly price step;
- * 2. items subtotal = Σ unit price × qty;
- * 3. modifiers: high ceiling and urgent are percentages of the items subtotal,
- *    porcelain is a flat amount per drilling point;
- * 4. travel fee is added last and is never scaled by modifiers.
+ * Quote calculator of the screen (docs/BACKEND.md §4.2) and margin estimate (§4.5).
+ * The money comes from the shared quote engine (`src/lib/quote-engine.ts`),
+ * the same code the server prices quotes with (B-15); this file adapts the
+ * Phase A demo price list and settings to it.
  */
-import { applyMultiplier, percentOf, sumCents, wholePercent } from "@/lib/money";
+import { percentOf, sumCents, wholePercent } from "@/lib/money";
 import {
-  findService,
+  computeQuote,
+  suggestUpsells as engineUpsells,
+  unitPriceCents as engineUnitPrice,
+  type QuoteChannel,
+  type QuotePriceStep,
+} from "@/lib/quote-engine";
+import {
   priceSteps,
   pricingSettings,
   services,
@@ -43,49 +44,45 @@ export interface QuoteTotals {
   highCeilingCents: number;
   porcelainCents: number;
   urgentCents: number;
+  modifiersCents: number;
   travelFeeCents: number;
   totalCents: number;
+  targetOk: boolean;
   /** How much is missing to the target ticket; 0 when the target is met. */
   gapToTargetCents: number;
 }
 
 type Settings = PricingSettings;
 
+/** The demo step as the engine's step; the B2B step prices at the B2B prices. */
+function engineStep(step: PriceStepId): QuotePriceStep {
+  return step === "b2b"
+    ? { code: "b2b", multiplierBp: 10_000 }
+    : { code: step, multiplierBp: priceSteps[step] };
+}
+
+/** Phase A prices a quote on the B2B step at B2B prices whatever the client's channel. */
+function engineChannel(channel: Channel, step: PriceStepId): QuoteChannel {
+  return channel === "B2B" || step === "b2b" ? "B2B" : "B2C";
+}
+
+function engineInput(input: QuoteInput) {
+  return {
+    channel: engineChannel(input.channel, input.priceStep),
+    step: engineStep(input.priceStep),
+    items: input.items,
+    // The stepper never goes below 0; the engine refuses a negative count.
+    modifiers: { ...input.modifiers, porcelainPoints: Math.max(0, input.modifiers.porcelainPoints) },
+    travelFeeCents: input.travelFeeCents,
+  };
+}
+
 export function unitPriceCents(service: Service, channel: Channel, step: PriceStepId): number {
-  if (channel === "B2B" || step === "b2b") return service.b2bPriceCents;
-  return applyMultiplier(service.basePriceCents, priceSteps[step]);
+  return engineUnitPrice(service, engineChannel(channel, step), engineStep(step));
 }
 
 export function calculateQuote(input: QuoteInput, settings: Settings = pricingSettings): QuoteTotals {
-  const lines = input.items.map((item) => {
-    if (!Number.isInteger(item.qty) || item.qty < 1) throw new Error(`Quantity must be ≥ 1, got ${item.qty}`);
-    const service = findService(item.serviceId);
-    if (!service) throw new Error(`Unknown service: ${item.serviceId}`);
-    const unit = unitPriceCents(service, input.channel, input.priceStep);
-    return { item, service, unitPriceCents: unit, sumCents: unit * item.qty };
-  });
-  const itemsSubtotalCents = sumCents(lines.map((l) => l.sumCents));
-  const m = input.modifiers;
-  const highCeilingCents = m.highCeiling ? percentOf(itemsSubtotalCents, settings.highCeilingBp) : 0;
-  const porcelainCents = Math.max(0, m.porcelainPoints) * settings.porcelainPerPointCents;
-  const urgentCents = m.urgent ? percentOf(itemsSubtotalCents, settings.urgentBp) : 0;
-  const totalCents = sumCents([
-    itemsSubtotalCents,
-    highCeilingCents,
-    porcelainCents,
-    urgentCents,
-    input.travelFeeCents,
-  ]);
-  return {
-    lines,
-    itemsSubtotalCents,
-    highCeilingCents,
-    porcelainCents,
-    urgentCents,
-    travelFeeCents: input.travelFeeCents,
-    totalCents,
-    gapToTargetCents: Math.max(0, settings.targetTicketCents - totalCents),
-  };
+  return computeQuote(engineInput(input), services, settings);
 }
 
 export interface MarginInput {
@@ -139,25 +136,6 @@ export interface Upsell {
  * discount: the cheapest single add-on that reaches the target, then combos.
  */
 export function suggestUpsells(input: QuoteInput, settings: Settings = pricingSettings): Upsell[] {
-  const current = calculateQuote(input, settings);
-  if (current.gapToTargetCents === 0 || input.items.length === 0) return [];
-  const taken = new Set(input.items.map((i) => i.serviceId));
-  const options = services
-    .filter((s) => s.upsell && !taken.has(s.id))
-    .map((service) => {
-      const items = service.combo
-        ? [{ serviceId: service.id, qty: 1 }]
-        : [...input.items, { serviceId: service.id, qty: 1 }];
-      const totalAfterCents = calculateQuote({ ...input, items }, settings).totalCents;
-      return {
-        service,
-        items,
-        priceCents: unitPriceCents(service, input.channel, input.priceStep),
-        totalAfterCents,
-      };
-    })
-    .filter((u) => u.totalAfterCents >= settings.targetTicketCents);
-  const addOns = options.filter((u) => !u.service.combo).sort((a, b) => a.priceCents - b.priceCents);
-  const combos = options.filter((u) => u.service.combo);
-  return [...addOns.slice(0, 1), ...combos];
+  // Engine items are QuoteItems or plain { serviceId, qty }, which is a QuoteItem too.
+  return engineUpsells(engineInput(input), services, settings) as Upsell[];
 }
