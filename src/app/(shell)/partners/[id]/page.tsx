@@ -1,7 +1,10 @@
-import { partners } from "@/demo/partners";
 import { PartnerCard } from "@/features/partners/partner-card";
+import { repositories } from "@/server/repositories";
+import { demoRepositories } from "@/server/repositories/demo";
 
-export function generateStaticParams() {
+/** The demo partners are prerendered; with the database other ids render on request. */
+export async function generateStaticParams() {
+  const { partners } = await demoRepositories.partners.load();
   return partners.map((p) => ({ id: p.id }));
 }
 
@@ -12,5 +15,6 @@ export function generateStaticParams() {
  */
 export default async function PartnerPage({ params }: PageProps<"/partners/[id]">) {
   const { id } = await params;
-  return <PartnerCard id={id} />;
+  const data = await (await repositories()).partners.load();
+  return <PartnerCard id={id} data={data} />;
 }

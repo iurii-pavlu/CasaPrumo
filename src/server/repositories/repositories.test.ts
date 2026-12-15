@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { orders } from "@/demo/orders";
 import { clientDataFile, clientDataFileName } from "@/server/exports/client-data";
 import { ledgerEntries, payouts } from "@/demo/finance";
+import { objectives } from "@/demo/goals";
+import { weekTasks } from "@/demo/goals-week";
+import { partners } from "@/demo/partners";
+import { teamMembers } from "@/demo/team";
 import { channelOf, ledgerMethod, serviceOf } from "./db/finance";
+import { bothLanguages, initialsOf, krScreenValue, weekOf } from "./db/goals";
+import { monthBounds } from "./db/team";
 import { jobStatus } from "./db/jobs";
 import { boardStatus, serviceKindOf } from "./db/orders";
 import { modifiersOf } from "./db/quotes";
@@ -35,6 +41,19 @@ describe("demo repositories", () => {
     expect(data.payouts).toBe(payouts);
     expect(data.orders).toBe(orders);
     expect(data.accountantPackages.map((p) => p.month)).toEqual(["2026-11", "2026-12"]);
+  });
+
+  it("serve the Goals, Team and Partners demo sets", async () => {
+    const goals = await demoRepositories.goals.load();
+    expect(goals.objectives).toBe(objectives);
+    expect(goals.weekTasks).toBe(weekTasks);
+    expect(goals.week).toEqual({ from: "2026-12-07", to: "2026-12-13" });
+    expect(goals.planner?.drafts.length).toBeGreaterThan(0);
+    const team = await demoRepositories.team.load();
+    expect(team.members).toBe(teamMembers);
+    const partnersData = await demoRepositories.partners.load();
+    expect(partnersData.partners).toBe(partners);
+    expect(partnersData.partnersTarget).toBe(5);
   });
 
   it("open a quote by its route id", async () => {
@@ -95,6 +114,26 @@ describe("database row mapping", () => {
     expect(serviceOf("measurementVisit", ["curtains"])).toBe("measurementVisit");
     expect(serviceOf("services", ["tv", "curtains"])).toBe("tvMount");
     expect(serviceOf("services", undefined)).toBeUndefined();
+  });
+
+  it("shows Goals texts in both languages and KR values in the screen's unit", () => {
+    expect(bothLanguages("Отзывы", null)).toEqual({ ru: "Отзывы", "pt-BR": "Отзывы" });
+    expect(bothLanguages("  ", "Avaliações")).toEqual({ ru: "Avaliações", "pt-BR": "Avaliações" });
+    expect(bothLanguages("Отзывы", "Avaliações")).toEqual({ ru: "Отзывы", "pt-BR": "Avaliações" });
+    expect(krScreenValue("percent", 3_100)).toBe(31);
+    expect(krScreenValue("moneyCents", 81_200)).toBe(81_200);
+    expect(initialsOf("Iurii")).toBe("IU");
+    expect(initialsOf("Ana  Souza")).toBe("AS");
+  });
+
+  it("finds the planning week and the São Paulo month", () => {
+    expect(weekOf("2026-12-07")).toEqual({ from: "2026-12-07", to: "2026-12-13" });
+    expect(weekOf("2026-12-13")).toEqual({ from: "2026-12-07", to: "2026-12-13" });
+    expect(weekOf("2026-12-31")).toEqual({ from: "2026-12-28", to: "2027-01-03" });
+    // 31/12 22:00 in São Paulo is already 1 January in UTC.
+    const { from, to } = monthBounds(new Date("2027-01-01T01:00:00Z"));
+    expect(from.toISOString()).toBe("2026-12-01T03:00:00.000Z");
+    expect(to.toISOString()).toBe("2027-01-01T03:00:00.000Z");
   });
 
   it("derives the job state from its times and the order", () => {

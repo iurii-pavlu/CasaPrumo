@@ -1,14 +1,18 @@
 import { notFound } from "next/navigation";
 import { PersonCard } from "@/features/team/person-card";
-import { teamIds } from "@/features/team/logic";
+import { repositories } from "@/server/repositories";
+import { demoRepositories } from "@/server/repositories/demo";
 
-export function generateStaticParams() {
-  return teamIds.map((id) => ({ id }));
+/** The demo team is prerendered; with the database other ids render on request. */
+export async function generateStaticParams() {
+  const { members } = await demoRepositories.team.load();
+  return members.map((m) => ({ id: m.personId }));
 }
 
 /** Person card (S-15). */
 export default async function PersonPage({ params }: PageProps<"/team/[id]">) {
   const { id } = await params;
-  if (!teamIds.includes(id)) notFound();
-  return <PersonCard id={id} />;
+  const data = await (await repositories()).team.load();
+  if (!data.members.some((m) => m.personId === id)) notFound();
+  return <PersonCard id={id} data={data} />;
 }
