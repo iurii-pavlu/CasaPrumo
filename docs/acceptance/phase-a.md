@@ -148,7 +148,7 @@ Role: Владелец (default). Bottom bar: Цели, Заказы, Монта
 - `tests/e2e/phase-a-check.spec.ts`: every Phase A screen and tab opens in RU and PT-BR at 390 and 1440 px without console errors, missing messages or raw message keys; each role (manager, accountant, ads contractor, content contractor) opens exactly the pages of `src/lib/permissions.ts`; the installer app shows no company figures.
 - `npm run i18n:check`: RU and PT-BR have the same keys (2 231 at A-36).
 - One spec per screen (`tests/e2e/*.spec.ts`) with the flows above; screenshots at 390 and 1440 px in the CI artifact `screenshots`.
-- Not yet: Lighthouse mobile (LCP < 2,5 s on throttled 4G for Hoje and Orders). It needs a new dev dependency, so it waits for the owner's decision (§7).
+- `tests/e2e/lcp.spec.ts` (A-37): load speed of Hoje (`/m`) and Orders (`/orders`) on a throttled phone, in place of Lighthouse mobile (§7). Each screen is loaded cold three times at 390 px with Slow 4G (562,5 ms latency, 1,47 Mbps down) and the CPU 4× slower; the median Largest Contentful Paint must stay under 2,5 s. The measured values are printed in the CI log and attached to the Playwright report.
 
 ## 6. Known limits of Phase A, moved to Phase B or later
 
@@ -174,15 +174,22 @@ Role: Владелец (default). Bottom bar: Цели, Заказы, Монта
 
 ### Open questions for the owner
 
-1. Lighthouse (§7): add it as a dev dependency, use the lighter Playwright check, or skip until the server exists?
+1. ~~Lighthouse (§7)~~: decided 15/12, the lighter Playwright check (A-37).
 2. Team is not split by the city tabs (one installer works both cities). Keep it that way?
 3. Should the demo data be aligned now (one ledger behind Marketing, Team and payouts), or is it fine to leave it to Phase B as in the table above?
 
-## 7. Lighthouse (waiting for the owner)
+## 7. Load speed (decided 15/12: Playwright check)
 
-Roadmap A-36 asks for Lighthouse mobile on Hoje and Orders, LCP < 2,5 s on throttled 4G. Options:
-- `lighthouse` (or `@lhci/cli`) as a dev dependency: the package is about 19,5 MB unpacked plus ~20 dependencies (Puppeteer core, axe-core and others), and adds a few minutes of CI per run.
-- Lighter: a Playwright test that throttles the network to 4G and the CPU 4×, then reads LCP from the browser (`PerformanceObserver`). No new dependency, under a minute of CI; it checks LCP only, not the full Lighthouse report.
+Roadmap A-36 asks for Lighthouse mobile on Hoje and Orders, LCP < 2,5 s on throttled 4G. The owner chose the lighter option on 15/12: a Playwright test instead of `lighthouse` as a dev dependency (about 19,5 MB unpacked plus ~20 packages and minutes of CI per run).
+
+`tests/e2e/lcp.spec.ts` (A-37), in the `mobile-390` project only:
+- Throttling as Lighthouse mobile with DevTools throttling: latency 150 ms × 3,75 = 562,5 ms, download 1,6 Mbps × 0,9, upload 750 kbps × 0,9, CPU 4× slower (Chrome DevTools Protocol, no new package).
+- Each run opens a new browser context with the cache off, so it is a first visit; the server is warmed once before.
+- LCP is read in the page with `PerformanceObserver` (`largest-contentful-paint`) after the screen is shown, the network is idle and one more second.
+- Chrome's emulation slows downloads but in CI did not delay the page's own HTML request, so the test holds the HTML back for one round trip (562,5 ms) itself.
+- Three runs per screen; the median must be under 2 500 ms. Guards fail the test if the HTML came back faster than one round trip or the JS downloaded faster than the 4G rate allows, i.e. throttling did not apply.
+- It checks LCP only, not the rest of a Lighthouse report (CLS, TBT, accessibility, SEO).
+- The CI runner is not a real phone, and a run on a busy runner can be slower; a red result shows the numbers per run, the time to first byte and the LCP element.
 
 ## 8. Fixes found (owner fills in)
 
