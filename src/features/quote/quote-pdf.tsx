@@ -12,6 +12,7 @@ import { calculateQuote } from "./calc";
 import type { QuoteSource } from "./data";
 import { getQuoteContext, initialDraft, quoteHref, withCompanyTravel } from "./model";
 import { inputFor, weekdayName } from "./use-quote";
+import { usePriceList } from "./price-list-context";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
 import { quotePdfText as pdf } from "./pdf-text";
@@ -26,12 +27,13 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
   const { id } = source;
   const t = useTranslations("quote");
   const [weekStep] = useActivePriceStep();
+  const list = usePriceList();
   const [companySettings] = useCompanySettings();
   const [saved] = useSavedDraft(id);
   const ctx = withCompanyTravel(getQuoteContext(source, weekStep), companySettings);
   const settings = toPricingSettings(companySettings);
   const draft = saved ?? initialDraft(ctx.seed);
-  const totals = calculateQuote(inputFor(ctx, draft), settings);
+  const totals = calculateQuote(inputFor(ctx, draft), settings, list);
   const m = draft.modifiers;
   const rows: [string, string][] = [
     ...(m.highCeiling

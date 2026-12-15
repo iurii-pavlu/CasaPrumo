@@ -15,6 +15,7 @@ import {
   type QuoteContext,
   type QuoteDraft,
 } from "./model";
+import { usePriceList } from "./price-list-context";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
 
@@ -39,6 +40,7 @@ export function inputFor(ctx: QuoteContext, draft: QuoteDraft): QuoteInput {
 export function useQuote(source: QuoteSource) {
   const { id } = source;
   const [weekStep] = useActivePriceStep();
+  const list = usePriceList();
   const [company] = useCompanySettings();
   const ctx = withCompanyTravel(getQuoteContext(source, weekStep), company);
   const settings = toPricingSettings(company);
@@ -48,17 +50,18 @@ export function useQuote(source: QuoteSource) {
   const draft = edited ?? saved ?? initialDraft(ctx.seed);
 
   const input = inputFor(ctx, draft);
-  const totals = calculateQuote(input, settings);
+  const totals = calculateQuote(input, settings, list);
   const margin = estimateMargin(
     { totals, travelCostCents: ctx.seed.travel.costCents, adCostCents: ctx.seed.adCostCents },
     settings,
   );
-  const upsells = suggestUpsells(input, settings);
+  const upsells = suggestUpsells(input, settings, list);
   const generatedMessage = clientMessage(
     ctx.client.firstName,
     draft.items,
     totals.totalCents,
     ctx.seed.slotsPt,
+    list,
   );
   const message = draft.message ?? generatedMessage;
 
@@ -67,6 +70,7 @@ export function useQuote(source: QuoteSource) {
   return {
     ctx,
     settings,
+    list,
     locale,
     draft,
     totals,

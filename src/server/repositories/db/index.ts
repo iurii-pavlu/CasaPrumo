@@ -13,6 +13,7 @@ import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { loadTeamData } from "./team";
+import { loadPriceList } from "./pricing";
 
 export function dbRepositories(db: DbExecutor): Repositories {
   return {
@@ -30,6 +31,9 @@ export function dbRepositories(db: DbExecutor): Repositories {
     marketing: { load: async () => demoMarketingData },
     social: { load: async () => demoSocialData },
     reports: { load: () => loadReportsData(db) },
-    settings: { company: () => loadCompanySettings(db, new Date()) },
+    settings: {
+      company: () => loadCompanySettings(db, new Date()),
+      priceList: () => loadPriceList(db, new Date()),
+    },
   };
 }

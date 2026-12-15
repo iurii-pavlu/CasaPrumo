@@ -5,11 +5,11 @@
  * saved draft come from the server (`QuoteSource`, B-06a).
  */
 import { activePriceStep, type PriceStepId } from "@/demo/pricing";
+import { demoPriceList, findServiceIn, type PriceList } from "./price-list";
 import { noModifiers, type QuoteItem, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
 import type { Client, Order } from "@/demo/types";
 import type { QuoteSource } from "./data";
 import type { CompanySettings } from "@/features/settings/company-logic";
-import { findService } from "@/demo/pricing";
 import { formatMoney } from "@/lib/format";
 
 export interface QuoteContext {
@@ -86,8 +86,9 @@ export function clientMessage(
   items: readonly QuoteItem[],
   totalCents: number,
   slotsPt: string,
+  list: PriceList = demoPriceList,
 ) {
-  const phrases = items.map((i) => i.ptPhrase ?? findService(i.serviceId)?.ptPhrase ?? "");
+  const phrases = items.map((i) => i.ptPhrase ?? findServiceIn(list, i.serviceId)?.ptPhrase ?? "");
   return (
     `Olá, ${firstName}! Segue o orçamento da Casa Prumo para instalar ${joinPt(phrases)}: ` +
     `${formatMoney(totalCents)}. O PDF com os detalhes está no link abaixo. ` +
