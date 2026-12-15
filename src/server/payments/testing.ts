@@ -35,7 +35,18 @@ export interface FakeInterBank {
 
 const json = (status: number, body: unknown): HttpResponse => ({ status, body: JSON.stringify(body) });
 
-export function createFakeInterBank(options: { now: () => Date; pixKey?: string }): FakeInterBank {
+export interface FakeInterBankOptions {
+  now: () => Date;
+  pixKey?: string;
+  /**
+   * How the bank answers a second PUT for a known txid: "refuse" (400, as the
+   * BCB API does for a charge in use) or "revise" (200 and the new body
+   * replaces the old, as a revision would).
+   */
+  repeatedPut?: "refuse" | "revise";
+}
+
+export function createFakeInterBank(options: FakeInterBankOptions): FakeInterBank {
   const pixKey = options.pixKey ?? FIXTURE_PIX_KEY;
   const cobs = new Map<string, FakeCob>();
   const received = new Map<string, Record<string, unknown>>();
@@ -76,7 +87,9 @@ export function createFakeInterBank(options: { now: () => Date; pixKey?: string 
     const cobMatch = url.pathname.match(/^\/pix\/v2\/cob\/([^/]+)$/);
     if (cobMatch && req.method === "PUT") {
       const txid = cobMatch[1];
-      if (cobs.has(txid)) return json(400, { ...problem400, detail: "txid em uso" });
+      const known = cobs.has(txid);
+      if (known && options.repeatedPut !== "revise")
+        return json(400, { ...problem400, detail: "txid em uso" });
       const body = JSON.parse(req.body ?? "{}");
       if (body.chave !== pixKey) return json(400, problem400);
       const cob: FakeCob = {
@@ -89,11 +102,36 @@ export function createFakeInterBank(options: { now: () => Date; pixKey?: string 
         paid: false,
       };
       cobs.set(txid, cob);
-      return json(201, cobBody(cob));
+      return json(known ? 200 : 201, cobBody(cob));
     }
     if (cobMatch && req.method === "GET") {
       const cob = cobs.get(cobMatch[1]);
       return cob ? json(200, cobBody(cob)) : json(404, { title: "Cobrança não encontrada." });
+    }
+    if (url.pathname === "/pix/v2/pix" && req.method === "GET") {
+      const from = new Date(url.searchParams.get("inicio") ?? "").getTime();
+      const to = new Date(url.searchParams.get("fim") ?? "").getTime();
+      const page = Number(url.searchParams.get("paginacao.paginaAtual") ?? "0");
+      const size = Number(url.searchParams.get("paginacao.itensPorPagina") ?? "100");
+      const all = [...received.values()]
+        .filter((p) => {
+          const t = new Date(String(p.horario)).getTime();
+          return t >= from && t <= to;
+        })
+        .sort((a, b) => new Date(String(a.horario)).getTime() - new Date(String(b.horario)).getTime());
+      return json(200, {
+        parametros: {
+          inicio: url.searchParams.get("inicio"),
+          fim: url.searchParams.get("fim"),
+          paginacao: {
+            paginaAtual: page,
+            itensPorPagina: size,
+            quantidadeDePaginas: Math.ceil(all.length / size),
+            quantidadeTotalDeItens: all.length,
+          },
+        },
+        pix: all.slice(page * size, (page + 1) * size),
+      });
     }
     const pixMatch = url.pathname.match(/^\/pix\/v2\/pix\/([^/]+)$/);
     if (pixMatch && req.method === "GET") {

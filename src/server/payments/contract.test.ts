@@ -137,7 +137,11 @@ describe.each([
     expect((await h.provider.getCharge(FIXTURE_TXID)).state).toBe("paid");
     const confirmed = await h.provider.getReceivedPix(e2eId);
     expect(confirmed).toMatchObject({ e2eId, txid: FIXTURE_TXID, amountCents: 45_000 });
-    const batch = h.provider.parseWebhook({ body: webhookBody, providedSecret: SECRET });
+    const batch = h.provider.parseWebhook({
+      body: webhookBody,
+      providedSecret: SECRET,
+      clientCertVerified: true,
+    });
     expect(batch.payments).toHaveLength(1);
     expect(batch.payments[0]).toMatchObject({ e2eId, txid: FIXTURE_TXID, amountCents: 45_000 });
   });
@@ -153,7 +157,8 @@ describe.each([
     const { e2eId, webhookBody } = h.pay(null, 8_050);
     expect((await h.provider.getReceivedPix(e2eId))?.txid).toBeNull();
     expect(
-      h.provider.parseWebhook({ body: webhookBody, providedSecret: SECRET }).payments[0].txid,
+      h.provider.parseWebhook({ body: webhookBody, providedSecret: SECRET, clientCertVerified: true })
+        .payments[0].txid,
     ).toBeNull();
   });
 
@@ -168,9 +173,30 @@ describe.each([
   it("refuses a webhook without the shared secret", async () => {
     const body = JSON.stringify(paid);
     for (const providedSecret of [null, "", "wrong", SECRET.slice(0, -1)])
-      expect(await codeOf(() => h.provider.parseWebhook({ body, providedSecret }))).toBe(
-        "WEBHOOK_UNAUTHORIZED",
-      );
+      expect(
+        await codeOf(() => h.provider.parseWebhook({ body, providedSecret, clientCertVerified: true })),
+      ).toBe("WEBHOOK_UNAUTHORIZED");
+  });
+
+  it("lists received Pix in a window, page by page", async () => {
+    await h.provider.createCharge(charge);
+    const first = h.pay(FIXTURE_TXID, 45_000);
+    h.advance(60);
+    const second = h.pay(null, 8_050);
+    const from = new Date(START.getTime() - 60_000);
+    const to = new Date(START.getTime() + 3600_000);
+    const page = await h.provider.listReceivedPix(from, to);
+    expect(page.payments.map((p) => [p.e2eId, p.txid, p.amountCents])).toEqual([
+      [first.e2eId, FIXTURE_TXID, 45_000],
+      [second.e2eId, null, 8_050],
+    ]);
+    expect([page.page, page.pageCount]).toEqual([0, 1]);
+    const later = await h.provider.listReceivedPix(new Date(START.getTime() + 30_000), to);
+    expect(later.payments.map((p) => p.e2eId)).toEqual([second.e2eId]);
+    expect(await codeOf(() => h.provider.listReceivedPix(to, from))).toBe("INVALID_INPUT");
+    expect(
+      await codeOf(() => h.provider.listReceivedPix(from, new Date(from.getTime() + 8 * 86_400_000))),
+    ).toBe("INVALID_INPUT");
   });
 
   it.each([
@@ -188,13 +214,66 @@ describe.each([
     ["partial", partial, [[FIXTURE_TXID, 20_000]], 0],
     ["refund", refund, [[FIXTURE_TXID, 45_000]], 0],
   ])("recorded webhook %s parses the same on every provider", (_label, fixture, expected, dropped) => {
-    const batch = h.provider.parseWebhook({ body: JSON.stringify(fixture), providedSecret: SECRET });
+    const batch = h.provider.parseWebhook({
+      body: JSON.stringify(fixture),
+      providedSecret: SECRET,
+      clientCertVerified: true,
+    });
     expect(batch.payments.map((p) => [p.txid, p.amountCents])).toEqual(expected);
     expect(batch.duplicatesDropped).toBe(dropped);
   });
 });
 
+describe("Banco Inter only", () => {
+  it("refuses a webhook whose client certificate the proxy did not verify", async () => {
+    const h = interHarness();
+    expect(
+      await codeOf(() =>
+        h.provider.parseWebhook({
+          body: JSON.stringify(paid),
+          providedSecret: SECRET,
+          clientCertVerified: false,
+        }),
+      ),
+    ).toBe("WEBHOOK_UNAUTHORIZED");
+  });
+
+  it("a bank that answers a repeated PUT with 200 cannot change the amount", async () => {
+    let now = START;
+    const bank = createFakeInterBank({ now: () => now, repeatedPut: "revise" });
+    const adapter = new InterPixAdapter(
+      { clientId: "id", clientSecret: "secret", pixKey: FIXTURE_PIX_KEY, webhookSecret: SECRET },
+      { transport: bank.transport, now: () => now },
+    );
+    await adapter.createCharge(charge);
+    now = new Date(START.getTime() + 1000);
+    expect((await adapter.createCharge(charge)).amountCents).toBe(45_000);
+    // A bank that answers a different echo than asked is caught too.
+    const echoed = createFakeInterBank({ now: () => now });
+    const lying: typeof echoed.transport = async (req) => {
+      const res = await echoed.transport(req);
+      return req.method === "PUT" ? { ...res, body: res.body.replace('"450.00"', '"45.00"') } : res;
+    };
+    const adapter2 = new InterPixAdapter(
+      { clientId: "id", clientSecret: "secret", pixKey: FIXTURE_PIX_KEY, webhookSecret: SECRET },
+      { transport: lying, now: () => now },
+    );
+    expect(await codeOf(() => adapter2.createCharge(charge))).toBe("TXID_CONFLICT");
+  });
+});
+
 describe("mock only", () => {
+  it("needs no client certificate (no bank calls it), but still the secret", async () => {
+    const mock = new InterMockAdapter({ webhookSecret: SECRET });
+    const body = JSON.stringify(paid);
+    expect(
+      mock.parseWebhook({ body, providedSecret: SECRET, clientCertVerified: false }).payments,
+    ).toHaveLength(1);
+    expect(
+      await codeOf(() => mock.parseWebhook({ body, providedSecret: "x", clientCertVerified: false })),
+    ).toBe("WEBHOOK_UNAUTHORIZED");
+  });
+
   it("cannot be paid by a real bank app: the QR payload is not a BR Code", async () => {
     const mock = new InterMockAdapter({ webhookSecret: SECRET, now: () => START });
     const created = await mock.createCharge(charge);
@@ -213,9 +292,11 @@ describe("mock only", () => {
 
   it("refuses every webhook when no secret is configured", async () => {
     const mock = new InterMockAdapter({ webhookSecret: "" });
-    expect(await codeOf(() => mock.parseWebhook({ body: JSON.stringify(paid), providedSecret: "" }))).toBe(
-      "WEBHOOK_UNAUTHORIZED",
-    );
+    expect(
+      await codeOf(() =>
+        mock.parseWebhook({ body: JSON.stringify(paid), providedSecret: "", clientCertVerified: true }),
+      ),
+    ).toBe("WEBHOOK_UNAUTHORIZED");
   });
 
   it("makes EndToEndIds in the bank format, one per payment", async () => {

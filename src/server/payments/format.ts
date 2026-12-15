@@ -12,7 +12,7 @@ export const TXID_PATTERN = /^[a-zA-Z0-9]{26,35}$/;
 export const E2E_ID_PATTERN = /^E[0-9]{8}[0-9]{12}[a-zA-Z0-9]{11}$/;
 
 /** The BCB amount format: up to 10 integer digits, a dot, exactly 2 decimals ("110.00"). */
-const AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
+const AMOUNT_PATTERN = /^[0-9]{1,10}\.[0-9]{2}$/;
 
 /** Largest charge the panel creates: R$ 1.000.000, the same cap as a quote total (B-15). */
 export const MAX_CHARGE_CENTS = 100_000_000;
@@ -114,4 +114,15 @@ export function assertChargeInput(input: CreatePixChargeInput): void {
     if (!nameOk || !docOk)
       throw new PixError("INVALID_INPUT", "debtor needs a name and an 11- or 14-digit document");
   }
+}
+
+/** Longest window `listReceivedPix` asks for (the BCB API limits a query to a few days). */
+export const MAX_LIST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function assertListWindow(from: Date, to: Date, page: number): void {
+  const a = from instanceof Date ? from.getTime() : NaN;
+  const b = to instanceof Date ? to.getTime() : NaN;
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a || b - a > MAX_LIST_WINDOW_MS)
+    throw new PixError("INVALID_INPUT", "window must be valid dates, from before to, at most 7 days");
+  if (!Number.isSafeInteger(page) || page < 0) throw new PixError("INVALID_INPUT", "page must be 0 or more");
 }

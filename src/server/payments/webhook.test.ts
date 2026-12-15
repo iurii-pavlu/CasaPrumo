@@ -39,15 +39,35 @@ describe("webhook shared secret", () => {
     expect(webhookSecretMatches("", "")).toBe(false);
     expect(webhookSecretMatches(undefined, "anything")).toBe(false);
     expect(webhookSecretMatches("short", "short")).toBe(false);
+    const withSlash = "a".repeat(32) + "/pix";
+    expect(webhookSecretMatches(withSlash, withSlash)).toBe(false);
+  });
+
+  it("requires the proxy's client-certificate check when asked", () => {
+    const delivery = { body: JSON.stringify(paid), providedSecret: SECRET, clientCertVerified: false };
+    expect(codeOf(() => checkWebhookDelivery(SECRET, delivery, true))).toBe("WEBHOOK_UNAUTHORIZED");
+    expect(checkWebhookDelivery(SECRET, delivery, false).payments).toHaveLength(1);
   });
 
   it("checks the secret before reading the body", () => {
-    expect(codeOf(() => checkWebhookDelivery(SECRET, { body: "not json", providedSecret: "wrong" }))).toBe(
-      "WEBHOOK_UNAUTHORIZED",
-    );
-    expect(codeOf(() => checkWebhookDelivery(SECRET, { body: "not json", providedSecret: SECRET }))).toBe(
-      "WEBHOOK_INVALID",
-    );
+    expect(
+      codeOf(() =>
+        checkWebhookDelivery(
+          SECRET,
+          { body: "not json", providedSecret: "wrong", clientCertVerified: true },
+          true,
+        ),
+      ),
+    ).toBe("WEBHOOK_UNAUTHORIZED");
+    expect(
+      codeOf(() =>
+        checkWebhookDelivery(
+          SECRET,
+          { body: "not json", providedSecret: SECRET, clientCertVerified: true },
+          true,
+        ),
+      ),
+    ).toBe("WEBHOOK_INVALID");
   });
 });
 
@@ -73,6 +93,23 @@ describe("webhook body: recorded payloads", () => {
     const batch = parseWebhookBody(JSON.stringify(duplicate));
     expect(batch.payments).toHaveLength(1);
     expect(batch.duplicatesDropped).toBe(1);
+  });
+
+  it("duplicate carrying a refund: the refund is kept, not dropped as a repeat", () => {
+    const withRefund = refund.pix[0];
+    const batch = parseWebhookBody(body([entry, withRefund]));
+    expect(batch.payments).toHaveLength(1);
+    expect(batch.duplicatesDropped).toBe(0);
+    expect(batch.payments[0].refunds).toEqual([
+      { id: "DEV0148A1", amountCents: 45_000, status: "DEVOLVIDO" },
+    ]);
+    // A later copy moves the refund's status on; the later status wins.
+    const processing = {
+      ...withRefund,
+      devolucoes: [{ ...withRefund.devolucoes[0], status: "EM_PROCESSAMENTO" }],
+    };
+    expect(parseWebhookBody(body([processing, withRefund])).payments[0].refunds[0].status).toBe("DEVOLVIDO");
+    expect(parseWebhookBody(body([withRefund, withRefund])).duplicatesDropped).toBe(1);
   });
 
   it("duplicate across deliveries: parsing is stateless, B-24 dedupes by e2e_id (invariant 4)", () => {
@@ -118,6 +155,37 @@ describe("webhook body: refused", () => {
     ["no key", body([{ ...entry, chave: "" }])],
     ["same EndToEndId with another amount", body([entry, { ...entry, valor: "1.00" }])],
     ["bad refund amount", body([{ ...entry, devolucoes: [{ id: "D1", valor: "x", status: "DEVOLVIDO" }] }])],
+    [
+      "refunds over the amount paid",
+      body([
+        {
+          ...entry,
+          devolucoes: [
+            { id: "D1", valor: "400.00", status: "DEVOLVIDO" },
+            { id: "D2", valor: "50.01", status: "DEVOLVIDO" },
+          ],
+        },
+      ]),
+    ],
+    [
+      "refund id repeated",
+      body([
+        {
+          ...entry,
+          devolucoes: [
+            { id: "D1", valor: "1.00", status: "DEVOLVIDO" },
+            { id: "D1", valor: "1.00", status: "DEVOLVIDO" },
+          ],
+        },
+      ]),
+    ],
+    [
+      "same refund twice with different amounts",
+      body([
+        { ...entry, devolucoes: [{ id: "D1", valor: "1.00", status: "DEVOLVIDO" }] },
+        { ...entry, devolucoes: [{ id: "D1", valor: "2.00", status: "DEVOLVIDO" }] },
+      ]),
+    ],
   ])("%s", (_label, text) => {
     expect(codeOf(() => parseWebhookBody(text))).toBe("WEBHOOK_INVALID");
   });

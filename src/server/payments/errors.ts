@@ -51,8 +51,13 @@ export class PixError extends Error {
     this.details = details;
   }
 
-  /** `{ error: { code, message, details } }` (BACKEND §6). */
+  /**
+   * `{ error: { code, message, details } }` (BACKEND §6) for the API caller.
+   * Details of a server-side error (5xx: configuration paths, the bank's
+   * answer) stay out of it; they are for the server log only.
+   */
   toBody() {
-    return { error: { code: this.code, message: this.message, details: this.details } };
+    const details = this.status >= 500 ? {} : this.details;
+    return { error: { code: this.code, message: this.message, details } };
   }
 }

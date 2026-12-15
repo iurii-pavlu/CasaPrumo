@@ -6,14 +6,16 @@
  * - some set, some empty → start-up stops with CONFIG_INVALID, naming the
  *   empty ones. A half-configured bank never silently falls back to the mock.
  * INTER_WEBHOOK_SECRET is checked in both modes: empty refuses every webhook;
- * set, it must be at least 32 characters.
+ * set, it must be 32+ letters, digits, "-" or "_" (it is a URL path segment).
+ * The optional INTER_API_BASE_URL / INTER_ACCOUNT_NUMBER without the five
+ * connection variables is a half configuration too.
  */
 import { PixError } from "./errors";
 import { InterPixAdapter } from "./inter-adapter";
 import { InterMockAdapter, type MockPixStore } from "./mock-adapter";
 import { createMtlsTransport, type HttpTransport } from "./transport";
 import type { PixProvider } from "./types";
-import { MIN_WEBHOOK_SECRET_LENGTH } from "./webhook";
+import { MIN_WEBHOOK_SECRET_LENGTH, WEBHOOK_SECRET_PATTERN } from "./webhook";
 
 /** Variables that switch the real adapter on; all or none. */
 export const INTER_CONNECTION_VARS = [
@@ -45,14 +47,26 @@ const value = (env: Env, name: string) => (env[name] ?? "").trim();
 /** Reads and checks the Pix settings; never returns or logs a secret's value in an error. */
 export function readPixConfig(env: Env = process.env): PixConfig {
   const webhookSecret = value(env, "INTER_WEBHOOK_SECRET");
-  if (webhookSecret && webhookSecret.length < MIN_WEBHOOK_SECRET_LENGTH)
+  if (webhookSecret && !WEBHOOK_SECRET_PATTERN.test(webhookSecret))
     throw new PixError(
       "CONFIG_INVALID",
-      `INTER_WEBHOOK_SECRET must be at least ${MIN_WEBHOOK_SECRET_LENGTH} characters`,
+      `INTER_WEBHOOK_SECRET must be ${MIN_WEBHOOK_SECRET_LENGTH} or more letters, digits, "-" or "_"`,
     );
 
+  const baseUrl = value(env, "INTER_API_BASE_URL");
+  const accountNumber = value(env, "INTER_ACCOUNT_NUMBER");
   const missing = INTER_CONNECTION_VARS.filter((name) => !value(env, name));
-  if (missing.length === INTER_CONNECTION_VARS.length) return { mode: "mock", webhookSecret };
+  if (missing.length === INTER_CONNECTION_VARS.length) {
+    if (baseUrl || accountNumber)
+      throw new PixError(
+        "CONFIG_INVALID",
+        "Banco Inter is half configured: optional INTER_* set without the five others",
+        {
+          missing,
+        },
+      );
+    return { mode: "mock", webhookSecret };
+  }
   if (missing.length > 0)
     throw new PixError(
       "CONFIG_INVALID",
@@ -67,8 +81,6 @@ export function readPixConfig(env: Env = process.env): PixConfig {
       "INTER_WEBHOOK_SECRET is required with the real Banco Inter adapter",
     );
 
-  const baseUrl = value(env, "INTER_API_BASE_URL");
-  const accountNumber = value(env, "INTER_ACCOUNT_NUMBER");
   return {
     mode: "inter",
     webhookSecret,

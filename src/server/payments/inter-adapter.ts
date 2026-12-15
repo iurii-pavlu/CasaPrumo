@@ -9,7 +9,7 @@
  * - token: `POST {base}/oauth/v2/token` (form: client_id, client_secret,
  *   grant_type=client_credentials, scope)
  * - charge: `PUT {base}/pix/v2/cob/{txid}`, `GET {base}/pix/v2/cob/{txid}`
- * - received Pix: `GET {base}/pix/v2/pix/{e2eid}`
+ * - received Pix: `GET {base}/pix/v2/pix/{e2eid}`, `GET {base}/pix/v2/pix?inicio&fim&paginacao.*`
  * Header `x-conta-corrente` only when INTER_ACCOUNT_NUMBER is set (accounts
  * with more than one current account).
  */
@@ -18,6 +18,7 @@ import { PixError } from "./errors";
 import {
   assertChargeInput,
   assertE2eId,
+  assertListWindow,
   assertTxid,
   centsToDecimal,
   chargeStateOf,
@@ -31,12 +32,15 @@ import type {
   PixWebhookBatch,
   PixWebhookDelivery,
   ReceivedPix,
+  ReceivedPixPage,
 } from "./types";
-import { checkWebhookDelivery, parseReceivedPix } from "./webhook";
+import { checkWebhookDelivery, parseReceivedPix, parseReceivedPixList } from "./webhook";
 
 export const INTER_DEFAULT_BASE_URL = "https://cdpj.partners.bancointer.com.br";
 /** Least scopes the panel needs: create and read charges, read received Pix. */
 export const INTER_SCOPES = "cob.write cob.read pix.read";
+/** Received Pix per page of `GET /pix`. */
+export const LIST_PAGE_SIZE = 100;
 /** A token is renewed this long before the bank says it expires. */
 const TOKEN_MARGIN_MS = 60_000;
 
@@ -77,6 +81,8 @@ export class InterPixAdapter implements PixProvider {
   private readonly transport: HttpTransport;
   private readonly now: () => Date;
   private token: { value: string; expiresAt: number } | null = null;
+  /** The token request in flight, shared by concurrent calls (one request, not one per call). */
+  private tokenRequest: Promise<string> | null = null;
 
   constructor(config: InterAdapterConfig, deps: InterAdapterDeps) {
     const baseUrl = (config.baseUrl || INTER_DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -101,7 +107,14 @@ export class InterPixAdapter implements PixProvider {
     if (input.payerMessage) body.solicitacaoPagador = input.payerMessage;
 
     const res = await this.call("PUT", `/pix/v2/cob/${input.txid}`, JSON.stringify(body));
-    if (res.status === 200 || res.status === 201) return this.chargeFrom(res, input.txid);
+    if (res.status === 200 || res.status === 201) {
+      // Never trust that a 2xx created what we asked: a bank that answers a
+      // repeated PUT with 200 (or as a revision) must not change the amount.
+      const charge = this.chargeFrom(res, input.txid);
+      if (charge.amountCents !== input.amountCents)
+        throw new PixError("TXID_CONFLICT", "txid already used for another amount", { txid: input.txid });
+      return charge;
+    }
     if (res.status >= 400 && res.status < 500) {
       // A repeated create (job retry after a lost answer): the bank refuses the
       // second PUT. Same amount and key → it is our charge, return it.
@@ -132,8 +145,23 @@ export class InterPixAdapter implements PixProvider {
     return pix;
   }
 
+  async listReceivedPix(from: Date, to: Date, page = 0): Promise<ReceivedPixPage> {
+    assertListWindow(from, to, page);
+    const query = new URLSearchParams({
+      inicio: from.toISOString(),
+      fim: to.toISOString(),
+      "paginacao.paginaAtual": String(page),
+      "paginacao.itensPorPagina": String(LIST_PAGE_SIZE),
+    });
+    const res = await this.call("GET", `/pix/v2/pix?${query.toString()}`);
+    if (res.status !== 200) throw this.failure(res);
+    const list = parseReceivedPixList(this.json(res));
+    if (!list) throw new PixError("PROVIDER_RESPONSE_INVALID", "Banco Inter sent an unexpected Pix list");
+    return list;
+  }
+
   parseWebhook(delivery: PixWebhookDelivery): PixWebhookBatch {
-    return checkWebhookDelivery(this.config.webhookSecret, delivery);
+    return checkWebhookDelivery(this.config.webhookSecret, delivery, true);
   }
 
   private async findCharge(txid: string): Promise<PixCharge | null> {
@@ -169,9 +197,11 @@ export class InterPixAdapter implements PixProvider {
 
   /** One API call with a bearer token; a 401 renews the token and retries once. */
   private async call(method: "GET" | "PUT", path: string, body?: string): Promise<HttpResponse> {
-    let res = await this.send(method, path, body, await this.accessToken());
+    const used = await this.accessToken();
+    let res = await this.send(method, path, body, used);
     if (res.status === 401) {
-      this.token = null;
+      // Drop only the token this call used: another call may already have renewed it.
+      if (this.token?.value === used) this.token = null;
       res = await this.send(method, path, body, await this.accessToken());
     }
     return res;
@@ -191,9 +221,19 @@ export class InterPixAdapter implements PixProvider {
     return this.transport(request);
   }
 
-  private async accessToken(): Promise<string> {
+  private accessToken(): Promise<string> {
     const nowMs = this.now().getTime();
-    if (this.token && this.token.expiresAt - TOKEN_MARGIN_MS > nowMs) return this.token.value;
+    if (this.token && this.token.expiresAt - TOKEN_MARGIN_MS > nowMs)
+      return Promise.resolve(this.token.value);
+    if (!this.tokenRequest)
+      this.tokenRequest = this.fetchToken().finally(() => {
+        this.tokenRequest = null;
+      });
+    return this.tokenRequest;
+  }
+
+  private async fetchToken(): Promise<string> {
+    const nowMs = this.now().getTime();
     const form = new URLSearchParams({
       client_id: this.config.clientId,
       client_secret: this.config.clientSecret,

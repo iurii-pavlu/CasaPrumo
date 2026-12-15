@@ -51,36 +51,73 @@ export function createMtlsTransport(
       keyPath,
     });
   }
-  const agent = new Agent({ cert, key, keepAlive: true, minVersion: "TLSv1.2" });
+  // rejectUnauthorized set explicitly, so NODE_TLS_REJECT_UNAUTHORIZED=0 cannot turn verification off.
+  const agent = new Agent({ cert, key, keepAlive: true, minVersion: "TLSv1.2", rejectUnauthorized: true });
 
   return (req) =>
     new Promise<HttpResponse>((resolve, reject) => {
-      const url = new URL(req.url);
+      let settled = false;
+      // Set once the request exists; declared here so an early refusal can clear it.
+      // eslint-disable-next-line prefer-const
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const finish = (outcome: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        outcome();
+      };
+      const fail = (
+        code: "PROVIDER_UNAVAILABLE" | "PROVIDER_RESPONSE_INVALID",
+        message: string,
+        cause?: unknown,
+      ) => {
+        // The error's code (ECONNRESET, CERT_HAS_EXPIRED…) is safe to keep and tells the certificate alert what failed.
+        const errno = (cause as { code?: unknown } | undefined)?.code;
+        const details = typeof errno === "string" ? { cause: errno } : {};
+        finish(() => reject(new PixError(code, message, details)));
+      };
+
+      let url: URL;
+      try {
+        url = new URL(req.url);
+      } catch {
+        finish(() => reject(new PixError("CONFIG_INVALID", "Banco Inter URL is not valid")));
+        return;
+      }
       if (url.protocol !== "https:") {
-        reject(new PixError("CONFIG_INVALID", "Banco Inter URL must be https"));
+        finish(() => reject(new PixError("CONFIG_INVALID", "Banco Inter URL must be https")));
         return;
       }
       const headers: Record<string, string> = { ...req.headers };
       if (req.body !== undefined) headers["Content-Length"] = String(Buffer.byteLength(req.body, "utf8"));
-      const call = httpsRequest(url, { method: req.method, headers, agent, timeout: timeoutMs }, (res) => {
+      // Redirects are not followed: a 3xx reaches the adapter as a refused answer.
+      const call = httpsRequest(url, { method: req.method, headers, agent }, (res) => {
         const chunks: Buffer[] = [];
         let size = 0;
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > MAX_RESPONSE_BYTES) {
+            fail("PROVIDER_RESPONSE_INVALID", "Banco Inter answer too large");
             res.destroy();
-            reject(new PixError("PROVIDER_RESPONSE_INVALID", "Banco Inter answer too large"));
             return;
           }
           chunks.push(chunk);
         });
         res.on("end", () =>
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+          finish(() =>
+            resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+          ),
         );
-        res.on("error", () => reject(new PixError("PROVIDER_UNAVAILABLE", "Banco Inter connection failed")));
+        res.on("error", (error) => fail("PROVIDER_UNAVAILABLE", "Banco Inter connection failed", error));
+        // Aborted mid-body: "end" never comes, so settle here.
+        res.on("close", () => fail("PROVIDER_UNAVAILABLE", "Banco Inter connection closed early"));
       });
-      call.on("timeout", () => call.destroy(new Error("timeout")));
-      call.on("error", () => reject(new PixError("PROVIDER_UNAVAILABLE", "Banco Inter did not answer")));
+      // One deadline for the whole call (connect, send, every chunk), not a per-chunk idle timer.
+      deadline = setTimeout(() => {
+        fail("PROVIDER_UNAVAILABLE", "Banco Inter did not answer in time");
+        call.destroy();
+      }, timeoutMs);
+      call.on("error", (error) => fail("PROVIDER_UNAVAILABLE", "Banco Inter did not answer", error));
       if (req.body !== undefined) call.write(req.body);
       call.end();
     });

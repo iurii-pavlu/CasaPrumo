@@ -95,14 +95,31 @@ export interface PixWebhookDelivery {
   body: string;
   /** The secret the request carried (path segment of the registered URL), or null. */
   providedSecret: string | null;
+  /**
+   * The reverse proxy verified Banco Inter's client certificate (mTLS,
+   * BACKEND §6). Required by the real adapter; the mock ignores it, as no
+   * bank calls it. B-24 sets it from the proxy, B-25b configures the proxy.
+   */
+  clientCertVerified: boolean;
+}
+
+/** One page of received Pix in a time window (BCB `GET /pix`), oldest first. */
+export interface ReceivedPixPage {
+  payments: ReceivedPix[];
+  /** Page asked for, from 0. */
+  page: number;
+  /** Pages in the window; ask again with `page + 1` while it is smaller. */
+  pageCount: number;
 }
 
 export interface PixProvider {
   readonly name: PixProviderName;
   /**
    * Creates the immediate charge `txid` (BCB `PUT /cob/{txid}`). Idempotent:
-   * the same txid with the same amount returns the existing charge; the same
-   * txid with another amount is refused (`TXID_CONFLICT`).
+   * the same txid with the same amount returns the existing charge, in
+   * whatever state it is now; the same txid with another amount is refused
+   * (`TXID_CONFLICT`). So the caller (B-23) checks `state`: after an expired
+   * or cancelled charge, a new charge needs a new txid (order + attempt).
    */
   createCharge(input: CreatePixChargeInput): Promise<PixCharge>;
   /** The charge as the bank has it now; `CHARGE_NOT_FOUND` if it never existed. */
@@ -111,10 +128,18 @@ export interface PixProvider {
    * A received Pix by its EndToEndId (BCB `GET /pix/{e2eid}`), or null when the
    * bank does not know it. B-24 confirms each webhook entry with this call
    * before booking money, so a forged webhook cannot mark an order paid.
+   * The Pix key is not checked here (the account may have several keys).
    */
   getReceivedPix(e2eId: string): Promise<ReceivedPix | null>;
   /**
-   * Checks the delivery's shared secret, then parses the body (BCB webhook
+   * Pix received in `[from, to]` (BCB `GET /pix`), one page at a time: the
+   * reconcile job (B-25a) finds webhooks that never arrived. At most 7 days
+   * per window.
+   */
+  listReceivedPix(from: Date, to: Date, page?: number): Promise<ReceivedPixPage>;
+  /**
+   * Checks the delivery's shared secret (and, on the real adapter, that the
+   * proxy verified the bank's client certificate), then parses the body (BCB webhook
    * format `{ "pix": [...] }`). Throws `WEBHOOK_UNAUTHORIZED` or
    * `WEBHOOK_INVALID`; never touches the network or the database.
    */

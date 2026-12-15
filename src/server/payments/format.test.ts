@@ -47,7 +47,10 @@ describe("amounts in centavos", () => {
     expect(decimalToCents("80.50")).toBe(8_050);
     expect(decimalToCents("0.29")).toBe(29); // 0.29 * 100 is 28.999… as a float
     expect(decimalToCents("1.15")).toBe(115);
-    for (const bad of ["450", "450.5", "450.000", "-1.00", "1,00", "00.10", " 1.00", "1e2.00", 450, null])
+    expect(decimalToCents("01.00")).toBe(100); // BCB allows leading zeros: \d{1,10}\.\d{2}
+    expect(decimalToCents("9999999999.99")).toBe(999_999_999_999);
+    expect(decimalToCents("10000000000.00")).toBeNull();
+    for (const bad of ["450", "450.5", "450.000", "-1.00", "1,00", " 1.00", "1e2.00", 450, null])
       expect(decimalToCents(bad)).toBeNull();
   });
 

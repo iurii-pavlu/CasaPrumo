@@ -136,6 +136,54 @@ describe("InterPixAdapter: token cache", () => {
     expect(bank.requests.filter((r) => r.url.endsWith("/oauth/v2/token"))).toHaveLength(2);
   });
 
+  it("concurrent calls share one token request", async () => {
+    const bank = createFakeInterBank({ now: () => START });
+    const adapter = new InterPixAdapter(config, { transport: bank.transport, now: () => START });
+    await adapter.createCharge(charge);
+    const fresh = new InterPixAdapter(config, { transport: bank.transport, now: () => START });
+    await Promise.all([
+      fresh.getCharge(FIXTURE_TXID),
+      fresh.getCharge(FIXTURE_TXID),
+      fresh.getCharge(FIXTURE_TXID),
+    ]);
+    expect(bank.requests.filter((r) => r.url.endsWith("/oauth/v2/token"))).toHaveLength(2); // one per adapter
+  });
+
+  it("lists received Pix with the BCB query", async () => {
+    const { sent, transport } = scripted(
+      tokenOk,
+      ok({ parametros: { paginacao: { paginaAtual: 1, quantidadeDePaginas: 3 } }, pix: [pixReceived] }),
+    );
+    const page = await new InterPixAdapter(config, { transport, now: () => START }).listReceivedPix(
+      new Date("2026-12-14T17:00:00.000Z"),
+      new Date("2026-12-15T17:00:00.000Z"),
+      1,
+    );
+    const url = new URL(sent[1].url);
+    expect(url.pathname).toBe("/pix/v2/pix");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      inicio: "2026-12-14T17:00:00.000Z",
+      fim: "2026-12-15T17:00:00.000Z",
+      "paginacao.paginaAtual": "1",
+      "paginacao.itensPorPagina": "100",
+    });
+    expect([page.page, page.pageCount, page.payments[0].amountCents]).toEqual([1, 3, 45_000]);
+  });
+
+  it("refuses a list with one malformed Pix", async () => {
+    const { transport } = scripted(
+      tokenOk,
+      ok({
+        parametros: { paginacao: { paginaAtual: 0, quantidadeDePaginas: 1 } },
+        pix: [{ ...pixReceived, valor: "1" }],
+      }),
+    );
+    const error = await errorOf(() =>
+      new InterPixAdapter(config, { transport }).listReceivedPix(START, new Date(START.getTime() + 1000)),
+    );
+    expect(error.code).toBe("PROVIDER_RESPONSE_INVALID");
+  });
+
   it("renews the token once when the API answers 401", async () => {
     const { sent, transport } = scripted(tokenOk, ok({}, 401), tokenOk, ok(cobActive));
     const got = await new InterPixAdapter(config, { transport, now: () => START }).getCharge(FIXTURE_TXID);

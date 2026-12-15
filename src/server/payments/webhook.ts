@@ -14,7 +14,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { PixError } from "./errors";
 import { decimalToCents, isValidE2eId, isValidTxid, maskPayerName } from "./format";
-import type { PixWebhookBatch, ReceivedPix } from "./types";
+import type { PixWebhookBatch, PixWebhookDelivery, ReceivedPix, ReceivedPixPage } from "./types";
 
 /** A delivery larger than this is refused before parsing. */
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -22,6 +22,8 @@ export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_ENTRIES = 500;
 /** Shortest shared secret accepted (random, URL-safe). */
 export const MIN_WEBHOOK_SECRET_LENGTH = 32;
+/** The secret is a URL path segment: letters, digits, "-" and "_" only. */
+export const WEBHOOK_SECRET_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
 
 /**
  * True only when both secrets are present, long enough and equal. Compared as
@@ -32,7 +34,7 @@ export function webhookSecretMatches(
   expected: string | null | undefined,
   provided: string | null | undefined,
 ): boolean {
-  if (!expected || expected.length < MIN_WEBHOOK_SECRET_LENGTH) return false;
+  if (!expected || !WEBHOOK_SECRET_PATTERN.test(expected)) return false;
   if (typeof provided !== "string" || provided.length === 0) return false;
   const a = createHash("sha256").update(expected, "utf8").digest();
   const b = createHash("sha256").update(provided, "utf8").digest();
@@ -79,6 +81,10 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
       throw invalid("refund amount has the wrong format", { index, refundIndex });
     return { id: r.id, amountCents: cents, status: r.status };
   });
+  const refunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
+  if (refunded > amountCents) throw invalid("refunds exceed the amount paid", { index });
+  if (new Set(refunds.map((r) => r.id)).size !== refunds.length)
+    throw invalid("refund id repeated", { index });
   return {
     e2eId: entry.endToEndId,
     txid: isValidTxid(entry.txid) ? entry.txid : null,
@@ -139,20 +145,63 @@ export function parseWebhookBody(body: string): PixWebhookBatch {
     }
     if (seen.amountCents !== pix.amountCents || seen.txid !== pix.txid)
       throw invalid("the same EndToEndId came twice with different data", { index });
-    duplicatesDropped += 1;
+    // Same Pix again: keep every refund either copy reports (a later copy may
+    // add a refund or move its status on), so none is lost as a "repeat".
+    const refunds = new Map(seen.refunds.map((r) => [r.id, r]));
+    for (const r of pix.refunds) {
+      const known = refunds.get(r.id);
+      if (known && known.amountCents !== r.amountCents)
+        throw invalid("the same refund came twice with different amounts", { index });
+      refunds.set(r.id, r);
+    }
+    const merged = [...refunds.values()];
+    if (merged.reduce((sum, r) => sum + r.amountCents, 0) > seen.amountCents)
+      throw invalid("refunds exceed the amount paid", { index });
+    const changed =
+      merged.length !== seen.refunds.length || merged.some((r, i) => r.status !== seen.refunds[i]?.status);
+    byE2e.set(pix.e2eId, { ...seen, refunds: merged });
+    if (!changed) duplicatesDropped += 1;
   });
   return { payments: [...byE2e.values()], duplicatesDropped };
 }
 
 /**
  * Both adapters' `parseWebhook`: the shared secret first (401, the body is
- * not even parsed), then the body.
+ * not even parsed), the proxy's client-certificate check on the real
+ * adapter, then the body.
  */
 export function checkWebhookDelivery(
   expectedSecret: string | null | undefined,
-  delivery: { body: string; providedSecret: string | null },
+  delivery: PixWebhookDelivery,
+  requireClientCert: boolean,
 ): PixWebhookBatch {
   if (!webhookSecretMatches(expectedSecret, delivery.providedSecret))
     throw new PixError("WEBHOOK_UNAUTHORIZED", "webhook secret missing or wrong");
+  if (requireClientCert && delivery.clientCertVerified !== true)
+    throw new PixError("WEBHOOK_UNAUTHORIZED", "bank client certificate not verified");
   return parseWebhookBody(delivery.body);
+}
+
+const listSchema = z.object({
+  parametros: z.object({
+    paginacao: z.object({
+      paginaAtual: z.number().int().nonnegative(),
+      quantidadeDePaginas: z.number().int().nonnegative(),
+    }),
+  }),
+  pix: z.array(z.unknown()).max(1000),
+});
+
+/** A BCB `GET /pix` answer → one page; null when it is not one or any entry is malformed. */
+export function parseReceivedPixList(json: unknown): ReceivedPixPage | null {
+  const parsed = listSchema.safeParse(json);
+  if (!parsed.success) return null;
+  const payments: ReceivedPix[] = [];
+  for (const entry of parsed.data.pix) {
+    const pix = parseReceivedPix(entry);
+    if (!pix) return null;
+    payments.push(pix);
+  }
+  const { paginaAtual, quantidadeDePaginas } = parsed.data.parametros.paginacao;
+  return { payments, page: paginaAtual, pageCount: quantidadeDePaginas };
 }

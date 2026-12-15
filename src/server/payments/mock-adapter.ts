@@ -9,13 +9,22 @@
  * Code, so a real bank app rejects it. Payments happen only through
  * `simulatePayment`, which local runs and tests call; there is no route to it.
  *
- * State lives in a `MockPixStore`, in memory by default (one per process).
- * B-23/B-25a can pass a store shared between the app and the worker if the
- * end-to-end flow needs one.
+ * State lives in a `MockPixStore`, in memory by default, so one per process:
+ * a payment simulated in the app is unknown to the worker's mock. When the
+ * mocked end-to-end flow (BACKEND §13) runs the webhook in a job (B-24), it
+ * needs a store shared by both processes (e.g. in PostgreSQL), passed here.
  */
 import { randomBytes } from "node:crypto";
 import { PixError } from "./errors";
-import { assertChargeInput, assertE2eId, assertTxid, centsToDecimal, maskPayerName } from "./format";
+import {
+  assertChargeInput,
+  assertE2eId,
+  assertListWindow,
+  assertTxid,
+  centsToDecimal,
+  maskPayerName,
+} from "./format";
+import { LIST_PAGE_SIZE } from "./inter-adapter";
 import type {
   CreatePixChargeInput,
   PixCharge,
@@ -23,6 +32,7 @@ import type {
   PixWebhookBatch,
   PixWebhookDelivery,
   ReceivedPix,
+  ReceivedPixPage,
 } from "./types";
 import { checkWebhookDelivery } from "./webhook";
 
@@ -36,6 +46,7 @@ export interface MockPixStore {
   putCharge(charge: PixCharge): void;
   getPix(e2eId: string): ReceivedPix | undefined;
   putPix(pix: ReceivedPix): void;
+  listPix(): ReceivedPix[];
 }
 
 export function createMemoryPixStore(): MockPixStore {
@@ -46,6 +57,7 @@ export function createMemoryPixStore(): MockPixStore {
     putCharge: (charge) => void charges.set(charge.txid, charge),
     getPix: (e2eId) => pix.get(e2eId),
     putPix: (p) => void pix.set(p.e2eId, p),
+    listPix: () => [...pix.values()],
   };
 }
 
@@ -119,8 +131,22 @@ export class InterMockAdapter implements PixProvider {
     return pix ? { ...pix, paidAt: new Date(pix.paidAt), refunds: [...pix.refunds] } : null;
   }
 
+  async listReceivedPix(from: Date, to: Date, page = 0): Promise<ReceivedPixPage> {
+    assertListWindow(from, to, page);
+    const inWindow = this.store
+      .listPix()
+      .filter((p) => p.paidAt.getTime() >= from.getTime() && p.paidAt.getTime() <= to.getTime())
+      .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
+    const pageCount = Math.ceil(inWindow.length / LIST_PAGE_SIZE);
+    const payments = inWindow
+      .slice(page * LIST_PAGE_SIZE, (page + 1) * LIST_PAGE_SIZE)
+      .map((p) => ({ ...p, paidAt: new Date(p.paidAt), refunds: [...p.refunds] }));
+    return { payments, page, pageCount };
+  }
+
+  /** No bank calls the mock, so there is no client certificate to require; the shared secret still is. */
   parseWebhook(delivery: PixWebhookDelivery): PixWebhookBatch {
-    return checkWebhookDelivery(this.webhookSecret, delivery);
+    return checkWebhookDelivery(this.webhookSecret, delivery, false);
   }
 
   /**

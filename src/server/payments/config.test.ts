@@ -67,6 +67,19 @@ describe("Pix provider selection", () => {
     );
   });
 
+  it("refuses a secret that cannot be a URL path segment", () => {
+    expect(errorOf(() => readPixConfig({ INTER_WEBHOOK_SECRET: "a".repeat(32) + "/../x" })).code).toBe(
+      "CONFIG_INVALID",
+    );
+  });
+
+  it("refuses optional INTER_* values without the connection variables", () => {
+    expect(errorOf(() => readPixConfig({ INTER_API_BASE_URL: "https://x.test" })).code).toBe(
+      "CONFIG_INVALID",
+    );
+    expect(errorOf(() => readPixConfig({ INTER_ACCOUNT_NUMBER: "123" })).code).toBe("CONFIG_INVALID");
+  });
+
   it("never puts a secret's value in an error", () => {
     const error = errorOf(() =>
       readPixConfig({ ...full, INTER_PIX_KEY: "", INTER_WEBHOOK_SECRET: "short-secret" }),
