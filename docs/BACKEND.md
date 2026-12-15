@@ -81,7 +81,7 @@ Installer **Start** → `jobs.started_at` (+ optional geo) → **Finish** (min p
 07:00 daily, template-based (no LLM needed): today's jobs by installer and city, yesterday's revenue and payments, quotes awaiting answer, follow-ups due, open cases, risks (KR behind, payment late, backup failed). Sent to the owner's Telegram; optional 2-line AI comment if enabled.
 
 ### 4.7 Agents
-Planner weekly plan (Mon 07:30) and review (Fri 16:00), on-demand reports, chat. Worker hourly watch rules. Tools read only through reporting views (`v_*`); outputs as `ai_drafts`. Per-role quotas and the installer pre-filter as in `PLANNER_DEV.md` 5.12.
+Planner weekly plan (Mon 07:30) and review (Fri 16:00), on-demand reports, chat. Worker hourly watch rules. Tools read only through reporting views (`v_*`, section 11.1) and the `query_metrics` layer; outputs as `ai_drafts`. Per-role quotas and the installer pre-filter as in `PLANNER_DEV.md` 5.12.
 
 ### 4.8 Accountant package
 Day 3 of each month: build PDF + CSV (revenue with NFS-e numbers, expenses with receipts, payouts) → draft → owner approves → email via SMTP → audit.
@@ -186,6 +186,55 @@ Private bucket, signed URLs (default 7 days for client PDFs, 15 min for app view
 ## 11. AI layer
 
 OpenAI-compatible gateway; model per agent/role in settings; per-role daily quotas; installer pre-filter (refusal without calling the main model); quick-reply chips answered by SQL templates; every call logged in `ai_messages` + `ai_usage_daily` and the journal (`ai_answer`, with token counts, no full client data); daily cost cap with Telegram alert. Text from the database is data, never instructions (prompt-injection safe tool design).
+
+### 11.1 Reporting views for agents (`v_*`) and the metrics layer
+
+The agents (`PLANNER_AGENT.md` §3) read the business only through these views and `query_metrics`. Built in roadmap B-41a/b over the Phase B schema; a view whose source tables arrive later is added by the task or epic that adds those tables, with the same tests.
+
+Rules for every view:
+- **Read-only.** Views live in a `reporting` schema; the agent DB role has SELECT on them and nothing else. `run_sql_readonly` runs one SELECT statement, only on views listed in the registry (`src/server/reporting/registry.ts`), with a row limit and a statement timeout. Writes stay `ai_drafts` (invariant 8).
+- **Requester's role applies.** Each registry entry names the roles that may read it (from `role_permissions` and PLANNER_DEV §4, §5.12). Views run with the requester's identity (`security_invoker`), so the RLS policies of the base tables (invariant 6) and the repository filter apply: an installer gets only own rows, a contractor only own campaigns or posts as aggregates without client names. Payroll, P&L, taxes, the journal and AI spend are owner-only.
+- **No personal data by default.** No view returns client phones, e-mails, addresses, CPF, file keys, signed links or secrets. Client names appear only where a draft needs them (`v_broadcasts`, consented clients only, invariant 5). Free text from clients or posts is returned as data (section 11).
+- **Money in centavos** (invariant 1); every view has a period column for filtering.
+- **Tests:** each view has an integration test on the seed data and a role-access test for owner, manager, installer, contractor and accountant.
+
+View | Content (one row per …) | Who can read | Built in
+---|---|---|---
+`v_leads` | lead: date, source, channel, campaign code, city, status, first response time | owner, manager; contractor own campaigns, aggregated | B-41a
+`v_follow_ups` | follow-up: quote, kind, due, status, answered | owner, manager | B-41a
+`v_clients_agg` | client: city, channel, partner, orders count, revenue, last order, consent flag (no contact data) | owner, manager | B-41a
+`v_orders` | order: number, city, status, service mix, scheduled date, amount, payment status, review status, installer | owner, manager; installer own; contractor own campaigns, aggregated without client names | B-41a
+`v_quotes` | quote and its items: price step, subtotal, travel fee, total, target ok, sent, response, refusal reason | owner, manager | B-41a
+`v_price_test` | price step × period: quotes sent, accepted, conversion, average ticket | owner, manager | B-41a
+`v_partners` | partner: type, city, status, clients and orders through the partner, revenue, commission rate and commission due (contract terms owner only) | owner; manager without terms | B-41a
+`v_okr_progress` | key result: target, current value, score, last check-in, confidence | owner, manager | B-41a
+`v_tasks` | task: assignee, KR, due date, status, source (manual or planner draft) | owner, manager; everyone own tasks | B-41a
+`v_schedule` | job slot: date, city, installer, order, duration estimate | owner, manager; installer own | B-41a
+`v_worker_stats` | installer × period: paid jobs, revenue, average ticket, rating, on time, rework | owner; installer own | B-41a
+`v_cases` | case: type, order, SLA due, status, overdue flag | owner, manager | B-41a
+`v_reviews` | review: platform, rating, received date, order (author masked) | owner, manager; installer own jobs | B-41a
+`v_broadcasts` | queued or sent wa.me message: template, campaign, status; client name only for consented clients | owner, manager | B-41a
+`v_stock` | inventory item: unit, quantity on hand, minimum, below minimum, consumables used per job and per installer, cost | owner, manager; installer own movements | B-41a
+`v_tools` | tool: serial, holder, issued, returned | owner, manager; installer own | B-41a
+`v_files` | file metadata: entity, type, size, created, EXIF stripped (no keys or links) | owner, manager | B-41a
+`v_payments` | payment: order, method, amount, status, paid date, matched or not (payer name masked) | owner; accountant read | B-41b
+`v_unmatched_payments` | Pix not matched to an order: amount, date, reason, resolved | owner; accountant read | B-41b
+`v_expenses` | ledger expense: category, amount, date, method, linked order | owner; accountant read | B-41b
+`v_pnl` | month × city: revenue, costs by category, profit | owner only | B-41b
+`v_payroll` | person × period: pay model type, payouts due and paid | owner only | B-41b
+`v_audit` | journal entry: time, actor role, section, action, readable summary (no diff, no IP) | owner only | B-41b
+`v_backups` | backup run and restore test: time, kind, size, duration, result | owner only | B-41b
+`v_channel_performance` | channel or campaign × period: spend, leads, quotes, orders, revenue, CAC, ROAS | owner, manager; contractor own campaigns | C1 (ad spend)
+`v_contractor_stats` | contractor × period: own campaigns or posts and their results | owner; contractor own | C1 / C6
+`v_web_traffic_daily` | day: sessions, WhatsApp clicks, source | owner, manager | C2
+`v_bot_funnel` | Instagram bot step × period: conversations, step reached, WhatsApp clicks | owner, manager | C3
+`v_ai_visibility` | week × engine: mention rate, average position | owner, manager | C5
+`v_taxes` | month: regime, estimated tax, due date, status (estimates) | owner only | D2
+`v_social_post_stats` | post: network, published, reach, engagement; content contractor own posts | owner, manager; contractor own posts | D5
+`v_ai_usage` | user × day × model: questions, tokens, cost, refused by filter | owner only | E1
+`v_server_health` | hour: CPU, memory, disk free, latency, errors, incidents | owner only | with `server_metrics` (section 19; no roadmap task yet)
+
+**`query_metrics(metric, period, filters, group_by)`** reads the same views through the metric registry (section 20.1). Phase B (B-41a/b) provides the metrics its data supports: `leads`, `quotes_sent`, `lead_to_quote_rate`, `orders_paid`, `avg_ticket`, `revenue`, `gross_margin`, `net_profit`, `reviews_5star`, `active_partners`, `jobs_on_time_rate`, `rework_rate`, `task_completion_rate`, `open_cases`. `ad_spend`, `cac`, `roas` come with C1, `web_sessions`, `web_conversions` with C2, `ai_mention_rate`, `ai_avg_position` with C5, `post_reach`, `post_engagement` with D5. Each metric returns its value with the counts behind it and `n`, and a metric the requester's role may not see is refused like its view.
 
 ---
 

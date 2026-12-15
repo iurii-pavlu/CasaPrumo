@@ -7,6 +7,7 @@
 > Задачи про деньги, права, авторизацию, Pix, вебхуки, зарплату, налоги и бэкапы помечены 🔍: после них отдельный тред проверяет PR по `BACKEND.md`.
 > Допущения помечены `ASSUMPTION` и сведены в раздел 8; они согласованы с вариантами по умолчанию в `00_questions.md` (ответы получены 07/12: Q1 — A1 и A2, Q2 — без привязки к сроку, Q4 — язык запоминается у пользователя, Q10 — тест по Wi-Fi, Q11 — локально, Q12 — без ClickUp).
 > Экраны и их ID (S-xx) описаны в `03_screens.md`.
+> 15/12: в фазу B добавлены задачи B-41a и B-41b — слой данных для ИИ-агента (сводные таблицы `v_*` и метрики по всем разделам, только чтение, права ролей действуют). Таблицы для рекламы, трафика, соцсетей, налогов, расходов на ИИ и состояния сервера строят эпики C–E вместе с их данными.
 
 Status: **approved by the owner on 07/12/2026** ("Ок. Продолжаем"). Stage 2 (Phase A) may start with A-01.
 
@@ -47,7 +48,7 @@ tests/e2e/                       Playwright smoke tests
 | Phase | Goal | Size (tasks) | Gate (from PLANNER_DEV §8) |
 |---|---|---|---|
 | **A** Clickable prototype | Slice A1 (A-01…A-18): foundation + screens with mockups; slice A2 (A-19…A-36): all remaining screens and roles. RU + PT-BR, mobile + desktop, demo data, no backend | 36 | A1: owner and installer tried it on their phones (A-18). Phase A: full checklist signed (A-36) |
-| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups; production VPS in Brazil at the end | 40 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
+| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer; production VPS in Brazil at the end | 42 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
 | **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | ~25 (epics) | CAC per channel calculated automatically |
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
@@ -140,7 +141,7 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 
 ## 4. Phase B — core
 
-Order: data and auth first, then the money path end to end (orders → quote → job → Pix → paid → review), then ops (Telegram, digest, backups), then the production VPS. Everything before B-38 runs locally. Adapters run on mocks until credentials exist: the Telegram bot works locally with long polling (B-31); Banco Inter needs a public HTTPS endpoint with mTLS, so the real Pix test waits for the VPS (B-25). The owner puts real values in the local or server `.env`; variables are listed in `.env.example`. No ClickUp import (owner, Q12): Appendix A only informs enums and categories.
+Order: data and auth first, then the money path end to end (orders → quote → job → Pix → paid → review), then ops (Telegram, digest, backups), then the production VPS. Everything before B-38 runs locally. B-41a/b (agent data layer) are numbered last so earlier IDs stay stable; they run after B-11 and B-27. Views whose source tables arrive in Phases C–E (ad spend, web traffic, social, taxes, AI spend, server health) are built by the epic that adds those tables, as the column "Built in" of BACKEND §11.1 says. Adapters run on mocks until credentials exist: the Telegram bot works locally with long polling (B-31); Banco Inter needs a public HTTPS endpoint with mTLS, so the real Pix test waits for the VPS (B-25). The owner puts real values in the local or server `.env`; variables are listed in `.env.example`. No ClickUp import (owner, Q12): Appendix A only informs enums and categories.
 
 ### Epic B1 — Platform
 
@@ -150,9 +151,11 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migration up/down on a clean DB in CI |
 | B-03 🔍 | Audit journal service: `audit_events` append-only, hash chain, masking, same-transaction helper; DB role cannot alter it | B-02 | `src/server/audit/*` | Integration tests (BACKEND §3.7, §8) |
 | B-04 | Schema part 2: clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs | B-02 | `src/db/schema/*` | Seed script loads the Phase A demo set into the DB |
-| B-05 | Schema part 3: payments, pix_charges, unmatched_payments, ledger, payouts, pay_models, follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins | B-04 | `src/db/schema/*` | Integration test inserts a full order lifecycle |
+| B-05 | Schema part 3: payments, pix_charges, unmatched_payments, ledger, payouts, pay_models, follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins, inventory_items, stock_movements, tool_assignments | B-04 | `src/db/schema/*` | Integration test inserts a full order lifecycle |
 | B-06 | Replace demo selectors with a repository layer behind the same view-model interfaces (screens unchanged) | B-05 | `src/server/repos/*`, `src/features/*/data.ts` | Phase A e2e still green against the DB |
 | B-07 | pg-boss setup, job runner, `job_runs` logging, timezone America/Sao_Paulo | B-02 | `src/server/jobs/*` | A sample scheduled job runs and logs |
+| B-41a 🔍 | Agent data layer, part 1: view registry with role scope; `run_sql_readonly` (one SELECT, registered views only, read-only DB role, requester's role applied through the repository filter and RLS, invariant 6); `query_metrics` for the metrics the Phase B data supports; sales and operations views from BACKEND §11.1: `v_leads`, `v_follow_ups`, `v_clients_agg`, `v_orders`, `v_quotes`, `v_price_test`, `v_partners`, `v_okr_progress`, `v_tasks`, `v_schedule`, `v_worker_stats`, `v_cases`, `v_reviews`, `v_broadcasts`, `v_stock`, `v_tools`, `v_files` | B-05, B-11 | `src/server/reporting/*`, `drizzle/` (view migrations), `tests/integration/reporting/*` | Each view has a test on the B-04 seed data and a role-access test (owner, manager, installer, contractor, accountant); no view exposes client phones, file keys or links; a non-SELECT query or an unregistered view is refused |
+| B-41b 🔍 | Agent data layer, part 2: money and owner-only views from BACKEND §11.1: `v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`, plus the money metrics of `query_metrics` (`revenue`, `gross_margin`, `net_profit`, `avg_ticket`) | B-41a, B-27 | same | As B-41a; payroll, P&L, journal and backups views denied to every role but the owner; money in centavos, totals match the ledger and the P&L screen |
 
 ### Epic B2 — Auth and permissions
 
@@ -236,7 +239,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | D5 Social | Provider plugins: Meta, GBP, TikTok, YouTube; compose, schedule, stats | ⏸ app reviews (TikTok audit, GBP access) |
 | E1 LLM gateway 🔍 | OpenAI-compatible gateway, connections + routing wired, cost caps, usage log | ⏸ keys in `.env` |
 | E2 Installer chat | Pre-filter, deterministic chips, quotas, cheapest model | |
-| E3 Planner | Monday plan, Friday review, on-demand reports, "Discuss the numbers" chat, drafts only | reads `v_*` views |
+| E3 Planner | Monday plan, Friday review, on-demand reports, "Discuss the numbers" chat, drafts only | reads the `v_*` views and `query_metrics` from B-41a/b (BACKEND §11.1); depends on B-41a/b and on the C–E epics that add the remaining views |
 | E4 Worker | Hourly watch rules, reminders, anomaly explanations, experiment drafts | |
 | E5 WhatsApp Cloud API ⏸ | Official adapter, templates, opt-in, inbound webhook | paid per message; never unofficial libraries |
 
