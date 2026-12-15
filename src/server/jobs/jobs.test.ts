@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { assertValidJobs, jobs } from "./registry";
+import { errorText } from "./runner";
+import { sampleNoop } from "./sample-noop";
+import { JOB_DEFAULTS, type JobDefinition } from "./types";
+import { queueOptions } from "./worker";
+
+const job = (overrides: Partial<JobDefinition>): JobDefinition => ({
+  name: "some_job",
+  description: "test",
+  async run() {},
+  ...overrides,
+});
+
+describe("job registry (B-07)", () => {
+  it("is valid and has the hourly sample job", () => {
+    expect(() => assertValidJobs(jobs)).not.toThrow();
+    expect(jobs).toContain(sampleNoop);
+    expect(sampleNoop.schedule).toBe("0 * * * *");
+  });
+
+  it("refuses bad names, duplicates, bad retries, timeouts and schedules", () => {
+    expect(() => assertValidJobs([job({ name: "Bad-Name" })])).toThrow(/snake_case/);
+    expect(() => assertValidJobs([job({}), job({})])).toThrow(/twice/);
+    expect(() => assertValidJobs([job({ retryLimit: -1 })])).toThrow(/retryLimit/);
+    expect(() => assertValidJobs([job({ retryLimit: 1.5 })])).toThrow(/retryLimit/);
+    expect(() => assertValidJobs([job({ retryDelaySeconds: 0 })])).toThrow(/retryDelaySeconds/);
+    expect(() => assertValidJobs([job({ timeoutSeconds: 0 })])).toThrow(/timeoutSeconds/);
+    expect(() => assertValidJobs([job({ schedule: "every hour" })])).toThrow(/cron/);
+    expect(() => assertValidJobs([job({ schedule: "*/15 * * * *", retryLimit: 0 })])).not.toThrow();
+  });
+});
+
+describe("queue options", () => {
+  it("default to 3 retries with exponential backoff (BACKEND §5)", () => {
+    expect(queueOptions(job({}))).toEqual({
+      retryLimit: 3,
+      retryDelay: JOB_DEFAULTS.retryDelaySeconds,
+      retryBackoff: true,
+      retryDelayMax: JOB_DEFAULTS.retryDelayMaxSeconds,
+      expireInSeconds: JOB_DEFAULTS.timeoutSeconds,
+    });
+  });
+
+  it("take a job's own values", () => {
+    expect(queueOptions(job({ retryLimit: 5, retryDelaySeconds: 10, timeoutSeconds: 60 }))).toMatchObject({
+      retryLimit: 5,
+      retryDelay: 10,
+      expireInSeconds: 60,
+    });
+  });
+});
+
+describe("errorText", () => {
+  it("keeps the message only and cuts long ones", () => {
+    expect(errorText(new Error("boom"))).toBe("boom");
+    expect(errorText("plain")).toBe("plain");
+    const long = errorText(new Error("x".repeat(5000)));
+    expect(long).toHaveLength(1000);
+    expect(long.endsWith("…")).toBe(true);
+  });
+});
