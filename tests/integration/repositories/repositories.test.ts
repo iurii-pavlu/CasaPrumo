@@ -28,7 +28,12 @@ import { services as demoServices, priceSteps as demoSteps } from "@/demo/pricin
 import { loadPriceList } from "@/server/repositories/db/pricing";
 import { cities as demoCities, company } from "@/demo/company";
 import type { City } from "@/demo/types";
-import { pnlTotals } from "@/features/finance/logic";
+import { demoFinanceCalendar } from "@/features/finance/data";
+import { cashBalance, pnlTotals } from "@/features/finance/logic";
+import { loadFinanceData } from "@/server/repositories/db/finance";
+import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-calendar";
+import { loadOrdersKpi } from "@/server/repositories/db/orders-kpi";
+import { demoOrdersKpi } from "@/features/orders/kpi";
 
 // B-06a on a real PostgreSQL: the database repositories read the demo seed
 // back in the shapes the Phase A screens use, and an export writes its
@@ -130,6 +135,61 @@ describe("database repositories", () => {
         .where(eq(schema.auditEvents.entityId, fileName));
       expect(entry).toMatchObject({ action: "export", section: "orders", entityType: "client_data" });
       expect(entry.summaryRu).toContain(fileName);
+    }));
+
+  it("read the Orders KPI: leads since Monday, the sprint's start and the bound KR targets", () =>
+    seeded(async (tx) => {
+      const now = new Date("2026-12-07T20:42:00Z");
+      const kpi = await loadOrdersKpi(tx, now);
+      expect(kpi).toMatchObject({
+        now: "2026-12-07T17:42:00-03:00",
+        today: "2026-12-07",
+        sprintStart: company.sprint.startDate,
+        targets: demoOrdersKpi.targets,
+      });
+      const before = kpi.leadsThisWeek;
+      const [client] = await tx.select({ id: schema.clients.id }).from(schema.clients).limit(1);
+      await tx.insert(schema.leads).values([
+        // Monday 00:30 in São Paulo counts; Sunday 23:30 is last week; last Monday's match counts against it.
+        { clientId: client.id, source: "site", firstMessageAt: new Date("2026-12-07T03:30:00Z") },
+        { clientId: client.id, source: "site", firstMessageAt: new Date("2026-12-07T02:30:00Z") },
+      ]);
+      const after = (await loadOrdersKpi(tx, now)).leadsThisWeek;
+      expect(after.count).toBe(before.count + 1);
+      expect(after.changeVsLastWeek).toBe(before.changeVsLastWeek + 1);
+    }));
+
+  it("read the Finance calendar: today, periods, the opening cash setting and the tax rule", () =>
+    seeded(async (tx) => {
+      // Mon 07/12/2026 17:42 in São Paulo, the demo's clock: the same calendar as the demo set.
+      const now = new Date("2026-12-07T20:42:00Z");
+      const { calendar, ledger } = await loadFinanceData(tx, now);
+      expect(calendar).toEqual({ ...demoFinanceCalendar, now: "2026-12-07T17:42:00-03:00" });
+      expect(cashBalance(calendar.openingCash.cents, ledger, calendar.today)).toBe(
+        cashBalance(demoFinanceCalendar.openingCash.cents, demoLedger, company.today),
+      );
+
+      // A newer version of the setting applies from its moment; a broken one stops the page.
+      await tx.insert(schema.settings).values({
+        key: OPENING_CASH_KEY,
+        value: { cents: 100_000, on: "2026-12-01" },
+        version: 2,
+        effectiveFrom: new Date("2026-12-07T12:00:00Z"),
+      });
+      expect((await loadFinanceData(tx, now)).calendar.openingCash).toEqual({
+        cents: 100_000,
+        on: "2026-12-01",
+      });
+      expect((await loadFinanceData(tx, new Date("2026-12-07T11:00:00Z"))).calendar.openingCash.cents).toBe(
+        demoFinanceCalendar.openingCash.cents,
+      );
+      await tx.insert(schema.settings).values({
+        key: OPENING_CASH_KEY,
+        value: { cents: "lots" },
+        version: 3,
+        effectiveFrom: new Date("2026-12-07T13:00:00Z"),
+      });
+      await expect(loadFinanceData(tx, now)).rejects.toThrow(/finance.opening_cash/);
     }));
 
   it("read Finance: the ledger with its order links, payouts and package months", () =>

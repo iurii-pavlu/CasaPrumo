@@ -17,7 +17,6 @@ import {
   type Payout,
   type UnmatchedPix,
 } from "@/demo/finance";
-import { company } from "@/demo/company";
 import { formatDate } from "@/lib/dates";
 import { downloadFromServer } from "@/lib/download";
 import { formatMoney } from "@/lib/format";
@@ -59,7 +58,7 @@ export function FinanceScreen({ data }: { data: FinanceData }) {
 }
 
 function FinanceTabs({ data }: { data: FinanceData }) {
-  const { clients, orders, people } = data;
+  const { clients, orders, people, calendar } = data;
   const t = useTranslations("finance");
   const tCities = useTranslations("cities");
   const locale = useLocale();
@@ -176,7 +175,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
                 ? () =>
                     downloadFromServer(
                       ledgerExportUrl({ city, type: typeFilter, onlyMissing }),
-                      `casa-prumo-ledger-${company.today}.csv`,
+                      `casa-prumo-ledger-${calendar.today}.csv`,
                     ).catch(() => toast.error(t("export.failed")))
                 : undefined
             }
@@ -206,7 +205,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
                       matchOrder,
                       entries,
                       "owner",
-                      company.now,
+                      calendar.now,
                       () => ({
                         ru: `Оплата заказа · ${client} (Pix, ${p.payerMasked})`,
                         "pt-BR": `Pagamento do pedido · ${client} (Pix, ${p.payerMasked})`,
@@ -241,7 +240,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
                       role,
                       pkg,
                       accountantPackageBuildDay,
-                      company.today,
+                      calendar.today,
                       "owner",
                     );
                     setPackages((prev) => prev.map((x) => (x.month === approved.month ? approved : x)));

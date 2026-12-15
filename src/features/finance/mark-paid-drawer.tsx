@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
-import { company } from "@/demo/company";
 import { paymentMethods, type Payout, type PaymentMethod } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
@@ -22,14 +21,15 @@ interface Props {
 /** «Отметить выплату» (owner only): date, method and proof; the amount is the accrual, not editable. */
 export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
   const t = useTranslations("finance");
-  const { people } = useFinanceData();
+  const { people, calendar } = useFinanceData();
+  const { today } = calendar;
   const locale = useLocale();
-  const [paidOn, setPaidOn] = useState(company.today);
+  const [paidOn, setPaidOn] = useState(today);
   const [method, setMethod] = useState<PaymentMethod>("pix");
   const [fileName, setFileName] = useState<string | null>(null);
 
   const reset = () => {
-    setPaidOn(company.today);
+    setPaidOn(today);
     setMethod("pix");
     setFileName(null);
   };
@@ -83,8 +83,8 @@ export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
               <input
                 type="date"
                 value={paidOn}
-                max={company.today}
-                onChange={(e) => setPaidOn(e.target.value || company.today)}
+                max={today}
+                onChange={(e) => setPaidOn(e.target.value || today)}
                 className={fieldClass}
               />
             </label>

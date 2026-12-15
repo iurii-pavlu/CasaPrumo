@@ -4,6 +4,7 @@
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
+import type { OrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
 import type { MarketingData } from "@/features/marketing/data";
@@ -22,6 +23,8 @@ export type DataSource = "demo" | "db";
 export interface OrdersRepository {
   /** Orders, Clients, Cases, Price test and Follow-ups (S-04…S-09). */
   load(): Promise<OrdersData>;
+  /** The KPI strip and the screen's clock (B-06c). */
+  kpi(): Promise<OrdersKpi>;
 }
 
 export interface JobsRepository {

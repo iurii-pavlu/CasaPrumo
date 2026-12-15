@@ -18,12 +18,9 @@ import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ServiceCase } from "@/demo/cases";
-import { company, funnel7d, leadsThisWeek } from "@/demo/company";
-import { objectives } from "@/demo/goals";
 import type { FollowUp } from "@/demo/leads";
 import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import { priceTestRule, priceTestStart, priceTestSteps } from "@/demo/price-test";
-import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
 import type { Client, Order, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
@@ -37,6 +34,7 @@ import { buildLead, type NewLeadForm } from "./new-lead";
 import { OrdersLookupsProvider } from "./orders-context";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
+import { averageTicketSince, demoOrdersKpi, paidSince, type OrdersKpi } from "./kpi";
 import { priceTestRows } from "./price-test";
 import { buildClientRows, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
@@ -68,8 +66,6 @@ const RefusalDialog = dynamic(() => import("./move-dialogs").then((mod) => mod.R
 const tabIds = ["pipeline", "clients", "cases", "price-test", "follow-ups"] as const;
 type TabId = (typeof tabIds)[number];
 
-const kr = (id: string) => objectives.flatMap((o) => o.keyResults).find((k) => k.id === id);
-
 /** `?order=0145` from a job's «Открыть заказ», when that order is on the board. */
 function linkedOrderNumber(param: string | null, orders: readonly Order[]): string | null {
   if (!param) return null;
@@ -84,7 +80,15 @@ function linkedOrderNumber(param: string | null, orders: readonly Order[]): stri
  * `newLeadOpen` opens the sheet on arrival (`/orders/new`). `data` comes from
  * the server (B-06a: the demo set or the database).
  */
-export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; newLeadOpen?: boolean }) {
+export function OrdersScreen({
+  data,
+  kpi = demoOrdersKpi,
+  newLeadOpen = false,
+}: {
+  data: OrdersData;
+  kpi?: OrdersKpi;
+  newLeadOpen?: boolean;
+}) {
   const { clientProfiles, clientRecords, orderServices, quoteStepByOrder, refusalReasons } = data;
   const t = useTranslations("orders");
   const tQuote = useTranslations("quote");
@@ -203,7 +207,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
   const activeCaseClient = activeCase ? clientById.get(activeCase.clientId) : undefined;
   const caseWhatsApp = () => {
     if (!activeCase || !activeCaseClient) return;
-    setCases((list) => markAnswered(list, activeCase.id, company.now));
+    setCases((list) => markAnswered(list, activeCase.id, kpi.now));
     toast(
       t("cases.toast.sent", {
         link: `wa.me/${activeCaseClient.phoneMasked.replace(/[^\d·]/g, "")}`,
@@ -212,7 +216,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
   };
   const caseResolve = (resolution: string) => {
     if (!activeCase) return;
-    setCases((list) => resolveCase(list, activeCase.id, resolution, company.now));
+    setCases((list) => resolveCase(list, activeCase.id, resolution, kpi.now));
     toast(t("cases.toast.resolved", { name: activeCaseClient?.firstName ?? "" }));
   };
   const openCaseOrder = () => {
@@ -314,7 +318,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
         ...p,
         [client.id]: {
           source: order.source,
-          consentSince: form.consent ? company.today : null,
+          consentSince: form.consent ? kpi.today : null,
           firstOrder: true,
         },
       }));
@@ -336,10 +340,10 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
       followUpQueue(
         followUps,
         board.filter((o) => inCity(city, o.cityId)),
-        company.today,
+        kpi.today,
         handledToday,
       ),
-    [followUps, board, city, handledToday],
+    [followUps, board, city, kpi.today, handledToday],
   );
   const openFollowUpWhatsApp = (item: FollowUp) => {
     const order = board.find((o) => o.number === item.orderNumber);
@@ -362,9 +366,8 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
     open(number);
   };
 
-  const paid = paidOrdersInSprint(data.orders).length;
-  const paidTarget = kr("kr1")?.target ?? 25;
-  const ticketTarget = kr("kr2")?.target ?? 75_000;
+  const { funnel7d, leadsThisWeek, targets } = kpi;
+  const paid = paidSince(data.orders, kpi.sprintStart).length;
   const conversion = percent(funnel7d.agreed, funnel7d.leads);
   const kpis = [
     {
@@ -378,19 +381,29 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
       id: "conversion",
       label: t("kpi.conversion"),
       value: conversion === null ? "—" : `${conversion}%`,
-      sub: t("kpi.conversionSub", { target: 25, agreed: funnel7d.agreed, leads: funnel7d.leads }),
+      sub:
+        targets.conversionPercent === null
+          ? t("kpi.conversionCount", { agreed: funnel7d.agreed, leads: funnel7d.leads })
+          : t("kpi.conversionSub", {
+              target: targets.conversionPercent,
+              agreed: funnel7d.agreed,
+              leads: funnel7d.leads,
+            }),
     },
     {
       id: "ticket",
       label: t("kpi.ticket"),
-      value: formatMoneyWhole(averageTicketCents(data.orders)),
-      sub: t("kpi.target", { value: formatMoneyWhole(ticketTarget) }),
+      value: formatMoneyWhole(averageTicketSince(data.orders, kpi.sprintStart)),
+      sub:
+        targets.averageTicketCents === null
+          ? undefined
+          : t("kpi.target", { value: formatMoneyWhole(targets.averageTicketCents) }),
     },
     {
       id: "paid",
       label: t("kpi.paid"),
       value: String(paid),
-      sub: t("kpi.paidSub", { target: paidTarget }),
+      sub: targets.paidOrders === null ? undefined : t("kpi.paidSub", { target: targets.paidOrders }),
     },
   ];
 
@@ -530,7 +543,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
                 queue={queue}
                 orders={board}
                 clientById={clientById}
-                today={company.today}
+                today={kpi.today}
                 onOpenWhatsApp={openFollowUpWhatsApp}
                 onReplied={followUpReplied}
                 onOpenOrder={openFromFollowUp}
@@ -540,7 +553,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
               <CasesTab
                 cases={visibleCases}
                 clientById={clientById}
-                now={company.now}
+                now={kpi.now}
                 table={desktop || plainView}
                 onOpen={setCaseId}
               />
@@ -583,7 +596,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
           canOverride={role === "owner"}
           onCancel={() => setPending(null)}
           onConfirm={() => {
-            if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: company.today });
+            if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: kpi.today });
             setPending(null);
           }}
         />
@@ -607,7 +620,7 @@ export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; 
               key={activeCase.id}
               serviceCase={activeCase}
               client={activeCaseClient}
-              now={company.now}
+              now={kpi.now}
               onWhatsApp={caseWhatsApp}
               onResolve={caseResolve}
               onOpenOrder={openCaseOrder}
