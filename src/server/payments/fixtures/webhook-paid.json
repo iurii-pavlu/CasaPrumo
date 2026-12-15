@@ -1,0 +1,13 @@
+{
+  "pix": [
+    {
+      "endToEndId": "E99999999202612151432Ab3Cd5Ef7Gh",
+      "txid": "CP0148ORDER00000000000000001",
+      "valor": "450.00",
+      "chave": "2b7c4f0e-9a1d-4c3b-8e2f-6d5a4b3c2d1e",
+      "horario": "2026-12-15T17:32:10.512Z",
+      "infoPagador": "Instalação #0148",
+      "pagador": { "nome": "MARIANA COSTA LIMA" }
+    }
+  ]
+}

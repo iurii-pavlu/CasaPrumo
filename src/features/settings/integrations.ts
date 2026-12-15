@@ -41,6 +41,7 @@ export const integrations: readonly Integration[] = [
       v("INTER_CERT_PATH"),
       v("INTER_KEY_PATH"),
       v("INTER_PIX_KEY", false),
+      v("INTER_WEBHOOK_SECRET"),
     ],
   },
   {
