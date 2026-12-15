@@ -3,8 +3,9 @@
  * target ticket, modifiers, validity and the travel fee per city. They live
  * in the versioned `settings` table; the row in force at a moment is the one
  * with the latest `effective_from` not after it (highest `version` on a tie).
- * Settings → Компания writes them from B-06c on; until a row exists the
- * defaults below apply (the Phase A demo values).
+ * Settings → Компания writes them from B-06c on (`src/server/settings/`,
+ * with the same schemas, so a saved row always parses); until a row exists
+ * the defaults below apply (the Phase A demo values).
  */
 import { and, desc, eq, lte } from "drizzle-orm";
 import { z } from "zod";
@@ -39,7 +40,7 @@ const percentBp = z.int().min(0).max(10_000);
  * Every stored row holds all the fields: a newer row that holds only the target
  * would otherwise reset the other rules to code defaults without anyone noticing.
  */
-const rulesValue = z
+export const rulesValue = z
   .object({
     targetTicketCents: cents,
     highCeilingBp: percentBp,
@@ -49,13 +50,13 @@ const rulesValue = z
   })
   .strict();
 
-const travelValue = z.record(
+export const travelValue = z.record(
   z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   z.object({ feeCents: cents, costCents: cents }).strict(),
 );
 export type TravelByCity = z.infer<typeof travelValue>;
 
-async function settingAt(db: QuoteDb, key: string, at: Date): Promise<unknown> {
+export async function settingAt(db: QuoteDb, key: string, at: Date): Promise<unknown> {
   const [row] = await db
     .select({ value: settings.value })
     .from(settings)
@@ -85,8 +86,12 @@ export async function loadQuoteSettings(db: QuoteDb, at: Date): Promise<QuoteSet
   return stored ?? defaultQuoteSettings;
 }
 
+/** Travel fee and cost per city slug in force at `at`; empty when no row exists yet. */
+export async function loadTravelByCity(db: QuoteDb, at: Date): Promise<TravelByCity> {
+  return parsed(travelValue, TRAVEL_KEY, await settingAt(db, TRAVEL_KEY, at)) ?? {};
+}
+
 /** Travel fee charged to the client in a city; R$ 0 for a city with no setting. */
 export async function loadTravelFeeCents(db: QuoteDb, citySlug: string, at: Date): Promise<number> {
-  const travel = parsed(travelValue, TRAVEL_KEY, await settingAt(db, TRAVEL_KEY, at));
-  return travel?.[citySlug]?.feeCents ?? 0;
+  return (await loadTravelByCity(db, at))[citySlug]?.feeCents ?? 0;
 }
