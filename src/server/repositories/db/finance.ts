@@ -64,6 +64,15 @@ export function serviceOf(
 /** "2026-11" of an ISO date. */
 const monthOf = (date: string) => date.slice(0, 7);
 
+/** Pay models of everyone, oldest first (Finance → Payouts, Team → person card). */
+export async function loadPayModels(db: DbExecutor): Promise<PayModel[]> {
+  const rows = await db
+    .select()
+    .from(schema.payModels)
+    .orderBy(asc(schema.payModels.effectiveFrom), asc(schema.payModels.createdAt));
+  return rows.map((m) => ({ personId: m.userId, type: m.type, effectiveFrom: m.effectiveFrom }));
+}
+
 export async function loadFinanceData(db: DbExecutor): Promise<FinanceData> {
   // One query at a time: inside a transaction the queries share one connection.
   const ordersData = await loadOrdersData(db);
@@ -105,15 +114,7 @@ export async function loadFinanceData(db: DbExecutor): Promise<FinanceData> {
     };
   });
 
-  const payModelRows = await db
-    .select()
-    .from(schema.payModels)
-    .orderBy(asc(schema.payModels.effectiveFrom), asc(schema.payModels.createdAt));
-  const payModels: PayModel[] = payModelRows.map((m) => ({
-    personId: m.userId,
-    type: m.type,
-    effectiveFrom: m.effectiveFrom,
-  }));
+  const payModels = await loadPayModels(db);
 
   // Jobs finished in a payout's period count towards it, as in the installer app.
   const finishedRows = await db

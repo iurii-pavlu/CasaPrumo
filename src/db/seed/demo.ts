@@ -47,6 +47,7 @@ import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
+import { ACTIVE_PARTNERS_METRIC } from "@/server/goals/metric-keys";
 import * as schema from "../schema";
 
 export type SeedDb = Pick<NodePgDatabase<typeof schema>, "insert" | "select" | "execute">;
@@ -244,7 +245,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         name: p.name,
         type: p.type,
         status: p.status,
-        cityId: cityId(p.cityId),
+        cityId: p.cityId ? cityId(p.cityId) : null,
         contactName: p.contactName,
         phoneE164: demoPhone(p.phoneMasked),
         commissionBp: p.contract?.commissionBp ?? 0,
@@ -707,6 +708,8 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         unit: kr.unit,
         targetValue: krValue(kr.unit, kr.target),
         currentValue: krValue(kr.unit, kr.current),
+        // KR5 «Партнёры» is the count of active partners (the Partners screen shows its target).
+        metricBinding: kr.id === "kr5" ? ACTIVE_PARTNERS_METRIC : null,
       })),
     )
     .returning();

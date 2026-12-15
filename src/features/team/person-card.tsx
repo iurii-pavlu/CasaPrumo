@@ -13,6 +13,7 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { teamSettings } from "@/demo/team";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import type { TeamData } from "./data";
 import { personCardFor } from "./logic";
 import { Avatar, MemberStatusChip } from "./parts";
 
@@ -22,7 +23,7 @@ import { Avatar, MemberStatusChip } from "./parts";
  * model shows its type only; the rate lives in Settings → Company (A-28) and
  * payouts in Finance → Выплаты.
  */
-export function PersonCard({ id }: { id: string }) {
+export function PersonCard({ id, data }: { id: string; data: TeamData }) {
   const t = useTranslations("team.card");
   const tTeam = useTranslations("team");
   const tGrades = useTranslations("installer.grades");
@@ -31,7 +32,7 @@ export function PersonCard({ id }: { id: string }) {
   const tModels = useTranslations("finance.payouts.models");
   const locale = useLocale();
   const [role] = useDemoRole();
-  const card = personCardFor(role, id);
+  const card = personCardFor(role, id, data);
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="self-start">

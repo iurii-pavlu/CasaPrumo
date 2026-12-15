@@ -7,17 +7,11 @@ import { Plus } from "lucide-react";
 import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import {
-  assigneeInitials,
-  assigneeLines,
-  krShortLabels,
-  planningWeek,
-  type TaskStatus,
-  type WeekTask,
-} from "@/demo/goals-week";
+import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
+import { useGoalsData } from "./goals-context";
 import { groupByAssignee } from "./logic";
 
 const statusTone: Record<TaskStatus, StatusTone> = {
@@ -39,6 +33,7 @@ interface Props {
 /** "ЗАДАЧИ НЕДЕЛИ · 07–13/12": tasks per person with the KR they move. */
 export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner }: Props) {
   const t = useTranslations("goals.tasks");
+  const { week: planningWeek } = useGoalsData();
   const range = `${formatDate(planningWeek.from).slice(0, 2)}–${formatDate(planningWeek.to).slice(0, 5)}`;
   const groups = groupByAssignee(tasks);
 
@@ -99,6 +94,7 @@ function PersonTasks({
 }) {
   const t = useTranslations("goals.tasks");
   const locale = useLocale() as Locale;
+  const { assigneeLines, assigneeInitials, krShortLabels } = useGoalsData();
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [krId, setKrId] = useState(keyResults[0]?.id ?? "");

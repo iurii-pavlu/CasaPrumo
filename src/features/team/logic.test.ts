@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { people } from "@/demo/company";
+import { payModels } from "@/demo/finance";
+import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
 import { roles } from "@/lib/permissions";
-import { deriveStats, installerSkillsAgree, personCardFor, skillRows, teamFor, teamIds } from "./logic";
+import type { TeamData } from "./data";
+import { deriveStats, installerSkillsAgree, personCardFor, skillRows, teamFor } from "./logic";
+
+const data: TeamData = { people, members: teamMembers, payModels, tools: toolRecords };
+const teamIds = teamMembers.map((m) => m.personId);
 
 describe("team access", () => {
   it("only the owner reads the team", () => {
     for (const role of roles) {
-      const rows = teamFor(role);
+      const rows = teamFor(role, data);
       if (role === "owner") expect(rows).toHaveLength(5);
       else expect(rows).toEqual([]);
     }
@@ -14,11 +21,11 @@ describe("team access", () => {
 
   it("person cards follow the same rule", () => {
     for (const role of roles) {
-      const card = personCardFor(role, "installer-1");
+      const card = personCardFor(role, "installer-1", data);
       if (role === "owner") expect(card?.person.id).toBe("installer-1");
       else expect(card).toBeNull();
     }
-    expect(personCardFor("owner", "nobody")).toBeNull();
+    expect(personCardFor("owner", "nobody", data)).toBeNull();
   });
 
   it("has a page id for every member", () => {
@@ -28,20 +35,20 @@ describe("team access", () => {
 
 describe("rankings", () => {
   it("are hidden by default: seed order, no places", () => {
-    const rows = teamFor("owner");
+    const rows = teamFor("owner", data);
     expect(rows.map((r) => r.person.id)).toEqual(teamIds);
     expect(rows.every((r) => r.place === undefined)).toBe(true);
   });
 
   it("give places only to people with stats when switched on", () => {
-    const rows = teamFor("owner", true);
+    const rows = teamFor("owner", data, true);
     expect(rows.find((r) => r.person.id === "installer-1")?.place).toBe(1);
     expect(rows.filter((r) => r.place !== undefined)).toHaveLength(1);
   });
 });
 
 describe("person card", () => {
-  const card = personCardFor("owner", "installer-1")!;
+  const card = personCardFor("owner", "installer-1", data)!;
 
   it("derives stats from verified events", () => {
     expect(card.stats).toEqual({
@@ -74,7 +81,7 @@ describe("person card", () => {
   });
 
   it("agrees with the installer app's skills", () => {
-    expect(installerSkillsAgree()).toBe(true);
+    expect(installerSkillsAgree(teamMembers)).toBe(true);
   });
 
   it("shows the pay model type and tools held now", () => {
@@ -83,7 +90,7 @@ describe("person card", () => {
   });
 
   it("has no grade, stats or pay model for external people", () => {
-    const accountant = personCardFor("owner", "accountant")!;
+    const accountant = personCardFor("owner", "accountant", data)!;
     expect(accountant.member.grade).toBeUndefined();
     expect(accountant.stats).toBeNull();
     expect(accountant.payModel).toBeNull();

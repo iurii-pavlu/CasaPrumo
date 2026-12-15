@@ -3,7 +3,8 @@
  * PostgreSQL as the app's own login (APP_DATABASE_URL, B-03); anything else
  * reads the demo set, so the prototype, the e2e tests and a PC without Docker
  * keep working. Screens never import `src/demo/` data directly for the
- * sections moved here: Orders, Clients, Quotes and Jobs (B-06b/c move the rest).
+ * sections moved here: Orders, Clients, Quotes, Jobs (B-06a), Finance, Goals,
+ * Team and Partners (B-06b); B-06c moves the rest.
  */
 import { connection } from "next/server";
 import type { Database } from "@/db/client";
