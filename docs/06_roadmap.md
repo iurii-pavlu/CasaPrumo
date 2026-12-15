@@ -49,7 +49,7 @@ tests/e2e/                       Playwright smoke tests
 | Phase | Goal | Size (tasks) | Gate (from PLANNER_DEV §8) |
 |---|---|---|---|
 | **A** Clickable prototype | Slice A1 (A-01…A-18): foundation + screens with mockups; slice A2 (A-19…A-36): all remaining screens and roles. RU + PT-BR, mobile + desktop, demo data, no backend | 36 | A1: owner and installer tried it on their phones (A-18). Phase A: full checklist signed (A-36) |
-| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer, partner commissions, in-app updates, server health; production VPS in Brazil at the end | 45 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
+| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer, partner commissions, in-app updates, server health; install runbook rehearsed on a clean machine, money-path review; production VPS in Brazil at the end | 48 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed; install runbook rehearsed on a clean machine; money-path review closed. No ClickUp migration (owner, Q12) |
 | **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | ~25 (epics) | CAC per channel calculated automatically |
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
@@ -216,7 +216,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 |---|---|---|---|
 | B-36 🔍 | Nightly full backup 03:00 + WAL archiving + encryption, local target first; offsite copy adapter (provider choice ⏸ at B-38) | B-01, B-07 | Backup run recorded; Telegram on failure |
 | B-37 🔍 | Automated restore test (CI against sample dump + monthly job) + `RUNBOOK_RESTORE.md` rehearsal on a clean Docker host (repeated on the VPS after B-38) | B-36 | Restore rehearsed and timed (gate) |
-| B-38 ⏸ | Production VPS in Brazil (owner buys it; `05_architecture.md` compares options) + domain: Docker Compose, reverse proxy with TLS, GHCR images, deploy workflow, offsite backup target | B-37 | Panel reachable over HTTPS on the owner's domain; backups run there |
+| B-38 ⏸ | Production VPS in Brazil (owner buys it; `05_architecture.md` compares options) + domain: Docker Compose, reverse proxy with TLS, GHCR images, deploy workflow, offsite backup target | B-37, B-46, B-47 | Panel reachable over HTTPS on the owner's domain; backups run there |
 | B-39 | Daily journal file + Reports journal/backups screen wired | B-03, B-36 | CSV download matches DB |
 | B-40 | Phase B acceptance: checklist, demo on the VPS, one real Pix end to end | all B | Gate met |
 
@@ -229,6 +229,16 @@ In `docs/BACKEND.md` but missing from the first roadmap. Order and waves: `docs/
 | B-42 🔍 | Partner commissions: accrual on a paid order, payout, audit on partner terms, server-side checks (A-30 review) | B-05, B-24 | Commission tests in centavos; terms change audited |
 | B-43 🔍 | Updater agent (BACKEND §18): host service on a Unix socket (`check`, `install`, `rollback`, `reboot`, `health`), install stops if the backup or image digest check fails, owner re-enters password + 2FA; Settings → Server and updates wired; `RUNBOOK_UPDATE.md` | B-38 | Install and automatic rollback rehearsed on the VPS |
 | B-44 | Server health (BACKEND §19): host metrics every minute into `server_metrics`, Settings → Server wired, alert rules, free external uptime monitor on `/health`; source for the server-health agent view (BACKEND §11.1) | B-07, B-32 | Alerts fire in a test; external monitor reports a stopped server |
+
+### Epic B8 — Go-live safety (owner, 15/12/2026)
+
+The owner asked for a complete guide to install the panel on the server and connect it to the domain, and stressed that the panel will run real money, staff pay and client finances, with no room for errors. These three tasks come last in Phase B, before the VPS goes live (B-38b).
+
+| ID | Task | Depends | Done when |
+|---|---|---|---|
+| B-45 🔍 | Install runbook for a non-sysadmin on Windows 11: `docs/RUNBOOK_INSTALL.md` (English) and `docs/RUNBOOK_INSTALL.ru.md` (Russian, same steps, kept in sync). Covers renting the VPS; first SSH from Windows (built-in OpenSSH, key pair); OS updates and hardening (non-root user, SSH keys only, firewall open only on 22/80/443, automatic security updates, fail2ban); Docker; `.env` and secrets (where each value comes from, file permissions, never in the repo, a copy in the owner's password manager); domain DNS (A/AAAA records at Registro.br or the subdomain's DNS, how to check propagation); HTTPS through Caddy; first owner account with 2FA through a one-time `owner:create` command (no default password); offsite backups (B2) and the first restore test; updates (links `RUNBOOK_UPDATE.md`); a troubleshooting table (symptom → check → fix); go-live checklist and how to roll back. Every command copy-paste ready, with the expected output shown | B-09, B-37, B-38a | A reader with no server experience can follow it without asking; every command in it runs in B-46 |
+| B-46 🔍 | Runbook rehearsal on a clean machine, free: a CI workflow on a fresh GitHub-hosted Ubuntu 24.04 runner follows `RUNBOOK_INSTALL.md` in order (steps that would cut the runner's own access, such as firewall and SSH settings, run in a throwaway systemd container and are checked there), pulls the GHCR images, starts the production stack on a test domain with Caddy's internal certificate authority, creates the owner with 2FA, signs in (Playwright), takes a backup to a local S3 target, restores it into a second clean database and compares row counts, money totals and the audit hash chain. Runs on every change to the runbook or production files and weekly. Optional dry run by the owner on a free local VM (Hyper-V on Windows 11). A paid test server only with the owner's yes | B-45, B-44 | Rehearsal green twice in a row; timings written in the runbook; every gap found is fixed in the runbook |
+| B-47 🔍 | Money path end-to-end review before go-live: a separate review reads all money code against BACKEND.md §2–§4 and §6–§8: quote → order → job finish → Pix charge → webhook → paid, partially paid, unmatched → ledger income → payout accrual → partner commission → P&L, reports, CSV exports and the agent money views. Checks every invariant, centavos and rounding, idempotency and retries, an audit entry for every money change, role and RLS limits. Adds one e2e test over the whole path on the Inter mock, with expected totals worked out by hand in a fixture. Findings in `docs/reviews/money-path-b.md`; every blocker fixed in its own PR before B-38b. Payroll and taxes come in Phase D, so the review is repeated with them before the Phase D gate (D1) | B-24, B-25a, B-27, B-41b, B-42 | Review document with no open blockers; full-path e2e green; totals match the hand-worked fixture |
 
 ---
 
@@ -247,7 +257,7 @@ In `docs/BACKEND.md` but missing from the first roadmap. Order and waves: `docs/
 
 | Epic | Scope | Notes |
 |---|---|---|
-| D1 Payroll 🔍 | Pay models (CLT fixed + bonus, PJ %), payouts due/paid with proof | config tables only |
+| D1 Payroll 🔍 | Pay models (CLT fixed + bonus, PJ %), payouts due/paid with proof; money-path review (B-47) repeated with payroll and taxes before the Phase D gate | config tables only |
 | D2 Taxes 🔍 | MEI DAS, Simples Anexo III brackets, CLT employer costs; "estimate" labels | verify rates, mark UNVERIFIED |
 | D3 Accountant package 🔍 | Monthly PDF + CSV, owner approval, SMTP send | ⏸ mailbox |
 | D4 NFS-e | Status per order now; national API later | separate decision |
