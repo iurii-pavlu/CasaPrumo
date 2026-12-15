@@ -1,13 +1,16 @@
-import { eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
+import { ledgerEntries as demoLedger, payouts as demoPayouts } from "@/demo/finance";
 import { scheduledJobs } from "@/demo/jobs";
 import { orders as demoOrders } from "@/demo/orders";
 import { auditContextFromRequest, auditedExport, type DbExecutor } from "@/server/audit";
 import { clientDataFile } from "@/server/exports/client-data";
+import { ledgerFile, packageFile } from "@/server/exports/finance";
+import { sumCents } from "@/lib/money";
 import { dbRepositories } from "@/server/repositories/db";
 import { databaseUrl } from "../db/helpers";
 
@@ -106,5 +109,78 @@ describe("database repositories", () => {
         .where(eq(schema.auditEvents.entityId, fileName));
       expect(entry).toMatchObject({ action: "export", section: "orders", entityType: "client_data" });
       expect(entry.summaryRu).toContain(fileName);
+    }));
+
+  it("read Finance: the ledger with its order links, payouts and package months", () =>
+    seeded(async (tx) => {
+      const data = await dbRepositories(tx).finance.load();
+      expect(data.ledger).toHaveLength(demoLedger.length);
+      // Same money per type and per order as the demo set.
+      for (const type of ["income", "expense", "investment"] as const) {
+        const cents = (list: readonly { type: string; amountCents: number }[]) =>
+          sumCents(list.filter((e) => e.type === type).map((e) => e.amountCents));
+        expect(cents(data.ledger), type).toBe(cents(demoLedger));
+      }
+      const byOrder = (list: readonly { orderNumber?: string }[]) =>
+        list.map((e) => e.orderNumber ?? "").sort();
+      expect(byOrder(data.ledger)).toEqual(byOrder(demoLedger));
+      const people = new Set(data.people.map((p) => p.id));
+      for (const e of data.ledger) if (e.personId) expect(people.has(e.personId)).toBe(true);
+
+      expect(data.payouts).toHaveLength(demoPayouts.length);
+      expect(data.payouts[0]).toMatchObject({
+        accruedCents: demoPayouts[0].accruedCents,
+        dueDate: demoPayouts[0].dueDate,
+        status: "due",
+      });
+      expect(data.payModels.map((m) => m.type)).toEqual(["pct_of_job"]);
+      expect(data.unmatchedPix).toEqual([]);
+      expect(data.accountantPackages.map((p) => p.month)).toEqual(["2026-11", "2026-12"]);
+      expect(data.orders.length).toBeGreaterThan(0);
+    }));
+
+  it("journal the ledger and accountant package exports", () =>
+    seeded(async (tx) => {
+      const context = auditContextFromRequest(new Headers({ "user-agent": "vitest" }), {
+        actorType: "user",
+        actorId: null,
+        actorRole: null,
+      });
+      const ledger = await auditedExport(
+        tx,
+        context,
+        { section: "finance", entityType: "ledger", fileName: "casa-prumo-ledger-test.csv", format: "csv" },
+        async (inner) =>
+          ledgerFile(
+            await dbRepositories(inner).finance.load(),
+            { city: "all", type: "expense", onlyMissing: false },
+            "pt-BR",
+          ),
+      );
+      expect(ledger.rowCount).toBe(demoLedger.filter((e) => e.type === "expense").length);
+      const pkg = await auditedExport(
+        tx,
+        context,
+        {
+          section: "finance",
+          entityType: "accountant_package",
+          fileName: "casa-prumo-contador-test.csv",
+          format: "csv",
+        },
+        async (inner) => packageFile(await dbRepositories(inner).finance.load(), "2026-11", "2026-12-07")!,
+      );
+      expect(pkg.content).toContain("Receita;");
+
+      const entries = await tx
+        .select()
+        .from(schema.auditEvents)
+        .where(
+          inArray(schema.auditEvents.entityId, [
+            "casa-prumo-ledger-test.csv",
+            "casa-prumo-contador-test.csv",
+          ]),
+        );
+      expect(entries.map((e) => e.entityType).sort()).toEqual(["accountant_package", "ledger"]);
+      expect(entries.every((e) => e.action === "export" && e.section === "finance")).toBe(true);
     }));
 });

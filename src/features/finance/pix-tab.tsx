@@ -7,11 +7,11 @@ import { StatusChip } from "@/components/blocks/status-chip";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { LedgerEntry, UnmatchedPix } from "@/demo/finance";
-import { clients, orders } from "@/demo/orders";
 import type { Order } from "@/demo/types";
 import { formatClock, formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useFinanceData } from "./finance-context";
 import { matchCandidates } from "./unmatched";
 
 interface Props {
@@ -29,6 +29,7 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
   const t = useTranslations("finance");
   const tOrders = useTranslations("orders");
   const locale = useLocale();
+  const { clients, orders } = useFinanceData();
   const [matching, setMatching] = useState<UnmatchedPix | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
 

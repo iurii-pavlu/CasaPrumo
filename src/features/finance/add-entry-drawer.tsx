@@ -13,7 +13,7 @@ import {
   type LedgerType,
   type PaymentMethod,
 } from "@/demo/finance";
-import { clients, orders } from "@/demo/orders";
+import { useFinanceData } from "./finance-context";
 import { parseAmountInput } from "./logic";
 
 const types: readonly LedgerType[] = ["expense", "income", "investment"];
@@ -32,6 +32,7 @@ interface Props {
 /** "+ Операция" sheet: the entry stays on this screen only (Phase A). */
 export function AddEntryDrawer({ open, onOpenChange, onAdd }: Props) {
   const t = useTranslations("finance");
+  const { clients, orders } = useFinanceData();
   const [type, setType] = useState<LedgerType>("expense");
   const [category, setCategory] = useState<LedgerCategory>(ledgerCategories.expense[0]);
   const [amount, setAmount] = useState("");

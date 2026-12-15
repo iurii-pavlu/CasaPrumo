@@ -7,12 +7,21 @@
 import { serviceCases } from "@/demo/cases";
 import { clientRecords, orderServices } from "@/demo/clients";
 import { people } from "@/demo/company";
+import {
+  accountantPackages,
+  ledgerEntries,
+  nfseByOrder,
+  payModels,
+  payouts,
+  unmatchedPix,
+} from "@/demo/finance";
 import { scheduledJobs } from "@/demo/jobs";
 import { followUps } from "@/demo/leads";
 import { clients, orders } from "@/demo/orders";
 import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/orders-board";
 import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { quotes, travelByCity } from "@/demo/quotes";
+import type { FinanceData } from "@/features/finance/data";
 import type { JobsData } from "@/features/jobs/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { QuoteSource } from "@/features/quote/data";
@@ -42,6 +51,18 @@ const jobsData: JobsData = {
   orderNumbers: orders.map((o) => o.number),
 };
 
+const financeData: FinanceData = {
+  ledger: ledgerEntries,
+  payouts,
+  payModels,
+  unmatchedPix,
+  nfseByOrder,
+  accountantPackages,
+  orders,
+  clients,
+  people,
+};
+
 /** The order, client and seeded quote behind `/orders/quote/<id>` in the demo set. */
 export function demoQuoteSource(id: string): QuoteSource | null {
   const order = orders.find((o) => o.number === `#${id}`);
@@ -64,4 +85,5 @@ export const demoRepositories: Repositories = {
     ids: async () => orders.map((o) => o.number.replace("#", "")),
     load: async (id) => demoQuoteSource(id),
   },
+  finance: { load: async () => financeData },
 };

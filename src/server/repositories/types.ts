@@ -1,7 +1,8 @@
 /**
- * Repository interfaces (B-06a): what a screen may read, whatever the source.
+ * Repository interfaces (B-06a, B-06b): what a screen may read, whatever the source.
  * Two implementations: the demo set (`demo.ts`) and PostgreSQL (`db/`).
  */
+import type { FinanceData } from "@/features/finance/data";
 import type { JobsData } from "@/features/jobs/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { QuoteSource } from "@/features/quote/data";
@@ -25,9 +26,15 @@ export interface QuotesRepository {
   load(id: string): Promise<QuoteSource | null>;
 }
 
+export interface FinanceRepository {
+  /** Ledger, payouts, unmatched Pix and the accountant package (S-14). */
+  load(): Promise<FinanceData>;
+}
+
 export interface Repositories {
   source: DataSource;
   orders: OrdersRepository;
   jobs: JobsRepository;
   quotes: QuotesRepository;
+  finance: FinanceRepository;
 }
