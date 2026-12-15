@@ -36,6 +36,20 @@
       "when": 1797347377268,
       "tag": "0004_order_installer_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797351050860,
+      "tag": "0005_core_schema_part_3a_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797351051718,
+      "tag": "0006_order_payment_state",
+      "breakpoints": true
     }
   ]
 }
