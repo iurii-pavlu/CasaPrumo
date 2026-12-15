@@ -146,7 +146,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 
 **Stubs until the real accounts exist (owner, 15/12/2026).** The company has no domain and no Banco Inter PJ account yet. Until it does: Pix runs only through the Inter mock adapter (B-22), selected by configuration; the public address comes from an environment variable (e.g. `APP_BASE_URL`, `localhost` by default), never hard-coded; e-mail runs on the SMTP mock. B-25 (real Inter), B-38 (domain, TLS) and the real-Pix part of the B-40 gate wait until the owner opens the account and picks the domain; then they are connected and tested.
 
-**Approved dependencies for Phase B (owner, 15/12/2026), all free and open source:** `drizzle-orm`, `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (confirmed in the B-08 ADR), `@node-rs/argon2`, `otplib`, `zod`, `@react-pdf/renderer`, `grammy`, `sharp`, `pino`, `@aws-sdk/client-s3`; in Docker images: `wal-g`, `age`, `rclone`, Caddy. Anything else still needs the owner first.
+**Approved dependencies for Phase B (owner, 15/12/2026), all free and open source:** `drizzle-orm`, `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (confirmed in the B-08 ADR), `@node-rs/argon2`, `otplib`, `uqr` (owner, 15/12/2026, B-09a), `zod`, `@react-pdf/renderer`, `grammy`, `sharp`, `pino`, `@aws-sdk/client-s3`; in Docker images: `wal-g`, `age`, `rclone`, Caddy. Anything else still needs the owner first.
 
 ### Epic B1 — Platform
 
