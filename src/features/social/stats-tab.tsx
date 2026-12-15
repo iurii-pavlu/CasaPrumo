@@ -5,14 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { KpiTile } from "@/components/blocks/kpi-tile";
 import { Card, CardLabel } from "@/components/ui/card";
-import { marketingPeriod } from "@/demo/marketing";
-import {
-  followerWeeks,
-  socialNetworks,
-  type PostStats,
-  type SocialNetworkId,
-  type SocialPost,
-} from "@/demo/social";
+import { socialNetworks, type PostStats, type SocialNetworkId, type SocialPost } from "@/demo/social";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -26,6 +19,7 @@ import {
   statTotals,
   type StatKey,
 } from "./logic";
+import type { SocialData } from "./data";
 import { NetworkName } from "./parts";
 
 const number = new Intl.NumberFormat("pt-BR");
@@ -39,8 +33,13 @@ export function StatsTab({
   posts,
   ownOnly = false,
   onOpen,
+  followerWeeks,
+  period: marketingPeriod,
 }: {
   posts: readonly SocialPost[];
+  followerWeeks: SocialData["followerWeeks"];
+  /** The week the network table sums. */
+  period: SocialData["period"];
   /** A content contractor's own posts: no company followers, week figures of own posts only. */
   ownOnly?: boolean;
   onOpen: (post: SocialPost) => void;

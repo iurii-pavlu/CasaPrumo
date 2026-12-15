@@ -8,9 +8,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canBuildReports, canSeeAiUsage, canSeeJournal } from "@/lib/permissions";
 import { AiUsageTab } from "./ai-usage-tab";
 import { BuilderTab } from "./builder-tab";
+import type { ReportsData } from "./data";
 import { backupRunsFor, journalFor } from "./journal-access";
 import { JournalTab } from "./journal-tab";
 import { aiUsageFor } from "./report-access";
+import { ReportsDataProvider } from "./reports-context";
 
 const tabIds = ["journal", "builder", "ai-usage"] as const;
 type TabId = (typeof tabIds)[number];
@@ -21,7 +23,7 @@ const tabKey = { journal: "journal", builder: "builder", "ai-usage": "aiUsage" }
  * The journal, backups and AI usage are owner-only; the accountant gets the
  * report builder and its exports only (docs/03_screens.md §8).
  */
-export function ReportsScreen() {
+export function ReportsScreen({ data }: { data: ReportsData }) {
   const t = useTranslations("reports");
   const [role] = useDemoRole();
   const router = useRouter();
@@ -78,7 +80,9 @@ export function ReportsScreen() {
         )}
         {allowed.includes("builder") && (
           <TabsContent value="builder">
-            <BuilderTab role={role} />
+            <ReportsDataProvider data={data}>
+              <BuilderTab role={role} />
+            </ReportsDataProvider>
           </TabsContent>
         )}
         {allowed.includes("ai-usage") && (

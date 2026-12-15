@@ -1,0 +1,21 @@
+/**
+ * What Mailing reads (B-06c): the clients with their orders (segments), the
+ * PT-BR templates and the send log, loaded on the server from a repository
+ * (the demo set or the database) and handed to the screen.
+ */
+import type { ClientRecord, ServiceKind } from "@/demo/clients";
+import type { MailingLogEntry, MailingTemplate } from "@/demo/mailing";
+import type { Client, Order } from "@/demo/types";
+
+export interface MailingData {
+  clients: readonly Client[];
+  orders: readonly Order[];
+  /** Consent, birthday and tags by client id (the same segments as Clients). */
+  clientRecords: Readonly<Record<string, ClientRecord>>;
+  /** Service kinds of each order, by order number. */
+  orderServices: Readonly<Record<string, readonly ServiceKind[]>>;
+  /** Marketing templates, in the order the screen lists them. */
+  templates: readonly MailingTemplate[];
+  /** Chats opened and messages marked as sent. */
+  log: readonly MailingLogEntry[];
+}

@@ -1,5 +1,5 @@
 /**
- * The demo repositories (B-06a, B-06b): the Phase A demo set behind the same
+ * The demo repositories (B-06a, B-06b, B-06c): the Phase A demo set behind the same
  * interfaces as the database. Used when `CP_DATA_SOURCE` is unset or `demo`
  * (the prototype, the e2e tests, a PC without Docker), so every screen reads
  * one shape whatever the source.
@@ -20,6 +20,32 @@ import { plannerPlan } from "@/demo/goals-planner";
 import { assigneeInitials, assigneeLines, krShortLabels, planningWeek, weekTasks } from "@/demo/goals-week";
 import { scheduledJobs } from "@/demo/jobs";
 import { followUps } from "@/demo/leads";
+import { mailingLog, mailingTemplates } from "@/demo/mailing";
+import {
+  campaigns,
+  channelWeeks,
+  marketingEvents,
+  marketingPeriod,
+  siteWeeks,
+  socialWeek,
+} from "@/demo/marketing";
+import {
+  aiVisibility,
+  cacLimitsCents,
+  closedAlerts,
+  dataSources,
+  experimentOfWeek,
+  leadingIndicators,
+  metricsAlerts,
+  metricsChannels,
+  omtm,
+  omtmTrend,
+  pastExperiments,
+  thresholds,
+  unitEconomics,
+} from "@/demo/metrics";
+import { funnel7d } from "@/demo/company";
+import { followerWeeks, socialAccounts, socialCalendarStart, socialMedia, socialPosts } from "@/demo/social";
 import { clients, orders } from "@/demo/orders";
 import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/orders-board";
 import { clientPartner, partners } from "@/demo/partners";
@@ -30,9 +56,14 @@ import { teamMembers } from "@/demo/team";
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
 import type { JobsData } from "@/features/jobs/data";
+import type { MailingData } from "@/features/mailing/data";
+import type { MarketingData } from "@/features/marketing/data";
+import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
+import type { ReportsData } from "@/features/reports/data";
+import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 import type { Repositories } from "./types";
 
@@ -95,6 +126,59 @@ const partnersData: PartnersData = {
   partnersTarget: objectives.flatMap((o) => o.keyResults).find((kr) => kr.id === "kr5")?.target ?? null,
 };
 
+const mailingData: MailingData = {
+  clients,
+  orders,
+  clientRecords,
+  orderServices,
+  templates: mailingTemplates,
+  log: mailingLog,
+};
+
+/**
+ * Metrics with no table before Phase C and B-34 (OMTM, channels, alerts, AI
+ * visibility, experiments, unit economics); the database repository reuses
+ * them and counts only the funnel itself.
+ */
+export const demoMetricsData: MetricsData = {
+  funnel: funnel7d,
+  omtm,
+  omtmTrend,
+  channels: metricsChannels,
+  cacLimitsCents,
+  alerts: metricsAlerts,
+  leading: leadingIndicators,
+  aiVisibility,
+  experimentOfWeek,
+  pastExperiments,
+  unitEconomics,
+  dataSources,
+  thresholds,
+  closedAlerts,
+};
+
+/** Ad spend, campaigns, site visits and social reach: no tables before Phase C, so both sources serve these. */
+export const demoMarketingData: MarketingData = {
+  period: marketingPeriod,
+  channelWeeks,
+  siteWeeks,
+  events: marketingEvents,
+  campaigns,
+  socialWeek,
+};
+
+/** Posts, media, accounts and followers: no tables before Phase D5, so both sources serve these. */
+export const demoSocialData: SocialData = {
+  posts: socialPosts,
+  media: socialMedia,
+  accounts: socialAccounts,
+  followerWeeks,
+  calendarStart: socialCalendarStart,
+  period: marketingPeriod,
+};
+
+const reportsData: ReportsData = { orders, clients, ledger: ledgerEntries, people, campaigns };
+
 /** The order, client and seeded quote behind `/orders/quote/<id>` in the demo set. */
 export function demoQuoteSource(id: string): QuoteSource | null {
   const order = orders.find((o) => o.number === `#${id}`);
@@ -121,4 +205,9 @@ export const demoRepositories: Repositories = {
   goals: { load: async () => goalsData },
   team: { load: async () => teamData },
   partners: { load: async () => partnersData },
+  mailing: { load: async () => mailingData },
+  metrics: { load: async () => demoMetricsData },
+  marketing: { load: async () => demoMarketingData },
+  social: { load: async () => demoSocialData },
+  reports: { load: async () => reportsData },
 };

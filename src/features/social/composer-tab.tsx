@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardLabel } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { socialMedia, socialNetworks, type SocialAccount, type SocialNetworkId } from "@/demo/social";
+import { socialNetworks, type SocialAccount, type SocialMedia, type SocialNetworkId } from "@/demo/social";
 import type { Locale } from "@/i18n/config";
 import { cn } from "@/lib/utils";
 import {
@@ -23,6 +23,8 @@ const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-
 
 interface Props {
   accounts: readonly SocialAccount[];
+  /** Photos and clips from jobs that a post can attach. */
+  media: readonly SocialMedia[];
   /** São Paulo "YYYY-MM-DDTHH:mm" of the demo clock. */
   now: string;
   defaultDate: string;
@@ -40,7 +42,7 @@ const emptyForm = (date: string): ComposerForm => ({
 });
 
 /** Новый пост (S-18): networks, PT-BR text, media from jobs, time, live per-network warnings. */
-export function ComposerTab({ accounts, now, defaultDate, canCompose, onSave }: Props) {
+export function ComposerTab({ accounts, media: socialMedia, now, defaultDate, canCompose, onSave }: Props) {
   const t = useTranslations("social.compose");
   const tNet = useTranslations("social.networks");
   const tKinds = useTranslations("social.mediaKinds");

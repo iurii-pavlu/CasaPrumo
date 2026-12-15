@@ -5,11 +5,9 @@ import { Check, MessageCircle } from "lucide-react";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Card } from "@/components/ui/card";
 import type { MailingLogEntry } from "@/demo/mailing";
-import { clients } from "@/demo/orders";
+import type { Client } from "@/demo/types";
 import { formatClock, formatDate } from "@/lib/dates";
 import { sortedLog } from "./logic";
-
-const nameOf = new Map(clients.map((c) => [c.id, c.firstName]));
 
 /**
  * Журнал отправок (S-20): every chat opened and every message marked as sent,
@@ -17,8 +15,15 @@ const nameOf = new Map(clients.map((c) => [c.id, c.firstName]));
  * is the owner's own mark. Phase B writes the same actions to the audit
  * journal (`send_prepared`, docs/BACKEND.md §3.7).
  */
-export function LogTab({ entries }: { entries: readonly MailingLogEntry[] }) {
+export function LogTab({
+  entries,
+  clients,
+}: {
+  entries: readonly MailingLogEntry[];
+  clients: readonly Client[];
+}) {
   const t = useTranslations("mailing.log");
+  const nameOf = new Map(clients.map((c) => [c.id, c.firstName]));
   const rows = sortedLog(entries);
 
   return (

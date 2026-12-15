@@ -17,6 +17,7 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { company, people } from "@/demo/company";
 import { krShortLabels, type TaskStatus } from "@/demo/goals-week";
 import { NetworkName, PostStatusChip } from "@/features/social/parts";
+import { socialPosts } from "@/demo/social";
 import { useSocialPosts } from "@/features/social/use-social-posts";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatDayParts } from "@/lib/dates";
@@ -62,7 +63,8 @@ export function ContractorPanelScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { posts: allPosts } = useSocialPosts();
+  // The contractor panel moves to the repositories with B-11 (row-level access).
+  const { posts: allPosts } = useSocialPosts(socialPosts);
   const choices = panelContractorIds(viewer);
   const picked = params.get("c");
   const contractorId =
