@@ -186,3 +186,60 @@ export const payoutStatus = pgEnum("payout_status", ["due", "paid"]);
 
 /** Partner commission on a paid order (accrual logic in B-42). */
 export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", "cancelled"]);
+
+// ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
+// Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.
+
+/** Marketing messages need the client's consent (invariant 5); service messages go to active orders. */
+export const messageKind = pgEnum("message_kind", ["marketing", "service"]);
+
+/** A prepared wa.me chat: the owner opens it, sends in WhatsApp and marks it (`MailingStatus`). */
+export const messageStatus = pgEnum("message_status", ["prepared", "opened", "sent_marked"]);
+
+/** Quote follow-ups at +24 h and +72 h (BACKEND §4.3, `FollowUpKind`). */
+export const followUpKind = pgEnum("follow_up_kind", ["retorno_24h", "ultimo_72h"]);
+
+/** `FollowUpStatus` in src/demo/leads.ts; `cancelled` when the client answered before it was due. */
+export const followUpStatus = pgEnum("follow_up_status", ["pending", "sent_marked", "cancelled"]);
+
+/** Review request after payment (BACKEND §4.4, B-26). */
+export const reviewRequestStatus = pgEnum("review_request_status", [
+  "queued",
+  "sent",
+  "received",
+  "cancelled",
+]);
+
+/** `CaseType` and `CaseStatus` in src/demo/cases.ts. */
+export const caseType = pgEnum("case_type", ["complaint", "warranty"]);
+
+export const caseStatus = pgEnum("case_status", ["open", "in_progress", "resolved"]);
+
+export const reviewPlatform = pgEnum("review_platform", ["google"]);
+
+/** `KeyResult["unit"]` in src/demo/types.ts: how the KR's numbers are stored and shown. */
+export const krUnit = pgEnum("kr_unit", ["count", "percent", "moneyCents", "boolean"]);
+
+/** `TaskStatus` in src/demo/goals-week.ts. */
+export const taskStatus = pgEnum("task_status", ["todo", "in_progress", "scheduled", "done"]);
+
+/** `tasks.source`: typed by a person, or an approved Planner draft (BACKEND §2). */
+export const taskSource = pgEnum("task_source", ["manual", "planner_draft"]);
+
+/** Why stock moved. `opening` is the first count of an item. */
+export const stockReason = pgEnum("stock_reason", ["opening", "purchase", "job_use", "return", "adjustment"]);
+
+/** Funnel steps of the one event stream (BACKEND §20.1). */
+export const funnelStage = pgEnum("funnel_stage", [
+  "dialog_started",
+  "lead_qualified",
+  "quote_sent",
+  "quote_accepted",
+  "paid",
+  "review_5star",
+  "repeat_order",
+  "referral_lead",
+]);
+
+/** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
+export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);
