@@ -59,6 +59,51 @@ jobs:
       - if: always()
         run: node scripts/db.mts down
 
+  database:
+    # B-02: the migrations build the schema on a clean PostgreSQL 17, a second run changes nothing,
+    # the schema code and drizzle/ agree, and the integration tests pass on the result.
+    name: Database migrations and integration tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: casaprumo
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: casaprumo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casaprumo -d casaprumo"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://casaprumo:ci-only-password@localhost:5432/casaprumo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Schema code and migrations agree
+        run: |
+          npx drizzle-kit check
+          npx drizzle-kit generate
+          test -z "$(git status --porcelain drizzle)" || { git status --porcelain drizzle; echo "src/db/schema changed without a migration: run npm run db:generate"; exit 1; }
+      - name: Migrations run on a clean database
+        run: npm run db:migrate
+      - name: A second run changes nothing
+        run: |
+          npm run db:migrate
+          test "$(psql "$DATABASE_URL" -tAc 'select count(*) from drizzle.__drizzle_migrations')" = "$(node -p 'require("./drizzle/meta/_journal.json").entries.length')"
+      - name: A second database on the same server migrates too (the app role already exists)
+        run: |
+          psql "$DATABASE_URL" -c "create database casaprumo_second"
+          DATABASE_URL="${DATABASE_URL%/*}/casaprumo_second" npm run db:migrate
+      - run: npm run test:integration
+
   e2e:
     name: Playwright smoke (390 px and 1440 px)
     runs-on: ubuntu-latest

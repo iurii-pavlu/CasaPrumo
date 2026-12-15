@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797345693604,
+      "tag": "0000_uuid_v7",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797345708841,
+      "tag": "0001_core_schema_part_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797345709903,
+      "tag": "0002_app_role_and_audit_append_only",
+      "breakpoints": true
+    }
+  ]
+}
