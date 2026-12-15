@@ -17,6 +17,13 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 afterAll(() => pool.end());
 
 const AT = new Date("2026-12-15T15:00:00Z");
+const rules = {
+  targetTicketCents: 75_000,
+  highCeilingBp: 3_000,
+  porcelainPerPointCents: 8_000,
+  urgentBp: 2_500,
+  validityDays: 7,
+};
 const DAY = 86_400_000;
 const none = { highCeiling: false, porcelainPoints: 0, urgent: false };
 
@@ -100,12 +107,7 @@ async function fixture(client: pg.PoolClient) {
   await step("b2b", 10_000, start);
   await client.query("insert into settings (key, value, effective_from) values ($1, $2, $3), ($4, $5, $3)", [
     QUOTE_RULES_KEY,
-    JSON.stringify({
-      targetTicketCents: 75_000,
-      highCeilingBp: 3_000,
-      porcelainPerPointCents: 8_000,
-      urgentBp: 2_500,
-    }),
+    JSON.stringify(rules),
     start,
     TRAVEL_KEY,
     JSON.stringify({ "test-city": { feeCents: 5_000, costCents: 3_500 } }),
@@ -482,9 +484,9 @@ describe("quote engine on the server (B-15)", () => {
         "insert into settings (key, value, version, effective_from) values ($1, $2, 2, $3), ($1, $4, 3, $5)",
         [
           QUOTE_RULES_KEY,
-          JSON.stringify({ targetTicketCents: 40_000 }),
+          JSON.stringify({ ...rules, targetTicketCents: 40_000 }),
           new Date(AT.getTime() - DAY),
-          JSON.stringify({ targetTicketCents: 99_000 }),
+          JSON.stringify({ ...rules, targetTicketCents: 99_000 }),
           new Date(AT.getTime() + DAY),
         ],
       );
@@ -493,7 +495,14 @@ describe("quote engine on the server (B-15)", () => {
 
       await client.query(
         "insert into settings (key, value, version, effective_from) values ($1, $2, 4, $3)",
-        [QUOTE_RULES_KEY, JSON.stringify({ urgentBp: "25%" }), new Date(AT.getTime() - 1000)],
+        [QUOTE_RULES_KEY, JSON.stringify({ ...rules, urgentBp: "25%" }), new Date(AT.getTime() - 1000)],
+      );
+      expect(await codeOf(priceQuote(f.db, f.owner, input, AT))).toBe("SETTINGS_INVALID");
+
+      // A row that holds only some rules is refused, not filled from code defaults.
+      await client.query(
+        "insert into settings (key, value, version, effective_from) values ($1, $2, 5, $3)",
+        [QUOTE_RULES_KEY, JSON.stringify({ targetTicketCents: 40_000 }), new Date(AT.getTime() - 500)],
       );
       expect(await codeOf(priceQuote(f.db, f.owner, input, AT))).toBe("SETTINGS_INVALID");
     }));

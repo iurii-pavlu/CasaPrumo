@@ -29,7 +29,7 @@ export const QUOTE_LIMITS = {
   maxItems: 50,
   maxPorcelainPoints: 200,
   maxMultiplierBp: 100_000,
-  /** R$ 1.000.000 per unit or fee. */
+  /** R$ 1.000.000 per unit, fee, items subtotal or quote total. */
   maxAmountCents: 100_000_000,
 } as const;
 
@@ -110,6 +110,7 @@ export type QuoteEngineErrorCode =
   | "UNKNOWN_SERVICE"
   | "INVALID_MODIFIERS"
   | "INVALID_AMOUNT"
+  | "QUOTE_TOO_LARGE"
   | "INVALID_PRICE_STEP"
   | "B2B_STEP_FOR_B2C";
 
@@ -198,11 +199,22 @@ export function computeQuote<S extends PricedService, I extends QuoteEngineItem>
   });
 
   const itemsSubtotalCents = sumCents(lines.map((l) => l.sumCents));
+  // Caps the subtotal and the total, so percentOf (cents × bp) stays a safe integer.
+  if (itemsSubtotalCents > QUOTE_LIMITS.maxAmountCents)
+    throw new QuoteEngineError(
+      "QUOTE_TOO_LARGE",
+      `Items subtotal above ${QUOTE_LIMITS.maxAmountCents} centavos`,
+    );
   const highCeilingCents = m.highCeiling ? percentOf(itemsSubtotalCents, rules.highCeilingBp) : 0;
   const porcelainCents = m.porcelainPoints * rules.porcelainPerPointCents;
   const urgentCents = m.urgent ? percentOf(itemsSubtotalCents, rules.urgentBp) : 0;
   const modifiersCents = sumCents([highCeilingCents, porcelainCents, urgentCents]);
   const totalCents = sumCents([itemsSubtotalCents, modifiersCents, input.travelFeeCents]);
+  if (totalCents > QUOTE_LIMITS.maxAmountCents)
+    throw new QuoteEngineError(
+      "QUOTE_TOO_LARGE",
+      `Quote total above ${QUOTE_LIMITS.maxAmountCents} centavos`,
+    );
   return {
     lines,
     itemsSubtotalCents,

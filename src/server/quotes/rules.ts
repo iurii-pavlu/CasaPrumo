@@ -35,7 +35,10 @@ export const defaultQuoteSettings: Readonly<QuoteSettings> = {
 const cents = z.int().min(0).max(QUOTE_LIMITS.maxAmountCents);
 const percentBp = z.int().min(0).max(10_000);
 
-/** A stored row may hold only some of the fields; the rest come from the defaults. */
+/**
+ * Every stored row holds all the fields: a newer row that holds only the target
+ * would otherwise reset the other rules to code defaults without anyone noticing.
+ */
 const rulesValue = z
   .object({
     targetTicketCents: cents,
@@ -44,7 +47,6 @@ const rulesValue = z
     urgentBp: percentBp,
     validityDays: z.int().min(1).max(60),
   })
-  .partial()
   .strict();
 
 const travelValue = z.record(
@@ -80,7 +82,7 @@ function parsed<T>(schema: z.ZodType<T>, key: string, value: unknown): T | undef
 
 export async function loadQuoteSettings(db: QuoteDb, at: Date): Promise<QuoteSettings> {
   const stored = parsed(rulesValue, QUOTE_RULES_KEY, await settingAt(db, QUOTE_RULES_KEY, at));
-  return { ...defaultQuoteSettings, ...stored };
+  return stored ?? defaultQuoteSettings;
 }
 
 /** Travel fee charged to the client in a city; R$ 0 for a city with no setting. */

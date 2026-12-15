@@ -22,7 +22,9 @@ const statusOf: Record<QuoteErrorCode, number> = {
   TOO_MANY_ITEMS: 400,
   UNKNOWN_SERVICE: 400,
   INVALID_MODIFIERS: 400,
-  INVALID_AMOUNT: 400,
+  // A stored price, fee or rule out of range is bad data, not the caller's fault.
+  INVALID_AMOUNT: 500,
+  QUOTE_TOO_LARGE: 400,
   INVALID_PRICE_STEP: 500,
   B2B_STEP_FOR_B2C: 400,
   FORBIDDEN: 403,

@@ -217,6 +217,15 @@ describe("quote engine: modifiers and travel fee", () => {
     );
   });
 
+  it("refuses a subtotal or total above R$ 1.000.000", () => {
+    const big = [...list, { id: "big", basePriceCents: 100_000_000, b2bPriceCents: 100_000_000 }];
+    const two = { ...input, items: [{ serviceId: "big", qty: 2 }] };
+    expect(codeOf(() => computeQuote(two, big, rules))).toBe("QUOTE_TOO_LARGE");
+    const one = { ...input, items: [{ serviceId: "big", qty: 1 }], travelFeeCents: 1 };
+    expect(codeOf(() => computeQuote(one, big, rules))).toBe("QUOTE_TOO_LARGE");
+    expect(computeQuote({ ...one, travelFeeCents: 0 }, big, rules).totalCents).toBe(100_000_000);
+  });
+
   it("prices an empty quote at its travel fee", () => {
     const q = computeQuote({ ...input, items: [], travelFeeCents: 4_000 }, list, rules);
     expect(q).toMatchObject({ itemsSubtotalCents: 0, modifiersCents: 0, totalCents: 4_000, targetOk: false });

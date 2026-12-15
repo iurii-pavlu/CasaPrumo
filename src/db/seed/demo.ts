@@ -454,9 +454,12 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
   const priceList = serviceRows.map((s) => ({ ...s, id: s.code, rowId: s.id }));
   let quoteItems = 0;
   for (const draft of demoQuotes) {
+    const client = clientInput.find(
+      (c) => c.key === orderInput.find((o) => o.number === draft.orderNumber)!.clientKey,
+    )!;
     const priced = computeQuote(
       {
-        channel: draft.priceStep === "b2b" ? "B2B" : "B2C",
+        channel: client.row.channel ?? "B2C",
         step: { code: draft.priceStep, multiplierBp: steps[draft.priceStep] },
         items: draft.items,
         modifiers: draft.modifiers,
