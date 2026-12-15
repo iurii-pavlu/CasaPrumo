@@ -15,7 +15,7 @@ import { company } from "@/demo/company";
 import type { ScheduledJob } from "@/demo/jobs";
 import { formatDayParts } from "@/lib/dates";
 import { freeSlots, slotOf } from "./logic";
-import { installers } from "./week-grid";
+import { useInstallers } from "./jobs-context";
 
 /** "Ср 09/12, 14:00" */
 export function useWhen(): (date: string, time: string) => string {
@@ -108,6 +108,7 @@ interface ReassignProps {
 export function ReassignDialog({ job, jobs, onClose, onConfirm }: ReassignProps) {
   const t = useTranslations("jobs.reassignDialog");
   const locale = useLocale();
+  const installers = useInstallers();
   const [choice, setChoice] = useState<string | null>(null);
   const close = () => {
     setChoice(null);

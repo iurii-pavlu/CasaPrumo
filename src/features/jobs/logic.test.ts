@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scheduledJobs } from "@/demo/jobs";
 import { leadingIndicators } from "@/demo/metrics";
+import { orders } from "@/demo/orders";
 import {
   accessPending,
   applyMoves,
@@ -86,13 +87,14 @@ describe("jobs schedule logic", () => {
 });
 
 describe("orderHref", () => {
+  const boardNumbers = orders.map((o) => o.number);
   it("links a job to its order in the pipeline", () => {
-    expect(orderHref("#0145")).toBe("/orders?order=0145");
+    expect(orderHref("#0145", boardNumbers)).toBe("/orders?order=0145");
   });
   it("gives no link for an order outside the demo pipeline", () => {
-    expect(orderHref("#0147")).toBeNull();
+    expect(orderHref("#0147", boardNumbers)).toBeNull();
   });
   it("finds a pipeline order for some scheduled job", () => {
-    expect(scheduledJobs.some((j) => orderHref(j.orderNumber) !== null)).toBe(true);
+    expect(scheduledJobs.some((j) => orderHref(j.orderNumber, boardNumbers) !== null)).toBe(true);
   });
 });

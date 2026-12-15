@@ -1,0 +1,234 @@
+/**
+ * Orders, Clients, Cases, Price test and Follow-ups from PostgreSQL (B-06a),
+ * in the shapes the Phase A screens read (`OrdersData`).
+ */
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import type { ServiceCase } from "@/demo/cases";
+import type { ClientRecord, ClientTag, ServiceKind } from "@/demo/clients";
+import { clientTags } from "@/demo/clients";
+import type { FollowUp } from "@/demo/leads";
+import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
+import type { PriceStepId } from "@/demo/pricing";
+import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo/types";
+import type { OrdersData } from "@/features/orders/data";
+import type { DbExecutor } from "@/server/audit/types";
+import {
+  citySlugs,
+  displayPhone,
+  localDate,
+  localInstant,
+  orderNumber,
+  peopleOf,
+  sourceLabel,
+  typed,
+} from "./shared";
+
+type DbOrderStatus = (typeof schema.orderStatus.enumValues)[number];
+
+/**
+ * Board column of an order. The board has no column for a finished job that
+ * waits for its Pix (fully or in part): it stays under «Монтаж в графике»,
+ * where the Pix sheet is, as in Phase A.
+ */
+export function boardStatus(status: DbOrderStatus): OrderStatus {
+  return status === "awaiting_payment" || status === "partially_paid" ? "job_scheduled" : status;
+}
+
+/**
+ * Service kind of a price-list item (the Clients tab segment «тип услуги»),
+ * from its code. Codes outside these families have no kind.
+ */
+export function serviceKindOf(code: string): ServiceKind[] {
+  if (code.startsWith("combo-")) return ["curtains", "tv"];
+  if (code.startsWith("tv-")) return ["tv"];
+  if (code.includes("blind")) return ["blinds"];
+  if (code.includes("curtain") || code.includes("track") || code.includes("rod")) return ["curtains"];
+  if (code.startsWith("furniture") || code.startsWith("shelves")) return ["furniture"];
+  return [];
+}
+
+const isClientTag = (tag: string): tag is ClientTag => (clientTags as readonly string[]).includes(tag);
+
+export async function loadOrdersData(db: DbExecutor): Promise<OrdersData> {
+  const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
+
+  const clientRows = await db
+    .select()
+    .from(schema.clients)
+    .where(isNull(schema.clients.deletedAt))
+    .orderBy(asc(schema.clients.createdAt), asc(schema.clients.name));
+
+  const orderRows = await db
+    .select({
+      order: schema.orders,
+      leadSource: schema.leads.source,
+      leadCampaign: schema.leads.campaignCode,
+    })
+    .from(schema.orders)
+    .leftJoin(schema.leads, eq(schema.leads.id, schema.orders.leadId))
+    .where(isNull(schema.orders.deletedAt))
+    .orderBy(asc(schema.orders.number));
+
+  // Quotes, newest first: the latest sent one gives the amount and the price step.
+  const quoteRows = await db
+    .select({
+      id: schema.quotes.id,
+      orderId: schema.quotes.orderId,
+      totalCents: schema.quotes.totalCents,
+      sentAt: schema.quotes.sentAt,
+      step: schema.priceSteps.code,
+    })
+    .from(schema.quotes)
+    .innerJoin(schema.priceSteps, eq(schema.priceSteps.id, schema.quotes.priceStepId))
+    .where(isNull(schema.quotes.deletedAt))
+    .orderBy(desc(schema.quotes.createdAt));
+  const sentQuote = new Map<string, (typeof quoteRows)[number]>();
+  for (const q of quoteRows) if (q.sentAt && !sentQuote.has(q.orderId)) sentQuote.set(q.orderId, q);
+
+  const itemRows = await db
+    .select({ orderId: schema.quotes.orderId, code: schema.services.code })
+    .from(schema.quoteItems)
+    .innerJoin(schema.quotes, eq(schema.quotes.id, schema.quoteItems.quoteId))
+    .innerJoin(schema.services, eq(schema.services.id, schema.quoteItems.serviceId))
+    .where(and(isNull(schema.quotes.deletedAt), isNotNull(schema.quoteItems.serviceId)));
+
+  const caseRows = await db
+    .select()
+    .from(schema.cases)
+    .where(isNull(schema.cases.deletedAt))
+    .orderBy(asc(schema.cases.openedAt));
+
+  const followUpRows = await db
+    .select({ followUp: schema.followUps, orderId: schema.quotes.orderId, sentAt: schema.quotes.sentAt })
+    .from(schema.followUps)
+    .innerJoin(schema.quotes, eq(schema.quotes.id, schema.followUps.quoteId))
+    .orderBy(asc(schema.followUps.dueAt));
+
+  const numberOf = new Map(orderRows.map(({ order }) => [order.id, orderNumber(order.number)]));
+  const cityOf = (id: string) => cities.get(id) ?? "blumenau";
+
+  const clients: Client[] = clientRows.map((c) => ({
+    id: c.id,
+    firstName: c.name,
+    cityId: cityOf(c.cityId),
+    ...(c.district && { district: c.district }),
+    channel: c.channel,
+    phoneMasked: displayPhone(c.phoneE164),
+    marketingConsent: c.marketingConsent,
+  }));
+
+  const statusOrder = (s: OrderStatus) => orderStatuses.indexOf(s);
+  const orders: Order[] = orderRows
+    .map(({ order, leadSource, leadCampaign }) => ({
+      number: orderNumber(order.number),
+      clientId: order.clientId,
+      cityId: cityOf(order.cityId),
+      status: boardStatus(order.status),
+      title: typed(order.title),
+      amountCents: order.finalAmountCents ?? sentQuote.get(order.id)?.totalCents ?? null,
+      source: sourceLabel(
+        leadSource ?? clientRows.find((c) => c.id === order.clientId)?.source ?? "other",
+        leadCampaign,
+      ),
+      ...(order.paidAt && { paidAt: localDate(order.paidAt) }),
+    }))
+    .sort((a, b) => statusOrder(a.status) - statusOrder(b.status));
+
+  const ordersOf = (clientId: string) => orderRows.filter(({ order }) => order.clientId === clientId);
+  const clientProfiles: Record<string, ClientProfile> = {};
+  const clientRecords: Record<string, ClientRecord> = {};
+  for (const c of clientRows) {
+    const own = ordersOf(c.id);
+    const open = own.filter(({ order }) => order.status !== "paid" && order.status !== "lost").at(-1);
+    const place = c.condo ?? c.address;
+    clientProfiles[c.id] = {
+      ...(place && { address: place }),
+      ...(c.accessStatus && { accessStatus: c.accessStatus }),
+      source: sourceLabel(c.source, c.campaignCode),
+      firstOrder: own.length <= 1,
+      ...(c.notes && { note: typed(c.notes) }),
+      ...(open && { statusSince: localDate(open.order.updatedAt) }),
+    };
+    clientRecords[c.id] = {
+      consentSince: c.marketingConsent && c.consentAt ? localDate(c.consentAt) : null,
+      ...(c.consentSource && { consentSource: c.consentSource }),
+      ...(c.birthDate && { birthday: c.birthDate.slice(5) }),
+      tags: c.tags.filter(isClientTag),
+    };
+  }
+
+  const orderServices: Record<string, ServiceKind[]> = {};
+  for (const item of itemRows) {
+    const number = numberOf.get(item.orderId);
+    if (!number) continue;
+    const kinds = new Set([...(orderServices[number] ?? []), ...serviceKindOf(item.code)]);
+    orderServices[number] = [...kinds];
+  }
+
+  const quoteStepByOrder: Record<string, PriceStepId> = {};
+  for (const [orderId, quote] of sentQuote) {
+    const number = numberOf.get(orderId);
+    if (number) quoteStepByOrder[number] = quote.step;
+  }
+
+  const refusalReasons: Record<string, RefusalReason> = {};
+  for (const { order } of orderRows)
+    if (order.lostReason) refusalReasons[orderNumber(order.number)] = order.lostReason as RefusalReason;
+
+  const cases: ServiceCase[] = caseRows.flatMap((c) => {
+    const row = orderRows.find(({ order }) => order.id === c.orderId);
+    if (!row) return [];
+    return [
+      {
+        id: c.id,
+        orderNumber: orderNumber(row.order.number),
+        clientId: row.order.clientId,
+        cityId: cityOf(row.order.cityId),
+        type: c.type,
+        openedAt: localInstant(c.openedAt),
+        slaDueAt: localInstant(c.slaDueAt),
+        ownerId: c.ownerId ?? "",
+        status: c.status,
+        description: typed(c.description),
+        // Photos and the timeline come with cases (B-20) and files (B-21b).
+        photos: 0,
+        timeline: [],
+        ...(c.resolution && { resolution: typed(c.resolution) }),
+        ...(c.resolvedAt && { resolvedAt: localInstant(c.resolvedAt) }),
+      },
+    ];
+  });
+
+  const followUps: FollowUp[] = followUpRows.flatMap(({ followUp, orderId, sentAt }) => {
+    const number = numberOf.get(orderId);
+    if (!number || !sentAt) return [];
+    return [
+      {
+        id: followUp.id,
+        orderNumber: number,
+        kind: followUp.kind,
+        dueAt: localInstant(followUp.dueAt),
+        status: followUp.status,
+        quoteSentOn: localDate(sentAt),
+      },
+    ];
+  });
+
+  const firstOpen = orders.find((o) => o.status !== "paid" && o.status !== "lost" && o.status !== "new_lead");
+  return {
+    clients,
+    orders,
+    defaultOrderNumber: firstOpen?.number ?? null,
+    clientProfiles,
+    clientRecords,
+    orderServices,
+    cases,
+    followUps,
+    quoteStepByOrder,
+    refusalReasons,
+    // The «next step» lines are demo text; the database has no such field yet (B-14, B-18).
+    cardLines: {},
+    people,
+  };
+}

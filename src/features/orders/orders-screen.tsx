@@ -17,39 +17,28 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { serviceCases, type ServiceCase } from "@/demo/cases";
-import { clientRecords, orderServices } from "@/demo/clients";
+import type { ServiceCase } from "@/demo/cases";
 import { company, funnel7d, leadsThisWeek } from "@/demo/company";
 import { objectives } from "@/demo/goals";
-import { followUps as seedFollowUps, type FollowUp } from "@/demo/leads";
-import { clients as seedClients, orders as seedOrders } from "@/demo/orders";
-import {
-  clientProfiles,
-  defaultSelectedClientId,
-  type ClientProfile,
-  type RefusalReason,
-} from "@/demo/orders-board";
-import {
-  priceTestRule,
-  priceTestStart,
-  priceTestSteps,
-  quoteStepByOrder,
-  seedRefusalReasons,
-} from "@/demo/price-test";
+import type { FollowUp } from "@/demo/leads";
+import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
+import { priceTestRule, priceTestStart, priceTestSteps } from "@/demo/price-test";
 import { averageTicketCents, paidOrdersInSprint } from "@/demo/selectors";
-import type { Client, OrderStatus } from "@/demo/types";
+import type { Client, Order, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
 import { ClientPanel } from "./client-panel";
+import type { OrdersData } from "./data";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { buildLead, type NewLeadForm } from "./new-lead";
+import { OrdersLookupsProvider } from "./orders-context";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
 import { priceTestRows } from "./price-test";
-import { buildClientRows, clientExport, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
+import { buildClientRows, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
 
 // A-37b: tabs other than the pipeline and the closed sheets and dialogs load on demand, so the
@@ -80,22 +69,23 @@ const tabIds = ["pipeline", "clients", "cases", "price-test", "follow-ups"] as c
 type TabId = (typeof tabIds)[number];
 
 const kr = (id: string) => objectives.flatMap((o) => o.keyResults).find((k) => k.id === id);
-const defaultOrder = seedOrders.find((o) => o.clientId === defaultSelectedClientId && o.status !== "paid");
 
 /** `?order=0145` from a job's «Открыть заказ», when that order is on the board. */
-function linkedOrderNumber(param: string | null): string | null {
+function linkedOrderNumber(param: string | null, orders: readonly Order[]): string | null {
   if (!param) return null;
   const number = `#${param}`;
-  return seedOrders.some((o) => o.number === number) ? number : null;
+  return orders.some((o) => o.number === number) ? number : null;
 }
 
 /**
  * Orders (S-04, docs/mockups/Market.dc.html): KPI strip, tabs, pipeline and
  * client drawer, the clients table with segments (S-05), the new-lead sheet
  * (S-09), cases (S-06), the price test (S-07) and the follow-up queue (S-08).
- * `newLeadOpen` opens the sheet on arrival (`/orders/new`).
+ * `newLeadOpen` opens the sheet on arrival (`/orders/new`). `data` comes from
+ * the server (B-06a: the demo set or the database).
  */
-export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } = {}) {
+export function OrdersScreen({ data, newLeadOpen = false }: { data: OrdersData; newLeadOpen?: boolean }) {
+  const { clientProfiles, clientRecords, orderServices, quoteStepByOrder, refusalReasons } = data;
   const t = useTranslations("orders");
   const tQuote = useTranslations("quote");
   const pathname = usePathname();
@@ -106,9 +96,9 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   const desktop = useDesktop();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const [board, setBoard] = useState<BoardOrder[]>(() => seedOrders.map((o) => ({ ...o })));
-  const linkedOrder = linkedOrderNumber(params.get("order"));
-  const [selected, setSelected] = useState<string | null>(() => linkedOrder ?? defaultOrder?.number ?? null);
+  const [board, setBoard] = useState<BoardOrder[]>(() => data.orders.map((o) => ({ ...o })));
+  const linkedOrder = linkedOrderNumber(params.get("order"), data.orders);
+  const [selected, setSelected] = useState<string | null>(() => linkedOrder ?? data.defaultOrderNumber);
   // A linked order opens at once; on phones that means the client sheet (useDesktop() is still
   // false during hydration, so read the width directly).
   const [sheetOpen, setSheetOpen] = useState(
@@ -120,17 +110,18 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{ number: string; to: "lost" | "paid" } | null>(null);
   const [pixFor, setPixFor] = useState<string | null>(null);
-  const [clientList, setClientList] = useState<Client[]>(() => [...seedClients]);
+  const [clientList, setClientList] = useState<Client[]>(() => [...data.clients]);
   const [newProfiles, setNewProfiles] = useState<Record<string, ClientProfile>>({});
   const [leadOpen, setLeadOpen] = useState(newLeadOpen);
-  const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...seedFollowUps]);
+  const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...data.followUps]);
   const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
   const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
-  const [cases, setCases] = useState<ServiceCase[]>(() => [...serviceCases]);
+  const [cases, setCases] = useState<ServiceCase[]>(() => [...data.cases]);
   const [caseId, setCaseId] = useState<string | null>(null);
   const [weekStep, setWeekStep] = useActivePriceStep();
 
+  const lookups = useMemo(() => ({ cardLines: data.cardLines, people: data.people }), [data]);
   const clientById = useMemo(() => new Map(clientList.map((c) => [c.id, c])), [clientList]);
   const profileOf = (clientId: string): ClientProfile => {
     const record = clientRecords[clientId];
@@ -175,7 +166,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
           inCity(city, o.cityId) &&
           matchesQuery(o, clientById.get(o.clientId), query, clientProfiles[o.clientId]?.address ?? ""),
       ),
-    [board, query, city, clientById],
+    [board, query, city, clientById, clientProfiles],
   );
 
   const clientRows = useMemo(
@@ -191,7 +182,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
           ),
         },
       ),
-    [clientList, board, newProfiles, city, query],
+    [clientList, board, newProfiles, city, query, clientRecords, orderServices],
   );
   const openClient = (clientId: string) => {
     const order = drawerOrderFor(clientId, board);
@@ -236,29 +227,36 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
       priceTestRows(
         board.filter((o) => inCity(city, o.cityId)),
         quoteStepByOrder,
-        seedRefusalReasons,
+        refusalReasons,
         priceTestSteps,
         priceTestRule,
       ),
-    [board, city],
+    [board, city, quoteStepByOrder, refusalReasons],
   );
 
   const lgpdClient = lgpdDialog ? clientById.get(lgpdDialog.clientId) : undefined;
-  const exportClient = () => {
-    const row = clientRows.find((r) => r.client.id === lgpdDialog?.clientId);
+  // The file is built and journalled on the server (B-06a export service).
+  const exportClient = async () => {
+    const client = lgpdDialog ? clientById.get(lgpdDialog.clientId) : undefined;
     setLgpdDialog(null);
-    if (!row) return;
-    const json = clientExport(row, board, {
-      address: profileOf(row.client.id).address,
-      exportedAt: company.today,
-    });
-    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `casa-prumo-client-${row.client.id.replace(/^c-/, "")}-${company.today}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast(t("lgpd.exported", { name: row.client.firstName }));
+    if (!client) return;
+    try {
+      const res = await fetch(`/api/exports/client-data?client=${encodeURIComponent(client.id)}`);
+      if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+      const fileName =
+        /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ??
+        `casa-prumo-client-${client.id.replace(/^c-/, "")}.json`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      // Revoke after the click is handled; revoking at once can cancel the download.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      toast(t("lgpd.exported", { name: client.firstName }));
+    } catch {
+      toast.error(t("lgpd.exportFailed", { name: client.firstName }));
+    }
   };
   const eraseClient = () => {
     const name = lgpdClient?.firstName ?? "";
@@ -364,7 +362,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
     open(number);
   };
 
-  const paid = paidOrdersInSprint().length;
+  const paid = paidOrdersInSprint(data.orders).length;
   const paidTarget = kr("kr1")?.target ?? 25;
   const ticketTarget = kr("kr2")?.target ?? 75_000;
   const conversion = percent(funnel7d.agreed, funnel7d.leads);
@@ -385,7 +383,7 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
     {
       id: "ticket",
       label: t("kpi.ticket"),
-      value: formatMoneyWhole(averageTicketCents()),
+      value: formatMoneyWhole(averageTicketCents(data.orders)),
       sub: t("kpi.target", { value: formatMoneyWhole(ticketTarget) }),
     },
     {
@@ -434,69 +432,90 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
   );
 
   return (
-    <ScreenState
-      skeleton={skeleton}
-      isEmpty={board.length === 0}
-      empty={{ text: t("empty"), action: { label: t("newLead"), onClick: newLead } }}
-    >
-      <div className="flex flex-col gap-4" data-testid="orders-screen">
-        {city !== "all" && <p className="-mb-2 text-xs text-muted-foreground">{t("kpiAllCities")}</p>}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {kpis.map((k) => (
-            <div key={k.id} className="group relative">
-              <KpiTile label={k.label} value={k.value} sub={k.sub} delta={k.delta} className="h-full" />
-              <DiscussButton
-                topic={k.label}
-                className="absolute top-2 right-2 hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"
-              />
-            </div>
-          ))}
-        </div>
-
-        <Tabs value={tab} onValueChange={setTab}>
-          <div className="flex flex-wrap items-center gap-3">
-            <TabsList variant="line" className="-mx-1 max-w-full justify-start overflow-x-auto">
-              {tabIds.map((id) => (
-                <TabsTrigger key={id} value={id} className="min-h-11 flex-none px-2">
-                  {id === "cases" && openCases > 0 ? `${t("tabs.cases")} · ${openCases}` : t(`tabs.${id}`)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <div className="flex w-full flex-1 items-center gap-2 md:w-auto md:justify-end">
-              <label className="relative flex-1 md:max-w-[220px]">
-                <span className="sr-only">{t("search")}</span>
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
+    <OrdersLookupsProvider value={lookups}>
+      <ScreenState
+        skeleton={skeleton}
+        isEmpty={board.length === 0}
+        empty={{ text: t("empty"), action: { label: t("newLead"), onClick: newLead } }}
+      >
+        <div className="flex flex-col gap-4" data-testid="orders-screen">
+          {city !== "all" && <p className="-mb-2 text-xs text-muted-foreground">{t("kpiAllCities")}</p>}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {kpis.map((k) => (
+              <div key={k.id} className="group relative">
+                <KpiTile label={k.label} value={k.value} sub={k.sub} delta={k.delta} className="h-full" />
+                <DiscussButton
+                  topic={k.label}
+                  className="absolute top-2 right-2 hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"
                 />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("searchPlaceholder")}
-                  className="min-h-11 w-full rounded-md border border-input bg-card pr-2 pl-8 text-[13px] md:min-h-9"
-                />
-              </label>
-              <Button onClick={newLead} className="min-h-11 font-semibold md:min-h-9">
-                {t("newLead")}
-              </Button>
-            </div>
+              </div>
+            ))}
           </div>
 
-          <TabsContent value="pipeline" className="mt-2">
-            {plainView ? (
-              <OrdersTable orders={visible} clientById={clientById} />
-            ) : (
+          <Tabs value={tab} onValueChange={setTab}>
+            <div className="flex flex-wrap items-center gap-3">
+              <TabsList variant="line" className="-mx-1 max-w-full justify-start overflow-x-auto">
+                {tabIds.map((id) => (
+                  <TabsTrigger key={id} value={id} className="min-h-11 flex-none px-2">
+                    {id === "cases" && openCases > 0 ? `${t("tabs.cases")} · ${openCases}` : t(`tabs.${id}`)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <div className="flex w-full flex-1 items-center gap-2 md:w-auto md:justify-end">
+                <label className="relative flex-1 md:max-w-[220px]">
+                  <span className="sr-only">{t("search")}</span>
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t("searchPlaceholder")}
+                    className="min-h-11 w-full rounded-md border border-input bg-card pr-2 pl-8 text-[13px] md:min-h-9"
+                  />
+                </label>
+                <Button onClick={newLead} className="min-h-11 font-semibold md:min-h-9">
+                  {t("newLead")}
+                </Button>
+              </div>
+            </div>
+
+            <TabsContent value="pipeline" className="mt-2">
+              {plainView ? (
+                <OrdersTable orders={visible} clientById={clientById} />
+              ) : (
+                <div className="flex items-start gap-4">
+                  <div className="min-w-0 flex-1">
+                    <PipelineBoard
+                      orders={visible}
+                      clientById={clientById}
+                      selected={selected}
+                      desktop={desktop}
+                      onOpen={open}
+                      onDrop={requestMove}
+                    />
+                  </div>
+                  {desktop && panel && (
+                    <Card className="w-[340px] shrink-0 gap-0 p-4" data-testid="client-aside">
+                      {panel}
+                    </Card>
+                  )}
+                </div>
+              )}
+            </TabsContent>
+            <TabsContent value="clients" className="mt-2">
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
-                  <PipelineBoard
-                    orders={visible}
-                    clientById={clientById}
-                    selected={selected}
-                    desktop={desktop}
-                    onOpen={open}
-                    onDrop={requestMove}
+                  <ClientsTab
+                    rows={clientRows}
+                    filters={segment}
+                    onFiltersChange={setSegment}
+                    table={desktop || plainView}
+                    selectedClientId={selectedClient?.id ?? null}
+                    onOpen={openClient}
                   />
                 </div>
                 {desktop && panel && (
@@ -505,124 +524,105 @@ export function OrdersScreen({ newLeadOpen = false }: { newLeadOpen?: boolean } 
                   </Card>
                 )}
               </div>
-            )}
-          </TabsContent>
-          <TabsContent value="clients" className="mt-2">
-            <div className="flex items-start gap-4">
-              <div className="min-w-0 flex-1">
-                <ClientsTab
-                  rows={clientRows}
-                  filters={segment}
-                  onFiltersChange={setSegment}
-                  table={desktop || plainView}
-                  selectedClientId={selectedClient?.id ?? null}
-                  onOpen={openClient}
-                />
-              </div>
-              {desktop && panel && (
-                <Card className="w-[340px] shrink-0 gap-0 p-4" data-testid="client-aside">
-                  {panel}
-                </Card>
-              )}
-            </div>
-          </TabsContent>
-          <TabsContent value="follow-ups" className="mt-2">
-            <FollowUpsTab
-              queue={queue}
-              orders={board}
-              clientById={clientById}
-              today={company.today}
-              onOpenWhatsApp={openFollowUpWhatsApp}
-              onReplied={followUpReplied}
-              onOpenOrder={openFromFollowUp}
-            />
-          </TabsContent>
-          <TabsContent value="cases" className="mt-2">
-            <CasesTab
-              cases={visibleCases}
-              clientById={clientById}
-              now={company.now}
-              table={desktop || plainView}
-              onOpen={setCaseId}
-            />
-          </TabsContent>
-          <TabsContent value="price-test" className="mt-2">
-            <PriceTestTab
-              rows={priceRows}
-              start={priceTestStart}
-              minQuotes={priceTestRule.minQuotes}
-              weekStep={weekStep}
-              onWeekStepChange={
-                role === "owner"
-                  ? (step) => {
-                      setWeekStep(step);
-                      toast(t("priceTest.weekStepToast", { step: tQuote(`priceSteps.${step}`) }));
-                    }
-                  : undefined
-              }
-              table={desktop || plainView}
-            />
-          </TabsContent>
-        </Tabs>
-      </div>
+            </TabsContent>
+            <TabsContent value="follow-ups" className="mt-2">
+              <FollowUpsTab
+                queue={queue}
+                orders={board}
+                clientById={clientById}
+                today={company.today}
+                onOpenWhatsApp={openFollowUpWhatsApp}
+                onReplied={followUpReplied}
+                onOpenOrder={openFromFollowUp}
+              />
+            </TabsContent>
+            <TabsContent value="cases" className="mt-2">
+              <CasesTab
+                cases={visibleCases}
+                clientById={clientById}
+                now={company.now}
+                table={desktop || plainView}
+                onOpen={setCaseId}
+              />
+            </TabsContent>
+            <TabsContent value="price-test" className="mt-2">
+              <PriceTestTab
+                rows={priceRows}
+                start={priceTestStart}
+                minQuotes={priceTestRule.minQuotes}
+                weekStep={weekStep}
+                onWeekStepChange={
+                  role === "owner"
+                    ? (step) => {
+                        setWeekStep(step);
+                        toast(t("priceTest.weekStepToast", { step: tQuote(`priceSteps.${step}`) }));
+                      }
+                    : undefined
+                }
+                table={desktop || plainView}
+              />
+            </TabsContent>
+          </Tabs>
+        </div>
 
-      {!desktop && selectedClient && (
-        <Drawer open={sheetOpen} onOpenChange={setSheetOpen} title={t("drawer.label")}>
-          {panel}
-        </Drawer>
-      )}
-      <RefusalDialog
-        orderNumber={pending?.to === "lost" ? pending.number : null}
-        onCancel={() => setPending(null)}
-        onConfirm={(reason: RefusalReason) => {
-          if (pending) done(pending.number, "lost", { refusalReason: reason });
-          setPending(null);
-        }}
-      />
-      <PaidOverrideDialog
-        orderNumber={pending?.to === "paid" ? pending.number : null}
-        canOverride={role === "owner"}
-        onCancel={() => setPending(null)}
-        onConfirm={() => {
-          if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: company.today });
-          setPending(null);
-        }}
-      />
-      <ExportDataDialog
-        name={lgpdDialog?.kind === "export" ? (lgpdClient?.firstName ?? "") : null}
-        onCancel={() => setLgpdDialog(null)}
-        onConfirm={exportClient}
-      />
-      <EraseDataDialog
-        name={lgpdDialog?.kind === "erase" ? (lgpdClient?.firstName ?? "") : null}
-        onCancel={() => setLgpdDialog(null)}
-        onConfirm={eraseClient}
-      />
-      {activeCase && activeCaseClient && (
-        <Drawer
-          open
-          onOpenChange={(next) => !next && setCaseId(null)}
-          title={t("cases.sheet.title", { name: activeCaseClient.firstName })}
-        >
-          <CaseSheet
-            key={activeCase.id}
-            serviceCase={activeCase}
-            client={activeCaseClient}
-            now={company.now}
-            onWhatsApp={caseWhatsApp}
-            onResolve={caseResolve}
-            onOpenOrder={openCaseOrder}
-          />
-        </Drawer>
-      )}
-      <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
-      <NewLeadSheet
-        open={leadOpen}
-        onOpenChange={onLeadOpenChange}
-        clients={clientList}
-        defaultCityId={city === "all" ? "blumenau" : city}
-        onSave={saveLead}
-      />
-    </ScreenState>
+        {!desktop && selectedClient && (
+          <Drawer open={sheetOpen} onOpenChange={setSheetOpen} title={t("drawer.label")}>
+            {panel}
+          </Drawer>
+        )}
+        <RefusalDialog
+          orderNumber={pending?.to === "lost" ? pending.number : null}
+          onCancel={() => setPending(null)}
+          onConfirm={(reason: RefusalReason) => {
+            if (pending) done(pending.number, "lost", { refusalReason: reason });
+            setPending(null);
+          }}
+        />
+        <PaidOverrideDialog
+          orderNumber={pending?.to === "paid" ? pending.number : null}
+          canOverride={role === "owner"}
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: company.today });
+            setPending(null);
+          }}
+        />
+        <ExportDataDialog
+          name={lgpdDialog?.kind === "export" ? (lgpdClient?.firstName ?? "") : null}
+          onCancel={() => setLgpdDialog(null)}
+          onConfirm={exportClient}
+        />
+        <EraseDataDialog
+          name={lgpdDialog?.kind === "erase" ? (lgpdClient?.firstName ?? "") : null}
+          onCancel={() => setLgpdDialog(null)}
+          onConfirm={eraseClient}
+        />
+        {activeCase && activeCaseClient && (
+          <Drawer
+            open
+            onOpenChange={(next) => !next && setCaseId(null)}
+            title={t("cases.sheet.title", { name: activeCaseClient.firstName })}
+          >
+            <CaseSheet
+              key={activeCase.id}
+              serviceCase={activeCase}
+              client={activeCaseClient}
+              now={company.now}
+              onWhatsApp={caseWhatsApp}
+              onResolve={caseResolve}
+              onOpenOrder={openCaseOrder}
+            />
+          </Drawer>
+        )}
+        <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
+        <NewLeadSheet
+          open={leadOpen}
+          onOpenChange={onLeadOpenChange}
+          clients={clientList}
+          defaultCityId={city === "all" ? "blumenau" : city}
+          onSave={saveLead}
+        />
+      </ScreenState>
+    </OrdersLookupsProvider>
   );
 }

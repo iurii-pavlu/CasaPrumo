@@ -209,13 +209,13 @@ export function drawerOrderFor<T extends Order>(clientId: string, orders: readon
 export function clientExport(
   row: ClientRow,
   orders: readonly Order[],
-  extra: { address?: string; exportedAt: string },
+  extra: { address?: string; exportedAt: string; demo?: boolean },
 ): string {
   const { client } = row;
   return JSON.stringify(
     {
       exportedAt: extra.exportedAt,
-      note: "Casa Prumo · LGPD art. 18 · demo data",
+      note: extra.demo === false ? "Casa Prumo · LGPD art. 18" : "Casa Prumo · LGPD art. 18 · demo data",
       client: {
         name: client.firstName,
         phone: client.phoneMasked,

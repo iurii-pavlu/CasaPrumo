@@ -17,7 +17,8 @@ import { DayList } from "./day-list";
 import { JobsTable } from "./jobs-table";
 import { accessPending, freeSlotsOn, jobsOn, weekDays, weekLoad } from "./logic";
 import { useJobs } from "./use-jobs";
-import { installers, WeekGrid } from "./week-grid";
+import { WeekGrid } from "./week-grid";
+import { useInstallers } from "./jobs-context";
 
 const tabIds = ["schedule", "stock"] as const;
 type TabId = (typeof tabIds)[number];
@@ -32,6 +33,7 @@ export function JobsScreen() {
   const [city] = useCityFilter();
   const [plainView] = usePlainView();
   const { jobs } = useJobs();
+  const installers = useInstallers();
   const days = weekDays();
   const [day, setDay] = useState(days.includes(company.today) ? company.today : days[0]);
 

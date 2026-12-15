@@ -3,6 +3,7 @@ import { pricingSettings } from "@/demo/pricing";
 import { roles } from "@/lib/permissions";
 import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "@/features/quote/calc";
 import { getQuoteContext, withCompanyTravel } from "@/features/quote/model";
+import { demoQuoteSource } from "@/server/repositories/demo";
 import {
   defaultCompanySettings,
   diffCompanySettings,
@@ -165,7 +166,7 @@ describe("the quote reads the same settings", () => {
     );
     if (!saved.ok) throw new Error("expected a save");
     const settings = toPricingSettings(saved.settings);
-    const ctx = withCompanyTravel(getQuoteContext("0151")!, saved.settings);
+    const ctx = withCompanyTravel(getQuoteContext(demoQuoteSource("0151")!), saved.settings);
     expect(ctx.seed.travel).toMatchObject({
       cityId: "balneario-camboriu",
       feeCents: 5_000,

@@ -1,19 +1,13 @@
 /**
- * Everything the quote screen needs for one order: the seeded quote when there
+ * Everything the quote screen needs for one order: the saved quote when there
  * is one, otherwise an empty draft built from the order (any "Смета" button
- * on the Orders board opens a working calculator).
+ * on the Orders board opens a working calculator). The order, client and
+ * saved draft come from the server (`QuoteSource`, B-06a).
  */
 import { activePriceStep, type PriceStepId } from "@/demo/pricing";
-import { clients, orders } from "@/demo/orders";
-import {
-  noModifiers,
-  quotes,
-  travelByCity,
-  type QuoteItem,
-  type QuoteModifiers,
-  type QuoteSeed,
-} from "@/demo/quotes";
+import { noModifiers, type QuoteItem, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
 import type { Client, Order } from "@/demo/types";
+import type { QuoteSource } from "./data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import { findService } from "@/demo/pricing";
 import { formatMoney } from "@/lib/format";
@@ -35,25 +29,21 @@ export interface QuoteDraft {
   message: string | null;
 }
 
-export function quoteIds(): string[] {
-  return orders.map((o) => o.number.replace("#", ""));
-}
-
 export function quoteHref(orderNumber: string): string {
   return `/orders/quote/${orderNumber.replace("#", "")}`;
 }
 
+/** Route day and travel of a city with none set. */
+const noTravel = { date: "2026-12-09", feeCents: 0, costCents: 0 };
+
 /**
  * `weekStep` is the price step of the week (Orders → Тест цен); a quote with a
- * seeded draft keeps the step it was priced at.
+ * saved draft keeps the step it was priced at.
  */
-export function getQuoteContext(id: string, weekStep: PriceStepId = activePriceStep): QuoteContext | null {
-  const order = orders.find((o) => o.number === `#${id}`);
-  const client = order && clients.find((c) => c.id === order.clientId);
-  if (!order || !client) return null;
-  const seeded = quotes.find((q) => q.orderNumber === order.number);
-  const travel = travelByCity[order.cityId] ?? { date: "2026-12-09", feeCents: 0, costCents: 0 };
-  const seed: QuoteSeed = seeded ?? {
+export function getQuoteContext(source: QuoteSource, weekStep: PriceStepId = activePriceStep): QuoteContext {
+  const { id, order, client } = source;
+  const travel = source.travel ?? noTravel;
+  const seed: QuoteSeed = source.saved ?? {
     orderNumber: order.number,
     title: order.title,
     priceStep: client.channel === "B2B" ? "b2b" : weekStep,

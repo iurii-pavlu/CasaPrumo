@@ -2,15 +2,13 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { company, people } from "@/demo/company";
+import { company } from "@/demo/company";
 import { jobsWeek, type ScheduledJob } from "@/demo/jobs";
-import type { Person } from "@/demo/types";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { jobsOn, weekLoad } from "./logic";
+import { useInstallers } from "./jobs-context";
 import { AccessDot, cityCode, statusBorder } from "./parts";
-
-export const installers: readonly Person[] = people.filter((p) => p.role === "installer");
 
 interface Props {
   /** Jobs after the city filter. */
@@ -47,6 +45,7 @@ export function JobChip({ job }: { job: ScheduledJob }) {
 export function WeekGrid({ jobs, allJobs, days }: Props) {
   const t = useTranslations("jobs");
   const locale = useLocale();
+  const installers = useInstallers();
   const columns = `160px repeat(${days.length}, minmax(0, 1fr))`;
 
   return (

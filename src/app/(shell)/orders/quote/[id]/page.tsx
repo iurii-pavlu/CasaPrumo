@@ -1,14 +1,17 @@
 import { notFound } from "next/navigation";
 import { QuoteScreen } from "@/features/quote/quote-screen";
-import { getQuoteContext, quoteIds } from "@/features/quote/model";
+import { repositories } from "@/server/repositories";
+import { demoRepositories } from "@/server/repositories/demo";
 
-export function generateStaticParams() {
-  return quoteIds().map((id) => ({ id }));
+/** The demo orders are prerendered; with the database other ids render on request. */
+export async function generateStaticParams() {
+  return (await demoRepositories.quotes.ids()).map((id) => ({ id }));
 }
 
 /** Quote calculator for an order, S-10. `id` is the order number without "#". */
 export default async function QuotePage({ params }: PageProps<"/orders/quote/[id]">) {
   const { id } = await params;
-  if (!getQuoteContext(id)) notFound();
-  return <QuoteScreen id={id} />;
+  const source = await (await repositories()).quotes.load(id);
+  if (!source) notFound();
+  return <QuoteScreen source={source} />;
 }

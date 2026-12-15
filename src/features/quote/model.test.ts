@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { calculateQuote } from "./calc";
-import { clientMessage, getQuoteContext, quoteHref, quoteIds, whatsappLink } from "./model";
+import { demoQuoteSource } from "@/server/repositories/demo";
+import type { PriceStepId } from "@/demo/pricing";
+import { clientMessage, getQuoteContext as contextOf, quoteHref, whatsappLink } from "./model";
+
+/** The quote context of a demo order, as the page builds it. */
+function getQuoteContext(id: string, weekStep?: PriceStepId) {
+  const source = demoQuoteSource(id);
+  return source ? contextOf(source, weekStep) : null;
+}
 
 describe("quote model", () => {
   it("opens the seeded draft of Patrícia, #0151", () => {
@@ -24,7 +32,6 @@ describe("quote model", () => {
   });
 
   it("has a route for every order", () => {
-    expect(quoteIds()).toContain("0151");
     expect(quoteHref("#0142")).toBe("/orders/quote/0142");
   });
 
