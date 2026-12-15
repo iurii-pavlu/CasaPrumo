@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { CaseStatus, CaseType } from "@/demo/cases";
 import { ledgerCategories, type PayModel, type PayoutStatus } from "@/demo/finance";
-import { orderStatuses } from "@/demo/types";
-import { leadSources } from "@/demo/leads";
+import type { TaskStatus } from "@/demo/goals-week";
+import { leadSources, type FollowUpKind, type FollowUpStatus } from "@/demo/leads";
+import type { MailingStatus } from "@/demo/mailing";
+import { orderStatuses, type KeyResult } from "@/demo/types";
 import { refusalReasons } from "@/demo/orders-board";
 import { partnerStatuses, partnerTypes } from "@/demo/partners";
 import { priceTestSteps } from "@/demo/price-test";
@@ -9,6 +12,13 @@ import { locales } from "@/i18n/config";
 import { roles, shellPages } from "@/lib/permissions";
 import {
   appModule,
+  caseStatus,
+  caseType,
+  followUpKind,
+  followUpStatus,
+  krUnit,
+  messageStatus,
+  taskStatus,
   ledgerCategory,
   ledgerType,
   leadSource,
@@ -23,7 +33,7 @@ import {
   userRole,
 } from "./enums";
 
-// The database enums and the app's lists must not drift apart (B-02, B-04, B-05a).
+// The database enums and the app's lists must not drift apart (B-02, B-04, B-05a, B-05b).
 describe("database enums", () => {
   it("user_role has the app's roles", () => {
     expect(userRole.enumValues).toEqual(roles);
@@ -70,5 +80,31 @@ describe("database enums", () => {
     expect(payModelType.enumValues).toEqual(types);
     const statuses: readonly PayoutStatus[] = ["due", "paid"];
     expect(payoutStatus.enumValues).toEqual(statuses);
+  });
+
+  it("case_type and case_status match Orders → Кейсы", () => {
+    const types: readonly CaseType[] = ["complaint", "warranty"];
+    const statuses: readonly CaseStatus[] = ["open", "in_progress", "resolved"];
+    expect(caseType.enumValues).toEqual(types);
+    expect(caseStatus.enumValues).toEqual(statuses);
+  });
+
+  it("kr_unit and task_status match Goals", () => {
+    const units: readonly KeyResult["unit"][] = ["count", "percent", "moneyCents", "boolean"];
+    const statuses: readonly TaskStatus[] = ["todo", "in_progress", "scheduled", "done"];
+    expect(krUnit.enumValues).toEqual(units);
+    expect(taskStatus.enumValues).toEqual(statuses);
+  });
+
+  it("follow_up_kind and follow_up_status match the follow-up queue", () => {
+    const kinds: readonly FollowUpKind[] = ["retorno_24h", "ultimo_72h"];
+    const statuses: readonly FollowUpStatus[] = ["pending", "sent_marked", "cancelled"];
+    expect(followUpKind.enumValues).toEqual(kinds);
+    expect(followUpStatus.enumValues).toEqual(statuses);
+  });
+
+  it("message_status matches the Mailing log", () => {
+    const statuses: readonly MailingStatus[] = ["prepared", "opened", "sent_marked"];
+    expect(messageStatus.enumValues).toEqual(statuses);
   });
 });

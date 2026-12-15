@@ -54,8 +54,22 @@
     {
       "idx": 7,
       "version": "7",
-      "when": 1797356024075,
-      "tag": "0007_auth",
+      "when": 1797352869652,
+      "tag": "0007_core_schema_part_3b",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797352870675,
+      "tag": "0008_schema_part_3b_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797363021539,
+      "tag": "0009_auth",
       "breakpoints": true
     }
   ]

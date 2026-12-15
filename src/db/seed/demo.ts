@@ -3,7 +3,9 @@
  * the role matrix, partners, clients, leads, the price list and price steps,
  * orders, quotes, installers on orders and jobs (B-04); Pix charges and
  * payments of the paid and waiting orders, pay models, payouts and the ledger
- * (B-05a). Everything comes from
+ * (B-05a); the sprint with its OKRs and the week's tasks, service cases, the
+ * review of #0131, message templates, the REVISAO mailing and quote
+ * follow-ups, stock with its opening counts, and tools (B-05b). Everything comes from
  * `src/demo/` so the database and the prototype tell the same story; only what
  * the demo never needed is filled in here (full invented phone numbers, lead
  * sources by order, lead and quote dates). All people, phones and addresses
@@ -19,7 +21,8 @@
  */
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { cities as demoCities } from "@/demo/company";
+import { serviceCases } from "@/demo/cases";
+import { cities as demoCities, company } from "@/demo/company";
 import { clientRecords } from "@/demo/clients";
 import { scheduledJobs, type JobStatus } from "@/demo/jobs";
 import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
@@ -29,11 +32,16 @@ import {
   payModels as demoPayModels,
   payouts as demoPayouts,
 } from "@/demo/finance";
+import { objectives as demoObjectives } from "@/demo/goals";
+import { weekTasks } from "@/demo/goals-week";
+import { followUps as demoFollowUps, followUpText } from "@/demo/leads";
+import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
 import { priceTestStart, quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { priceSteps as demoStepMultipliers, services as demoServices, pricingSettings } from "@/demo/pricing";
 import { quotes as demoQuotes } from "@/demo/quotes";
-import type { CityId, OrderStatus } from "@/demo/types";
+import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
+import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
 import * as schema from "../schema";
@@ -134,6 +142,19 @@ function demoE2eId(number: string, at: Date): string {
   return `E${interIspb}${stamp}DEMO${number.replace("#", "").padStart(7, "0")}`;
 }
 
+/** KR values as stored: a percent in basis points (31% → 3100), everything else as it is. */
+const krValue = (unit: KeyResult["unit"], value: number) => (unit === "percent" ? value * 100 : value);
+
+/** OKR score 0–1 as basis points of 1.0. */
+const scoreBp = (score: number) => Math.round(score * 10_000);
+
+/** wa.me link with the prefilled text, as the app prepares it (B-17, B-35). */
+const waLink = (phoneE164: string, text: string) =>
+  `https://wa.me/${phoneE164.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+
+/** Template variables in order of appearance: "{nome} … {promo}" → ["nome", "promo"]. */
+const templateVariables = (body: string) => [...new Set([...body.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+
 /** «Beatriz» → «Bea***»: payers are stored masked (BACKEND §8.1). */
 const maskName = (name: string) => `${name.slice(0, 3)}***`;
 
@@ -155,6 +176,18 @@ export interface SeedCounts {
   payModels: number;
   payouts: number;
   ledgerEntries: number;
+  objectives: number;
+  keyResults: number;
+  tasks: number;
+  cases: number;
+  reviews: number;
+  messageTemplates: number;
+  messageQueue: number;
+  followUps: number;
+  inventoryItems: number;
+  stockMovements: number;
+  tools: number;
+  toolAssignments: number;
 }
 
 /** Inserts the demo set. The caller runs it in a transaction on an empty database. */
@@ -578,6 +611,228 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     )
     .returning();
 
+  // Goals (B-05b): sprint 1 with its four objectives, their KRs and the week's tasks.
+  const sprintStart = company.sprint.startDate;
+  const [sprint] = await db
+    .insert(schema.sprints)
+    .values({
+      name: `Sprint ${company.sprint.number}`,
+      startsOn: sprintStart,
+      endsOn: addDays(local(sprintStart), company.sprint.length - 1)
+        .toISOString()
+        .slice(0, 10),
+      omtmMetricKey: "lead_to_agreed_quote",
+    })
+    .returning();
+  await db.insert(schema.stages).values({ name: "Stage 0", okrSetId: sprint.id });
+  const objectiveRows = await db
+    .insert(schema.objectives)
+    .values(
+      demoObjectives.map((o, i) => ({
+        sprintId: sprint.id,
+        position: i + 1,
+        areaRu: o.area.ru,
+        areaPt: o.area["pt-BR"],
+        titleRu: o.title.ru,
+        titlePt: o.title["pt-BR"],
+        scoreBp: scoreBp(o.score),
+        createdBy: ownerId,
+      })),
+    )
+    .returning();
+  const krInput = demoObjectives.flatMap((o, i) =>
+    o.keyResults.map((kr, position) => ({ key: kr.id, objectiveId: objectiveRows[i].id, position, kr })),
+  );
+  const krRows = await db
+    .insert(schema.keyResults)
+    .values(
+      krInput.map(({ objectiveId, position, kr }) => ({
+        objectiveId,
+        position: position + 1,
+        labelRu: kr.label.ru,
+        labelPt: kr.label["pt-BR"],
+        unit: kr.unit,
+        targetValue: krValue(kr.unit, kr.target),
+        currentValue: krValue(kr.unit, kr.current),
+      })),
+    )
+    .returning();
+  const krId = (key: string) => krRows[krInput.findIndex((k) => k.key === key)].id;
+  const taskRows = await db
+    .insert(schema.tasks)
+    .values(
+      weekTasks.map((task) => ({
+        assigneeId: userId(task.assigneeId),
+        krId: krId(task.krId),
+        titleRu: task.title.ru,
+        titlePt: task.title["pt-BR"],
+        status: task.status,
+        source: task.source === "planner" ? ("planner_draft" as const) : ("manual" as const),
+        doneAt: task.status === "done" ? local("2026-12-07", "11:00") : null,
+        createdBy: ownerId,
+      })),
+    )
+    .returning();
+
+  // Service: the two cases of Orders → Кейсы, and the review #0131 left after its request.
+  const caseRows = await db
+    .insert(schema.cases)
+    .values(
+      serviceCases.map((c) => ({
+        orderId: orderId(c.orderNumber),
+        type: c.type,
+        status: c.status,
+        openedAt: new Date(c.openedAt),
+        slaDueAt: new Date(c.slaDueAt),
+        ownerId: userId(c.ownerId),
+        description: c.description.ru,
+        resolution: c.resolution?.ru ?? null,
+        resolvedAt: c.resolvedAt ? new Date(c.resolvedAt) : null,
+        createdBy: ownerId,
+        createdAt: new Date(c.openedAt),
+      })),
+    )
+    .returning();
+  const reviewed = orderRows.find((o) => o.number === orderNo("#0131"))!;
+  const reviewedClient = clientRows.find((c) => c.id === reviewed.clientId)!;
+  const [review] = await db
+    .insert(schema.reviews)
+    .values({
+      externalId: "demo-review-0131",
+      orderId: reviewed.id,
+      clientId: reviewed.clientId,
+      rating: 5,
+      authorMasked: maskName(reviewedClient.name),
+      receivedAt: new Date(reviewed.paidAt!.getTime() + 26 * 3_600_000),
+    })
+    .returning();
+  await db.insert(schema.reviewRequests).values({
+    orderId: reviewed.id,
+    dueAt: new Date(reviewed.paidAt!.getTime() + 2 * 3_600_000),
+    status: "received",
+    sentAt: new Date(reviewed.paidAt!.getTime() + 2 * 3_600_000),
+    reviewReceivedAt: review.receivedAt,
+    reviewId: review.id,
+    rating: review.rating,
+  });
+
+  // Messaging: the mailing templates and the two follow-up texts, all PT-BR.
+  const followUpTemplates = (["retorno_24h", "ultimo_72h"] as const).map((kind) => ({
+    code: kind === "retorno_24h" ? "RETORNO" : "ULTIMO",
+    kind: "service" as const,
+    nameRu: kind === "retorno_24h" ? "Напоминание через 24 ч" : "Последнее напоминание через 72 ч",
+    namePt: kind === "retorno_24h" ? "Retorno em 24 h" : "Último contato em 72 h",
+    body: followUpText(kind, "{nome}"),
+  }));
+  const templateRows = await db
+    .insert(schema.messageTemplates)
+    .values([
+      ...mailingTemplates.map((m) => ({
+        code: m.code,
+        kind: "marketing" as const,
+        nameRu: m.name.ru,
+        namePt: m.name["pt-BR"],
+        purposeRu: m.purpose.ru,
+        purposePt: m.purpose["pt-BR"],
+        body: m.body,
+        variables: templateVariables(m.body),
+        promo: m.promo ?? null,
+      })),
+      ...followUpTemplates.map((f) => ({ ...f, variables: templateVariables(f.body) })),
+    ])
+    .returning();
+
+  // The REVISAO mailing of 04/12: one prepared chat per client, its last state from the log.
+  const mailed = [...new Set(mailingLog.map((e) => e.clientId))];
+  const queueRows = await db
+    .insert(schema.messageQueue)
+    .values(
+      mailed.map((key) => {
+        const events = mailingLog.filter((e) => e.clientId === key);
+        const template = templateRows.find((t) => t.code === events[0].templateCode)!;
+        const person = clientRows[clientInput.findIndex((c) => c.key === key)];
+        const text = template.body.replace("{nome}", person.name).replace("{promo}", template.promo ?? "");
+        const opened = events.find((e) => e.status === "opened");
+        const sent = events.find((e) => e.status === "sent_marked");
+        return {
+          clientId: person.id,
+          templateId: template.id,
+          kind: template.kind,
+          renderedText: text,
+          waLink: waLink(person.phoneE164, text),
+          status: sent ? ("sent_marked" as const) : ("opened" as const),
+          campaign: template.code,
+          openedAt: new Date((opened ?? sent)!.at),
+          sentMarkedAt: sent ? new Date(sent.at) : null,
+          createdBy: ownerId,
+          createdAt: new Date(events[0].at),
+        };
+      }),
+    )
+    .returning();
+
+  // Follow-ups of the two quotes that wait for an answer (#0142, #0143).
+  const sentQuoteOf = (number: string) => sentQuotes.find((q) => q.orderId === orderId(number))!;
+  const followUpRows = await db
+    .insert(schema.followUps)
+    .values(
+      demoFollowUps.map((f) => ({
+        quoteId: sentQuoteOf(f.orderNumber).id,
+        kind: f.kind,
+        dueAt: new Date(f.dueAt),
+        status: f.status,
+        sentMarkedAt: f.status === "sent_marked" ? new Date(f.dueAt) : null,
+        cancelledAt: f.status === "cancelled" ? new Date(f.dueAt) : null,
+      })),
+    )
+    .returning();
+
+  // Stock: the consumables with their opening count on the day the sprint started, and the tools.
+  const itemRows = await db
+    .insert(schema.inventoryItems)
+    .values(
+      demoInventory.map((i) => ({
+        code: i.id,
+        nameRu: i.name.ru,
+        namePt: i.name["pt-BR"],
+        unitRu: i.unit.ru,
+        unitPt: i.unit["pt-BR"],
+        minQty: i.minQty,
+        costCents: i.unitCostCents,
+      })),
+    )
+    .returning();
+  const movementRows = await db
+    .insert(schema.stockMovements)
+    .values(
+      demoInventory.map((i, n) => ({
+        itemId: itemRows[n].id,
+        qty: i.qty,
+        reason: "opening" as const,
+        userId: ownerId,
+        createdAt: local(sprintStart, "08:00"),
+      })),
+    )
+    .returning();
+  const toolRows = await db
+    .insert(schema.tools)
+    .values(toolRecords.map((t) => ({ nameRu: t.name.ru, namePt: t.name["pt-BR"], serial: t.serial })))
+    .returning();
+  const issued = toolRecords.flatMap((t, n) =>
+    t.issuedTo && t.issuedAt
+      ? [
+          {
+            toolId: toolRows[n].id,
+            userId: userId(t.issuedTo),
+            issuedAt: local(t.issuedAt, "08:00"),
+            returnedAt: t.returnedAt ? local(t.returnedAt, "18:00") : null,
+            issuedBy: ownerId,
+          },
+        ]
+      : [],
+  );
+  if (issued.length > 0) await db.insert(schema.toolAssignments).values(issued);
+
   return {
     cities: cityRows.length,
     users: userRows.length,
@@ -596,5 +851,17 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     payModels: payModelRows.length,
     payouts: payoutRows.length,
     ledgerEntries: ledgerRows.length,
+    objectives: objectiveRows.length,
+    keyResults: krRows.length,
+    tasks: taskRows.length,
+    cases: caseRows.length,
+    reviews: 1,
+    messageTemplates: templateRows.length,
+    messageQueue: queueRows.length,
+    followUps: followUpRows.length,
+    inventoryItems: itemRows.length,
+    stockMovements: movementRows.length,
+    tools: toolRows.length,
+    toolAssignments: issued.length,
   };
 }
