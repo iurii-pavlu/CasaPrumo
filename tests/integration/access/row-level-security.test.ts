@@ -154,15 +154,20 @@ const person = (role: "owner" | "manager" | "accountant" | "installer" | "contra
   rowScopeOf({ role, personId });
 
 describe("row-level security (B-11)", () => {
-  it("is on for exactly the expected tables, each with one policy for the app role", async () => {
-    const { rows } = await db.execute<{ relname: string; policies: string }>(
-      sql`select c.relname, (select count(*)::text from pg_policy p where p.polrelid = c.oid) as policies
+  it("is on for exactly the expected tables, each with a read and a write policy", async () => {
+    const { rows } = await db.execute<{ relname: string; policies: string[] }>(
+      sql`select c.relname, array(select p.polname::text from pg_policy p where p.polrelid = c.oid order by 1) as policies
           from pg_class c join pg_namespace n on n.oid = c.relnamespace
           where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
           order by c.relname`,
     );
     expect(rows.map((r) => r.relname)).toEqual(RLS_TABLES);
-    expect(rows.every((r) => r.policies === "1")).toBe(true);
+    for (const { relname, policies } of rows) {
+      if (relname === "tasks") expect(policies).toEqual(["tasks_own"]);
+      else if (relname === "jobs")
+        expect(policies).toEqual(["jobs_installer_update", "jobs_read", "jobs_write"]);
+      else expect(policies, relname).toEqual([`${relname}_read`, `${relname}_write`]);
+    }
   });
 
   it("shows nothing when the transaction names no one (fails closed)", () =>
@@ -242,6 +247,79 @@ describe("row-level security (B-11)", () => {
         await t.execute(sql`insert into jobs (order_id, installer_id) values (${p.orderB}, ${p.installerB})`);
       });
       expect(code).toBe("42501");
+    }));
+
+  it("lets an installer update own jobs but not add, delete or widen anything", () =>
+    asApp(async (tx, p) => {
+      const installerB = person("installer", p.installerB);
+      // Own job: Start/Finish and the checklist are updates.
+      const own = await as(tx, installerB, (t) =>
+        t.execute(sql`update jobs set photos_before = 2 where id = ${p.jobB}`),
+      );
+      expect(own.rowCount).toBe(1);
+      const deleted = await as(tx, installerB, (t) => t.execute(sql`delete from jobs where id = ${p.jobB}`));
+      expect(deleted.rowCount).toBe(0);
+
+      // Installer A cannot put themselves on B's order (which would open B's order and client).
+      expect(
+        await codeOf(tx, async (t) => {
+          await setRowScope(t, person("installer", p.installerA));
+          await t.execute(
+            sql`insert into order_installers (order_id, user_id, share_bp) values (${p.orderB}, ${p.installerA}, 1)`,
+          );
+        }),
+      ).toBe("42501");
+      // B cannot move own order to another client, change a client, or give themselves pay.
+      const moved = await as(tx, installerB, (t) =>
+        t.execute(
+          sql`update orders set client_id = (select id from clients order by id desc limit 1) where id = ${p.orderB}`,
+        ),
+      );
+      expect(moved.rowCount).toBe(0);
+      const client = await as(tx, installerB, (t) => t.execute(sql`update clients set notes = 'x'`));
+      expect(client.rowCount).toBe(0);
+      expect(
+        await codeOf(tx, async (t) => {
+          await setRowScope(t, installerB);
+          await t.execute(
+            sql`insert into pay_models (user_id, type, params, effective_from) values (${p.installerB}, 'fixed', '{"monthlyCents": 99999999}', current_date)`,
+          );
+        }),
+      ).toBe("42501");
+      const payouts = await as(tx, person("installer", p.installerA), (t) =>
+        t.execute(sql`update payouts set status = status`),
+      );
+      expect(payouts.rowCount).toBe(0);
+    }));
+
+  it("keeps the accountant read-only and the manager out of the books, also for writes", () =>
+    asApp(async (tx, p) => {
+      const accountant = person("accountant", p.accountant);
+      expect(await as(tx, accountant, (t) => count(t, "orders"))).toBeGreaterThan(0);
+      const changed = await as(tx, accountant, (t) => t.execute(sql`update orders set title = title`));
+      expect(changed.rowCount).toBe(0);
+      const ledger = await as(tx, accountant, (t) =>
+        t.execute(sql`update ledger_entries set description = description`),
+      );
+      expect(ledger.rowCount).toBe(0);
+
+      const manager = person("manager", p.manager);
+      const orders = await as(tx, manager, (t) => t.execute(sql`update orders set title = title`));
+      expect(orders.rowCount).toBeGreaterThan(0);
+      const books = await as(tx, manager, (t) =>
+        t.execute(sql`update ledger_entries set description = description`),
+      );
+      expect(books.rowCount).toBe(0);
+    }));
+
+  it("lets only the money triggers call the payment-state check", () =>
+    asApp(async (tx, p) => {
+      expect(
+        await codeOf(tx, async (t) => {
+          await setRowScope(t, person("owner", p.owner));
+          await t.execute(sql`select order_payment_state_check(${p.orderB}::uuid)`);
+        }),
+      ).toBe("42501");
     }));
 
   it("shows a contractor no clients, orders or jobs, and only own tasks", () =>

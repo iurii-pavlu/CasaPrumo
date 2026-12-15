@@ -88,7 +88,10 @@ export async function setRowScope(tx: DbExecutor, scope: RowScope): Promise<void
 
 /**
  * Runs `fn` in a transaction (a savepoint inside an open one) whose rows are
- * limited to `scope`. Every repository read goes through it.
+ * limited to `scope`. Every repository read goes through it. Inside an open
+ * transaction the scope outlives the savepoint (set_config is local to the
+ * transaction, not to the savepoint) until the next scope or the end of the
+ * transaction; it never reaches another transaction.
  */
 export function withRowScope<T>(
   db: DbExecutor,
