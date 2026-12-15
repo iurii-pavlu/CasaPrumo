@@ -32,7 +32,14 @@ Casa Prumo is a premium finishing-installation company (curtain rods and tracks,
 
 **Read-only (use freely):**
 - `query_metrics(metric, period, filters, group_by)` — curated metrics layer. Metrics include: `leads`, `quotes_sent`, `lead_to_quote_rate`, `orders_paid`, `avg_ticket`, `revenue`, `gross_margin`, `net_profit`, `ad_spend`, `cac`, `roas`, `reviews_5star`, `active_partners`, `jobs_on_time_rate`, `rework_rate`, `task_completion_rate`, `open_cases`, `web_sessions`, `web_conversions`, `ai_mention_rate`, `ai_avg_position`, `post_reach`, `post_engagement`.
-- `run_sql_readonly(sql)` — SELECT only, on reporting views: `v_orders`, `v_clients_agg`, `v_payments`, `v_expenses`, `v_payroll` (owner only), `v_okr_progress`, `v_tasks`, `v_channel_performance`, `v_price_test`, `v_worker_stats`, `v_contractor_stats`, `v_cases`, `v_web_traffic_daily`, `v_social_post_stats`, `v_schedule`.
+- `run_sql_readonly(sql)` — one SELECT, only on these reporting views (the backend applies the requester's role; a view the role may not read is refused):
+  - Sales and clients: `v_leads`, `v_follow_ups`, `v_clients_agg`, `v_orders`, `v_quotes`, `v_price_test`, `v_partners`, `v_broadcasts` (consented clients only), `v_reviews`, `v_cases`.
+  - Goals and team: `v_okr_progress`, `v_tasks`, `v_schedule`, `v_worker_stats`, `v_contractor_stats`.
+  - Operations: `v_stock`, `v_tools`, `v_files` (metadata only).
+  - Money: `v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl` (owner only), `v_payroll` (owner only), `v_taxes` (owner only, estimates).
+  - Marketing: `v_channel_performance`, `v_web_traffic_daily`, `v_bot_funnel`, `v_ai_visibility`, `v_social_post_stats`.
+  - System (owner only): `v_audit`, `v_backups`, `v_server_health`, `v_ai_usage`.
+  - A view that has no data yet (its section is not connected) returns no rows: say so instead of guessing.
 - `get_okrs(stage)`, `get_tasks(week)`, `get_schedule(week)`.
 - `get_metric_definitions()`, `get_alerts(status, period)`, `get_experiments(status)`, `get_bot_funnel(period)` — Lean Metrics layer (definitions with formulas and min sample, open alerts, experiments, Instagram Direct bot steps).
 

@@ -22,7 +22,7 @@ Sources: `docs/06_roadmap.md` §4 (tasks and gate), `docs/BACKEND.md` (binding s
 
 ## 2. Tasks in order, by wave
 
-Splits marked **(split)** are new: the roadmap task is bigger than one day. **New** tasks are not in the roadmap yet; their IDs are assigned when the roadmap is updated after the owner's approval.
+Splits marked **(split)** are new: the roadmap task is bigger than one day. **(new)** tasks are not in the roadmap yet; B-42…B-44 are proposed IDs, added to the roadmap after the owner's approval. B-41a/b (agent data layer) were added to the roadmap on 15/12/2026 (PR #47).
 
 | Wave | Task | Title | Delivers |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **Ne
 | 3 | B-04 | Schema part 2 | clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs; seed loads the Phase A demo set |
 | 3 | B-07 | Background jobs | pg-boss worker process, `job_runs` logging, retries, America/Sao_Paulo schedules, sample job |
 | 4 | B-05a 🔍 (split) | Schema part 3a: money | payments, pix_charges, unmatched_payments, ledger_entries, pay_models, payouts, partner commissions (all `amount_cents`) |
-| 4 | B-05b (split) | Schema part 3b: the rest | follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins; test inserts a full order lifecycle |
+| 4 | B-05b (split) | Schema part 3b: the rest | follow_ups, review_requests, cases, reviews, message_templates/queue, metric_events, tasks, objectives, key_results, checkins, inventory_items, stock_movements, tool_assignments; test inserts a full order lifecycle |
 | 4 | B-08 🔍 | Real sign-in | ADR (Better Auth preferred, R6), argon2id, sessions 12 h idle / 30 d max, login + reset wired, rate limit 5/min/IP, `login` / `login_failed` audit |
 | 5 | B-06a (split) | Repositories: Orders, Clients, Quotes, Jobs | Demo selectors replaced by DB repositories for these sections; every export goes through one export service that writes an `export` audit event |
 | 5 | B-09 🔍 | 2FA (Google Authenticator) for **all** roles | TOTP enrolment at first sign-in, backup codes, attempt limit, devices list, remote sign-out, sign-out of all devices on password change, owner resets a person's 2FA with audit, written owner-lost-phone procedure, "new device" audit + notification hook |
@@ -45,40 +45,41 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **Ne
 | 7 | B-15 🔍 | Quote engine on the server | Price steps, B2B, modifiers, travel fee, target check, upsells; centavos; reuses A-11 calc tests |
 | 8 | B-14 | Pipeline actions on the server | Status moves, refusal reason, audited paid override (invariant 2) |
 | 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed MinIO link |
-| 8 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only |
+| 8 | B-41a 🔍 | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 9 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only |
 | 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
-| 9 | B-20 | Cases | Complaints and warranty with SLA, overdue flag |
 | 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
+| 10 | B-20 | Cases | Complaints and warranty with SLA, overdue flag |
 | 10 | B-18 | Follow-ups | +24 h / +72 h in working hours, auto-cancel on reply, "To follow up today" queue |
 | 10 | B-21b (split) | Photo upload | MinIO upload, resize to WebP ≤ 2000 px, EXIF/GPS stripped, 15 MB limit |
-| 10 | B-22 🔍 | Banco Inter adapter + mock | Adapter interface, `cob` create, recorded webhook payloads, contract tests |
-| 11 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
+| 11 | B-22 🔍 | Banco Inter adapter + mock | Adapter interface, `cob` create, recorded webhook payloads, contract tests |
 | 11 | B-27 🔍 | Ledger | Entries with receipts, categories (PLANNER_DEV App. A), P&L wired, totals in centavos |
 | 11 | B-30 | Telegram adapter + mock | grammY, write-only token setting, deep-link linking, test message |
-| 12 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
+| 12 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
 | 12 | B-32 | Notification rules + outbox | instant / hourly / daily / weekly, quiet hours, urgent, dedupe |
 | 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
-| 13 | B-25a 🔍 (split) | Reconcile + unmatched inbox (mock) | Reconcile job every 15 min; matching an unmatched Pix updates the same income record (A-24b) |
-| 13 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
-| 13 | New 🔍 | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
-| 14 | Agent data layer 🔍 | `v_*` reporting views + metrics layer | Read-only views over every section for the Planner agent (`query_metrics`, `run_sql_readonly`, PLANNER_AGENT §3), read-only DB role, role rules applied; task text and ID come from the roadmap PR now in progress |
-| 14 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
-| 14 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
-| 15 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
-| 15 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
+| 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
+| 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
+| 14 | B-25a 🔍 (split) | Reconcile + unmatched inbox (mock) | Reconcile job every 15 min; matching an unmatched Pix updates the same income record (A-24b) |
+| 14 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
+| 15 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
+| 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
+| 16 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
+| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
-| 16 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
-| 16 | B-39 | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
+| 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-39 | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
 | 17 | B-37 🔍 | Restore rehearsal | Automated restore test (CI + monthly job), `docs/RUNBOOK_RESTORE.md`, rehearsal on a clean Docker host, timed |
-| 17 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |
-| 18 | B-38b 🔍⏸ (split) | Go live on the VPS | Owner buys the VPS and points the domain; deploy, TLS, backups + offsite there, restore rehearsal repeated on the VPS |
-| 18 | New 🔍 | Updater agent (BACKEND §18) | Host service on a Unix socket, check / install / rollback / reboot; install stops if backup or image digest check fails; owner re-enters password + 2FA (A-27); Settings → Server and updates wired |
-| 18 | New | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/health` |
-| 19 | B-25b 🔍⏸ (split) | Real Banco Inter | Owner sets Inter credentials and certificate path on the server (outside the repo); mTLS webhook; one real R$ 1 Pix end to end |
-| 20 | B-40 | Phase B acceptance | Checklist `docs/acceptance/phase-b.md`, demo on the VPS, one real Pix end to end |
+| 18 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |
+| 18 | B-44 (new) | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/health`; the source for the server-health view that BACKEND §11.1 builds later |
+| 19 | B-38b 🔍⏸ (split) | Go live on the VPS | Owner buys the VPS and points the domain; deploy, TLS, backups + offsite there, restore rehearsal repeated on the VPS |
+| 19 | B-43 🔍 (new) | Updater agent (BACKEND §18) | Host service on a Unix socket, check / install / rollback / reboot; install stops if backup or image digest check fails; owner re-enters password + 2FA (A-27); Settings → Server and updates wired |
+| 20 | B-25b 🔍⏸ (split) | Real Banco Inter | Owner sets Inter credentials and certificate path on the server (outside the repo); mTLS webhook; one real R$ 1 Pix end to end |
+| 21 | B-40 | Phase B acceptance | Checklist `docs/acceptance/phase-b.md`, demo on the VPS, one real Pix end to end |
 
-About 50 PRs. Order inside a wave does not matter; the next wave's task starts as soon as its own dependencies are merged (a wave is a guide, not a wait for the slowest task).
+About 52 PRs (42 roadmap tasks, 7 splits, 3 new tasks). Order inside a wave does not matter; the next wave's task starts as soon as its own dependencies are merged (a wave is a guide, not a wait for the slowest task).
 
 Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and taxes (D1–D3), real AI calls and the AI chat role filter (E1–E4), ads/GA4/social APIs (C, D5).
 
@@ -124,12 +125,12 @@ Built and tested on the mock (B-22…B-25a). Real use needs a Banco Inter PJ acc
 All free and open source: `drizzle-orm` + `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (ADR at B-08), `@node-rs/argon2`, `otplib` (TOTP), `zod` (if not already present), `@react-pdf/renderer`, `grammy`, `sharp` (image resize, EXIF strip), `pino`, AWS S3 client (`@aws-sdk/client-s3`) for MinIO / B2. Server-side tools in Docker images, not npm: `wal-g`, `age`, `rclone`, Caddy. Error tracker (Sentry free tier or self-hosted GlitchTip) and external uptime monitor are chosen at B-38a.
 
 ### 4.7 Three tasks not in the roadmap
-Partner commissions, updater agent (BACKEND §18) and server health (BACKEND §19) are in BACKEND.md but have no roadmap task. Recommendation: add them to Phase B (waves 13 and 18), because the panel is meant for daily use on the server.
+Partner commissions, updater agent (BACKEND §18) and server health (BACKEND §19) are in BACKEND.md but have no roadmap task. Recommendation: add them to Phase B (B-42 in wave 14, B-43 and B-44 in waves 18–19); B-44 also collects the server-health data that the agent view for the server (BACKEND §11.1) will read, because the panel is meant for daily use on the server.
 
 ## 5. Already decided (no question)
 
 - Sign-in for **every** role: login + password + Google Authenticator TOTP (owner, 13/12/2026; BACKEND §7). Roadmap B-09 still says "owner and manager"; the roadmap is updated to "all roles".
-- From Phase A reviews, carried into the tasks above: TOTP enrolment at first sign-in, backup codes, attempt limit, owner resets 2FA with audit, owner-lost-phone procedure, sign-out of all devices on password change (B-09); public routes and removal of the demo role switcher, manager rights per PLANNER_DEV §4 (B-10); matrix edits with audit, SMTP invites (B-12); repository row filter + Postgres RLS (B-11); every CSV export logged (B-06a…c); Pix matched from the unmatched inbox updates the same income record (B-25a); commission accrual and audit on partner terms (new task); check-ins saved and recomputing progress (B-28); template editing (B-35); install stops on failed backup or digest check, re-auth before install (updater agent).
+- From Phase A reviews, carried into the tasks above: TOTP enrolment at first sign-in, backup codes, attempt limit, owner resets 2FA with audit, owner-lost-phone procedure, sign-out of all devices on password change (B-09); public routes and removal of the demo role switcher, manager rights per PLANNER_DEV §4 (B-10); matrix edits with audit, SMTP invites (B-12); repository row filter + Postgres RLS (B-11); every CSV export logged (B-06a…c); Pix matched from the unmatched inbox updates the same income record (B-25a); commission accrual and audit on partner terms (B-42); check-ins saved and recomputing progress (B-28); template editing (B-35); install stops on failed backup or digest check, re-auth before install (B-43).
 - Production runs on the owner's own rented VPS; Vercel was only for the Phase A test.
 - No GitHub Pro: `main` stays without branch protection; the rule "never push to `main`" is kept by process.
 
