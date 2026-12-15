@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { auditChainCheck } from "./audit-chain-check";
 import { assertValidJobs, jobs } from "./registry";
 import { errorText } from "./runner";
 import { sampleNoop } from "./sample-noop";
@@ -17,6 +18,12 @@ describe("job registry (B-07)", () => {
     expect(() => assertValidJobs(jobs)).not.toThrow();
     expect(jobs).toContain(sampleNoop);
     expect(sampleNoop.schedule).toBe("0 * * * *");
+  });
+
+  it("has the nightly journal check at 00:20 (BACKEND §5)", () => {
+    expect(jobs).toContain(auditChainCheck);
+    expect(auditChainCheck.name).toBe("audit_chain_check");
+    expect(auditChainCheck.schedule).toBe("20 0 * * *");
   });
 
   it("refuses bad names, duplicates, bad retries, timeouts and schedules", () => {
