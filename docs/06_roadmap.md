@@ -10,6 +10,7 @@
 > 15/12: в фазу B добавлены задачи B-41a и B-41b — слой данных для ИИ-агента (сводные таблицы `v_*` и метрики по всем разделам, только чтение, права ролей действуют). Таблицы для рекламы, трафика, соцсетей, налогов, расходов на ИИ и состояния сервера строят эпики C–E вместе с их данными.
 
 Status: **approved by the owner on 07/12/2026** ("Ок. Продолжаем"). Stage 2 (Phase A) may start with A-01.
+Phase A accepted and the Phase B plan (`docs/plans/phase-b.md`) approved by the owner on 15/12/2026 ("Можешь начинать работу"). Phase B starts with B-01.
 
 ---
 
@@ -48,12 +49,12 @@ tests/e2e/                       Playwright smoke tests
 | Phase | Goal | Size (tasks) | Gate (from PLANNER_DEV §8) |
 |---|---|---|---|
 | **A** Clickable prototype | Slice A1 (A-01…A-18): foundation + screens with mockups; slice A2 (A-19…A-36): all remaining screens and roles. RU + PT-BR, mobile + desktop, demo data, no backend | 36 | A1: owner and installer tried it on their phones (A-18). Phase A: full checklist signed (A-36) |
-| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer; production VPS in Brazil at the end | 42 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
+| **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer, partner commissions, in-app updates, server health; production VPS in Brazil at the end | 45 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed. No ClickUp migration (owner, Q12) |
 | **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | ~25 (epics) | CAC per channel calculated automatically |
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
 
-**No deadline** (owner, Q2): the dashboard is finished first and connected to the live business later. Phases run in order A → B → C → D → E; the sprint OKRs only shape the demo data and the metrics. Everything runs locally on the owner's PC (`D:\PRUMO`, PostgreSQL and MinIO in Docker Compose) until the production VPS in Brazil is set up in B-38.
+**No deadline** (owner, Q2): the dashboard is finished first and connected to the live business later. Phases run in order A → B → C → D → E; the sprint OKRs only shape the demo data and the metrics. Everything runs locally on the owner's PC (`D:\PRUMO`, PostgreSQL and S3 file storage in Docker Compose) until the production VPS in Brazil is set up in B-38.
 
 ---
 
@@ -143,11 +144,15 @@ Parallelism: A-01…A-09 run **sequentially** in one thread each (they touch the
 
 Order: data and auth first, then the money path end to end (orders → quote → job → Pix → paid → review), then ops (Telegram, digest, backups), then the production VPS. Everything before B-38 runs locally. B-41a/b (agent data layer) are numbered last so earlier IDs stay stable; they run after B-11 and B-27. Views whose source tables arrive in Phases C–E (ad spend, web traffic, social, taxes, AI spend, server health) are built by the epic that adds those tables, as the column "Built in" of BACKEND §11.1 says. Adapters run on mocks until credentials exist: the Telegram bot works locally with long polling (B-31); Banco Inter needs a public HTTPS endpoint with mTLS, so the real Pix test waits for the VPS (B-25). The owner puts real values in the local or server `.env`; variables are listed in `.env.example`. No ClickUp import (owner, Q12): Appendix A only informs enums and categories.
 
+**Stubs until the real accounts exist (owner, 15/12/2026).** The company has no domain and no Banco Inter PJ account yet. Until it does: Pix runs only through the Inter mock adapter (B-22), selected by configuration; the public address comes from an environment variable (e.g. `APP_BASE_URL`, `localhost` by default), never hard-coded; e-mail runs on the SMTP mock. B-25 (real Inter), B-38 (domain, TLS) and the real-Pix part of the B-40 gate wait until the owner opens the account and picks the domain; then they are connected and tested.
+
+**Approved dependencies for Phase B (owner, 15/12/2026), all free and open source:** `drizzle-orm`, `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (confirmed in the B-08 ADR), `@node-rs/argon2`, `otplib`, `zod`, `@react-pdf/renderer`, `grammy`, `sharp`, `pino`, `@aws-sdk/client-s3`; in Docker images: `wal-g`, `age`, `rclone`, Caddy. Anything else still needs the owner first.
+
 ### Epic B1 — Platform
 
 | ID | Task | Depends | Files | Done when |
 |---|---|---|---|---|
-| B-01 | Docker Compose (PostgreSQL, MinIO) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
+| B-01 | Docker Compose (PostgreSQL, S3 file storage: SeaweedFS, ADR 0004) for dev, `.env.example`, `npm run db:up` cross-platform | A-36 | `docker-compose.yml`, `.env.example`, `scripts/` | Works on Windows Docker Desktop; README section |
 | B-02 | Drizzle setup, migrations pipeline, core schema part 1: users, roles/permissions, cities, stages, settings, files, audit_events | B-01 | `src/db/schema/*`, `drizzle/` | Migration up/down on a clean DB in CI |
 | B-03 🔍 | Audit journal service: `audit_events` append-only, hash chain, masking, same-transaction helper; DB role cannot alter it | B-02 | `src/server/audit/*` | Integration tests (BACKEND §3.7, §8) |
 | B-04 | Schema part 2: clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs | B-02 | `src/db/schema/*` | Seed script loads the Phase A demo set into the DB |
@@ -162,7 +167,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | ID | Task | Depends | Done when |
 |---|---|---|---|
 | B-08 🔍 | Auth (Better Auth or Auth.js — decide in ADR), argon2id, sessions 12 h idle / 30 d max, login + reset screens wired | B-03 | e2e login; ADR `docs/adr/000x-auth.md` |
-| B-09 🔍 | TOTP 2FA for owner and manager, devices list, remote sign-out, "new device" audit + notification hook | B-08 | e2e login + 2FA |
+| B-09 🔍 | TOTP 2FA (Google Authenticator) for **every** role (owner decision 13/12/2026): enrolment at first sign-in, backup codes, attempt limit, devices list, remote sign-out, sign-out of all devices on password change, owner resets a person's 2FA with audit, owner-lost-phone procedure, "new device" audit + notification hook | B-08 | e2e login + 2FA |
 | B-10 🔍 | RBAC from `role_permissions` server-side on every route and action; role switcher removed outside demo | B-08 | Tests: each role denied on forbidden routes/actions |
 | B-11 🔍 | Postgres RLS for installer rows and contractor aggregates + repository guards | B-10 | e2e: installer cannot see another installer's job (BACKEND §13) |
 | B-12 | Users & permissions settings wired (invite, deactivate, matrix edit) | B-10 | Deactivated user loses access immediately |
@@ -174,7 +179,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | B-13 | Lead intake service: manual form, campaign-code parsing, phone dedupe, audit, "new lead" event | B-06, B-10 | Unit tests for parser and dedupe |
 | B-14 | Pipeline actions server-side (status moves, refusal reason, paid override audited) | B-13 | Invariant 2 enforced and tested |
 | B-15 🔍 | Quote engine server-side (price steps, B2B, modifiers, travel fee, target check, upsell suggestions) — money in centavos | B-05 | Unit tests cover all modifiers and rounding |
-| B-16 | PDF quote (react-pdf, PT-BR, company data, 7-day validity) + signed link stored in MinIO | B-15 | PDF snapshot test |
+| B-16 | PDF quote (react-pdf, PT-BR, company data, 7-day validity) + signed link stored in the S3 file storage | B-15 | PDF snapshot test |
 | B-17 | Send to WhatsApp: wa.me link with PT-BR text + PDF link; `quotes.sent_at`; message log | B-16 | e2e quote → PDF → wa.me link (BACKEND §13) |
 | B-18 | Follow-ups: +24 h / +72 h within working hours, auto-cancel on response, "To follow up today" queue | B-17, B-07 | Unit tests for timing across weekends |
 | B-19 🔍 | Margin engine (BACKEND §4.5): live in quote, snapshot on close, nightly recompute | B-15 | Unit tests; owner-only visibility test |
@@ -184,7 +189,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 
 | ID | Task | Depends | Done when |
 |---|---|---|---|
-| B-21 | Job start/finish API + installer screens wired; photo upload to MinIO with EXIF strip; min after-photos setting | B-11 | e2e start → finish at 390 px |
+| B-21 | Job start/finish API + installer screens wired; photo upload to the S3 file storage with EXIF strip; min after-photos setting | B-11 | e2e start → finish at 390 px |
 | B-22 🔍 | Banco Inter adapter interface + mock (cob create, webhook payloads recorded) | B-05 | Contract tests with recorded payloads |
 | B-23 🔍 | Pix immediate charge on Finish (txid rule, one active charge per order, QR on phone) | B-21, B-22 | Invariant 3 tested |
 | B-24 🔍 | Pix webhook endpoint: validation, idempotency by `e2e_id`, txid matching, order paid / partially paid, ledger income, payout accrual, audit | B-23 | Tests: paid, duplicate, unknown txid, partial |
@@ -214,6 +219,16 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | B-38 ⏸ | Production VPS in Brazil (owner buys it; `05_architecture.md` compares options) + domain: Docker Compose, reverse proxy with TLS, GHCR images, deploy workflow, offsite backup target | B-37 | Panel reachable over HTTPS on the owner's domain; backups run there |
 | B-39 | Daily journal file + Reports journal/backups screen wired | B-03, B-36 | CSV download matches DB |
 | B-40 | Phase B acceptance: checklist, demo on the VPS, one real Pix end to end | all B | Gate met |
+
+### Epic B7 — Added with the Phase B plan (15/12/2026)
+
+In `docs/BACKEND.md` but missing from the first roadmap. Order and waves: `docs/plans/phase-b.md`.
+
+| ID | Task | Depends | Done when |
+|---|---|---|---|
+| B-42 🔍 | Partner commissions: accrual on a paid order, payout, audit on partner terms, server-side checks (A-30 review) | B-05, B-24 | Commission tests in centavos; terms change audited |
+| B-43 🔍 | Updater agent (BACKEND §18): host service on a Unix socket (`check`, `install`, `rollback`, `reboot`, `health`), install stops if the backup or image digest check fails, owner re-enters password + 2FA; Settings → Server and updates wired; `RUNBOOK_UPDATE.md` | B-38 | Install and automatic rollback rehearsed on the VPS |
+| B-44 | Server health (BACKEND §19): host metrics every minute into `server_metrics`, Settings → Server wired, alert rules, free external uptime monitor on `/health`; source for the server-health agent view (BACKEND §11.1) | B-07, B-32 | Alerts fire in a test; external monitor reports a stopped server |
 
 ---
 
