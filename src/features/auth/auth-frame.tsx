@@ -5,10 +5,19 @@ import { useTranslations } from "next-intl";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 
 /**
- * Frame of the sign-in screens (S-29): logo, language switch, one card and the
- * prototype note. No shell and no demo data: these pages show nothing private.
+ * Frame of the sign-in screens (S-29): logo, language switch, one card and,
+ * when given, a note under it (the demo's, or what is not checked yet). No
+ * shell and no demo data: these pages show nothing private.
  */
-export function AuthFrame({ title, children }: { title: string; children: React.ReactNode }) {
+export function AuthFrame({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string | null;
+  children: React.ReactNode;
+}) {
   const t = useTranslations("auth");
   return (
     <main className="flex min-h-dvh flex-col items-center bg-page px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-8 text-ink md:justify-center md:pt-8">
@@ -31,9 +40,11 @@ export function AuthFrame({ title, children }: { title: string; children: React.
           <h1 className="text-xl font-bold">{title}</h1>
           {children}
         </section>
-        <p className="text-xs text-muted-foreground" data-testid="auth-demo-note">
-          {t("demoNote")}
-        </p>
+        {note && (
+          <p className="text-xs text-muted-foreground" data-testid="auth-note">
+            {note}
+          </p>
+        )}
       </div>
     </main>
   );

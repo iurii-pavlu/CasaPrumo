@@ -1,35 +1,54 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { AuthMode } from "@/server/auth/config";
 import { AuthFrame } from "./auth-frame";
 import { LoginForm } from "./login-form";
+import { NewPasswordForm } from "./new-password-form";
 import { ResetForm } from "./reset-form";
 import { TwoFactorForm } from "./two-factor-form";
 
-/** S-29 screens, each a frame with its form. */
-export function LoginScreen() {
-  const t = useTranslations("auth.login");
+/**
+ * S-29 screens, each a frame with its form. `mode` comes from the server
+ * (B-08): "demo" keeps the clickable prototype and its note, "real" checks
+ * the password.
+ */
+export function LoginScreen({ mode }: { mode: AuthMode }) {
+  const t = useTranslations("auth");
   return (
-    <AuthFrame title={t("title")}>
-      <LoginForm />
+    <AuthFrame title={t("login.title")} note={mode === "demo" ? t("demoNote") : null}>
+      <LoginForm mode={mode} />
     </AuthFrame>
   );
 }
 
-export function TwoFactorScreen() {
-  const t = useTranslations("auth.twoFactor");
+export function TwoFactorScreen({ mode }: { mode: AuthMode }) {
+  const t = useTranslations("auth");
+  // The code is checked from B-09 on; until then the real sign-in says so.
   return (
-    <AuthFrame title={t("title")}>
+    <AuthFrame
+      title={t("twoFactor.title")}
+      note={mode === "demo" ? t("demoNote") : t("twoFactorPendingNote")}
+    >
       <TwoFactorForm />
     </AuthFrame>
   );
 }
 
-export function ResetScreen() {
-  const t = useTranslations("auth.reset");
+export function ResetScreen({ mode }: { mode: AuthMode }) {
+  const t = useTranslations("auth");
   return (
-    <AuthFrame title={t("title")}>
+    <AuthFrame title={t("reset.title")} note={mode === "demo" ? t("demoNote") : null}>
       <ResetForm />
+    </AuthFrame>
+  );
+}
+
+export function NewPasswordScreen({ mode }: { mode: AuthMode }) {
+  const t = useTranslations("auth");
+  return (
+    <AuthFrame title={t("newPassword.title")} note={mode === "demo" ? t("demoNote") : null}>
+      <NewPasswordForm />
     </AuthFrame>
   );
 }

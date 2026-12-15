@@ -1,0 +1,49 @@
+/**
+ * Outgoing e-mail (docs/plans/phase-b.md §4.4). There is no company mailbox
+ * yet, so every message goes to the mock: kept in memory (tests read it) and,
+ * outside production, printed to the server console so a developer can open
+ * a reset link. In production the mock prints only that a message was held,
+ * never its body: reset links are secrets. With MAIL_MOCK_DIR set, each
+ * message is also saved there as a JSON file (the e2e tests read the reset
+ * link from it). The SMTP adapter (SMTP_* variables) replaces the mock at
+ * B-12, when the mailbox exists.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export interface MailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  /** What kind of mail, for the log line: never the body. */
+  kind: "password_reset";
+}
+
+const outbox: MailMessage[] = [];
+const OUTBOX_MAX = 50;
+
+export async function sendMail(message: MailMessage): Promise<void> {
+  outbox.push(message);
+  if (outbox.length > OUTBOX_MAX) outbox.shift();
+  if (process.env.NODE_ENV === "production") {
+    console.warn(`[mail mock] ${message.kind} e-mail held: no SMTP server is set up yet (B-12).`);
+  } else {
+    console.info(`[mail mock] To: ${message.to}\nSubject: ${message.subject}\n\n${message.text}\n`);
+  }
+  const dir = process.env.MAIL_MOCK_DIR?.trim();
+  if (dir) {
+    await mkdir(dir, { recursive: true });
+    const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${message.kind}-${randomUUID().slice(0, 8)}.json`;
+    await writeFile(join(dir, name), JSON.stringify(message, null, 2), { encoding: "utf8", mode: 0o600 });
+  }
+}
+
+/** Messages the mock has held, newest last (tests and development only). */
+export function mockOutbox(): readonly MailMessage[] {
+  return outbox;
+}
+
+export function clearMockOutbox(): void {
+  outbox.length = 0;
+}

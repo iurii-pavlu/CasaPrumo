@@ -1,6 +1,6 @@
 /**
- * People and access (docs/BACKEND.md §2, §7). Passwords, TOTP secrets and
- * sessions come with the auth library in B-08, in its own tables.
+ * People and access (docs/BACKEND.md §2, §7). Passwords and sessions are in
+ * the sign-in tables (auth.ts, B-08); TOTP secrets come with B-09.
  */
 import { sql } from "drizzle-orm";
 import { boolean, check, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
@@ -12,7 +12,15 @@ export const users = pgTable(
   {
     id: id(),
     name: text("name").notNull(),
+    /**
+     * Write it in lower case (B-12 invitations, `npm run auth:set-password`): sign-in
+     * looks the address up lower-cased, so «Ana@…» could not sign in.
+     */
     email: text("email").notNull(),
+    /** Better Auth's user field; true once a password-reset link sent to the address was used. */
+    emailVerified: boolean("email_verified").notNull().default(false),
+    /** Better Auth's user field (profile picture address); unused, always null. */
+    image: text("image"),
     /** E.164, e.g. +5547999990000. */
     phoneE164: text("phone_e164"),
     role: userRole("role").notNull(),

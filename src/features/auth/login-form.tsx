@@ -1,40 +1,62 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { isRole, homeFor, requiresTwoFactor, roles } from "@/lib/permissions";
+import type { AuthMode } from "@/server/auth/config";
+import { signInAction } from "./actions";
 import { authInputClass } from "./auth-frame";
 
+type LoginError = "missing" | "invalid" | "rateLimited" | "failed";
+
 /**
- * Login (S-29), static in Phase A. Safety by construction: the inputs have no
- * `name`, so even a native submit before hydration sends nothing; the password
- * is read only to check that it is not empty and is cleared right after; no
- * request is made. Every role then enters the 2FA code; the demo role picks
- * where the prototype lands after it.
+ * Login (S-29). The inputs have no `name`, so a native submit before
+ * hydration sends nothing; the password is read once, passed to the server
+ * action and cleared. Real mode (B-08): the server checks it, sets the
+ * session cookie and answers the person's role, which picks where the app
+ * lands after the 2FA step. Demo: no request checks anything and the demo
+ * role picks the landing page.
  */
-export function LoginForm() {
+export function LoginForm({ mode }: { mode: AuthMode }) {
   const t = useTranslations("auth.login");
   const tRoles = useTranslations("shell.roles");
   const router = useRouter();
   const [role, setRole] = useDemoRole();
   const [email, setEmail] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<LoginError | null>(null);
+  const [pending, startTransition] = useTransition();
   const password = useRef<HTMLInputElement>(null);
   const ids = { email: useId(), password: useId(), role: useId(), error: useId() };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const hasPassword = (password.current?.value.length ?? 0) > 0;
+    const typed = password.current?.value ?? "";
     if (password.current) password.current.value = "";
-    if (!email.includes("@") || !hasPassword) {
-      setError(true);
+    if (!email.includes("@") || typed.length === 0) {
+      setError("missing");
       return;
     }
-    router.push(requiresTwoFactor(role) ? "/login/2fa" : homeFor(role));
+    setError(null);
+    startTransition(async () => {
+      const result = await signInAction({ email, password: typed });
+      if (result.status === "ok") setRole(result.role);
+      else if (result.status !== "demo") {
+        setError(
+          result.status === "invalid"
+            ? "invalid"
+            : result.status === "rate_limited"
+              ? "rateLimited"
+              : "failed",
+        );
+        return;
+      }
+      const landing = result.status === "ok" ? result.role : role;
+      router.push(requiresTwoFactor(landing) ? "/login/2fa" : homeFor(landing));
+    });
   };
 
   return (
@@ -55,7 +77,7 @@ export function LoginForm() {
           placeholder={t("emailPlaceholder")}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          aria-invalid={error && !email.includes("@")}
+          aria-invalid={error !== null && error !== "rateLimited" && error !== "failed"}
           className={authInputClass}
         />
       </label>
@@ -71,25 +93,27 @@ export function LoginForm() {
       </label>
       {error && (
         <p id={ids.error} role="alert" className="text-sm text-destructive">
-          {t("missing")}
+          {t(error)}
         </p>
       )}
-      <label htmlFor={ids.role} className="flex flex-col gap-1.5 text-sm font-semibold">
-        {t("demoRole")}
-        <select
-          id={ids.role}
-          value={role}
-          onChange={(e) => isRole(e.target.value) && setRole(e.target.value)}
-          className={authInputClass}
-        >
-          {roles.map((r) => (
-            <option key={r} value={r}>
-              {tRoles(r)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Button type="submit" size="touch" className="w-full">
+      {mode === "demo" && (
+        <label htmlFor={ids.role} className="flex flex-col gap-1.5 text-sm font-semibold">
+          {t("demoRole")}
+          <select
+            id={ids.role}
+            value={role}
+            onChange={(e) => isRole(e.target.value) && setRole(e.target.value)}
+            className={authInputClass}
+          >
+            {roles.map((r) => (
+              <option key={r} value={r}>
+                {tRoles(r)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <Button type="submit" size="touch" className="w-full" disabled={pending}>
         {t("submit")}
       </Button>
       <Link

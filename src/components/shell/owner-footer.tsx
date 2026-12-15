@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { SignOutButton } from "@/features/auth/sign-out-button";
 import { cn } from "@/lib/utils";
 import { RoleSwitcher } from "./role-switcher";
 
@@ -49,6 +50,7 @@ export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView
         <button type="button" className={item} onClick={onClose}>
           {t("footerClose")}
         </button>
+        <SignOutButton className={item} />
       </span>
       {rolesOpen && (
         <div className="absolute right-6 bottom-11 z-20 w-60 rounded-xl border border-border bg-card p-2 shadow-xl">

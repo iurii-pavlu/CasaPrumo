@@ -12,6 +12,7 @@ import { canAccess } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useDemoRole, useDemoViewer } from "./demo-role";
 import { navItems } from "./nav-items";
+import { SignOutButton } from "@/features/auth/sign-out-button";
 import { RoleSwitcher } from "./role-switcher";
 import { useActiveSection } from "./use-active-section";
 
@@ -123,6 +124,10 @@ export function MobileTabBar() {
               <LocaleSwitch />
             </div>
             <RoleSwitcher onSwitched={() => setMoreOpen(false)} />
+            <SignOutButton
+              withIcon
+              className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-surface"
+            />
           </div>
         </SheetContent>
       </Sheet>

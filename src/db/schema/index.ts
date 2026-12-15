@@ -1,6 +1,7 @@
-/** Core schema: part 1 (B-02), part 2 (B-04), part 3a money (B-05a). Part 3b (B-05b) adds its files here. */
+/** Core schema: part 1 (B-02), part 2 (B-04), part 3a money (B-05a). Part 3b (B-05b) adds its files here. Sign-in tables: auth.ts (B-08). */
 export * from "./enums";
 export * from "./people";
+export * from "./auth";
 export * from "./geography";
 export * from "./platform";
 export * from "./sales";
