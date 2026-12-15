@@ -1,7 +1,7 @@
 # Casa Prumo — management dashboard
 
 Web app (PWA) to run Casa Prumo, an installation company in Blumenau and Balneário Camboriú (SC, Brazil).
-Current stage: **Phase A**, a clickable prototype with demo data. See `docs/06_roadmap.md` once merged, and `CLAUDE.md` for conventions.
+Current stage: **Phase B**, the real backend behind the Phase A screens. See `docs/06_roadmap.md` and `docs/plans/phase-b.md`, and `CLAUDE.md` for conventions.
 
 ## Requirements
 
@@ -16,12 +16,38 @@ Current stage: **Phase A**, a clickable prototype with demo data. See `docs/06_r
 | `npm run dev` | Dev server on http://localhost:3000 |
 | `npm run preview:lan` | Build and serve on the home Wi-Fi; prints the address to open on a phone |
 | `npm run dev:lan` | Dev server on the home Wi-Fi (live reload) |
+| `npm run db:up` | Start PostgreSQL and file storage in Docker (creates `.env` on the first run) |
+| `npm run db:down` | Stop them; the data is kept |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
 | `npm run test:e2e` | Build, start and run Playwright smoke tests at 390 px and 1440 px |
 | `npm run format` | Format code with Prettier |
 | `npm run i18n:check` | Fail on translation keys missing in RU or PT-BR, or unused |
 
 The first `npm run test:e2e` on a new machine needs the browser: `npx playwright install chromium`.
+
+## Local database and file storage (Phase B)
+
+Phase B needs PostgreSQL and S3 file storage. Both run in Docker on this PC; the app itself still runs with `npm run dev`.
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) for Windows (WSL 2 backend, the installer's default) and start it. Wait until it shows "Engine running".
+2. `npm run db:up`. The first run creates `.env` from `.env.example` with random local passwords, downloads the images (a few hundred MB, once) and waits until both services answer.
+3. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
+
+What runs (ports on `127.0.0.1` only, not reachable from the Wi-Fi):
+
+| Service | Address | Settings in `.env` |
+| --- | --- | --- |
+| PostgreSQL 17 | `localhost:5432`, database `casaprumo` | `DATABASE_URL`, `POSTGRES_*` |
+| File storage (SeaweedFS, S3 API) | `http://localhost:8333`, bucket `casa-prumo-files` | `S3_*` |
+
+Why SeaweedFS and not MinIO: `docs/adr/0004-object-storage.md`.
+
+If something goes wrong:
+
+- "Docker is not running": start Docker Desktop and try again.
+- "port is already allocated": another program uses 5432 or 8333. Set `POSTGRES_PORT` or `S3_PORT` in `.env`, empty `DATABASE_URL` or `S3_ENDPOINT` so they are rebuilt, and run `npm run db:up` again.
+- Logs: `docker compose logs postgres` or `docker compose logs storage`.
+- Changing `POSTGRES_PASSWORD` later does not change the password of an existing database. To start from an empty database and storage, run `docker compose down --volumes`; this **deletes all local data**.
 
 ## Test on a phone
 
@@ -46,6 +72,8 @@ src/i18n/         next-intl config, locale cookie, messages/<locale>/<namespace>
 src/demo/         Phase A demo seed + selectors (single source of numbers)
 src/lib/          shared helpers (money, dates)
 tests/e2e/        Playwright smoke tests
+scripts/          cross-platform Node scripts (LAN preview, i18n check, db:up/db:down)
+docker-compose.yml  local PostgreSQL and S3 file storage
 docs/             product brief, backend spec, mockups, planning deliverables
 ```
 

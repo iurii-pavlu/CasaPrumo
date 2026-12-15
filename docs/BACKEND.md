@@ -240,7 +240,7 @@ View | Content (one row per …) | Who can read | Built in
 
 ## 12. Environments, deploy, migrations
 
-`local` (docker compose with Postgres, MinIO, mock Inter), `staging`, `production` on the VPS. GitHub Actions: lint → typecheck → tests → build image → deploy (staging on every merge, production on tag). Drizzle migrations, forward-only, run before the new version starts; seed script with realistic Casa Prumo demo data. Feature flags in `settings`.
+`local` (docker compose with Postgres, S3 file storage (SeaweedFS, ADR 0004), mock Inter; `npm run db:up`), `staging`, `production` on the VPS. GitHub Actions: lint → typecheck → tests → build image → deploy (staging on every merge, production on tag). Drizzle migrations, forward-only, run before the new version starts; seed script with realistic Casa Prumo demo data. Feature flags in `settings`.
 
 ---
 

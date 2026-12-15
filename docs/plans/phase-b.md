@@ -28,7 +28,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 
 | Wave | Task | Title | Delivers |
 |---|---|---|---|
-| 1 | B-01 | Docker Compose for dev | PostgreSQL + MinIO in Docker, `.env.example`, `npm run db:up` / `db:down` cross-platform, README section for Windows Docker Desktop |
+| 1 | B-01 | Docker Compose for dev | PostgreSQL + S3 file storage (SeaweedFS, ADR 0004) in Docker, `.env.example`, `npm run db:up` / `db:down` cross-platform, README section for Windows Docker Desktop |
 | 2 | B-02 | Drizzle + core schema part 1 | Migrations pipeline (up on a clean DB in CI); users, roles/permissions, cities, stages, settings, files, `audit_events`; also `job_runs`, `backup_runs` and the DB role grants (app role: INSERT/SELECT only on `audit_events`), so B-03 and B-07 need no migration of their own |
 | 3 | B-03 🔍 | Audit journal service | Append-only journal with hash chain, masking, `withAudit()` same-transaction helper, nightly chain check; integration tests (BACKEND §8) |
 | 3 | B-04 | Schema part 2 | clients, leads, partners, services, price_steps, quotes, quote_items, orders, order_installers, jobs; seed loads the Phase A demo set |
@@ -46,14 +46,14 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 7 | B-13 | Lead intake service | Manual form, campaign-code parsing, phone dedupe, audit, "new lead" event |
 | 7 | B-15 🔍 | Quote engine on the server | Price steps, B2B, modifiers, travel fee, target check, upsells; centavos; reuses A-11 calc tests |
 | 8 | B-14 | Pipeline actions on the server | Status moves, refusal reason, audited paid override (invariant 2) |
-| 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed MinIO link |
+| 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed link from the S3 file storage |
 | 8 | B-41a 🔍 | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
 | 9 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only |
 | 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
 | 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
 | 10 | B-20 | Cases | Complaints and warranty with SLA, overdue flag |
 | 10 | B-18 | Follow-ups | +24 h / +72 h in working hours, auto-cancel on reply, "To follow up today" queue |
-| 10 | B-21b (split) | Photo upload | MinIO upload, resize to WebP ≤ 2000 px, EXIF/GPS stripped, 15 MB limit |
+| 10 | B-21b (split) | Photo upload | Upload to the S3 file storage, resize to WebP ≤ 2000 px, EXIF/GPS stripped, 15 MB limit |
 | 11 | B-22 🔍 | Banco Inter adapter + mock | Adapter interface, `cob` create, recorded webhook payloads, contract tests |
 | 11 | B-27 🔍 | Ledger | Entries with receipts, categories (PLANNER_DEV App. A), P&L wired, totals in centavos |
 | 11 | B-30 | Telegram adapter + mock | grammY, write-only token setting, deep-link linking, test message |
@@ -97,7 +97,7 @@ Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and
 
 Decided 15/12/2026: recommendations accepted. Playwright LCP check; Team not split by city; demo data left to B-06; VPS Hostinger KVM 2 (bought at B-38b, re-check price); domain: none yet, a new `.com.br` or a subdomain chosen before B-38b; Backblaze B2; Brevo; Inter API requested once the company has an Inter PJ account; dependency list approved; B-42…B-44 added.
 
-Sizing from BACKEND §1, §9, §18, §19: one Next.js app + one worker + PostgreSQL + MinIO + Caddy + updater agent in Docker. Images are built in CI (GHCR), so the server does not compile. Minimum 2 vCPU / 4 GB RAM / 80 GB SSD; 8 GB RAM gives room for Postgres cache and backups. Region: Brazil (São Paulo is ~600 km from Blumenau).
+Sizing from BACKEND §1, §9, §18, §19: one Next.js app + one worker + PostgreSQL + S3 file storage (SeaweedFS) + Caddy + updater agent in Docker. Images are built in CI (GHCR), so the server does not compile. Minimum 2 vCPU / 4 GB RAM / 80 GB SSD; 8 GB RAM gives room for Postgres cache and backups. Region: Brazil (São Paulo is ~600 km from Blumenau).
 
 ### 4.1 Production VPS (bought at B-38b, near the end of Phase B)
 
@@ -117,7 +117,7 @@ Recommendation: a subdomain if the company already has a site domain; otherwise 
 ### 4.3 Offsite backup storage (different provider than the VPS, BACKEND §9)
 - **Backblaze B2** (recommended): US$ 6,95 per TB-month, first 10 GB free, no minimum duration ([Backblaze](https://www.backblaze.com/pricing.md)). Expected size in year one is well under 10 GB, so likely free at first.
 - Cloudflare R2: 10 GB free, then US$ 0,0185 per GB-month for new accounts from 01/01/2027, free egress ([Cloudflare R2](https://developers.cloudflare.com/r2/pricing/)).
-Needed at B-36b (adapter is built on MinIO first).
+Needed at B-36b (adapter is built on the local S3 file storage first).
 
 ### 4.4 E-mail (SMTP) for invites and password reset
 - **Brevo free** (recommended): 300 e-mails/day, paid plans from US$ 9/month ([Brevo](https://www.brevo.com/free-smtp-server)). Needs a sender address on the company domain (DNS records). Needed at B-12 / B-08 reset; mock until then.
@@ -126,7 +126,7 @@ Needed at B-36b (adapter is built on MinIO first).
 Built and tested on the mock (B-22…B-25a). Real use needs a Banco Inter PJ account with API access (client id/secret, certificate, Pix key) and the VPS (public HTTPS + mTLS). Recommendation: request API access when B-24 is merged, so the credentials are ready at B-25b. Bank fees for Pix were not checked here.
 
 ### 4.6 Dependencies for Phase B (one approval for the list)
-All free and open source: `drizzle-orm` + `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (ADR at B-08), `@node-rs/argon2`, `otplib` (TOTP), `zod` (if not already present), `@react-pdf/renderer`, `grammy`, `sharp` (image resize, EXIF strip), `pino`, AWS S3 client (`@aws-sdk/client-s3`) for MinIO / B2. Server-side tools in Docker images, not npm: `wal-g`, `age`, `rclone`, Caddy. Error tracker (Sentry free tier or self-hosted GlitchTip) and external uptime monitor are chosen at B-38a.
+All free and open source: `drizzle-orm` + `drizzle-kit`, `pg`, `pg-boss`, `better-auth` (ADR at B-08), `@node-rs/argon2`, `otplib` (TOTP), `zod` (if not already present), `@react-pdf/renderer`, `grammy`, `sharp` (image resize, EXIF strip), `pino`, AWS S3 client (`@aws-sdk/client-s3`) for the S3 file storage (SeaweedFS, ADR 0004) / B2. Server-side tools in Docker images, not npm: `wal-g`, `age`, `rclone`, Caddy. Error tracker (Sentry free tier or self-hosted GlitchTip) and external uptime monitor are chosen at B-38a.
 
 ### 4.7 Three tasks not in the roadmap
 Partner commissions, updater agent (BACKEND §18) and server health (BACKEND §19) are in BACKEND.md but have no roadmap task. Recommendation: add them to Phase B (B-42 in wave 14, B-43 and B-44 in waves 18–19); B-44 also collects the server-health data that the agent view for the server (BACKEND §11.1) will read, because the panel is meant for daily use on the server.

@@ -1,0 +1,52 @@
+# Casa Prumo — local development services (B-01).
+# Start and stop with `npm run db:up` / `npm run db:down` (scripts/db.mts), which also
+# creates `.env` with random local passwords on the first run. The Next.js app runs on the
+# host with `npm run dev`. Ports listen on 127.0.0.1 only, never on the home network.
+# Object storage is SeaweedFS, not MinIO: see docs/adr/0004-object-storage.md.
+
+name: casa-prumo
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?run npm run db:up once to create .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run npm run db:up once to create .env}
+      POSTGRES_DB: ${POSTGRES_DB:?run npm run db:up once to create .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  # S3-compatible file storage for photos, receipts and quote PDFs (B-16, B-21).
+  # `weed mini` runs every SeaweedFS part in one process; the bucket in S3_BUCKET is
+  # created on the first start, and the access key below is the only S3 user.
+  storage:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    command: ["mini", "-dir=/data"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?run npm run db:up once to create .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?run npm run db:up once to create .env}
+      S3_BUCKET: ${S3_BUCKET:?run npm run db:up once to create .env}
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    volumes:
+      - storage-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+
+volumes:
+  postgres-data:
+  storage-data:
