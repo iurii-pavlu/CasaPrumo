@@ -13,8 +13,9 @@
 -- system) read whole tables; which modules each opens is the role matrix (B-10). The accountant
 -- only reads. Sales and order tables are written by the owner and the manager, money books and
 -- payroll by the owner and the server ("system": webhooks, the worker's services). An installer
--- reads own jobs and the orders, clients, charges and payouts behind them, and updates own jobs;
--- nothing else. A contractor reads and changes own tasks only; own campaign figures are not rows
+-- reads own jobs and the orders, clients, charges and payouts behind them and writes nothing
+-- directly (the phone's actions are server services). A contractor reads own tasks and the manager
+-- and contractor change own tasks; own campaign figures are not rows
 -- of these tables (Phase C1 and B-41a give them as aggregates keyed by the campaign's contractor).
 
 CREATE OR REPLACE FUNCTION app_scope_role() RETURNS text
@@ -107,8 +108,9 @@ CREATE POLICY order_installers_write ON order_installers FOR ALL TO casaprumo_ap
   USING (app_scope_in('owner', 'manager', 'system'))
   WITH CHECK (app_scope_in('owner', 'manager', 'system'));
 --> statement-breakpoint
--- Jobs: staff read; owner and manager write; an installer reads and updates own jobs only (Start, Finish,
--- checklist; BACKEND §13: cannot see another installer's job). An installer adds or deletes no job.
+-- Jobs: staff read; owner and manager write; an installer reads own jobs only (BACKEND §13: cannot see
+-- another installer's job). Start, Finish and the checklist from the phone (B-21a) go through a server
+-- service that sets the times itself and writes as system, so an installer cannot backdate a start.
 ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY jobs_read ON jobs FOR SELECT TO casaprumo_app
@@ -118,10 +120,6 @@ CREATE POLICY jobs_read ON jobs FOR SELECT TO casaprumo_app
 CREATE POLICY jobs_write ON jobs FOR ALL TO casaprumo_app
   USING (app_scope_in('owner', 'manager', 'system'))
   WITH CHECK (app_scope_in('owner', 'manager', 'system'));
---> statement-breakpoint
-CREATE POLICY jobs_installer_update ON jobs FOR UPDATE TO casaprumo_app
-  USING ((app_scope_role() = 'installer' AND installer_id = app_scope_user()))
-  WITH CHECK ((app_scope_role() = 'installer' AND installer_id = app_scope_user()));
 --> statement-breakpoint
 -- Quotes: staff read; owner and manager write.
 ALTER TABLE quotes ENABLE ROW LEVEL SECURITY;
@@ -303,15 +301,19 @@ CREATE POLICY stock_movements_write ON stock_movements FOR ALL TO casaprumo_app
   USING (app_scope_in('owner', 'system'))
   WITH CHECK (app_scope_in('owner', 'system'));
 --> statement-breakpoint
--- Tasks: the owner every task; every other known role reads and changes own tasks only
--- (docs/03_screens.md §8). One policy for reading and writing: it never widens what a role sees.
+-- Tasks: the owner every task; every other known role reads own tasks only (docs/03_screens.md §8);
+-- the manager and a contractor tick off and add own tasks; the accountant and an installer only read.
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
-CREATE POLICY tasks_own ON tasks FOR ALL TO casaprumo_app
+CREATE POLICY tasks_read ON tasks FOR SELECT TO casaprumo_app
   USING (app_scope_in('owner', 'system')
-    OR (app_scope_in('manager', 'accountant', 'installer', 'contractor') AND assignee_id = app_scope_user()))
-  WITH CHECK (app_scope_in('owner', 'system')
     OR (app_scope_in('manager', 'accountant', 'installer', 'contractor') AND assignee_id = app_scope_user()));
+--> statement-breakpoint
+CREATE POLICY tasks_write ON tasks FOR ALL TO casaprumo_app
+  USING (app_scope_in('owner', 'system')
+    OR (app_scope_in('manager', 'contractor') AND assignee_id = app_scope_user()))
+  WITH CHECK (app_scope_in('owner', 'system')
+    OR (app_scope_in('manager', 'contractor') AND assignee_id = app_scope_user()));
 --> statement-breakpoint
 -- The money check of migration 0006 (order_payment_state_check) reads every payment of an order
 -- and locks the order: only its triggers may call it, never the app directly. The triggers run

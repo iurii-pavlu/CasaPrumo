@@ -163,10 +163,7 @@ describe("row-level security (B-11)", () => {
     );
     expect(rows.map((r) => r.relname)).toEqual(RLS_TABLES);
     for (const { relname, policies } of rows) {
-      if (relname === "tasks") expect(policies).toEqual(["tasks_own"]);
-      else if (relname === "jobs")
-        expect(policies).toEqual(["jobs_installer_update", "jobs_read", "jobs_write"]);
-      else expect(policies, relname).toEqual([`${relname}_read`, `${relname}_write`]);
+      expect(policies, relname).toEqual([`${relname}_read`, `${relname}_write`]);
     }
   });
 
@@ -249,14 +246,14 @@ describe("row-level security (B-11)", () => {
       expect(code).toBe("42501");
     }));
 
-  it("lets an installer update own jobs but not add, delete or widen anything", () =>
+  it("lets an installer change nothing directly: not own jobs, orders, clients or pay", () =>
     asApp(async (tx, p) => {
       const installerB = person("installer", p.installerB);
-      // Own job: Start/Finish and the checklist are updates.
+      // Start, Finish and the checklist go through a server service (B-21a), never straight to the table.
       const own = await as(tx, installerB, (t) =>
-        t.execute(sql`update jobs set photos_before = 2 where id = ${p.jobB}`),
+        t.execute(sql`update jobs set started_at = now() - interval '3 hours' where id = ${p.jobB}`),
       );
-      expect(own.rowCount).toBe(1);
+      expect(own.rowCount).toBe(0);
       const deleted = await as(tx, installerB, (t) => t.execute(sql`delete from jobs where id = ${p.jobB}`));
       expect(deleted.rowCount).toBe(0);
 
@@ -310,6 +307,24 @@ describe("row-level security (B-11)", () => {
         t.execute(sql`update ledger_entries set description = description`),
       );
       expect(books.rowCount).toBe(0);
+    }));
+
+  it("lets the accountant and an installer read own tasks but not change or add them", () =>
+    asApp(async (tx, p) => {
+      for (const who of [person("accountant", p.accountant), person("installer", p.installerA)]) {
+        const changed = await as(tx, who, (t) => t.execute(sql`update tasks set status = status`));
+        expect(changed.rowCount).toBe(0);
+        expect(
+          await codeOf(tx, async (t) => {
+            await setRowScope(t, who);
+            await t.execute(sql`insert into tasks (title_ru, assignee_id) values ('x', ${who.personId})`);
+          }),
+        ).toBe("42501");
+      }
+      const contractor = await as(tx, person("contractor", p.contractorAds), (t) =>
+        t.execute(sql`update tasks set status = status`),
+      );
+      expect(contractor.rowCount).toBeGreaterThan(0);
     }));
 
   it("lets only the money triggers call the payment-state check", () =>
