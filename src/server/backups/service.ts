@@ -201,7 +201,8 @@ export async function checkWalArchiving(db: BackupDb, options: WalCheckOptions):
     .select({ status: backupRuns.status })
     .from(backupRuns)
     .where(eq(backupRuns.kind, "wal"))
-    .orderBy(desc(backupRuns.startedAt))
+    // id (UUIDv7, time-ordered) breaks a tie between two checks in the same millisecond.
+    .orderBy(desc(backupRuns.startedAt), desc(backupRuns.id))
     .limit(1);
   const status = health.ok ? "ok" : "failed";
   if (last?.status === status) return { health, changed: false };
