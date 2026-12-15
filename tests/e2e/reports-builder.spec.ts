@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 /** A-25b: Reports → Отчёты (S-22) and Расход ИИ (S-23). */
 

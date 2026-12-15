@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 /** A-31: Mailing (S-20) — templates, wa.me queue with bulk mode, send log, consent rule. */
 
