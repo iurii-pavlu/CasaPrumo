@@ -43,7 +43,10 @@ export interface Billing {
 
 export interface JobActionResult {
   job: JobProgress & { id: string };
-  /** Set only by the Finish that moved the order to `awaiting_payment`. */
+  /**
+   * Set only by the Finish that moved the order out of `job_scheduled` with money
+   * still due (`awaiting_payment` or `partially_paid`); null on a repeat.
+   */
   billing: Billing | null;
   /** A repeated tap: the job was already in the asked state, nothing was written. */
   repeated: boolean;
@@ -160,6 +163,8 @@ async function start(tx: DbExecutor, audit: AuditRecorder, { actorName, job, ord
     throw new JobFlowError("NOT_DUE_YET", "The job is planned for a later day", {
       date: localDate(job.scheduledAt),
     });
+  // One start at a time per installer: two phones starting two jobs at once cannot both pass the check.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`job_start:${job.installerId}`}))`);
   const [running] = await tx
     .select({ id: schema.jobs.id })
     .from(schema.jobs)
@@ -382,6 +387,8 @@ export async function readJobProgress(
  * Runs one command of the phone on the person's job. A repeated Start or
  * Finish (a double tap, a retry after a lost answer) writes nothing and
  * returns the job as it is, so the action is idempotent. Throws JobFlowError.
+ * Call it as the top-level transaction: it acts as `system` (ADR 0011) and that
+ * scope lasts until the end of the transaction, not only this call.
  */
 export async function runJobCommand(
   db: DbExecutor,

@@ -5,7 +5,7 @@
  * here were wrong. The owner opening `/m` sees their own jobs too (usually none).
  */
 import { connection } from "next/server";
-import { and, asc, countDistinct, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, asc, countDistinct, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
 import { demoInstallerData, type InstallerData } from "@/features/installer/data";
@@ -64,6 +64,21 @@ export async function loadInstallerDay(
     )
     .orderBy(asc(schema.jobs.scheduledAt));
 
+  // Confirmed payments per order (an advance): the phone shows what is still due, not the full price.
+  const orderIds = [...new Set(rows.map((r) => r.order.id))];
+  const confirmed = new Map<string, number>();
+  if (orderIds.length > 0) {
+    const sums = await db
+      .select({
+        orderId: schema.payments.orderId,
+        cents: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text`,
+      })
+      .from(schema.payments)
+      .where(and(inArray(schema.payments.orderId, orderIds), eq(schema.payments.status, "confirmed")))
+      .groupBy(schema.payments.orderId);
+    for (const row of sums) if (row.orderId) confirmed.set(row.orderId, Number(row.cents));
+  }
+
   const jobs: InstallerJob[] = [];
   const progress: Record<string, JobProgress> = {};
   const agenda: InstallerAgendaJob[] = [];
@@ -90,7 +105,11 @@ export async function loadInstallerDay(
         // Surface and anchors are not stored yet: the order's title stands in (as on Jobs).
         details: { service: order.title, surface: "—", anchors: "—" },
         checklist: [...JOB_CHECKLIST],
-        amountCents: order.finalAmountCents ?? 0,
+        // Paid: the price; otherwise what is still due after any advance (what the Pix will ask).
+        amountCents:
+          order.status === "paid"
+            ? (order.finalAmountCents ?? 0)
+            : Math.max(0, (order.finalAmountCents ?? 0) - (confirmed.get(order.id) ?? 0)),
       });
       progress[job.id] = progressOf(job, order);
     } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {

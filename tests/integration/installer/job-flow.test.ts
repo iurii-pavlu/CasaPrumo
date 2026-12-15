@@ -317,8 +317,13 @@ describe("installer job flow (B-21a)", () => {
     });
   });
 
-  it("shows the installer their own day only (B-11)", async () => {
+  it("shows the installer their own day only (B-11), with the amount still due", async () => {
     await inWorld(async (tx, w) => {
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`insert into payments (order_id, method, amount_cents, status, paid_at) values (${w.orderA}, 'cash', 10000, 'confirmed', now())`,
+        ),
+      );
       const day = await withRowScope(
         tx,
         rowScopeOf({ role: "installer", personId: w.installerA }),
@@ -328,6 +333,7 @@ describe("installer job flow (B-21a)", () => {
       expect(day.jobs.map((j) => j.id)).toContain(w.jobA);
       expect(day.jobs.map((j) => j.id)).not.toContain(w.jobB);
       expect(day.progress[w.jobA].status).toBe("ready");
+      expect(day.jobs.find((j) => j.id === w.jobA)?.amountCents).toBe(35_000);
       expect(day.minPhotosAfter).toBe(2);
     });
   });
