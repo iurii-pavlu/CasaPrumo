@@ -117,7 +117,9 @@ test("password reset by the e-mailed link signs in with the new password only", 
   await expect(page.getByTestId("password-changed")).toContainText("Пароль изменён");
   await shoot(page, "password-changed");
 
-  // The link works once.
+  // The link works once. Leave the page first: going to the same path with only a new
+  // hash is a same-document navigation, so the form would not load the link again.
+  await page.goto("/login");
   await page.goto(resetLink(email));
   await page.getByLabel("Новый пароль").fill(newPassword);
   await page.getByLabel("Повторите пароль").fill(newPassword);
