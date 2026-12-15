@@ -22,6 +22,7 @@ import {
   type ReportType,
 } from "./builder-logic";
 import { reportFor } from "./report-access";
+import { useReportsData } from "./reports-context";
 import { ReportTable, useReportLabels } from "./report-table";
 
 const selectClass =
@@ -59,7 +60,8 @@ export function BuilderTab({ role }: { role: Role }) {
   const id = useId();
   // A type offers only the periods it has dated records for (contractors: the campaign week).
   const spec: ReportSpec = normalizeSpec({ type, period, city });
-  const report = reportFor(role, spec);
+  const sources = useReportsData();
+  const report = reportFor(role, spec, sources);
   if (!report) return null;
 
   const download = () => {

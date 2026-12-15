@@ -10,10 +10,11 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company } from "@/demo/company";
-import { socialAccounts, socialCalendarStart, socialMedia, type SocialPost } from "@/demo/social";
+import type { SocialPost } from "@/demo/social";
 import { socialFor } from "./access";
 import { canAccess } from "@/lib/permissions";
 import { AccountsCard } from "./accounts-card";
+import type { SocialData } from "./data";
 import { CalendarTab } from "./calendar-tab";
 import { ComposerTab } from "./composer-tab";
 import { createPosts, localMinute, type ComposerForm } from "./logic";
@@ -37,18 +38,18 @@ function nextDay(iso: string): string {
  * Reads through `socialFor`: a content contractor gets the calendar and the
  * stats of own posts only (A-34b), without the composer and the accounts.
  */
-export function SocialScreen() {
+export function SocialScreen({ data }: { data: SocialData }) {
   const t = useTranslations("social");
   const [role] = useDemoRole();
   const viewer = useDemoViewer();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { posts, add } = useSocialPosts();
-  const [month, setMonth] = useState(socialCalendarStart);
+  const { posts, add } = useSocialPosts(data.posts);
+  const [month, setMonth] = useState(data.calendarStart);
   const [open, setOpen] = useState<SocialPost | null>(null);
 
-  const view = socialFor(viewer, posts);
+  const view = socialFor(viewer, posts, { media: data.media, accounts: data.accounts });
   const ownOnly = view?.scope === "ownPosts";
   const tabs: readonly TabId[] = ownOnly ? ["calendar", "stats"] : tabIds;
   const tabParam = params.get("tab");
@@ -65,8 +66,8 @@ export function SocialScreen() {
 
   const save = (form: ComposerForm, mode: "draft" | "schedule") => {
     const created = createPosts(role, form, mode, {
-      media: socialMedia,
-      accounts: socialAccounts,
+      media: data.media,
+      accounts: data.accounts,
       now,
       existingIds: posts.map((p) => p.id),
     });
@@ -130,7 +131,8 @@ export function SocialScreen() {
           {!ownOnly && (
             <TabsContent value="compose">
               <ComposerTab
-                accounts={socialAccounts}
+                accounts={data.accounts}
+                media={data.media}
                 now={now}
                 defaultDate={nextDay(company.today)}
                 canCompose={view.canCompose}
@@ -139,12 +141,22 @@ export function SocialScreen() {
             </TabsContent>
           )}
           <TabsContent value="stats">
-            <StatsTab posts={view.posts} ownOnly={ownOnly} onOpen={setOpen} />
+            <StatsTab
+              posts={view.posts}
+              ownOnly={ownOnly}
+              onOpen={setOpen}
+              followerWeeks={data.followerWeeks}
+              period={data.period}
+            />
           </TabsContent>
         </Tabs>
 
         {view.accounts && (
-          <AccountsCard accounts={view.accounts} canOpenSettings={canAccess(role, "settings")} />
+          <AccountsCard
+            accounts={view.accounts}
+            followerWeeks={data.followerWeeks}
+            canOpenSettings={canAccess(role, "settings")}
+          />
         )}
       </div>
       <PostDrawer post={open} media={view.media} onClose={() => setOpen(null)} />

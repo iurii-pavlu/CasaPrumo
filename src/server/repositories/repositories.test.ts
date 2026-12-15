@@ -10,6 +10,12 @@ import { channelOf, ledgerMethod, serviceOf } from "./db/finance";
 import { bothLanguages, initialsOf, krScreenValue, weekOf } from "./db/goals";
 import { monthBounds } from "./db/team";
 import { jobStatus } from "./db/jobs";
+import { logEntriesOf } from "./db/mailing";
+import { funnelOf } from "./db/metrics";
+import { mailingLog, mailingTemplates } from "@/demo/mailing";
+import { funnel7d as demoFunnel } from "@/demo/company";
+import { socialPosts } from "@/demo/social";
+import { campaigns } from "@/demo/marketing";
 import { boardStatus, serviceKindOf } from "./db/orders";
 import { modifiersOf } from "./db/quotes";
 import { displayPhone, localDate, localInstant, localTime, orderNumber, sourceLabel } from "./db/shared";
@@ -54,6 +60,22 @@ describe("demo repositories", () => {
     const partnersData = await demoRepositories.partners.load();
     expect(partnersData.partners).toBe(partners);
     expect(partnersData.partnersTarget).toBe(5);
+  });
+
+  it("serve the Mailing, Metrics, Marketing, Social and Reports demo sets", async () => {
+    const mailing = await demoRepositories.mailing.load();
+    expect(mailing.templates).toBe(mailingTemplates);
+    expect(mailing.log).toBe(mailingLog);
+    expect(mailing.orders).toBe(orders);
+    const metrics = await demoRepositories.metrics.load();
+    expect(metrics.funnel).toBe(demoFunnel);
+    const marketing = await demoRepositories.marketing.load();
+    expect(marketing.campaigns).toBe(campaigns);
+    const social = await demoRepositories.social.load();
+    expect(social.posts).toBe(socialPosts);
+    const reports = await demoRepositories.reports.load();
+    expect(reports.ledger).toBe(ledgerEntries);
+    expect(reports.campaigns).toBe(campaigns);
   });
 
   it("open a quote by its route id", async () => {
@@ -157,5 +179,41 @@ describe("client data export", () => {
     expect(json.exportedAt).toBe("2026-12-07");
     expect(file.rowCount).toBe(1 + json.orders.length);
     expect(clientDataFile(data, "c-nobody", "2026-12-07")).toBeNull();
+  });
+});
+
+describe("mailing and metrics mapping", () => {
+  it("logs a prepared chat once opened and once marked as sent", () => {
+    const base = { id: "q1", clientId: "c1", code: "REVISAO", campaign: "REVISAO" };
+    expect(logEntriesOf({ ...base, openedAt: null, sentMarkedAt: null })).toEqual([]);
+    const entries = logEntriesOf({
+      ...base,
+      openedAt: new Date("2026-12-04T13:02:00Z"),
+      sentMarkedAt: new Date("2026-12-04T13:03:00Z"),
+    });
+    expect(entries.map((e) => [e.status, e.at, e.templateCode])).toEqual([
+      ["opened", "2026-12-04T10:02:00-03:00", "REVISAO"],
+      ["sent_marked", "2026-12-04T10:03:00-03:00", "REVISAO"],
+    ]);
+    expect(new Set(entries.map((e) => e.id)).size).toBe(2);
+    expect(
+      logEntriesOf({ ...base, code: null, openedAt: new Date(0), sentMarkedAt: null })[0].templateCode,
+    ).toBe("REVISAO");
+  });
+
+  it("counts the funnel steps and leaves out repeat orders and referrals", () => {
+    expect(
+      funnelOf([
+        { stage: "dialog_started", n: 12 },
+        { stage: "lead_qualified", n: 7 },
+        { stage: "quote_sent", n: 5 },
+        { stage: "quote_accepted", n: 3 },
+        { stage: "paid", n: 2 },
+        { stage: "review_5star", n: 1 },
+        { stage: "repeat_order", n: 4 },
+        { stage: "referral_lead", n: 9 },
+      ]),
+    ).toEqual({ dialogs: 12, leads: 7, quotes: 5, agreed: 3, paid: 2, reviews: 1 });
+    expect(funnelOf([])).toEqual({ dialogs: 0, leads: 0, quotes: 0, agreed: 0, paid: 0, reviews: 0 });
   });
 });

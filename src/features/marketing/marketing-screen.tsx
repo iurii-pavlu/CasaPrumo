@@ -11,18 +11,12 @@ import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import {
-  channelWeeks,
-  marketingEvents,
-  marketingPeriod,
-  siteWeeks,
-  type ChannelId,
-  type MarketingEvent,
-} from "@/demo/marketing";
+import type { ChannelId, MarketingEvent } from "@/demo/marketing";
 import { formatDayParts } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { ChannelsPanel } from "./channels-panel";
+import type { MarketingData } from "./data";
 import { channelRows, percent1, totals } from "./logic";
 
 const actionKey = {
@@ -45,7 +39,8 @@ function Row({ label, value, testId }: { label: string; value: React.ReactNode; 
 }
 
 /** Marketing (S-16, docs/mockups/Billboard.dc.html): city card, site card, events, channels. */
-export function MarketingScreen() {
+export function MarketingScreen({ data }: { data: MarketingData }) {
+  const { channelWeeks, siteWeeks, events: marketingEvents, period: marketingPeriod } = data;
   const t = useTranslations("marketing");
   const tCities = useTranslations("cities");
   const locale = useLocale();
@@ -162,6 +157,8 @@ export function MarketingScreen() {
             onTabChange={setTab}
             channelFilter={channelFilter}
             onChannelFilter={openCampaigns}
+            campaigns={data.campaigns}
+            socialWeek={data.socialWeek}
           />
         </div>
 
