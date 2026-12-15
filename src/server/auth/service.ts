@@ -3,14 +3,17 @@
  * Server actions and, later, API routes call these functions; nothing else
  * signs people in or out.
  *
+ * Sign-in has two steps (B-09, docs/adr/0012-two-factor.md): `signIn` checks
+ * the password and leaves a half-open session (`two_factor_at` null) that
+ * opens nothing but the code screen; `submitSecondFactor` (two-factor.ts)
+ * completes it. `getCurrentSession` refuses a half-open session.
+ *
  * Journal:
- * - `login`: written with `last_login_at` in one transaction right after
- *   Better Auth created (and committed) the session; if that transaction
- *   fails, the session is deleted again and its cookie is never sent. A
- *   crash between the two can leave a session row nobody holds a cookie for.
- * - `login_failed`: a wrong address or password, a refused account, or the
- *   first attempt over the rate limit (later ones in the same minute are not
- *   journalled, so a flood cannot flood the journal).
+ * - `login`: written with `last_login_at` in the same transaction that marks
+ *   the session's second step passed (two-factor.ts).
+ * - `login_failed`: a wrong address or password, a refused account, a wrong
+ *   code, or the first attempt over a rate limit (later ones in the same
+ *   window are not journalled, so a flood cannot flood the journal).
  * - `logout`, `password_reset_requested`, `password_reset`: the change and its
  *   entry in one transaction (`withAudit`).
  * The typed e-mail address is never journalled: people type passwords into
@@ -33,6 +36,7 @@ import {
 import type { AuditRole } from "../audit/types";
 import { isRole } from "@/lib/permissions";
 import {
+  ACCOUNT_FAILURE_LIMIT,
   LOGIN_RATE_LIMIT,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -42,7 +46,7 @@ import {
 } from "./config";
 import type { Auth } from "./instance";
 import { hashPassword } from "./password";
-import { hitRateLimit, pruneRateLimits } from "./rate-limit";
+import { hitRateLimit, peekRateLimit, pruneRateLimits } from "./rate-limit";
 import { authHeaders } from "./request";
 
 export interface AuthDeps {
@@ -64,8 +68,12 @@ export interface CookieToSet {
   };
 }
 
+/**
+ * `second_factor`: the password was right; the cookie holds a half-open
+ * session and the person goes on to `/login/2fa` (B-09).
+ */
 export type SignInResult =
-  | { status: "ok"; userId: string; role: AuditRole; cookies: CookieToSet[] }
+  | { status: "second_factor"; userId: string; cookies: CookieToSet[] }
   | { status: "invalid" }
   | { status: "rate_limited" };
 
@@ -88,7 +96,7 @@ function cleanEmail(value: unknown): string | null {
   return email.length <= EMAIL_MAX && /^[^\s@]+@[^\s@]+$/.test(email) ? email : null;
 }
 
-function requestContext(incoming: Headers): AuditContext {
+export function requestContext(incoming: Headers): AuditContext {
   return auditContextFromRequest(incoming, { actorType: "user", actorId: null });
 }
 
@@ -107,6 +115,28 @@ export function rateLimitAddress(ip: string | null | undefined): string {
     .map((g) => g.replace(/^0+(?=.)/, ""))
     .join(":")}::/64`;
 }
+
+/**
+ * Failed tries of one account at one step (`login-user:` passwords,
+ * `2fa-user:` codes), counted only when they fail (B-09). `over` is checked
+ * before the step: while the window is full the step is refused without
+ * looking at the password or code, and the first refusal is journalled.
+ */
+export const accountFailures = {
+  key: (step: "login" | "2fa", userId: string) => `${step}-user:${userId}`,
+  async over(db: DbExecutor, key: string): Promise<{ over: boolean; firstRefused: boolean }> {
+    if ((await peekRateLimit(db, key, ACCOUNT_FAILURE_LIMIT)) < ACCOUNT_FAILURE_LIMIT.max)
+      return { over: false, firstRefused: false };
+    const hit = await hitRateLimit(db, key, ACCOUNT_FAILURE_LIMIT);
+    // The window ended between the two reads: this try is counted and allowed.
+    return hit.allowed
+      ? { over: false, firstRefused: false }
+      : { over: true, firstRefused: hit.firstRefused };
+  },
+  async failed(db: DbExecutor, key: string): Promise<void> {
+    await hitRateLimit(db, key, ACCOUNT_FAILURE_LIMIT);
+  },
+};
 
 async function limited(db: DbExecutor, kind: "login" | "reset", ip: string | null | undefined) {
   const hit = await hitRateLimit(db, `${kind}:${rateLimitAddress(ip)}`, LOGIN_RATE_LIMIT);
@@ -150,7 +180,22 @@ async function cookiesFrom(auth: Auth, headers: Headers): Promise<CookieToSet[]>
   }));
 }
 
-/** Sign-in with e-mail and password (S-29). Same answer for a wrong address and a wrong password. */
+/** When the person's password last changed: a sign-in that checked an older password is refused (B-09). */
+async function passwordStamp(db: DbExecutor, userId: string): Promise<number | null> {
+  const [row] = await db
+    .select({ updatedAt: authAccounts.updatedAt })
+    .from(authAccounts)
+    .where(and(eq(authAccounts.userId, userId), eq(authAccounts.providerId, "credential")));
+  return row ? row.updatedAt.getTime() : null;
+}
+
+/**
+ * First sign-in step (S-29): e-mail and password. Same answer for a wrong
+ * address and a wrong password. On success the cookie holds a half-open
+ * session: the authenticator code is owed (`/login/2fa`, two-factor.ts) and
+ * no page opens until it is given. Nothing is journalled for a right password
+ * alone; `login` follows the code.
+ */
 export async function signIn(
   deps: AuthDeps,
   input: { email: unknown; password: unknown },
@@ -189,6 +234,26 @@ export async function signIn(
   if (!email || !password || password.length > PASSWORD_MAX_LENGTH)
     return refused("INVALID_CREDENTIALS", "неверный пароль");
 
+  // Too many wrong passwords for this account from anywhere: wait for the window, whatever is typed now.
+  const accountKey = account ? accountFailures.key("login", account.id) : null;
+  if (account && accountKey) {
+    const check = await accountFailures.over(db, accountKey);
+    if (check.over) {
+      if (check.firstRefused)
+        await recordAuditEvent(db, context, {
+          section: "auth",
+          action: "login_failed",
+          entityType: "user",
+          entityId: account.id,
+          summaryRu: `Вход остановлен: ${account.name}, больше 10 неверных паролей за 15 минут`,
+          result: "error",
+          errorCode: "ACCOUNT_RATE_LIMITED",
+        });
+      return { status: "rate_limited" };
+    }
+  }
+  const stampBefore = account ? await passwordStamp(db, account.id) : null;
+
   let signedIn: { token: string; userId: string; headers: Headers };
   try {
     const { headers, response } = await auth.api.signInEmail({
@@ -200,78 +265,76 @@ export async function signIn(
   } catch (error) {
     if (!isAPIError(error)) throw error;
     // The session hook refuses invited and deactivated people after their password matched.
-    return error.body?.code === "INVALID_EMAIL_OR_PASSWORD" || error.body?.code === "INVALID_EMAIL"
-      ? refused("INVALID_CREDENTIALS", "неверный пароль")
-      : refused("ACCOUNT_NOT_ACTIVE", "учётная запись не активна");
+    if (error.body?.code === "INVALID_EMAIL_OR_PASSWORD" || error.body?.code === "INVALID_EMAIL") {
+      if (accountKey) await accountFailures.failed(db, accountKey);
+      return refused("INVALID_CREDENTIALS", "неверный пароль");
+    }
+    return refused("ACCOUNT_NOT_ACTIVE", "учётная запись не активна");
   }
 
-  const person = account && account.id === signedIn.userId ? account : await findById(db, signedIn.userId);
-  // A sign-in from a browser that already had a session replaces it: the old one ends here.
-  const previous = await getCurrentSession(deps, incoming);
+  // A sign-in from a browser that already had a session (half-open or not) replaces it.
+  const previous = await sessionFromCookie(deps, incoming);
   try {
-    await withAudit(
-      db,
-      { ...context, actorId: signedIn.userId, actorRole: person.role },
-      async (tx, audit) => {
-        await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, signedIn.userId));
-        if (previous) await tx.delete(authSessions).where(eq(authSessions.id, previous.sessionId));
-        audit.record({
-          section: "auth",
-          action: "login",
-          entityType: "user",
-          entityId: signedIn.userId,
-          summaryRu: `Вход в панель: ${person.name}`,
-        });
-      },
-    );
+    const stale = await db.transaction(async (tx) => {
+      // The password checked above may have been changed meanwhile (a reset that committed while
+      // Better Auth was checking it): then this new session must not live (docs/adr/0012-two-factor.md).
+      if (account?.id !== signedIn.userId || (await passwordStamp(tx, signedIn.userId)) !== stampBefore)
+        return true;
+      if (previous && previous.session.token !== signedIn.token)
+        await tx.delete(authSessions).where(eq(authSessions.id, previous.session.id));
+      return false;
+    });
+    if (stale) {
+      await db.delete(authSessions).where(eq(authSessions.token, signedIn.token));
+      return refused("PASSWORD_CHANGED", "пароль только что изменён");
+    }
   } catch (error) {
-    // No usable session without its journal entry (invariant 7): the cookie is not sent.
     await db.delete(authSessions).where(eq(authSessions.token, signedIn.token));
     throw error;
   }
   return {
-    status: "ok",
+    status: "second_factor",
     userId: signedIn.userId,
-    role: person.role,
     cookies: await cookiesFrom(auth, signedIn.headers),
   };
 }
 
-async function findById(db: DbExecutor, id: string) {
-  const [person] = await db
-    .select({ name: users.name, role: users.role })
-    .from(users)
-    .where(eq(users.id, id));
-  if (!person) throw new Error(`signIn: user ${id} vanished after sign-in`);
-  return person;
-}
+type RawSession = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 
 /**
- * The signed-in person, or null. Refuses (and deletes) a session older than
- * 30 days and the session of anyone who is no longer active (§7).
+ * The session this browser's cookie names, half-open or not, without any of
+ * our checks; null when there is none. Only the functions below and the code
+ * screen (two-factor.ts) use it: everything else goes through
+ * `getCurrentSession`.
  */
-export async function getCurrentSession(
-  { db, auth }: AuthDeps,
-  incoming: Headers,
-): Promise<CurrentSession | null> {
+export async function sessionFromCookie({ auth }: AuthDeps, incoming: Headers): Promise<RawSession | null> {
   if (!incoming.get("cookie")) return null;
   const context = requestContext(incoming);
-  let data: Awaited<ReturnType<Auth["api"]["getSession"]>>;
   try {
-    data = await auth.api.getSession({ headers: authHeaders(incoming, context.ip) });
+    return await auth.api.getSession({ headers: authHeaders(incoming, context.ip) });
   } catch (error) {
     // E.g. the row was deleted between the read and the refresh (sign-out in another tab): signed out.
     console.error("[auth] session lookup failed:", errorLabel(error));
     return null;
   }
+}
+
+/**
+ * The signed-in person, or null. Refuses a half-open session (password right,
+ * code still owed, B-09) without ending it, and refuses and deletes a session
+ * older than 30 days and the session of anyone who is no longer active (§7).
+ */
+export async function getCurrentSession(deps: AuthDeps, incoming: Headers): Promise<CurrentSession | null> {
+  const data = await sessionFromCookie(deps, incoming);
   if (!data) return null;
   const { session, user } = data;
+  if (!(session as { twoFactorAt?: unknown }).twoFactorAt) return null;
   const tooOld = Date.now() - new Date(session.createdAt).getTime() > SESSION_MAX_SECONDS * 1000;
   const status = (user as { status?: string }).status;
   const role = (user as { role?: unknown }).role;
   // A person without a known role is signed out, never given the phone app by default (B-10).
   if (tooOld || status !== "active" || !isRole(role)) {
-    await db.delete(authSessions).where(eq(authSessions.id, session.id));
+    await deps.db.delete(authSessions).where(eq(authSessions.id, session.id));
     return null;
   }
   return {
@@ -288,6 +351,11 @@ export async function getCurrentSession(
 export async function signOut(deps: AuthDeps, incoming: Headers): Promise<{ cookies: CookieToSet[] }> {
   const { db, auth } = deps;
   const current = await getCurrentSession(deps, incoming);
+  if (!current) {
+    // A half-open session (code never given, "another user" on the code screen) ends without an entry.
+    const raw = await sessionFromCookie(deps, incoming);
+    if (raw) await db.delete(authSessions).where(eq(authSessions.id, raw.session.id));
+  }
   if (current) {
     const context = { ...requestContext(incoming), actorId: current.userId, actorRole: current.role };
     await withAudit(db, context, async (tx, audit) => {

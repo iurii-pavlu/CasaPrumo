@@ -50,6 +50,7 @@ jobs:
           grep -qE '^APP_DB_PASSWORD=[0-9a-f]{48}$' .env
           grep -q '^APP_DATABASE_URL=postgresql://casaprumo_web:' .env
           grep -qE '^BETTER_AUTH_SECRET=[0-9a-f]{48}$' .env
+          grep -qE '^SECRETS_MASTER_KEY=[0-9a-f]{64}$' .env
       - name: Postgres answers with the generated DATABASE_URL
         run: |
           set -a; . ./.env; set +a
@@ -170,6 +171,8 @@ jobs:
       APP_DB_PASSWORD: ci-only-app-password
       APP_DATABASE_URL: postgresql://casaprumo_web:ci-only-app-password@localhost:5432/casaprumo
       BETTER_AUTH_SECRET: ci-only-auth-secret-not-for-any-server-0001
+      # B-09: encrypts the test people's authenticator secrets; CI-only value.
+      SECRETS_MASTER_KEY: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

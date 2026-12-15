@@ -1,6 +1,6 @@
 /**
  * People and access (docs/BACKEND.md §2, §7). Passwords and sessions are in
- * the sign-in tables (auth.ts, B-08); TOTP secrets come with B-09.
+ * the sign-in tables (auth.ts, B-08); TOTP secrets and backup codes are in auth.ts (B-09).
  */
 import { sql } from "drizzle-orm";
 import { boolean, check, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
