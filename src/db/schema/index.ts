@@ -1,4 +1,4 @@
-/** Core schema: part 1 (B-02), part 2 (B-04), part 3a money (B-05a), part 3b the rest (B-05b). */
+/** Core schema: part 1 (B-02), part 2 (B-04), part 3a money (B-05a), part 3b the rest (B-05b), Telegram (B-30). */
 export * from "./enums";
 export * from "./people";
 export * from "./geography";
@@ -12,3 +12,4 @@ export * from "./messaging";
 export * from "./goals";
 export * from "./operations";
 export * from "./metrics";
+export * from "./telegram";

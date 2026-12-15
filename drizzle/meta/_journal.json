@@ -64,6 +64,13 @@
       "when": 1797352870675,
       "tag": "0008_schema_part_3b_history",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797365444967,
+      "tag": "0009_telegram",
+      "breakpoints": true
     }
   ]
 }
