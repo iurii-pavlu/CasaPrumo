@@ -88,3 +88,15 @@ describe("page gate (B-10)", () => {
     expect(decidePage({ module: "finance" }, "manager", defaults, "/goals")).toEqual({ kind: "notFound" });
   });
 });
+
+describe("route gate helpers (B-10)", () => {
+  it("refuses only requests another site started", async () => {
+    const { isCrossSite } = await import("./http");
+    const at = (site?: string) => ({ headers: new Headers(site ? { "sec-fetch-site": site } : {}) });
+    expect(isCrossSite(at())).toBe(false);
+    expect(isCrossSite(at("same-origin"))).toBe(false);
+    expect(isCrossSite(at("none"))).toBe(false);
+    expect(isCrossSite(at("cross-site"))).toBe(true);
+    expect(isCrossSite(at("same-site"))).toBe(true);
+  });
+});

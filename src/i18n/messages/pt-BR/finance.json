@@ -75,7 +75,8 @@
       "pix": "Pix",
       "card": "Cartão",
       "cash": "Dinheiro",
-      "boleto": "Boleto"
+      "boleto": "Boleto",
+      "transfer": "Transferência"
     },
     "ledger": {
       "date": "Data",
@@ -229,7 +230,8 @@
       "category": "Categoria",
       "amount": "Valor, R$",
       "yes": "sim",
-      "no": "não"
+      "no": "não",
+      "failed": "Não foi possível baixar o arquivo. Tente de novo."
     },
     "pix": {
       "label": "Aguardando vínculo · {count}",

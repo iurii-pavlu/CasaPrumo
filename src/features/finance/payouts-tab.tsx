@@ -7,10 +7,11 @@ import { KpiTile } from "@/components/blocks/kpi-tile";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company, people } from "@/demo/company";
-import { payModels, type Payout } from "@/demo/finance";
+import { company } from "@/demo/company";
+import type { Payout } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { useFinanceData } from "./finance-context";
 import { daysUntil, payoutTotals } from "./payouts";
 import { shortRange } from "./logic";
 
@@ -23,6 +24,7 @@ interface Props {
 /** Выплаты (S-14): what each person is owed, when, and whether it was paid with proof. */
 export function PayoutsTab({ payouts, onMarkPaid }: Props) {
   const t = useTranslations("finance");
+  const { people, payModels } = useFinanceData();
   const locale = useLocale();
   const totals = payoutTotals(payouts);
   const personName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;

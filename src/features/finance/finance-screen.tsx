@@ -11,30 +11,28 @@ import { useDemoRole } from "@/components/shell/demo-role";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   accountantPackageBuildDay,
-  accountantPackages,
-  ledgerEntries,
-  payouts as seedPayouts,
-  unmatchedPix,
   type AccountantPackage,
   type FinancePeriodId,
   type LedgerEntry,
   type Payout,
   type UnmatchedPix,
 } from "@/demo/finance";
-import { company, people } from "@/demo/company";
-import { clients, orders } from "@/demo/orders";
-import { downloadCsv } from "@/lib/csv";
+import { company } from "@/demo/company";
 import { formatDate } from "@/lib/dates";
+import { downloadFromServer } from "@/lib/download";
 import { formatMoney } from "@/lib/format";
 import { canEditFinance, canExportFinance } from "@/lib/permissions";
 import { AccountantTab } from "./accountant-tab";
-import { approvePackage } from "./accountant-package";
+import { approvePackage, packageFileName } from "./accountant-package";
 import { AddEntryDrawer } from "./add-entry-drawer";
+import type { FinanceData } from "./data";
+import { ledgerExportUrl, packageExportUrl } from "./export";
+import { FinanceDataProvider } from "./finance-context";
 import { LedgerTab } from "./ledger-tab";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
 import { markPayoutPaid } from "./payouts";
 import { PayoutsTab } from "./payouts-tab";
-import { ledgerCsv, shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
+import { shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
 import { PixTab } from "./pix-tab";
 import { PnlTab } from "./pnl-tab";
 import { SummaryTab } from "./summary-tab";
@@ -47,10 +45,21 @@ type TabId = (typeof tabIds)[number];
 /**
  * Finance (S-14, docs/03_screens.md, no mockup): Сводка, Операции, P&L,
  * Выплаты, Налоги, Pix без заказа, Пакет бухгалтеру. The owner writes; the
- * accountant reads and exports (read-only mode). Changes live in screen
- * state for the demo; Phase B moves them to the finance service.
+ * accountant reads and exports (read-only mode). The data comes from a
+ * repository (B-06b: the demo set or the database); changes still live in
+ * screen state until the finance service (B-27) saves them. Downloads are
+ * built and journalled on the server (export service).
  */
-export function FinanceScreen() {
+export function FinanceScreen({ data }: { data: FinanceData }) {
+  return (
+    <FinanceDataProvider data={data}>
+      <FinanceTabs data={data} />
+    </FinanceDataProvider>
+  );
+}
+
+function FinanceTabs({ data }: { data: FinanceData }) {
+  const { clients, orders, people } = data;
   const t = useTranslations("finance");
   const tCities = useTranslations("cities");
   const locale = useLocale();
@@ -76,16 +85,16 @@ export function FinanceScreen() {
   const [period, setPeriod] = useState<FinancePeriodId>("week");
   const [dimension, setDimension] = useState<BreakdownDimension>("city");
   const [openOrder, setOpenOrder] = useState<string | null>(null);
-  const [payouts, setPayouts] = useState<readonly Payout[]>(seedPayouts);
+  const [payouts, setPayouts] = useState<readonly Payout[]>(data.payouts);
   const [paying, setPaying] = useState<Payout | null>(null);
   /** Seed entries updated in place (a matched Pix), by id. */
   const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
-  const [pix, setPix] = useState<readonly UnmatchedPix[]>(unmatchedPix);
-  const [packages, setPackages] = useState<readonly AccountantPackage[]>(accountantPackages);
+  const [pix, setPix] = useState<readonly UnmatchedPix[]>(data.unmatchedPix);
+  const [packages, setPackages] = useState<readonly AccountantPackage[]>(data.accountantPackages);
 
   const canEdit = canEditFinance(role);
   const canExport = canExportFinance(role);
-  const entries = [...added, ...replaceEntries(ledgerEntries, updated)];
+  const entries = [...added, ...replaceEntries(data.ledger, updated)];
   const openPix = pix.filter((p) => !p.resolvedAt).length;
   const addedIds = new Set(added.map((e) => e.id));
   const order = orders.find((o) => o.number === openOrder);
@@ -164,27 +173,11 @@ export function FinanceScreen() {
             onAdd={canEdit ? () => setAdding(true) : undefined}
             onExport={
               canExport
-                ? (rows) =>
-                    downloadCsv(
+                ? () =>
+                    downloadFromServer(
+                      ledgerExportUrl({ city, type: typeFilter, onlyMissing }),
                       `casa-prumo-ledger-${company.today}.csv`,
-                      ledgerCsv(rows, (e) => e.description[locale], {
-                        headers: [
-                          t("ledger.date"),
-                          t("export.type"),
-                          t("export.category"),
-                          t("ledger.description"),
-                          t("ledger.method"),
-                          t("export.amount"),
-                          t("ledger.order"),
-                          t("ledger.receipt"),
-                        ],
-                        type: (type) => t(`types.${type}`),
-                        category: (category) => t(`categories.${category}`),
-                        method: (method) => t(`methods.${method}`),
-                        yes: t("export.yes"),
-                        no: t("export.no"),
-                      }),
-                    )
+                    ).catch(() => toast.error(t("export.failed")))
                 : undefined
             }
             onOpenOrder={setOpenOrder}
@@ -233,7 +226,14 @@ export function FinanceScreen() {
             packages={packages}
             ledger={entries}
             pix={pix}
-            canExport={canExport}
+            onDownload={
+              canExport
+                ? (month) =>
+                    downloadFromServer(packageExportUrl(month), packageFileName(month)).catch(() =>
+                      toast.error(t("export.failed")),
+                    )
+                : undefined
+            }
             onApprove={
               canEdit
                 ? (pkg) => {

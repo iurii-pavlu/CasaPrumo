@@ -62,7 +62,7 @@ describe("every route and action has a gate (B-10)", () => {
 
   it("route handlers call authorize", () => {
     const handlers = files.filter((f) => /\/route\.ts$/.test(f));
-    const open = handlers.filter((f) => !/await authorize\(/.test(readFileSync(f, "utf8")));
+    const open = handlers.filter((f) => !/await authorize(Route)?\(/.test(readFileSync(f, "utf8")));
     expect(open.map(route)).toEqual([]);
   });
 
@@ -71,7 +71,8 @@ describe("every route and action has a gate (B-10)", () => {
       (f) => /\.tsx?$/.test(f) && /^["']use server["'];?/m.test(readFileSync(f, "utf8")),
     );
     const open = actions.filter(
-      (f) => !PUBLIC_ACTION_FILES.has(rel(SRC, f)) && !/await authorize\(/.test(readFileSync(f, "utf8")),
+      (f) =>
+        !PUBLIC_ACTION_FILES.has(rel(SRC, f)) && !/await authorize(Route)?\(/.test(readFileSync(f, "utf8")),
     );
     expect(open.map((f) => rel(SRC, f))).toEqual([]);
   });
