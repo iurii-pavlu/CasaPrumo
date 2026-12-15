@@ -14,11 +14,6 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { company } from "@/demo/company";
-import { ledgerEntries } from "@/demo/finance";
-import { objectives } from "@/demo/goals";
-import { orders } from "@/demo/orders";
-import { clientPartner } from "@/demo/partners";
-import type { CityId } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canEditPartnerTerms } from "@/lib/permissions";
 import {
@@ -31,29 +26,28 @@ import {
   type NewPartnerForm,
   type PartnerRow,
 } from "./logic";
+import type { PartnersData } from "./data";
 import { NewPartnerSheet } from "./new-partner-sheet";
 import { PartnerStatusChip } from "./parts";
 import { usePartners } from "./use-partners";
 
-/** The Goals key result this screen feeds (Цель 3 · Репутация). */
-const partnersKr = objectives.flatMap((o) => o.keyResults).find((kr) => kr.id === "kr5");
-
 /** Partners B2B (S-19): KR strip, partner table, "+ Партнёр". */
-export function PartnersScreen() {
+export function PartnersScreen({ data }: { data: PartnersData }) {
   const t = useTranslations("partners");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
   const locale = useLocale();
   const [role] = useDemoRole();
   const [city] = useCityFilter();
-  const { partners, add } = usePartners();
+  const { partners, add } = usePartners(data.partners);
   const [formOpen, setFormOpen] = useState(false);
 
-  const all = partnerRows(partners, orders, ledgerEntries, clientPartner);
+  const all = partnerRows(partners, data.orders, data.ledger, data.clientPartner);
   const rows = rowsInCity(all, city);
   const total = rowTotals(rows);
   const active = activePartnerCount(partners);
-  const target = partnersKr?.target ?? 5;
+  // The Goals key result this screen feeds (Цель 3 · Репутация); none in the sprint hides the strip.
+  const target = data.partnersTarget;
   const cityLabel = city === "all" ? t("allCities") : tCities(city);
 
   const save = (form: NewPartnerForm) => {
@@ -74,7 +68,11 @@ export function PartnersScreen() {
       ),
     },
     { id: "type", header: t("columns.type"), cell: (r) => tTypes(r.partner.type) },
-    { id: "city", header: t("columns.city"), cell: (r) => tCities(r.partner.cityId) },
+    {
+      id: "city",
+      header: t("columns.city"),
+      cell: (r) => (r.partner.cityId ? tCities(r.partner.cityId) : "—"),
+    },
     {
       id: "status",
       header: t("columns.status"),
@@ -115,10 +113,12 @@ export function PartnersScreen() {
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3">
-        <Card className="gap-3 p-4" data-testid="partners-kr">
-          <KrProgress label={t("kr")} valueText={`${active} / ${target}`} progress={active / target} />
-          <p className="text-xs text-muted-foreground">{t("krNote")}</p>
-        </Card>
+        {target !== null && target > 0 && (
+          <Card className="gap-3 p-4" data-testid="partners-kr">
+            <KrProgress label={t("kr")} valueText={`${active} / ${target}`} progress={active / target} />
+            <p className="text-xs text-muted-foreground">{t("krNote")}</p>
+          </Card>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold">{t("listTitle", { city: cityLabel })}</h2>
@@ -164,7 +164,8 @@ export function PartnersScreen() {
                       <PartnerStatusChip status={r.partner.status} />
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {tTypes(r.partner.type)} · {tCities(r.partner.cityId as CityId)}
+                      {tTypes(r.partner.type)}
+                      {r.partner.cityId && ` · ${tCities(r.partner.cityId)}`}
                     </span>
                     <span className="flex justify-between text-sm tabular-nums">
                       <span>{t("ordersCount", { count: r.orders.length })}</span>

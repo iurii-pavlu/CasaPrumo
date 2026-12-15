@@ -6,16 +6,15 @@ import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole, useDemoViewer } from "@/components/shell/demo-role";
 import { usePlainView } from "@/components/shell/plain-view";
-import { people } from "@/demo/company";
-import { objectives as seedObjectives } from "@/demo/goals";
-import { plannerPlan } from "@/demo/goals-planner";
-import { weekTasks, type TaskStatus, type WeekTask } from "@/demo/goals-week";
+import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
 import { canApprovePlannerDrafts, canSeeCash, canSeeFridayReview } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CheckInSheet, type CheckIn } from "./checkin-sheet";
 import { CitiesSheet } from "./cities-sheet";
+import type { GoalsData } from "./data";
 import { FinanceWeekCard } from "./finance-week-card";
+import { GoalsDataProvider } from "./goals-context";
 import { averageScore, nextTaskStatus, visibleTasks } from "./logic";
 import { ObjectiveCard } from "./objective-card";
 import { approvedTasks, pendingCount } from "./planner-logic";
@@ -24,13 +23,23 @@ import { usePlannerDecisions } from "./use-planner-decisions";
 import { WeekTasks } from "./week-tasks";
 
 /** Goals, the owner's home (S-01, docs/mockups/Main.dc.html). */
-export function GoalsScreen() {
+export function GoalsScreen({ data }: { data: GoalsData }) {
+  return (
+    <GoalsDataProvider data={data}>
+      <GoalsBoard data={data} />
+    </GoalsDataProvider>
+  );
+}
+
+function GoalsBoard({ data }: { data: GoalsData }) {
+  const { people } = data;
+  const drafts = data.planner?.drafts ?? [];
   const t = useTranslations("goals");
   const [role] = useDemoRole();
   const viewer = useDemoViewer();
   const [plainView] = usePlainView();
-  const [objectives, setObjectives] = useState<Objective[]>(() => structuredClone([...seedObjectives]));
-  const [tasks, setTasks] = useState<WeekTask[]>(() => [...weekTasks]);
+  const [objectives, setObjectives] = useState<Objective[]>(() => structuredClone([...data.objectives]));
+  const [tasks, setTasks] = useState<WeekTask[]>(() => [...data.weekTasks]);
   const [checkInKr, setCheckInKr] = useState<KeyResult | null>(null);
   const [citiesOpen, setCitiesOpen] = useState(false);
   // Status clicks on approved Planner tasks (their list comes from the plan screen, S-02).
@@ -38,7 +47,7 @@ export function GoalsScreen() {
   const { decisions } = usePlannerDecisions();
   const allTasks = [
     ...tasks,
-    ...approvedTasks(plannerPlan.drafts, decisions).map((task) => ({
+    ...approvedTasks(drafts, decisions).map((task) => ({
       ...task,
       status: plannerStatus[task.id] ?? task.status,
     })),
@@ -144,8 +153,8 @@ export function GoalsScreen() {
             onToggle={toggleTask}
             onAdd={addTask}
             planner={
-              canApprovePlannerDrafts(role)
-                ? { pending: pendingCount(plannerPlan.drafts, decisions), review: canSeeFridayReview(role) }
+              data.planner && canApprovePlannerDrafts(role)
+                ? { pending: pendingCount(drafts, decisions), review: canSeeFridayReview(role) }
                 : null
             }
           />

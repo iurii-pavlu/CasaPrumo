@@ -6,13 +6,11 @@ import { ArrowLeft } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { ledgerEntries } from "@/demo/finance";
-import { clients, orders } from "@/demo/orders";
-import { clientPartner } from "@/demo/partners";
 import { services } from "@/demo/pricing";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import type { PartnersData } from "./data";
 import { commissionText, partnerRows } from "./logic";
 import { PartnerStatusChip } from "./parts";
 import { usePartners } from "./use-partners";
@@ -42,14 +40,14 @@ function BackLink() {
 }
 
 /** Partner card (S-19, `/partners/:id`): contacts, contract terms, B2B price list, orders. */
-export function PartnerCard({ id }: { id: string }) {
+export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   const t = useTranslations("partners.card");
   const tPartners = useTranslations("partners");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
   const tStatus = useTranslations("orders.status");
   const locale = useLocale() as Locale;
-  const { partners } = usePartners();
+  const { partners } = usePartners(data.partners);
   const partner = partners.find((p) => p.id === id);
 
   const skeleton = (
@@ -71,9 +69,9 @@ export function PartnerCard({ id }: { id: string }) {
     );
   }
 
-  const [row] = partnerRows([partner], orders, ledgerEntries, clientPartner);
+  const [row] = partnerRows([partner], data.orders, data.ledger, data.clientPartner);
   const contract = partner.contract;
-  const clientName = (clientId: string) => clients.find((c) => c.id === clientId)?.firstName ?? "—";
+  const clientName = (clientId: string) => data.clients.find((c) => c.id === clientId)?.firstName ?? "—";
 
   return (
     <ScreenState skeleton={skeleton} empty={{ text: tPartners("empty") }} errorText={tPartners("error")}>
@@ -86,7 +84,8 @@ export function PartnerCard({ id }: { id: string }) {
             <DiscussButton topic={partner.name} />
           </div>
           <p className="text-sm text-ink-soft">
-            {tTypes(partner.type)} · {tCities(partner.cityId)}
+            {tTypes(partner.type)}
+            {partner.cityId && ` · ${tCities(partner.cityId)}`}
           </p>
         </div>
 

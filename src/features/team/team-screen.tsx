@@ -7,6 +7,7 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import type { TeamData } from "./data";
 import { teamFor } from "./logic";
 import { Avatar, MemberStatusChip } from "./parts";
 
@@ -16,12 +17,12 @@ import { Avatar, MemberStatusChip } from "./parts";
  * (docs/PLANNER_DEV.md §5.6), so the list keeps the seed order and shows no
  * places. Owner only.
  */
-export function TeamScreen() {
+export function TeamScreen({ data }: { data: TeamData }) {
   const t = useTranslations("team");
   const tGrades = useTranslations("installer.grades");
   const locale = useLocale();
   const [role] = useDemoRole();
-  const rows = teamFor(role);
+  const rows = teamFor(role, data);
   const ranked = rows.some((r) => r.place !== undefined);
 
   return (

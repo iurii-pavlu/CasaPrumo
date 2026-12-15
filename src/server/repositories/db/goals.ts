@@ -1,0 +1,140 @@
+/**
+ * Goals from PostgreSQL (B-06b): the current sprint's objectives and key
+ * results and the week's tasks, in the shapes the Phase A Goals screen reads
+ * (`GoalsData`). Check-ins and scoring come with B-28, task writes with B-29;
+ * the Planner stays off (`planner: null`) until Phase E.
+ */
+import { and, asc, inArray, isNull } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import type { WeekTask } from "@/demo/goals-week";
+import type { KeyResult, LocalizedText, Objective, Person } from "@/demo/types";
+import type { GoalsData } from "@/features/goals/data";
+import { messages } from "@/i18n/messages";
+import type { DbExecutor } from "@/server/audit/types";
+import { localDate, peopleOf } from "./shared";
+
+/**
+ * Text typed in one or both languages, shown in both: the missing language
+ * repeats the other (the database requires at least one).
+ */
+export function bothLanguages(ru: string | null, pt: string | null): LocalizedText {
+  const r = ru?.trim() ? ru : null;
+  const p = pt?.trim() ? pt : null;
+  return { ru: r ?? p ?? "", "pt-BR": p ?? r ?? "" };
+}
+
+/** A stored KR value in the screen's unit: percents are kept in basis points (2500 = 25%). */
+export function krScreenValue(unit: KeyResult["unit"], stored: number): number {
+  return unit === "percent" ? stored / 100 : stored;
+}
+
+/** Monday to Sunday of the week holding `day` (ISO dates). */
+export function weekOf(day: string): { from: string; to: string } {
+  const date = new Date(`${day}T00:00:00Z`);
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  const monday = new Date(date.getTime() - sinceMonday * 86_400_000);
+  const sunday = new Date(monday.getTime() + 6 * 86_400_000);
+  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) };
+}
+
+/** "IU" from "Iurii", "AS" from "Ana Souza". */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
+}
+
+/** "Iurii · Владелец": the person's name and role, as the task list names people. */
+function assigneeLine(person: Person): LocalizedText {
+  return {
+    ru: `${person.displayName.ru} · ${messages.ru.shell.roles[person.role]}`,
+    "pt-BR": `${person.displayName["pt-BR"]} · ${messages["pt-BR"].shell.roles[person.role]}`,
+  };
+}
+
+/** Short name for "KR: …": the label without what follows a colon. */
+function shortLabel(label: LocalizedText): LocalizedText {
+  const cut = (s: string) => s.split(":")[0].trim();
+  return { ru: cut(label.ru), "pt-BR": cut(label["pt-BR"]) };
+}
+
+export async function loadGoalsData(db: DbExecutor, now: Date = new Date()): Promise<GoalsData> {
+  const today = localDate(now);
+  const week = weekOf(today);
+  const people = await peopleOf(db);
+
+  // The current sprint: the latest that has started; before the first one, the first.
+  const sprints = await db.select().from(schema.sprints).orderBy(asc(schema.sprints.startsOn));
+  const sprint = sprints.filter((s) => s.startsOn <= today).at(-1) ?? sprints[0];
+
+  const objectiveRows = sprint
+    ? await db
+        .select()
+        .from(schema.objectives)
+        .where(and(isNull(schema.objectives.deletedAt), inArray(schema.objectives.sprintId, [sprint.id])))
+        .orderBy(asc(schema.objectives.position))
+    : [];
+  const krRows =
+    objectiveRows.length > 0
+      ? await db
+          .select()
+          .from(schema.keyResults)
+          .where(
+            and(
+              isNull(schema.keyResults.deletedAt),
+              inArray(
+                schema.keyResults.objectiveId,
+                objectiveRows.map((o) => o.id),
+              ),
+            ),
+          )
+          .orderBy(asc(schema.keyResults.position))
+      : [];
+
+  const objectives: Objective[] = objectiveRows.map((o) => ({
+    id: o.id,
+    area: bothLanguages(o.areaRu, o.areaPt),
+    title: bothLanguages(o.titleRu, o.titlePt),
+    score: (o.scoreBp ?? 0) / 10_000,
+    keyResults: krRows
+      .filter((kr) => kr.objectiveId === o.id)
+      .map((kr) => ({
+        id: kr.id,
+        label: bothLanguages(kr.labelRu, kr.labelPt),
+        current: krScreenValue(kr.unit, kr.currentValue),
+        target: krScreenValue(kr.unit, kr.targetValue),
+        unit: kr.unit,
+      })),
+  }));
+  const keyResults = objectives.flatMap((o) => o.keyResults);
+  const krIds = new Set(keyResults.map((kr) => kr.id));
+
+  // Tasks of this sprint's KRs (or of none) due this week or without a date.
+  const taskRows = await db
+    .select()
+    .from(schema.tasks)
+    .where(isNull(schema.tasks.deletedAt))
+    .orderBy(asc(schema.tasks.createdAt));
+  const weekTasks: WeekTask[] = taskRows
+    .filter((task) => task.krId === null || krIds.has(task.krId))
+    .filter((task) => task.dueDate === null || (task.dueDate >= week.from && task.dueDate <= week.to))
+    .map((task) => ({
+      id: task.id,
+      assigneeId: task.assigneeId,
+      title: bothLanguages(task.titleRu, task.titlePt),
+      krId: task.krId ?? "",
+      status: task.status,
+      ...(task.source === "planner_draft" && { source: "planner" as const }),
+    }));
+
+  return {
+    objectives,
+    weekTasks,
+    week,
+    people,
+    assigneeLines: Object.fromEntries(people.map((p) => [p.id, assigneeLine(p)])),
+    assigneeInitials: Object.fromEntries(people.map((p) => [p.id, initialsOf(p.displayName.ru)])),
+    krShortLabels: Object.fromEntries(keyResults.map((kr) => [kr.id, shortLabel(kr.label)])),
+    planner: null,
+  };
+}
