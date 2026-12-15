@@ -3,7 +3,7 @@
  * the WAL archive watch and the 04:00 "no backup yet" check. Each writes `backup_runs` and the
  * activity journal; failures alert the owner on Telegram (alerts.ts).
  */
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
@@ -19,6 +19,12 @@ import type { ArchiverStatus, BackupDb, BackupDriver, BaseBackup } from "./types
 export type ClientProvider = (db: BackupDb) => Promise<TelegramClient>;
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
+
+/**
+ * A base backup still `running` after this long was cut off (worker or PC stopped; the job's own
+ * timeout is 2 h). The next run marks it failed, so `backup_runs` never shows one running forever.
+ */
+export const STALE_RUN_MS = 3 * 60 * 60 * 1000;
 
 /** Last successful base backup (`backup_runs` kind `full`), or null. */
 async function lastOkFull(db: BackupDb): Promise<Date | null> {
@@ -66,6 +72,20 @@ export async function runBaseBackup(db: BackupDb, options: BaseBackupOptions): P
   const context = options.context ?? systemContext(options.source === "manual" ? "system" : "job");
   const startedAt = now();
   const day = localDay(startedAt, JOBS_TIME_ZONE);
+  await db
+    .update(backupRuns)
+    .set({
+      status: "failed",
+      finishedAt: startedAt,
+      error: "Interrupted: the worker or the PC stopped before it finished",
+    })
+    .where(
+      and(
+        eq(backupRuns.kind, "full"),
+        eq(backupRuns.status, "running"),
+        lt(backupRuns.startedAt, new Date(startedAt.getTime() - STALE_RUN_MS)),
+      ),
+    );
   const [run] = await db
     .insert(backupRuns)
     .values({ kind: "full", startedAt, location: options.driver.target })

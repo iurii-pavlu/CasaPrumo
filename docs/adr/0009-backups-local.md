@@ -20,5 +20,7 @@ BACKEND.md §9 asks for at most ~5 minutes of lost data: a nightly base backup a
 ## Consequences
 
 - First `db:up` after this change downloads Go and WAL-G's source and builds (a few minutes). The data volume is kept; the container is recreated.
+- No retention yet: the volume keeps every base backup and WAL segment until B-36b adds 7 daily / 4 weekly / 12 monthly (a base backup of the demo database is about 6 MB; an idle database writes almost no WAL).
+- A base backup left `running` for more than 3 hours (worker or PC stopped) is marked failed by the next run.
 - `backup_runs` and the journal show every backup, failure and WAL state change; the Reports card reads them in B-39.
 - Open for later tasks: offsite copy, encryption, retention 7/4/12 and `backup_verify` (B-36b); restore runbook and `restore_test` (B-37); the server driver and running the worker with `pg_monitor` (B-38a).

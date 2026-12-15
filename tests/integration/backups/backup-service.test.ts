@@ -179,6 +179,33 @@ describe("nightly base backup", () => {
     });
   });
 
+  it("marks a run cut off hours ago as failed, but not one that may still be running", async () => {
+    await rolledBack(async (tx) => {
+      const now = new Date("2026-12-15T06:00:00Z");
+      const running = (startedAt: string) => ({
+        kind: "full" as const,
+        startedAt: new Date(startedAt),
+        location: "local",
+      });
+      await tx.insert(backupRuns).values([running("2026-12-14T06:00:00Z"), running("2026-12-15T05:00:00Z")]);
+      await runBaseBackup(tx, {
+        driver: new FakeDriver(),
+        source: "manual",
+        attempt: 1,
+        alertOnFailure: false,
+        client: async () => new TelegramMockAdapter({ log: quiet }),
+        env: {},
+        now: () => now,
+      });
+      const rows = await tx
+        .select({ startedAt: backupRuns.startedAt, status: backupRuns.status, error: backupRuns.error })
+        .from(backupRuns)
+        .orderBy(backupRuns.startedAt);
+      expect(rows.map((r) => r.status)).toEqual(["failed", "running", "ok"]);
+      expect(rows[0].error).toMatch(/Interrupted/);
+    });
+  });
+
   it("refuses half-set offsite variables before touching WAL-G", async () => {
     await rolledBack(async (tx) => {
       const driver = new FakeDriver();
