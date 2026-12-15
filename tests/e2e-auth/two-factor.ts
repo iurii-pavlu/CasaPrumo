@@ -51,7 +51,7 @@ export async function passSecondFactor(
 ): Promise<string[] | null> {
   await expect(page).toHaveURL(/\/login\/2fa$/);
   const key = page.getByTestId("totp-secret");
-  await expect(key.or(codeField(page))).toBeVisible();
+  await expect(key.or(codeField(page)).first()).toBeVisible();
   if (!(await key.isVisible())) {
     await codeField(page).fill(await phoneCode(email));
     await page.getByRole("button", { name: "Подтвердить" }).click();
