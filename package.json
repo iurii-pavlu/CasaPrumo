@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "next dev",
     "dev:lan": "node scripts/lan.mts dev",
+    "db:up": "node scripts/db.mts up",
+    "db:down": "node scripts/db.mts down",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
