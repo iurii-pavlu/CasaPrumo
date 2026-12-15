@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { orders } from "@/demo/orders";
 import { clientDataFile, clientDataFileName } from "@/server/exports/client-data";
+import { ledgerEntries, payouts } from "@/demo/finance";
+import { channelOf, ledgerMethod, serviceOf } from "./db/finance";
 import { jobStatus } from "./db/jobs";
 import { boardStatus, serviceKindOf } from "./db/orders";
 import { modifiersOf } from "./db/quotes";
@@ -25,6 +27,14 @@ describe("demo repositories", () => {
     const jobs = await demoRepositories.jobs.load();
     expect(jobs.orderNumbers).toContain("#0145");
     expect(jobs.orderNumbers).not.toContain("#0147");
+  });
+
+  it("serve the Finance demo set", async () => {
+    const data = await demoRepositories.finance.load();
+    expect(data.ledger).toBe(ledgerEntries);
+    expect(data.payouts).toBe(payouts);
+    expect(data.orders).toBe(orders);
+    expect(data.accountantPackages.map((p) => p.month)).toEqual(["2026-11", "2026-12"]);
   });
 
   it("open a quote by its route id", async () => {
@@ -73,6 +83,18 @@ describe("database row mapping", () => {
       urgent: false,
     });
     expect(modifiersOf(null)).toEqual({ highCeiling: false, porcelainPoints: 0, urgent: false });
+  });
+
+  it("maps ledger methods, channels and service lines", () => {
+    expect(ledgerMethod("transfer")).toBe("transfer");
+    expect(ledgerMethod(null)).toBe("boleto");
+    expect(channelOf("ig_ads")).toBe("meta");
+    expect(channelOf("partner")).toBe("partnersB2b");
+    expect(channelOf("site")).toBeUndefined();
+    expect(channelOf(null)).toBeUndefined();
+    expect(serviceOf("measurementVisit", ["curtains"])).toBe("measurementVisit");
+    expect(serviceOf("services", ["tv", "curtains"])).toBe("tvMount");
+    expect(serviceOf("services", undefined)).toBeUndefined();
   });
 
   it("derives the job state from its times and the order", () => {

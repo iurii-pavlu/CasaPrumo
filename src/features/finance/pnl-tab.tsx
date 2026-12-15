@@ -3,10 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { Card, CardLabel } from "@/components/ui/card";
-import { people } from "@/demo/company";
 import { financePeriods, type FinancePeriodId, type LedgerEntry, type LedgerType } from "@/demo/finance";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useFinanceData } from "./finance-context";
 import {
   breakdown,
   breakdownDimensions,
@@ -72,6 +72,7 @@ export function PnlTab({
   const tCities = useTranslations("cities");
   const tChannels = useTranslations("marketing.channels");
   const locale = useLocale();
+  const { people } = useFinanceData();
   const range = financePeriods[period];
   const totals = pnlTotals(entries, range);
   const rows = breakdown(entries, dimension, range);

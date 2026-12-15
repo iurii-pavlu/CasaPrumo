@@ -12,23 +12,22 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { company } from "@/demo/company";
 import {
   accountantPackageBuildDay,
-  nfseByOrder,
   type AccountantPackage,
   type LedgerEntry,
   type UnmatchedPix,
 } from "@/demo/finance";
-import { downloadCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { packageContent, packageCsv, packageFileName, type PackageIncome } from "./accountant-package";
+import { packageContent, type PackageIncome } from "./accountant-package";
+import { useFinanceData } from "./finance-context";
 
 interface Props {
   packages: readonly AccountantPackage[];
   ledger: readonly LedgerEntry[];
   pix: readonly UnmatchedPix[];
-  /** Owner and accountant. */
-  canExport: boolean;
+  /** Owner and accountant: the month's CSV, built and journalled on the server. */
+  onDownload?: (month: string) => void;
   /** Owner only; absent for read-only roles. */
   onApprove?: (pkg: AccountantPackage) => void;
 }
@@ -43,9 +42,10 @@ function monthLabel(month: string): string {
  * receipts and payouts, as a preview of the PDF and a CSV. The owner checks
  * it and approves sending; the accountant reads and downloads.
  */
-export function AccountantTab({ packages, ledger, pix, canExport, onApprove }: Props) {
+export function AccountantTab({ packages, ledger, pix, onDownload, onApprove }: Props) {
   const t = useTranslations("finance");
   const locale = useLocale();
+  const { nfseByOrder } = useFinanceData();
   const [month, setMonth] = useState(packages[0]?.month ?? "");
   const [confirming, setConfirming] = useState(false);
   const pkg = packages.find((p) => p.month === month);
@@ -146,12 +146,8 @@ export function AccountantTab({ packages, ledger, pix, canExport, onApprove }: P
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          {canExport && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => downloadCsv(packageFileName(pkg.month), packageCsv(content))}
-            >
+          {onDownload && (
+            <Button size="sm" variant="outline" onClick={() => onDownload(pkg.month)}>
               {t("package.downloadCsv")}
             </Button>
           )}

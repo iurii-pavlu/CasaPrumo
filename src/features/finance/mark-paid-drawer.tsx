@@ -4,10 +4,11 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
-import { company, people } from "@/demo/company";
+import { company } from "@/demo/company";
 import { paymentMethods, type Payout, type PaymentMethod } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { useFinanceData } from "./finance-context";
 import type { MarkPaidInput } from "./payouts";
 
 const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-base";
@@ -21,6 +22,7 @@ interface Props {
 /** «Отметить выплату» (owner only): date, method and proof; the amount is the accrual, not editable. */
 export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
   const t = useTranslations("finance");
+  const { people } = useFinanceData();
   const locale = useLocale();
   const [paidOn, setPaidOn] = useState(company.today);
   const [method, setMethod] = useState<PaymentMethod>("pix");
