@@ -107,6 +107,8 @@ Job | Schedule | Notes
 `audit_daily_export` | 00:10 daily | Yesterday's journal file (section 8.3)
 `audit_chain_check` | 00:20 daily | Verify the journal hash chain (section 8.1); alert the owner on a break
 `backup_nightly` | 03:00 daily | Section 9
+`backup_wal_check` | every 5 min | WAL archiving works and nothing waits longer than 10 min; alert on change (section 9)
+`backup_overdue_check` | 04:00 daily | No successful base backup today → Telegram to the owner (section 9)
 `backup_verify` | 03:40 daily | Checksum, size sanity, offsite presence
 `restore_test` | 1st Sunday 04:00 | Restore into scratch DB, compare row counts
 `inter_cert_expiry_check` | 08:00 daily | Alert 30 days before expiry
@@ -180,6 +182,8 @@ Goal: **lose at most ~5 minutes of data** (RPO) and be back on a new server with
 - **Runbook:** the Planner writes `docs/RUNBOOK_RESTORE.md` (new VPS → install → restore base + WAL to a timestamp → restore files → DNS switch → smoke test), and it is rehearsed once before go-live.
 
 `backup_runs`: `id, kind (full/wal/files/verify/restore_test), started_at, finished_at, status, size_bytes, location, checksum, error`.
+
+- **Implementation (B-36a, local part):** PostgreSQL runs in our image `docker/postgres/Dockerfile` (official `postgres:17-alpine` plus WAL-G v3.0.11 built from the checksummed source) with `archive_mode=on`, `archive_command='wal-g wal-push %p'` and `archive_timeout=300`, so a WAL segment leaves the database at least every 5 minutes. WAL-G writes to `WALG_FILE_PREFIX=/backups/pg` on the Docker volume `backup-data` (same machine: protects against a broken database or a wrong delete, not against losing the disk; offsite is B-36b). `src/server/backups/`: `runBaseBackup` (a `running` row, `wal-g backup-push` with `{day, runId, source}` attached, the new backup found by `runId`, then `ok` with compressed size, `local:pg/basebackups_005/<name>` and a SHA-256 over the sorted file checksums of the backup; a scheduled retry reuses today's backup instead of making a second one), `checkWalArchiving` (`pg_stat_archiver` plus the `.ready` files in `pg_wal/archive_status`; a `wal` row, journal entry and Telegram only when the state changes), `checkBackupOverdue` (any `ok` `full` run started since São Paulo midnight). Alerts go to every active owner's linked Telegram chat (B-30) in their language and are logged at error level; never thrown. The PC driver runs WAL-G with `docker compose exec`; the server driver comes with B-38a. `npm run backup` makes one by hand, `-- list` and `-- status` show backups and WAL health. Offsite copy, encryption with age, retention and `backup_verify` are B-36b; restore and `restore_test` are B-37. Decisions in `docs/adr/0009-backups-local.md`.
 
 ---
 

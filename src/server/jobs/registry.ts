@@ -1,9 +1,16 @@
 import { auditChainCheck } from "./audit-chain-check";
+import { backupNightly, backupOverdueCheck, backupWalCheck } from "./backups";
 import { sampleNoop } from "./sample-noop";
 import type { JobDefinition } from "./types";
 
 /** Every job the worker runs. A new job is added here (BACKEND §5 lists the planned ones). */
-export const jobs: readonly JobDefinition[] = [sampleNoop, auditChainCheck];
+export const jobs: readonly JobDefinition[] = [
+  sampleNoop,
+  auditChainCheck,
+  backupNightly,
+  backupWalCheck,
+  backupOverdueCheck,
+];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;
 
