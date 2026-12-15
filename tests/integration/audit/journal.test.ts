@@ -21,6 +21,8 @@ import {
 } from "@/server/audit";
 import { hashRow } from "@/server/audit/hash";
 import { assertAppRole } from "@/server/db";
+import { auditChainCheckJob } from "@/server/jobs/audit-chain-check";
+import type { Database } from "@/db/client";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
 
 // B-03, docs/BACKEND.md §3 invariant 7 and §8.1, on a real PostgreSQL, as the app's own login.
@@ -402,6 +404,24 @@ describe("the nightly chain check", () => {
       const entry = (await journalRows(tx)).at(-1)!;
       expect(entry).toMatchObject({ result: "error", errorCode: "AUDIT_CHAIN_BROKEN" });
       expect(entry.summaryRu).toContain(`№${rows.at(-2)!.seq}`);
+    }));
+
+  it("runs as the nightly worker job and alerts on a break without failing the run", () =>
+    rolledBack(ownerDb, async (tx) => {
+      const rows = await threeEntries(tx);
+      const breaks: { seq: number; reason: string }[] = [];
+      const job = auditChainCheckJob((brokenAt) => void breaks.push(brokenAt));
+      const run = (db: DbExecutor) =>
+        job.run({ db: db as Database, data: {}, attempt: 1, signal: new AbortController().signal });
+
+      await run(tx);
+      expect(breaks).toEqual([]);
+      expect((await journalRows(tx)).at(-1)).toMatchObject({ action: "audit_chain_check", result: "ok" });
+
+      await tx.execute(sql`alter table audit_events disable trigger audit_events_no_update_delete`);
+      await tx.execute(sql`update audit_events set summary_ru = 'Подменено' where id = ${rows.at(-2)!.id}`);
+      await expect(run(tx)).resolves.toBeUndefined();
+      expect(breaks).toEqual([expect.objectContaining({ seq: rows.at(-2)!.seq, reason: "hash_mismatch" })]);
     }));
 
   it("catches a removed entry", () =>

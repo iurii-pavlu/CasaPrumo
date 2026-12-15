@@ -9,8 +9,9 @@
  *   compared by whole words (`apiKey` → api + key, `tokens_in` → tokens + in),
  *   so counters such as `tokens_in` and flags such as `totpEnabled` stay;
  * - by pattern, in every text (`summary_ru`, `entity_id` and every string
- *   inside `diff`): tokens and passwords in links and headers, CNPJ, CPF,
- *   phones, wa.me links and card numbers written in a sentence.
+ *   inside `diff`): tokens and passwords in links and headers, e-mail
+ *   addresses (first letter and domain stay), CNPJ, CPF, phones, wa.me links
+ *   and card numbers written in a sentence.
  *
  * Masking may hide more than needed, never less: when in doubt a value is hidden.
  */
@@ -228,6 +229,8 @@ const AUTH_HEADER = /\b(Bearer|Basic|Token)\s+[^\s,;"']+/gi;
 const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
 const SECRET_PARAM =
   /([?&](?:token|access_token|refresh_token|id_token|auth|sig|signature|x-amz-[a-z-]+|key|api_key|apikey|code|secret|password|senha|pwd)=)[^&\s#"']+/gi;
+/** An e-mail address: "joana.silva@gmail.com" → "j•••@gmail.com" (LGPD: the person, not the provider). */
+const EMAIL = /(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g;
 const WA_LINK = /((?:wa\.me\/|[?&]phone=)\+?)(\d{8,15})/gi;
 const CNPJ_FORMATTED = edged("\\d{2}\\.\\d{3}\\.\\d{3}\\/\\d{4}-\\d{2}");
 const CPF_FORMATTED = edged("\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}");
@@ -274,6 +277,7 @@ export function maskText(text: string): string {
     .replace(AUTH_HEADER, (_, scheme: string) => `${scheme} ${REMOVED}`)
     .replace(URL_USERINFO, `$1${REMOVED}@`)
     .replace(SECRET_PARAM, `$1${REMOVED}`)
+    .replace(EMAIL, (m) => `${m[0]}${MASK.repeat(3)}@`)
     .replace(WA_LINK, (_, head: string, digits: string) => `${head}${maskPhone(digits)}`)
     .replace(CNPJ_FORMATTED, (m) => maskDocument(m))
     .replace(CPF_FORMATTED, (m) => maskDocument(m))
