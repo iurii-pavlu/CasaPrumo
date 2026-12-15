@@ -32,7 +32,9 @@
     "worker": "node scripts/worker.mts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
     "@node-rs/argon2": "^2.2.2",
+    "@react-pdf/renderer": "^4.9.2",
     "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

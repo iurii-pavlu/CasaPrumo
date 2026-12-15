@@ -13,7 +13,11 @@ export type QuoteErrorCode =
   | "PRICE_STEP_NOT_ALLOWED"
   | "SERVICE_NOT_FOUND"
   | "SERVICE_INACTIVE"
-  | "SETTINGS_INVALID";
+  | "SETTINGS_INVALID"
+  | "QUOTE_EMPTY"
+  | "QUOTE_TOTALS_MISMATCH"
+  | "FILE_STORAGE_OFF"
+  | "PDF_FILE_MISSING";
 
 /** HTTP status of each code, for the route handlers (BACKEND §6 error shape). */
 const statusOf: Record<QuoteErrorCode, number> = {
@@ -38,6 +42,11 @@ const statusOf: Record<QuoteErrorCode, number> = {
   SERVICE_NOT_FOUND: 400,
   SERVICE_INACTIVE: 409,
   SETTINGS_INVALID: 500,
+  // Quote PDF (B-16).
+  QUOTE_EMPTY: 409,
+  QUOTE_TOTALS_MISMATCH: 500,
+  FILE_STORAGE_OFF: 503,
+  PDF_FILE_MISSING: 500,
 };
 
 export class QuoteError extends Error {
