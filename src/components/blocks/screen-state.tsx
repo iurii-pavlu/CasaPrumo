@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
@@ -26,24 +26,17 @@ interface Props {
   children: React.ReactNode;
 }
 
-const FIRST_OPEN_MS = 300;
-
 /**
- * Loading / empty / error wrapper (docs/03_screens.md §1). Shows the skeleton
- * for ~300 ms on first open so the state is visible in the prototype.
+ * Loading / empty / error wrapper (docs/03_screens.md §1). The content renders at once,
+ * also in the server HTML, so the first paint is the real screen (A-37b: LCP on a slow phone);
+ * `?state=loading` shows the skeleton for review and tests.
  */
 export function ScreenState({ skeleton, empty, isEmpty = false, errorText, children }: Props) {
   const t = useTranslations("blocks.screenState");
   const forced = useForcedState();
-  const [warmingUp, setWarmingUp] = useState(true);
   const [retried, setRetried] = useState(false);
 
-  useEffect(() => {
-    const id = window.setTimeout(() => setWarmingUp(false), FIRST_OPEN_MS);
-    return () => window.clearTimeout(id);
-  }, []);
-
-  if (forced === "loading" || (warmingUp && forced === null)) {
+  if (forced === "loading") {
     return (
       <div aria-busy="true" aria-label={t("loading")} data-state="loading">
         {skeleton}

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 /** A-35: static sign-in screens (S-29), offline page (S-30) and the install prompt. */
 
