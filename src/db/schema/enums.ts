@@ -140,3 +140,49 @@ export const nfseStatus = pgEnum("nfse_status", ["not_issued", "issued", "cancel
 
 /** Review request after payment (BACKEND §4.4); `not_yet` and `sent` as on the Jobs screen. */
 export const reviewStatus = pgEnum("review_status", ["not_yet", "sent", "received"]);
+
+// ── Core schema part 3a (B-05a): money ──
+// Payment methods reuse `payment_method` above; ledger types and categories
+// match src/demo/finance.ts (PLANNER_DEV Appendix A), `enums.test.ts` keeps them equal.
+
+/** A Pix charge (`cob`) at the bank: one active per order (invariant 3). */
+export const pixChargeStatus = pgEnum("pix_charge_status", ["active", "paid", "expired", "cancelled"]);
+
+/** Who issued the charge: Banco Inter, or the mock adapter until the account exists. */
+export const pixProvider = pgEnum("pix_provider", ["inter", "mock"]);
+
+/** Only `confirmed` payments count towards an order (invariant 2); `reversed` = Pix devolução or chargeback. */
+export const paymentStatus = pgEnum("payment_status", ["pending", "confirmed", "reversed"]);
+
+/** Why a received Pix could not be matched to a charge (BACKEND §4.4). */
+export const unmatchedReason = pgEnum("unmatched_reason", [
+  "no_txid",
+  "unknown_txid",
+  "charge_closed",
+  "other",
+]);
+
+export const ledgerType = pgEnum("ledger_type", ["income", "expense", "investment"]);
+
+/** All categories of the three types; the database checks which type takes which (`ledgerCategories`). */
+export const ledgerCategory = pgEnum("ledger_category", [
+  "services",
+  "measurementVisit",
+  "ads",
+  "consumables",
+  "fuel",
+  "tools",
+  "software",
+  "protection",
+  "taxes",
+  "payouts",
+  "other",
+]);
+
+/** PLANNER_DEV §5 Finance: CLT fixed (+ bonus per order over a threshold), MEI share of the job. */
+export const payModelType = pgEnum("pay_model_type", ["fixed", "fixed_plus_bonus", "pct_of_job"]);
+
+export const payoutStatus = pgEnum("payout_status", ["due", "paid"]);
+
+/** Partner commission on a paid order (accrual logic in B-42). */
+export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", "cancelled"]);
