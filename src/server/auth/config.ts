@@ -2,7 +2,8 @@
  * Which sign-in the app runs (B-08, docs/adr/0008-auth.md).
  *
  * - **real**: accounts in PostgreSQL, Better Auth sessions, journal entries.
- *   Needs APP_DATABASE_URL (the app's own login, B-03) and BETTER_AUTH_SECRET.
+ *   Needs APP_DATABASE_URL (the app's own login, B-03), BETTER_AUTH_SECRET
+ *   and SECRETS_MASTER_KEY (authenticator secrets, B-09).
  * - **demo**: the Phase A prototype (any e-mail and password, a role picker),
  *   for builds without a database, such as the phone preview and the
  *   Playwright smoke run. Nothing is checked or stored.
@@ -10,6 +11,7 @@
  * Read at request time, never at build time: one build runs on the preview
  * (demo) and on the server (real).
  */
+import { readMasterKey } from "../secrets";
 
 /** Session limits of docs/BACKEND.md §7. */
 export const SESSION_IDLE_SECONDS = 12 * 60 * 60;
@@ -23,6 +25,19 @@ export const SESSION_REFRESH_SECONDS = 5 * 60;
  */
 export const LOGIN_RATE_LIMIT = { max: 5, windowSeconds: 60 } as const;
 
+/**
+ * Failed sign-in steps per account, whatever the address (B-09): wrong
+ * passwords and wrong codes are counted apart, 10 of each in 15 minutes. Then
+ * that step waits for the window to end: a delay, never a lock, so someone
+ * guessing cannot lock the owner out for good.
+ */
+export const ACCOUNT_FAILURE_LIMIT = { max: 10, windowSeconds: 15 * 60 } as const;
+
+/** After the password, the code is owed within 10 minutes, or the person starts again. */
+export const SECOND_FACTOR_SECONDS = 10 * 60;
+/** Wrong codes on one code screen before the half-open session ends (back to the password). */
+export const SECOND_FACTOR_ATTEMPTS = 5;
+
 /** A reset link works once, for one hour. */
 export const RESET_TOKEN_SECONDS = 60 * 60;
 
@@ -35,6 +50,8 @@ export interface RealAuthEnv {
   secret: string;
   /** Public address of the panel, for links in e-mails (APP_BASE_URL). */
   baseUrl: string;
+  /** SECRETS_MASTER_KEY: encrypts authenticator secrets and keys the backup-code hashes (B-09). */
+  masterKey: Buffer;
 }
 
 export class AuthConfigError extends Error {
@@ -87,7 +104,16 @@ export function realAuthEnv(env: Env = process.env): RealAuthEnv | null {
   // The session cookie is Secure exactly when the panel is on HTTPS; plain HTTP only on this PC.
   if (production && !baseUrl.startsWith("https://") && !LOCAL_HOST.test(baseUrl))
     throw new AuthConfigError(`APP_BASE_URL must use https:// on the server, not "${baseUrl}".`);
-  return { appDatabaseUrl, secret, baseUrl };
+  // Every sign-in needs the authenticator code (B-09), and its secret is stored encrypted.
+  let masterKey: Buffer;
+  try {
+    masterKey = readMasterKey(env);
+  } catch (error) {
+    throw new AuthConfigError(
+      `${error instanceof Error ? error.message : "SECRETS_MASTER_KEY is not usable"} (the real sign-in needs it for 2FA; \`npm run db:up\` makes one).`,
+    );
+  }
+  return { appDatabaseUrl, secret, baseUrl, masterKey };
 }
 
 /**

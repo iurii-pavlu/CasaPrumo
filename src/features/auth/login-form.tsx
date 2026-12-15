@@ -16,10 +16,10 @@ type LoginError = "missing" | "invalid" | "rateLimited" | "failed";
 /**
  * Login (S-29). The inputs have no `name`, so a native submit before
  * hydration sends nothing; the password is read once, passed to the server
- * action and cleared. Real mode (B-08): the server checks it, sets the
- * session cookie and answers the person's role, which picks where the app
- * lands after the 2FA step. Demo: no request checks anything and the demo
- * role picks the landing page.
+ * action and cleared. Real mode (B-08, B-09): the server checks it and sets a
+ * cookie whose session opens only the code screen; the person's role and
+ * landing page come with the code. Demo: no request checks anything and the
+ * demo role picks the landing page.
  */
 export function LoginForm({ mode }: { mode: AuthMode }) {
   const t = useTranslations("auth.login");
@@ -43,8 +43,9 @@ export function LoginForm({ mode }: { mode: AuthMode }) {
     setError(null);
     startTransition(async () => {
       const result = await signInAction({ email, password: typed });
-      if (result.status === "ok") setRole(result.role);
-      else if (result.status !== "demo") {
+      // Real sign-in: the code is owed (B-09); the role, and so the landing page, comes after it.
+      if (result.status === "second_factor") return router.push("/login/2fa");
+      if (result.status !== "demo") {
         setError(
           result.status === "invalid"
             ? "invalid"
@@ -54,8 +55,7 @@ export function LoginForm({ mode }: { mode: AuthMode }) {
         );
         return;
       }
-      const landing = result.status === "ok" ? result.role : role;
-      router.push(requiresTwoFactor(landing) ? "/login/2fa" : homeFor(landing));
+      router.push(requiresTwoFactor(role) ? "/login/2fa" : homeFor(role));
     });
   };
 

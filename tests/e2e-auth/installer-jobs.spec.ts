@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { Client } from "pg";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
+import { passSecondFactor } from "./two-factor";
 
 /**
  * B-21a: the installer's phone app on the real database (the second server of
@@ -117,9 +118,7 @@ async function signIn(page: Page) {
   await page.getByLabel("E-mail").fill(MESTRE);
   await page.getByLabel("Пароль").fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/login\/2fa$/);
-  await page.getByRole("textbox", { name: "Код из 6 цифр" }).fill("123456");
-  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await passSecondFactor(page, MESTRE);
   await expect(page).toHaveURL(/\/m$/);
 }
 
