@@ -4,9 +4,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { KrProgress, ScoreChip } from "@/components/blocks/kr-progress";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { sprintFunnel } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
+import { useGoalsData } from "./goals-context";
 import { formatKrValue, krProgress } from "./logic";
 
 /** Reviews use the 5★ gold, as in the mockup. */
@@ -22,6 +22,7 @@ export function ObjectiveCard({ objective, onCheckIn }: Props) {
   const t = useTranslations("goals");
   const locale = useLocale() as Locale;
   const yesNo = { yes: t("kr.yes"), no: t("kr.no") };
+  const { sprintFunnel, funnelObjectiveId } = useGoalsData().overview;
   return (
     <Card className="gap-3 p-4" data-testid={`objective-${objective.id}`}>
       <div className="flex items-start justify-between gap-3">
@@ -47,7 +48,7 @@ export function ObjectiveCard({ objective, onCheckIn }: Props) {
           />
         </button>
       ))}
-      {objective.id === "o2" && (
+      {objective.id === funnelObjectiveId && (
         <p className="text-xs text-muted-foreground">
           {t("kr.funnelNote", { contacts: sprintFunnel.contacts, agreed: sprintFunnel.agreedQuotes })}
         </p>

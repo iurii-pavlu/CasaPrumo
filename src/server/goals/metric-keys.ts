@@ -5,3 +5,9 @@
 
 /** Count of partners with status active (Partners KR, S-19). */
 export const ACTIVE_PARTNERS_METRIC = "active_partners";
+
+/**
+ * Share of leads that reach an agreed quote: the sprint's OMTM (`sprints.omtm_metric_key`).
+ * The Goals funnel line goes under the objective whose KR is bound to the OMTM.
+ */
+export const LEAD_TO_AGREED_QUOTE_METRIC = "lead_to_agreed_quote";

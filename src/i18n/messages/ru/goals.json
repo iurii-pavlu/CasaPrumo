@@ -7,11 +7,11 @@
     "createSprintSoon": "Создание спринта появится в настройках",
     "sprint": {
       "label": "Спринт {number} · {length} дней",
-      "cities": "{first} и {second}",
+      "cities": "{names}",
       "day": "День спринта",
       "dayValue": "{day} из {length}",
       "score": "средний балл OKR · цель {target}",
-      "launchWhen": "{first} и {second} откроются, когда:",
+      "launchWhen": "{names} откроются, когда:",
       "okrCondition": "OKR от {target} — сейчас {score}",
       "profitCondition": "Прибыль за спринт — {value}",
       "profitConditionHidden": "Прибыль за спринт выше нуля",
