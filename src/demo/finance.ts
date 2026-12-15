@@ -31,6 +31,12 @@ export type LedgerCategory = (typeof ledgerCategories)[LedgerType][number];
 export const paymentMethods = ["pix", "card", "cash", "boleto"] as const;
 export type PaymentMethod = (typeof paymentMethods)[number];
 
+/**
+ * How a ledger row or a payout was paid. A bank transfer exists only in the
+ * database (`payment_method`, B-06b); the screens show it but do not offer it.
+ */
+export type LedgerMethod = PaymentMethod | "transfer";
+
 /** Service lines for the P&L breakdown. */
 export type ServiceKind = "curtains" | "blinds" | "tvMount" | "furniture" | "measurementVisit";
 
@@ -42,7 +48,7 @@ export interface LedgerEntry {
   category: LedgerCategory;
   /** Always positive; the type gives the sign. */
   amountCents: number;
-  method: PaymentMethod;
+  method: LedgerMethod;
   description: LocalizedText;
   /** `orders.number`; absent for entries without an order. */
   orderNumber?: string;
@@ -145,7 +151,7 @@ export interface Payout {
   dueDate: string;
   status: PayoutStatus;
   paidOn?: string;
-  method?: PaymentMethod;
+  method?: LedgerMethod;
   /** Proof attached (`proof_file_id` not null). */
   proof?: boolean;
 }

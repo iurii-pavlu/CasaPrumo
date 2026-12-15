@@ -8,11 +8,11 @@ import type { CityFilter } from "@/components/shell/city-filter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { LedgerEntry } from "@/demo/finance";
-import { orders } from "@/demo/orders";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { sumCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { useFinanceData } from "./finance-context";
 import { cashEffect, filterLedger, type LedgerTypeFilter } from "./logic";
 
 const typeFilters: readonly LedgerTypeFilter[] = ["all", "income", "expense", "investment"];
@@ -28,8 +28,12 @@ interface Props {
   onOnlyMissingChange: (value: boolean) => void;
   /** Absent for read-only roles. */
   onAdd?: () => void;
-  /** Owner and accountant: downloads the rows shown, as CSV. */
-  onExport?: (rows: readonly LedgerEntry[]) => void;
+  /**
+   * Owner and accountant: downloads the rows of the current filters as CSV,
+   * built and journalled on the server (rows added in this session are not
+   * saved yet, so they are not in the file).
+   */
+  onExport?: () => void;
   onOpenOrder: (orderNumber: string) => void;
 }
 
@@ -48,6 +52,7 @@ export function LedgerTab({
 }: Props) {
   const t = useTranslations("finance");
   const locale = useLocale();
+  const { orders } = useFinanceData();
   const rows = filterLedger(entries, type, city).filter(
     (e) => !onlyMissing || (e.type !== "income" && !e.receipt),
   );
@@ -159,7 +164,7 @@ export function LedgerTab({
             {t("ledger.onlyMissing")}
           </label>
           {onExport && (
-            <Button size="sm" variant="outline" onClick={() => onExport(rows)} disabled={rows.length === 0}>
+            <Button size="sm" variant="outline" onClick={() => onExport()} disabled={rows.length === 0}>
               {t("ledger.export")}
             </Button>
           )}

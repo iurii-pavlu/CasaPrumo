@@ -6,16 +6,10 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { company } from "@/demo/company";
-import {
-  dasMeiMonthlyCents,
-  financePeriods,
-  ledgerEntries,
-  openingCashCents,
-  type LedgerType,
-} from "@/demo/finance";
-import { installerProfile } from "@/demo/installer";
+import { dasMeiMonthlyCents, financePeriods, openingCashCents, type LedgerType } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyChange, formatMoneyWhole } from "@/lib/format";
+import { useFinanceData } from "./finance-context";
 import { byCategory, cashBalance, cashChangeOn, missingReceipts, pnlTotals, shortRange } from "./logic";
 
 function Line({
@@ -48,6 +42,9 @@ export function SummaryTab({
   onShowMissingReceipts: () => void;
 }) {
   const t = useTranslations("finance");
+  const { ledger: ledgerEntries, payouts } = useFinanceData();
+  // The next payout still due (the installer app shows the same figure).
+  const nextPayout = payouts.find((p) => p.status === "due") ?? payouts[0];
   const tSection = useTranslations("sectionTitles");
   const locale = useLocale();
   const month = pnlTotals(ledgerEntries, financePeriods.month);
@@ -102,12 +99,14 @@ export function SummaryTab({
               </dd>
             </div>
           </dl>
-          <p className="text-xs text-muted-foreground">
-            {t("miniPnl.accrued", {
-              amount: formatMoneyWhole(installerProfile.payout.accruedCents),
-              date: formatDate(installerProfile.payout.nextPayoutDate),
-            })}
-          </p>
+          {nextPayout && (
+            <p className="text-xs text-muted-foreground">
+              {t("miniPnl.accrued", {
+                amount: formatMoneyWhole(nextPayout.accruedCents),
+                date: formatDate(nextPayout.dueDate),
+              })}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={onOpenPnl}>
               {t("miniPnl.open")}
