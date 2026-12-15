@@ -22,6 +22,8 @@ Additions (nothing in §2 is removed):
 
 Changed:
 
+- Enum values copy the keys the panel already uses (`src/demo/`), so the seed and the screens need no mapping: partner type `curtainShop` (§2 says `curtain_shop`), consent sources `whatsapp`, `leadForm`, `afterJob`. Statuses and sources that came from §2 stay snake_case. Renaming a value later takes a migration.
+- `order_installers` share check: the trigger locks the order row (`FOR NO KEY UPDATE`) before it sums, so concurrent transactions on one order are checked in turn. Under REPEATABLE READ or SERIALIZABLE the service layer still has to retry on a serialization failure.
 - `partners.price_list_id` → `partners.b2b_prices` (boolean). There is one price list with a B2B column (`services.b2b_price_cents`); a separate price-list table would be empty. If partner-specific lists are ever needed, a migration adds the table and the column.
 
 Seed (`npm run db:seed`, `src/db/seed/demo.ts`):
