@@ -34,3 +34,15 @@ export async function hitRateLimit(
 export async function pruneRateLimits(db: DbExecutor): Promise<void> {
   await db.execute(sql`delete from auth_rate_limits where window_start < now() - interval '1 day'`);
 }
+
+/** Attempts already counted for `key` in its current window (0 when the window has ended); counts nothing. */
+export async function peekRateLimit(
+  db: DbExecutor,
+  key: string,
+  { windowSeconds }: { windowSeconds: number },
+): Promise<number> {
+  const { rows } = await db.execute<{ count: number }>(sql`
+    select count from auth_rate_limits
+     where key = ${key} and window_start > now() - make_interval(secs => ${windowSeconds})`);
+  return Number(rows[0]?.count ?? 0);
+}

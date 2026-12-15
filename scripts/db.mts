@@ -26,6 +26,7 @@ const localKeys = [
   "APP_DB_PASSWORD",
   "APP_DATABASE_URL",
   "BETTER_AUTH_SECRET",
+  "SECRETS_MASTER_KEY",
   "S3_PORT",
   "S3_ENDPOINT",
   "S3_REGION",
@@ -73,6 +74,8 @@ function ensureEnv(): void {
   fill("POSTGRES_PASSWORD", secret);
   fill("APP_DB_PASSWORD", secret);
   fill("BETTER_AUTH_SECRET", secret);
+  // 32 bytes (AES-256): encrypts 2FA secrets and saved tokens. Set once and kept (RUNBOOK_2FA.md).
+  fill("SECRETS_MASTER_KEY", () => randomBytes(32).toString("hex"));
   fill("S3_SECRET_ACCESS_KEY", secret);
   fill(
     "DATABASE_URL",
