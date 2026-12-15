@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { files, orders, quotes, users } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
+import { allows, loadPermissionMatrix } from "@/server/access/matrix";
 import { formatMoney } from "@/lib/format";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, DbExecutor } from "@/server/audit/types";
@@ -36,9 +37,6 @@ import { quotePdfLink, signQuotePdfToken, verifyQuotePdfToken } from "./link";
 import { quotePdfFileName, renderQuotePdf } from "./render";
 
 export const QUOTE_PDF_MIME = "application/pdf";
-
-/** Roles that may make quote PDFs until B-10's matrix is read here (same as pricing a quote). */
-const PDF_ROLES = new Set(["owner", "manager"]);
 
 export interface QuotePdfDeps {
   db: DbExecutor;
@@ -89,8 +87,13 @@ async function assertCanIssue(db: QuoteDb, actorId: string): Promise<{ role: str
     .from(users)
     .where(eq(users.id, actorId));
   // The role comes from the database, never from the caller; a deactivated person loses access at once (§7).
-  if (!actor || actor.status !== "active" || !PDF_ROLES.has(actor.role))
-    throw new QuoteError("FORBIDDEN", "Only an active owner or manager may make quote PDFs");
+  // Making the client PDF is an edit of Orders in the role matrix, as pricing the quote (B-10).
+  if (
+    !actor ||
+    actor.status !== "active" ||
+    !allows(await loadPermissionMatrix(db), actor.role, "orders", "edit")
+  )
+    throw new QuoteError("FORBIDDEN", "Only an active person with edit rights on Orders may make quote PDFs");
   return actor;
 }
 

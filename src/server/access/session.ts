@@ -1,0 +1,47 @@
+/**
+ * Who is asking, read once per request (B-10). The role and the person come
+ * from the session row and `users` (getCurrentSession, B-08), never from the
+ * browser; the demo role picker is not consulted outside the demo.
+ */
+import { cache } from "react";
+import { headers } from "next/headers";
+import { connection } from "next/server";
+import type { Viewer } from "@/lib/viewer";
+import { authDeps, errorLabel, getCurrentSession } from "../auth";
+import { loadPermissionMatrix, matrixFromRows, type PermissionMatrix } from "./matrix";
+
+/** The signed-in person as screens see them. */
+export interface SignedInViewer extends Viewer {
+  name: string;
+}
+
+export type RequestAccess =
+  { mode: "demo" } | { mode: "real"; viewer: SignedInViewer | null; matrix: PermissionMatrix };
+
+const noRows = matrixFromRows([]);
+
+/**
+ * The demo, or the real sign-in with the person (null when signed out) and
+ * the matrix. Deduplicated per request by React's `cache`, so a layout and
+ * its page read the session once. A failed session lookup counts as signed
+ * out (docs/adr/0008-auth.md); a failed matrix read is an error, never "allowed".
+ */
+export const requestAccess = cache(async (): Promise<RequestAccess> => {
+  await connection();
+  const deps = await authDeps();
+  if (!deps) return { mode: "demo" };
+  let session: Awaited<ReturnType<typeof getCurrentSession>> = null;
+  try {
+    session = await getCurrentSession(deps, await headers());
+  } catch (error) {
+    console.error("[access] session check failed:", errorLabel(error));
+  }
+  if (!session) return { mode: "real", viewer: null, matrix: noRows };
+  const matrix = await loadPermissionMatrix(deps.db);
+  return {
+    mode: "real",
+    // Contractor work (ads / content) has no column yet: Social stays closed to contractors (B-11/B-12).
+    viewer: { role: session.role, personId: session.userId, work: [], name: session.name },
+    matrix,
+  };
+});

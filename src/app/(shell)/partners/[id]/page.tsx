@@ -1,4 +1,5 @@
 import { PartnerCard } from "@/features/partners/partner-card";
+import { guardPage } from "@/server/access";
 import { repositories } from "@/server/repositories";
 import { demoRepositories } from "@/server/repositories/demo";
 
@@ -14,6 +15,7 @@ export async function generateStaticParams() {
  * "not found" itself instead of a server 404.
  */
 export default async function PartnerPage({ params }: PageProps<"/partners/[id]">) {
+  await guardPage({ module: "partners" });
   const { id } = await params;
   const data = await (await repositories()).partners.load();
   return <PartnerCard id={id} data={data} />;

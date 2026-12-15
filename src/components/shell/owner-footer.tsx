@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { cn } from "@/lib/utils";
 import { RoleSwitcher } from "./role-switcher";
+import { useSignedInViewer } from "./viewer-context";
 
 interface Props {
   plainView: boolean;
@@ -18,6 +19,8 @@ interface Props {
 export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView, onClose }: Props) {
   const t = useTranslations("shell");
   const [rolesOpen, setRolesOpen] = useState(false);
+  // The demo picker is for the prototype only (B-10).
+  const demo = useSignedInViewer() === null;
   const item = "inline-flex min-h-8 items-center uppercase hover:text-ink";
   return (
     <footer className="relative hidden flex-wrap justify-between gap-x-4 gap-y-2 border-t border-[#D5DCE2] bg-white/55 px-6 py-2 text-[11.5px] font-semibold tracking-[0.04em] text-ink-soft md:flex">
@@ -38,21 +41,23 @@ export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView
         </button>
       </span>
       <span className="flex items-center gap-5">
-        <button
-          type="button"
-          className={item}
-          aria-expanded={rolesOpen}
-          onClick={() => setRolesOpen((o) => !o)}
-          data-testid="demo-menu-button"
-        >
-          {t("demoData")}
-        </button>
+        {demo && (
+          <button
+            type="button"
+            className={item}
+            aria-expanded={rolesOpen}
+            onClick={() => setRolesOpen((o) => !o)}
+            data-testid="demo-menu-button"
+          >
+            {t("demoData")}
+          </button>
+        )}
         <button type="button" className={item} onClick={onClose}>
           {t("footerClose")}
         </button>
         <SignOutButton className={item} />
       </span>
-      {rolesOpen && (
+      {demo && rolesOpen && (
         <div className="absolute right-6 bottom-11 z-20 w-60 rounded-xl border border-border bg-card p-2 shadow-xl">
           <RoleSwitcher onSwitched={() => setRolesOpen(false)} />
         </div>

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { QuoteScreen } from "@/features/quote/quote-screen";
 import { repositories } from "@/server/repositories";
 import { demoRepositories } from "@/server/repositories/demo";
+import { guardPage } from "@/server/access";
 
 /** The demo orders are prerendered; with the database other ids render on request. */
 export async function generateStaticParams() {
@@ -10,6 +11,7 @@ export async function generateStaticParams() {
 
 /** Quote calculator for an order, S-10. `id` is the order number without "#". */
 export default async function QuotePage({ params }: PageProps<"/orders/quote/[id]">) {
+  await guardPage({ module: "orders" });
   const { id } = await params;
   const source = await (await repositories()).quotes.load(id);
   if (!source) notFound();

@@ -1,34 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { apiError, authorizeRoute, routeActor } from "@/server/access";
 import { auditContextFromRequest } from "@/server/audit/context";
-import { authDeps, getCurrentSession } from "@/server/auth";
 import { QuoteError } from "@/server/quotes";
 import { issueQuotePdf } from "@/server/quotes/pdf";
 import { quotePdfRuntime } from "@/server/quotes/pdf/runtime";
-
-/** The BACKEND §6 error body. (Route handlers run on Node by default: react-pdf and the S3 client need it.) */
-function apiError(status: number, code: string, message: string) {
-  return NextResponse.json(
-    { error: { code, message } },
-    { status, headers: { "Cache-Control": "no-store" } },
-  );
-}
 
 /**
  * GET /api/quotes/<order number>/pdf (B-16): the client PDF of the order's
  * newest quote, made from the stored quote (never priced on the client) and
  * kept in the S3 storage, journalled as an `export`. The client's signed link
- * (valid until the quote's validity date) comes back in `X-Quote-Client-Link`.
- * Signed-in owner or manager only; a request started by another site is
- * refused (BACKEND §14: it writes to the journal). Errors follow BACKEND §6.
+ * (valid until the PDF's validity date) comes back in `X-Quote-Client-Link`.
+ * Needs edit rights on Orders (B-10 matrix, as pricing a quote); a request
+ * started by another site is refused (BACKEND §14: it writes to the journal).
+ * Errors follow BACKEND §6. Route handlers run on Node, which react-pdf and
+ * the S3 client need.
  */
 export async function GET(request: NextRequest, { params }: RouteContext<"/api/quotes/[id]/pdf">) {
-  const site = request.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin" && site !== "none")
-    return apiError(403, "CROSS_SITE", "Downloads start from the panel itself.");
-  const auth = await authDeps();
-  if (!auth) return apiError(404, "DEMO", "The demo has no server PDF; the preview page shows the layout.");
-  const session = await getCurrentSession(auth, request.headers);
-  if (!session) return apiError(401, "SIGNED_OUT", "Sign in first.");
+  const access = await authorizeRoute(request, "orders", "edit");
+  if (!access.ok) return access.response;
+  if (!access.viewer)
+    return apiError(404, "DEMO", "The demo has no server PDF; the preview page shows the layout.");
+  const viewer = access.viewer;
 
   const { id } = await params;
   if (!/^\d{1,9}$/.test(id)) return apiError(400, "BAD_ORDER", "The order number is not valid.");
@@ -38,12 +30,8 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/api/q
   try {
     const pdf = await issueQuotePdf(
       deps,
-      auditContextFromRequest(request.headers, {
-        actorType: "user",
-        actorId: session.userId,
-        actorRole: session.role,
-      }),
-      session.userId,
+      auditContextFromRequest(request.headers, routeActor(viewer)),
+      viewer.personId,
       Number(id),
     );
     return new NextResponse(Buffer.from(pdf.bytes), {

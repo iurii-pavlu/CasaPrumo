@@ -24,14 +24,12 @@ import {
   type QuoteModifiers,
   type QuoteResult,
 } from "@/lib/quote-engine";
+import { allows, loadPermissionMatrix } from "../access/matrix";
 import { QuoteError } from "./errors";
 import { loadQuoteSettings, loadTravelFeeCents } from "./rules";
 import type { QuoteAuditRecorder, QuoteDb } from "./types";
 
 type StepCode = (typeof priceStepCode.enumValues)[number];
-
-/** Roles that may price and save quotes until B-10 reads `role_permissions`. */
-const QUOTE_ROLES = new Set(["owner", "manager"]);
 
 /** Orders past the job (payment) or lost take no new quote. */
 const CLOSED_STATUSES = new Set(["awaiting_payment", "partially_paid", "paid", "lost"]);
@@ -132,8 +130,13 @@ async function assertCanQuote(db: QuoteDb, actorId: string): Promise<void> {
     .from(users)
     .where(eq(users.id, actorId));
   // The role comes from the database, never from the caller; a deactivated person loses access at once (§7).
-  if (!actor || actor.status !== "active" || !QUOTE_ROLES.has(actor.role))
-    throw new QuoteError("FORBIDDEN", "Only an active owner or manager may price quotes");
+  // Pricing a quote is an edit of Orders in the role matrix (`role_permissions`, B-10).
+  if (
+    !actor ||
+    actor.status !== "active" ||
+    !allows(await loadPermissionMatrix(db), actor.role, "orders", "edit")
+  )
+    throw new QuoteError("FORBIDDEN", "Only an active person with edit rights on Orders may price quotes");
 }
 
 async function loadOrder(db: QuoteDb, orderId: string) {

@@ -7,13 +7,20 @@ import { Card } from "@/components/ui/card";
 import { canOpenPage, homeFor } from "@/lib/permissions";
 import { useDemoViewer } from "./demo-role";
 import { useActiveSection } from "./use-active-section";
+import { useSignedInViewer } from "./viewer-context";
 
-/** Shows the page only to people who may see it (docs/03_screens.md §8, a contractor by their work). */
+/**
+ * Shows the page only to people who may see it (docs/03_screens.md §8, a
+ * contractor by their work). Signed in, the server already decided (B-10,
+ * `guardPage` from the database matrix): the page always renders, so its
+ * server redirect to the person's home reaches the browser.
+ */
 export function SectionGate({ children }: { children: React.ReactNode }) {
   const t = useTranslations("shell");
+  const signedIn = useSignedInViewer() !== null;
   const { role, work } = useDemoViewer();
   const page = useActiveSection();
-  if (canOpenPage(role, page, work)) return children;
+  if (signedIn || canOpenPage(role, page, work)) return children;
   return (
     <Card className="p-4" data-testid="no-access">
       <h1 className="text-lg font-semibold">{t("noAccessTitle")}</h1>

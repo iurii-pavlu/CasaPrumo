@@ -13,6 +13,8 @@ export default defineConfig({
   testDir: "tests/e2e-auth",
   globalSetup: "./tests/e2e-auth/global-setup.ts",
   fullyParallel: false,
+  // One at a time: a password reset in sign-in.spec.ts signs the person out everywhere (B-10).
+  workers: 1,
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL: `http://localhost:${PORT}`, trace: "off" },
   projects: [
