@@ -81,6 +81,21 @@ describe("the app's database login", () => {
     await expect(assertAppRole(ownerDb)).rejects.toThrow(/must not connect/);
   });
 
+  it("refuses a login whose sessions start with a row scope already set (B-11)", async () => {
+    const preset = new pg.Pool({
+      connectionString: appDatabaseUrl(),
+      max: 1,
+      options: "-c casaprumo.scope_role=owner",
+    });
+    try {
+      await expect(assertAppRole(drizzle({ client: preset, schema }))).rejects.toThrow(
+        /row scope already set/,
+      );
+    } finally {
+      await preset.end();
+    }
+  });
+
   it.each([
     ["UPDATE", "update audit_events set summary_ru = 'изменено'"],
     ["DELETE", "delete from audit_events"],

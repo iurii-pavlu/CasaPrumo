@@ -7,6 +7,8 @@
  * repositories alone.
  */
 import { company } from "@/demo/company";
+import { AccessDenied } from "@/server/access/errors";
+import { rowScopeOf } from "@/server/access/rows";
 import { auditContextFromRequest, type AuditActor } from "@/server/audit/context";
 import { auditedExport, type ExportFile, type ExportRequest } from "@/server/audit/export";
 import { appDb, dataSource, type Repositories } from "@/server/repositories";
@@ -49,7 +51,11 @@ export async function runExport<T>(
   produce: (repositories: Repositories) => Promise<ExportFile<T>>,
 ): Promise<ExportFile<T>> {
   if (dataSource() === "demo") return produce(demoRepositories);
+  // The file holds only the rows the person may read (B-11): the scope of who asks.
+  const { actorId, actorRole } = caller.actor;
+  if (!actorId || !actorRole) throw new AccessDenied(401);
+  const scope = rowScopeOf({ role: actorRole, personId: actorId });
   const db = await appDb();
   const context = auditContextFromRequest(caller.headers, caller.actor);
-  return auditedExport(db, context, request, (tx) => produce(dbRepositories(tx)));
+  return auditedExport(db, context, request, (tx) => produce(dbRepositories(tx, scope)));
 }

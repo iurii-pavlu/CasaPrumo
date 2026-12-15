@@ -16,7 +16,7 @@ import * as schema from "@/db/schema";
 import type { City, CityId, FinanceWeek } from "@/demo/types";
 import type { GoalsOverview } from "@/features/goals/data";
 import type { DbExecutor } from "@/server/audit/types";
-import { weekOf } from "./goals";
+import { currentSprint, weekOf } from "./goals";
 import { funnelOf } from "./metrics";
 import { localDate } from "./shared";
 
@@ -109,14 +109,12 @@ export async function loadGoalsOverview(
   db: DbExecutor,
   input: {
     now: Date;
-    sprints: readonly (SprintRow & { omtmMetricKey: string | null })[];
-    sprint: (SprintRow & { omtmMetricKey: string | null }) | undefined;
-    /** The sprint's key results with their objective and metric binding. */
-    keyResults: readonly { objectiveId: string; metricBinding: string | null }[];
+    /** Ids of the current sprint's key results (the funnel line finds its objective among them). */
+    keyResultIds: readonly string[];
   },
 ): Promise<GoalsOverview> {
   const today = localDate(input.now);
-  const { sprint } = input;
+  const { sprints, sprint } = await currentSprint(db, input.now);
 
   const cityRows = await db
     .select({
@@ -156,11 +154,23 @@ export async function loadGoalsOverview(
       )
     : funnelOf([]);
   const omtm = sprint?.omtmMetricKey ?? null;
-  const funnelKr = omtm ? input.keyResults.find((kr) => kr.metricBinding === omtm) : undefined;
+  const [funnelKr] =
+    omtm && input.keyResultIds.length > 0
+      ? await db
+          .select({ objectiveId: schema.keyResults.objectiveId })
+          .from(schema.keyResults)
+          .where(
+            and(
+              inArray(schema.keyResults.id, [...input.keyResultIds]),
+              eq(schema.keyResults.metricBinding, omtm),
+            ),
+          )
+          .limit(1)
+      : [];
 
   return {
     sprint: sprint
-      ? sprintPosition(input.sprints, sprint, today)
+      ? sprintPosition(sprints, sprint, today)
       : { number: 0, startDate: today, day: 0, length: 0 },
     cities: cityStages(cityRows, stages),
     sprintProfitCents: sprintMoney ? sprintMoney.revenueCents - sprintMoney.costsCents : 0,

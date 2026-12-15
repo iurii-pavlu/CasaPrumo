@@ -12,7 +12,7 @@ import type { PartnersData } from "@/features/partners/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { ACTIVE_PARTNERS_METRIC } from "@/server/goals/metric-keys";
 import { loadFinanceData } from "./finance";
-import { loadGoalsData } from "./goals";
+import { loadSprintObjectives } from "./goals";
 import { citySlugs, displayPhone, typed } from "./shared";
 
 export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): Promise<PartnersData> {
@@ -49,8 +49,7 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
   const clientPartner = Object.fromEntries(brought.map((c) => [c.clientId, c.partnerId!]));
 
   // The current sprint's KR bound to the active-partner count, if there is one.
-  const goals = await loadGoalsData(db, now);
-  const keyResults = goals.objectives.flatMap((o) => o.keyResults);
+  const keyResults = (await loadSprintObjectives(db, now)).flatMap((o) => o.keyResults);
   const [bound] =
     keyResults.length === 0
       ? []

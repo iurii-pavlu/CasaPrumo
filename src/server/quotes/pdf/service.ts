@@ -24,6 +24,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { files, orders, quotes, users } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
 import { allows, loadPermissionMatrix } from "@/server/access/matrix";
+import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { formatMoney } from "@/lib/format";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, DbExecutor } from "@/server/audit/types";
@@ -94,6 +95,8 @@ async function assertCanIssue(db: QuoteDb, actorId: string): Promise<{ role: str
     !allows(await loadPermissionMatrix(db), actor.role, "orders", "edit")
   )
     throw new QuoteError("FORBIDDEN", "Only an active person with edit rights on Orders may make quote PDFs");
+  // Row-level security (B-11): the rest of the transaction reads and writes as this person.
+  await setRowScope(db, rowScopeOf({ role: actor.role, personId: actorId }));
   return actor;
 }
 
@@ -247,12 +250,16 @@ export async function openClientQuotePdf(
   // The token's expiry is the PDF's validity, signed when the link was made.
   const fileId = verifyQuotePdfToken(deps.linkKey, token, now);
   if (!fileId) return null;
-  const [row] = await deps.db
-    .select({ s3Key: files.s3Key, validUntil: quotes.validUntil, orderNumber: orders.number })
-    .from(files)
-    .innerJoin(quotes, and(eq(quotes.pdfFileId, files.id), isNull(quotes.deletedAt)))
-    .innerJoin(orders, and(eq(orders.id, quotes.orderId), isNull(orders.deletedAt)))
-    .where(and(eq(files.id, fileId), eq(files.entityType, "quote"), isNull(files.deletedAt)));
+  // The client has no account: the signed token is the right to read this one file, so the
+  // lookup runs as the server (B-11 row-level security).
+  const [row] = await withRowScope(deps.db, systemScope, (tx) =>
+    tx
+      .select({ s3Key: files.s3Key, validUntil: quotes.validUntil, orderNumber: orders.number })
+      .from(files)
+      .innerJoin(quotes, and(eq(quotes.pdfFileId, files.id), isNull(quotes.deletedAt)))
+      .innerJoin(orders, and(eq(orders.id, quotes.orderId), isNull(orders.deletedAt)))
+      .where(and(eq(files.id, fileId), eq(files.entityType, "quote"), isNull(files.deletedAt))),
+  );
   if (!row) return null;
   if (row.validUntil && row.validUntil.getTime() <= now.getTime()) return null;
   const bytes = await deps.storage.get(row.s3Key);

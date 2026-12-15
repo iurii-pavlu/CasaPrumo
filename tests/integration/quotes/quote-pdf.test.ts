@@ -123,6 +123,27 @@ const exportEntries = (tx: DbExecutor) =>
 const tokenOf = (link: string) => link.slice(`${BASE}/q/`.length);
 
 describe("quote PDF (B-16)", () => {
+  it("works for the app's database role under row-level security (B-11)", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      await f.draft();
+      await tx.execute(sql`set local role casaprumo_app`);
+      // Forget the scope saveQuoteDraft left in this transaction: each call must name its own.
+      await tx.execute(
+        sql`select set_config('casaprumo.scope_role', '', true), set_config('casaprumo.scope_user', '', true)`,
+      );
+      const pdf = await issueQuotePdf(f.deps, context(f.owner), f.owner, f.quoted.number, AT);
+      expect(pdf.reused).toBe(false);
+      await tx.execute(
+        sql`select set_config('casaprumo.scope_role', '', true), set_config('casaprumo.scope_user', '', true)`,
+      );
+      expect(await openClientQuotePdf(f.deps, tokenOf(pdf.clientLink), AT)).not.toBeNull();
+      // An installer may not make one, and the refusal comes before any row is read.
+      expect(
+        await codeOf(issueQuotePdf(f.deps, context(f.installer), f.installer, f.quoted.number, AT)),
+      ).toBe("FORBIDDEN");
+    }));
+
   it("makes the PDF from the stored quote, references the file and journals the export", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);

@@ -16,6 +16,7 @@ import { objectives as demoObjectives } from "@/demo/goals";
 import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
 import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
+import { systemScope } from "@/server/access/rows";
 import { dbRepositories } from "@/server/repositories/db";
 import { loadGoalsData } from "@/server/repositories/db/goals";
 import { loadMetricsData } from "@/server/repositories/db/metrics";
@@ -57,7 +58,7 @@ async function seeded(fn: (tx: DbExecutor) => Promise<void>): Promise<void> {
 describe("database repositories", () => {
   it("read Orders and Clients as the board shows them", () =>
     seeded(async (tx) => {
-      const data = await dbRepositories(tx).orders.load();
+      const data = await dbRepositories(tx, systemScope).orders.load();
       const fernanda = data.clients.find((c) => c.firstName === "Fernanda");
       expect(fernanda).toBeDefined();
       expect(fernanda!.phoneMasked).toMatch(/^\+55 \d{2} 9····-\d{4}$/);
@@ -75,7 +76,7 @@ describe("database repositories", () => {
 
   it("read the week's jobs with their installers", () =>
     seeded(async (tx) => {
-      const data = await dbRepositories(tx).jobs.load();
+      const data = await dbRepositories(tx, systemScope).jobs.load();
       expect(data.jobs).toHaveLength(scheduledJobs.length);
       const installers = new Set(data.people.filter((p) => p.role === "installer").map((p) => p.id));
       for (const job of data.jobs) expect(installers.has(job.installerId), job.orderNumber).toBe(true);
@@ -86,7 +87,7 @@ describe("database repositories", () => {
 
   it("open a quote with its saved draft, and none for an unknown order", () =>
     seeded(async (tx) => {
-      const quotes = dbRepositories(tx).quotes;
+      const quotes = dbRepositories(tx, systemScope).quotes;
       expect(await quotes.ids()).toContain("0151");
       const source = await quotes.load("0151");
       expect(source?.client.firstName).toBe("Patrícia");
@@ -97,7 +98,7 @@ describe("database repositories", () => {
 
   it("journal a client data export in the same transaction as the file", () =>
     seeded(async (tx) => {
-      const repositories = dbRepositories(tx);
+      const repositories = dbRepositories(tx, systemScope);
       const { clients } = await repositories.orders.load();
       const fernanda = clients.find((c) => c.firstName === "Fernanda")!;
       const fileName = `casa-prumo-client-${fernanda.id}-2026-12-07.json`;
@@ -111,7 +112,12 @@ describe("database repositories", () => {
         context,
         { section: "orders", entityType: "client_data", fileName, format: "json" },
         async (inner) =>
-          clientDataFile(await dbRepositories(inner).orders.load(), fernanda.id, "2026-12-07", "db")!,
+          clientDataFile(
+            await dbRepositories(inner, systemScope).orders.load(),
+            fernanda.id,
+            "2026-12-07",
+            "db",
+          )!,
       );
       expect(JSON.parse(file.content)).toMatchObject({
         client: { name: "Fernanda" },
@@ -128,7 +134,7 @@ describe("database repositories", () => {
 
   it("read Finance: the ledger with its order links, payouts and package months", () =>
     seeded(async (tx) => {
-      const data = await dbRepositories(tx).finance.load();
+      const data = await dbRepositories(tx, systemScope).finance.load();
       expect(data.ledger).toHaveLength(demoLedger.length);
       // Same money per type and per order as the demo set.
       for (const type of ["income", "expense", "investment"] as const) {
@@ -157,7 +163,7 @@ describe("database repositories", () => {
   it("read Goals: the sprint's objectives, KRs and the week's tasks", () =>
     seeded(async (tx) => {
       // Mon 07/12/2026 17:42 in São Paulo, the demo's clock.
-      const data = await loadGoalsData(tx, new Date("2026-12-07T20:42:00Z"));
+      const data = await loadGoalsData(tx, systemScope, new Date("2026-12-07T20:42:00Z"));
       expect(data.week).toEqual({ from: "2026-12-07", to: "2026-12-13" });
       expect(data.planner).toBeNull();
       expect(data.objectives.map((o) => o.title)).toEqual(demoObjectives.map((o) => o.title));
@@ -180,7 +186,7 @@ describe("database repositories", () => {
   it("read the Goals overview: sprint day, city stages, the week's money and the funnel line", () =>
     seeded(async (tx) => {
       const now = new Date("2026-12-07T20:42:00Z");
-      const { overview, objectives } = await loadGoalsData(tx, now);
+      const { overview, objectives } = await loadGoalsData(tx, systemScope, now);
       expect(overview.sprint).toEqual(company.sprint);
       const stageOf = (list: readonly City[]) =>
         Object.fromEntries(list.map((c) => [c.id, c.launchConditionKey ?? c.status]));
@@ -207,7 +213,10 @@ describe("database repositories", () => {
         { stage: "dialog_started", ts: new Date("2026-11-26T02:30:00Z"), source: "bot" },
         { stage: "quote_accepted", ts: new Date("2026-12-07T12:00:00Z"), source: "app", orderId: order.id },
       ]);
-      expect((await loadGoalsData(tx, now)).overview.sprintFunnel).toEqual({ contacts: 1, agreedQuotes: 1 });
+      expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
+        contacts: 1,
+        agreedQuotes: 1,
+      });
     }));
 
   it("read Team: everyone, the installer's month and the tools held", () =>
@@ -249,7 +258,7 @@ describe("database repositories", () => {
 
   it("read Mailing: the marketing templates and the send log of the queue", () =>
     seeded(async (tx) => {
-      const data = await dbRepositories(tx).mailing.load();
+      const data = await dbRepositories(tx, systemScope).mailing.load();
       const byCode = <T extends { code: string }>(list: readonly T[]) =>
         [...list].sort((a, b) => a.code.localeCompare(b.code));
       // Follow-up templates are not marketing, so they stay off the screen.
@@ -290,7 +299,7 @@ describe("database repositories", () => {
 
   it("read Reports: the same orders and ledger as Finance", () =>
     seeded(async (tx) => {
-      const repos = dbRepositories(tx);
+      const repos = dbRepositories(tx, systemScope);
       const reports = await repos.reports.load();
       const finance = await repos.finance.load();
       expect(reports.ledger).toEqual(finance.ledger);
@@ -312,7 +321,7 @@ describe("database repositories", () => {
         { section: "finance", entityType: "ledger", fileName: "casa-prumo-ledger-test.csv", format: "csv" },
         async (inner) =>
           ledgerFile(
-            await dbRepositories(inner).finance.load(),
+            await dbRepositories(inner, systemScope).finance.load(),
             { city: "all", type: "expense", onlyMissing: false },
             "pt-BR",
           ),
@@ -327,7 +336,8 @@ describe("database repositories", () => {
           fileName: "casa-prumo-contador-test.csv",
           format: "csv",
         },
-        async (inner) => packageFile(await dbRepositories(inner).finance.load(), "2026-11", "2026-12-07")!,
+        async (inner) =>
+          packageFile(await dbRepositories(inner, systemScope).finance.load(), "2026-11", "2026-12-07")!,
       );
       expect(pkg.content).toContain("Receita;");
 
@@ -358,7 +368,7 @@ describe("database repositories", () => {
         { section: "reports", entityType: "report", fileName, format: "csv" },
         async (inner) =>
           reportFile(
-            await dbRepositories(inner).reports.load(),
+            await dbRepositories(inner, systemScope).reports.load(),
             "accountant",
             { type: "pnl", period: "week", city: "all" },
             "ru",

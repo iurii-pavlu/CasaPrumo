@@ -8,6 +8,7 @@ import { defaultCompanySettings, type CompanySettings } from "@/features/setting
 import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/audit";
 import { loadQuoteSettings, loadTravelFeeCents, QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
 import { CompanySettingsError, loadCompanySettings, saveCompanySettings } from "@/server/settings";
+import { systemScope } from "@/server/access/rows";
 import { dbRepositories } from "@/server/repositories/db";
 import { databaseUrl } from "../db/helpers";
 
@@ -65,7 +66,7 @@ const save = (tx: DbExecutor, actorId: string, role: "owner" | "manager", next: 
 describe("company settings", () => {
   it("read the seeded quote settings in the screen's shape", () =>
     seeded(async (tx) => {
-      const company = await dbRepositories(tx).settings.company();
+      const company = await dbRepositories(tx, systemScope).settings.company();
       expect(company).toEqual(defaultCompanySettings);
     }));
 

@@ -2,7 +2,7 @@
  * What a page does with the person asking (B-10). Pure, so every branch is
  * unit-tested; `guardPage` (guard.ts) turns the answer into a redirect.
  */
-import type { Role } from "@/demo/types";
+import type { ContractorWork, Role } from "@/demo/types";
 import { visiblePages, type ShellPage } from "@/lib/permissions";
 import { allows, viewableModules, type Action, type PermissionMatrix } from "./matrix";
 
@@ -36,10 +36,17 @@ export function homeOf(matrix: PermissionMatrix, role: Role): string | null {
   return first ? modulePath(first) : null;
 }
 
-function allowed(rule: PageRule, role: Role, matrix: PermissionMatrix): boolean {
+function allowed(
+  rule: PageRule,
+  role: Role,
+  matrix: PermissionMatrix,
+  work: readonly ContractorWork[],
+): boolean {
   if ("signedIn" in rule) return true;
   if ("installerApp" in rule) return role === "installer" || role === "owner";
   if (rule.ownerOnly && role !== "owner") return false;
+  // Social holds a contractor's own posts: only a content contractor has any (A-34b, B-11).
+  if (rule.module === "social" && role === "contractor" && !work.includes("content")) return false;
   return allows(matrix, role, rule.module, rule.action ?? "view");
 }
 
@@ -52,9 +59,10 @@ export function decidePage(
   role: Role | null,
   matrix: PermissionMatrix,
   currentPath?: string,
+  work: readonly ContractorWork[] = [],
 ): PageDecision {
   if (!role) return { kind: "login" };
-  if (allowed(rule, role, matrix)) return { kind: "allow" };
+  if (allowed(rule, role, matrix, work)) return { kind: "allow" };
   const home = homeOf(matrix, role);
   if (!home || home === currentPath) return { kind: "notFound" };
   return { kind: "redirect", to: home };

@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
-import { appModule, userLocale, userRole, userStatus } from "./enums";
+import { appModule, contractorWork, userLocale, userRole, userStatus } from "./enums";
 
 export const users = pgTable(
   "users",
@@ -27,6 +27,14 @@ export const users = pgTable(
     /** Job title shown in Team and Settings, e.g. «Монтажник». */
     position: text("position"),
     status: userStatus("status").notNull().default("invited"),
+    /**
+     * Contractors only: ads, content or both (B-11). Social opens to a content
+     * contractor (own posts, A-34b); empty for every other role.
+     */
+    contractorWork: contractorWork("contractor_work")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     locale: userLocale("locale").notNull().default("ru"),
     totpEnabled: boolean("totp_enabled").notNull().default(false),
     lastLoginAt: instant("last_login_at"),
@@ -36,6 +44,10 @@ export const users = pgTable(
   (t) => [
     // One account per address, whatever the letter case.
     uniqueIndex("users_email_lower_key").on(sql`lower(${t.email})`),
+    check(
+      "users_contractor_work_role",
+      sql`${t.role} = 'contractor' or cardinality(${t.contractorWork}) = 0`,
+    ),
     check("users_phone_e164_format", sql`${t.phoneE164} is null or ${t.phoneE164} ~ '^\\+[1-9][0-9]{7,14}$'`),
   ],
 );
