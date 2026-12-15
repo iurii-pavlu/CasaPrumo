@@ -1,7 +1,9 @@
 /**
  * Loads the Phase A demo set into an empty database (B-04): cities, users and
  * the role matrix, partners, clients, leads, the price list and price steps,
- * orders, quotes, installers on orders and jobs. Everything comes from
+ * orders, quotes, installers on orders and jobs (B-04); Pix charges and
+ * payments of the paid and waiting orders, pay models, payouts and the ledger
+ * (B-05a). Everything comes from
  * `src/demo/` so the database and the prototype tell the same story; only what
  * the demo never needed is filled in here (full invented phone numbers, lead
  * sources by order, lead and quote dates). All people, phones and addresses
@@ -22,6 +24,11 @@ import { clientRecords } from "@/demo/clients";
 import { scheduledJobs, type JobStatus } from "@/demo/jobs";
 import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
 import { clientProfiles } from "@/demo/orders-board";
+import {
+  ledgerEntries as demoLedger,
+  payModels as demoPayModels,
+  payouts as demoPayouts,
+} from "@/demo/finance";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
 import { priceTestStart, quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { priceSteps as demoStepMultipliers, services as demoServices, pricingSettings } from "@/demo/pricing";
@@ -115,6 +122,21 @@ function placeColumns(place: string): { condo: string | null; address: string | 
   return /^(Ed|Res)\. /.test(place) ? { condo: place, address: null } : { condo: null, address: place };
 }
 
+/** Bank ISPB of Banco Inter, the first 8 digits after `E` of an invented demo EndToEndId. */
+const interIspb = "00416968";
+
+/** Demo txid: 26 letters and digits, one per order (the real rule comes with B-23). */
+const demoTxid = (number: string) => `CPDEMO${number.replace("#", "").padStart(20, "0")}`;
+
+/** Demo EndToEndId: E + ISPB + yyyyMMddHHmm (UTC) + 11 letters or digits. */
+function demoE2eId(number: string, at: Date): string {
+  const stamp = at.toISOString().replace(/\D/g, "").slice(0, 12);
+  return `E${interIspb}${stamp}DEMO${number.replace("#", "").padStart(7, "0")}`;
+}
+
+/** «Beatriz» → «Bea***»: payers are stored masked (BACKEND §8.1). */
+const maskName = (name: string) => `${name.slice(0, 3)}***`;
+
 export interface SeedCounts {
   cities: number;
   users: number;
@@ -128,6 +150,11 @@ export interface SeedCounts {
   quoteItems: number;
   orderInstallers: number;
   jobs: number;
+  pixCharges: number;
+  payments: number;
+  payModels: number;
+  payouts: number;
+  ledgerEntries: number;
 }
 
 /** Inserts the demo set. The caller runs it in a transaction on an empty database. */
@@ -445,6 +472,112 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     })),
   );
 
+  // Money (B-05a): a paid Pix for every paid order, an open charge for every order that waits for one.
+  const jobFinish = (number: string) => {
+    const job = jobByOrder.get(number);
+    return job?.finishedAt ? local(job.date, job.finishedAt) : null;
+  };
+  const billed = orderInput.filter((o) => o.status === "paid" || o.status === "awaiting_payment");
+  const chargeRows = await db
+    .insert(schema.pixCharges)
+    .values(
+      billed.map((o) => {
+        const paidAt = o.paidAt;
+        // Created at Finish; board orders without a job of the week: 15 minutes before the Pix.
+        const createdAt =
+          jobFinish(o.number) ?? (paidAt ? new Date(paidAt.getTime() - 15 * 60_000) : o.scheduledAt!);
+        return {
+          orderId: orderId(o.number),
+          txid: demoTxid(o.number),
+          amountCents: o.finalAmountCents!,
+          createdAt,
+          expiresAt: addDays(createdAt, 1),
+          status: o.status === "paid" ? ("paid" as const) : ("active" as const),
+          qrPayload: `00020126demo${demoTxid(o.number)}`,
+          provider: "mock" as const,
+          paidAt: o.status === "paid" ? paidAt : null,
+        };
+      }),
+    )
+    .returning();
+  const paidOrders = billed.filter((o) => o.status === "paid");
+  const paymentRows = await db
+    .insert(schema.payments)
+    .values(
+      paidOrders.map((o) => {
+        const charge = chargeRows.find((c) => c.orderId === orderId(o.number))!;
+        return {
+          orderId: charge.orderId,
+          pixChargeId: charge.id,
+          method: "pix" as const,
+          amountCents: charge.amountCents,
+          status: "confirmed" as const,
+          txid: charge.txid,
+          e2eId: demoE2eId(o.number, o.paidAt!),
+          paidAt: o.paidAt!,
+          payerNameMasked: maskName(clientRows[clientInput.findIndex((c) => c.key === o.clientKey)].name),
+        };
+      }),
+    )
+    .returning();
+  const paymentOf = (orderUuid: string) => paymentRows.find((p) => p.orderId === orderUuid);
+
+  const payModelRows = await db
+    .insert(schema.payModels)
+    .values(
+      demoPayModels.map((m) => ({
+        userId: userId(m.personId),
+        type: m.type,
+        params: { share_bp: pricingSettings.installerShareBp },
+        effectiveFrom: m.effectiveFrom,
+        createdBy: ownerId,
+      })),
+    )
+    .returning();
+  const payoutRows = await db
+    .insert(schema.payouts)
+    .values(
+      demoPayouts.map((p) => ({
+        userId: userId(p.personId),
+        periodStart: p.period.from,
+        periodEnd: p.period.to,
+        dueOn: p.dueDate,
+        amountCents: p.accruedCents,
+        status: p.status,
+        paidAt: p.paidOn ? local(p.paidOn) : null,
+        method: p.method === "boleto" ? null : (p.method ?? null),
+      })),
+    )
+    .returning();
+
+  // The ledger of Finance. Income from a seeded payment links to it (once per payment).
+  const linked = new Set<string>();
+  const ledgerRows = await db
+    .insert(schema.ledgerEntries)
+    .values(
+      demoLedger.map((e) => {
+        const order = e.orderNumber ? orderId(e.orderNumber) : null;
+        const payment = e.type === "income" && order ? paymentOf(order) : undefined;
+        const paymentId =
+          payment && payment.amountCents === e.amountCents && !linked.has(payment.id) ? payment.id : null;
+        if (paymentId) linked.add(paymentId);
+        return {
+          type: e.type,
+          category: e.category,
+          amountCents: e.amountCents,
+          date: e.date,
+          method: e.method === "boleto" ? null : e.method,
+          description: e.description.ru,
+          orderId: order,
+          paymentId,
+          cityId: e.cityId ? cityId(e.cityId) : null,
+          personId: e.personId ? userId(e.personId) : null,
+          createdBy: ownerId,
+        };
+      }),
+    )
+    .returning();
+
   return {
     cities: cityRows.length,
     users: userRows.length,
@@ -458,5 +591,10 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     quoteItems,
     orderInstallers: installedOrders.length,
     jobs: scheduledJobs.length,
+    pixCharges: chargeRows.length,
+    payments: paymentRows.length,
+    payModels: payModelRows.length,
+    payouts: payoutRows.length,
+    ledgerEntries: ledgerRows.length,
   };
 }
