@@ -1,0 +1,54 @@
+/**
+ * The app's own database connection (B-03, docs/BACKEND.md §8.1, §14):
+ * least privilege. The app logs in as APP_DB_USER, a member of the group role
+ * `casaprumo_app` (migration 0002), which may read and write business tables
+ * but only SELECT and INSERT on `audit_events`. DATABASE_URL, the owner of the
+ * tables, is for migrations and admin scripts only.
+ */
+import { sql } from "drizzle-orm";
+import { createDb, type Database } from "@/db/client";
+import type { DbExecutor } from "./audit/types";
+
+/** A pool on APP_DATABASE_URL. The caller ends it with `db.$client.end()`. */
+export function createAppDb(url = process.env.APP_DATABASE_URL ?? "", max = 10): Database {
+  if (!url)
+    throw new Error(
+      "APP_DATABASE_URL is empty: run `npm run db:up` (fills it in .env) and `npm run db:migrate` (creates the login).",
+    );
+  return createDb(url, max);
+}
+
+/**
+ * Refuses to run as a role that could rewrite the journal: a superuser, the
+ * owner of `audit_events`, a role with UPDATE or DELETE on it, or one outside
+ * `casaprumo_app`. Call once at start-up of the app and the worker.
+ */
+export async function assertAppRole(db: DbExecutor): Promise<void> {
+  const { rows } = await db.execute<{
+    user: string;
+    superuser: boolean;
+    owner: boolean;
+    can_change: boolean;
+    member: boolean;
+  }>(sql`
+    select current_user as "user",
+           r.rolsuper or r.rolbypassrls as superuser,
+           pg_has_role(current_user, c.relowner, 'USAGE') as owner,
+           has_table_privilege('audit_events', 'UPDATE') or has_table_privilege('audit_events', 'DELETE')
+             or has_table_privilege('audit_events', 'TRUNCATE') as can_change,
+           pg_has_role(current_user, 'casaprumo_app', 'USAGE') as member
+      from pg_roles r, pg_class c
+     where r.rolname = current_user and c.oid = 'audit_events'::regclass`);
+  const role = rows[0];
+  if (!role) throw new Error("assertAppRole: audit_events not found; run `npm run db:migrate`.");
+  const problems = [
+    role.superuser && "is a superuser",
+    role.owner && "owns audit_events",
+    role.can_change && "may change audit_events",
+    !role.member && "is not a member of casaprumo_app",
+  ].filter(Boolean);
+  if (problems.length > 0)
+    throw new Error(
+      `The app must not connect as "${role.user}": it ${problems.join(", ")}. Use APP_DATABASE_URL (APP_DB_USER).`,
+    );
+}

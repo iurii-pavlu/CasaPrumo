@@ -34,7 +34,7 @@ Phase B needs PostgreSQL and S3 file storage. Both run in Docker on this PC; the
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) for Windows (WSL 2 backend, the installer's default) and start it. Wait until it shows "Engine running".
 2. `npm run db:up`. The first run creates `.env` from `.env.example` with random local passwords, downloads the images (a few hundred MB, once) and waits until both services answer.
-3. `npm run db:migrate` creates or updates the tables. Run it after every `git pull` that brings a new file in `drizzle/`; when the database is current it changes nothing.
+3. `npm run db:migrate` creates or updates the tables, and the app's own database login (`APP_DB_USER`), which may add to the activity journal but never change it. Run it after every `git pull` that brings a new file in `drizzle/`; when the database is current it changes nothing.
 4. `npm run db:down` stops them. The data stays in Docker volumes and is there on the next `npm run db:up`.
 
 Migrations are forward-only: a merged file in `drizzle/` is never edited, a fix is a new migration. Schema code lives in `src/db/schema/`; `npm run db:generate` turns a change there into the next migration, and CI fails if the two disagree.
@@ -43,7 +43,7 @@ What runs (ports on `127.0.0.1` only, not reachable from the Wi-Fi):
 
 | Service | Address | Settings in `.env` |
 | --- | --- | --- |
-| PostgreSQL 17 | `localhost:5432`, database `casaprumo` | `DATABASE_URL`, `POSTGRES_*` |
+| PostgreSQL 17 | `localhost:5432`, database `casaprumo` | `DATABASE_URL` (owner, migrations only), `APP_DATABASE_URL` and `APP_DB_*` (the app), `POSTGRES_*` |
 | File storage (SeaweedFS, S3 API) | `http://localhost:8333`, bucket `casa-prumo-files` | `S3_*` |
 
 Why SeaweedFS and not MinIO: `docs/adr/0004-object-storage.md`.
@@ -51,7 +51,7 @@ Why SeaweedFS and not MinIO: `docs/adr/0004-object-storage.md`.
 If something goes wrong:
 
 - "Docker is not running": start Docker Desktop and try again.
-- "port is already allocated": another program uses 5432 or 8333. Set `POSTGRES_PORT` or `S3_PORT` in `.env`, empty `DATABASE_URL` or `S3_ENDPOINT` so they are rebuilt, and run `npm run db:up` again.
+- "port is already allocated": another program uses 5432 or 8333. Set `POSTGRES_PORT` or `S3_PORT` in `.env`, empty `DATABASE_URL`, `APP_DATABASE_URL` or `S3_ENDPOINT` so they are rebuilt, and run `npm run db:up` again.
 - Logs: `docker compose logs postgres` or `docker compose logs storage`.
 - Changing `POSTGRES_PASSWORD` later does not change the password of an existing database. To start from an empty database and storage, run `docker compose down --volumes`; this **deletes all local data**.
 

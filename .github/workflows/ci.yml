@@ -37,6 +37,10 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: node scripts/db.mts up
+      - name: .env has the app's own database login (B-03)
+        run: |
+          grep -qE '^APP_DB_PASSWORD=[0-9a-f]{48}$' .env
+          grep -q '^APP_DATABASE_URL=postgresql://casaprumo_web:' .env
       - name: Postgres answers with the generated DATABASE_URL
         run: |
           set -a; . ./.env; set +a
@@ -80,6 +84,10 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql://casaprumo:ci-only-password@localhost:5432/casaprumo
+      # B-03: the app's own login, created by db:migrate; CI-only values.
+      APP_DB_USER: casaprumo_web
+      APP_DB_PASSWORD: ci-only-app-password
+      APP_DATABASE_URL: postgresql://casaprumo_web:ci-only-app-password@localhost:5432/casaprumo
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -94,6 +102,10 @@ jobs:
           test -z "$(git status --porcelain drizzle)" || { git status --porcelain drizzle; echo "src/db/schema changed without a migration: run npm run db:generate"; exit 1; }
       - name: Migrations run on a clean database
         run: npm run db:migrate
+      - name: The app's login can append to the journal but not change it
+        run: |
+          test "$(psql "$APP_DATABASE_URL" -tAc "select has_table_privilege('audit_events', 'INSERT')")" = t
+          test "$(psql "$APP_DATABASE_URL" -tAc "select has_table_privilege('audit_events', 'UPDATE') or has_table_privilege('audit_events', 'DELETE')")" = f
       - name: A second run changes nothing
         run: |
           npm run db:migrate

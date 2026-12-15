@@ -38,3 +38,12 @@ export async function errorCodeOf(
     return (error as { code?: string }).code ?? "unknown";
   }
 }
+
+/** APP_DATABASE_URL (the app's own login, B-03) from the environment, else from .env. */
+export function appDatabaseUrl(): string {
+  if (!process.env.APP_DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
+  const url = process.env.APP_DATABASE_URL;
+  if (!url)
+    throw new Error("Integration tests need APP_DATABASE_URL: run `npm run db:up` and `npm run db:migrate`.");
+  return url;
+}
