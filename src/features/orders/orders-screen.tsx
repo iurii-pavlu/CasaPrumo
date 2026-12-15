@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { KpiTile } from "@/components/blocks/kpi-tile";
+import { lazyPart } from "@/components/common/lazy-part";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
@@ -53,10 +54,10 @@ import { useDesktop } from "./use-desktop";
 
 // A-37b: tabs other than the pipeline and the closed sheets and dialogs load on demand, so the
 // first visit downloads less JS on a slow phone. Tabs keep server rendering for ?tab= links.
-const CasesTab = dynamic(() => import("./cases-tab").then((mod) => mod.CasesTab));
-const ClientsTab = dynamic(() => import("./clients-tab").then((mod) => mod.ClientsTab));
-const FollowUpsTab = dynamic(() => import("./follow-ups-tab").then((mod) => mod.FollowUpsTab));
-const PriceTestTab = dynamic(() => import("./price-test-tab").then((mod) => mod.PriceTestTab));
+const CasesTab = lazyPart(() => import("./cases-tab").then((mod) => mod.CasesTab));
+const ClientsTab = lazyPart(() => import("./clients-tab").then((mod) => mod.ClientsTab));
+const FollowUpsTab = lazyPart(() => import("./follow-ups-tab").then((mod) => mod.FollowUpsTab));
+const PriceTestTab = lazyPart(() => import("./price-test-tab").then((mod) => mod.PriceTestTab));
 const CaseSheet = dynamic(() => import("./case-sheet").then((mod) => mod.CaseSheet), { ssr: false });
 const EraseDataDialog = dynamic(() => import("./lgpd-dialogs").then((mod) => mod.EraseDataDialog), {
   ssr: false,
