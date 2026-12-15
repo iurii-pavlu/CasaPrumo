@@ -1,14 +1,17 @@
 import { notFound } from "next/navigation";
 import { QuotePdfPreview } from "@/features/quote/quote-pdf";
-import { getQuoteContext, quoteIds } from "@/features/quote/model";
+import { repositories } from "@/server/repositories";
+import { demoRepositories } from "@/server/repositories/demo";
 
-export function generateStaticParams() {
-  return quoteIds().map((id) => ({ id }));
+/** The demo orders are prerendered; with the database other ids render on request. */
+export async function generateStaticParams() {
+  return (await demoRepositories.quotes.ids()).map((id) => ({ id }));
 }
 
 /** Static preview of the client PDF (Phase A; react-pdf file in Phase B). */
 export default async function QuotePdfPage({ params }: PageProps<"/print/quote/[id]">) {
   const { id } = await params;
-  if (!getQuoteContext(id)) notFound();
-  return <QuotePdfPreview id={id} />;
+  const source = await (await repositories()).quotes.load(id);
+  if (!source) notFound();
+  return <QuotePdfPreview source={source} />;
 }

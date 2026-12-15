@@ -5,12 +5,12 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
 import { Card } from "@/components/ui/card";
 import type { CaseStatus, ServiceCase } from "@/demo/cases";
-import { people } from "@/demo/company";
-import type { Client } from "@/demo/types";
+import type { Client, Person } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatClock, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { openCaseCount, slaState, sortCases, type SlaState } from "./cases";
+import { useOrdersLookups } from "./orders-context";
 
 interface Props {
   /** Cases after the city tab and the search. */
@@ -29,7 +29,7 @@ export function shortDateTime(iso: string): string {
   return `${formatDate(iso).slice(0, 5)} ${formatClock(iso)}`;
 }
 
-export function ownerName(ownerId: string, locale: Locale): string {
+export function ownerName(people: readonly Person[], ownerId: string, locale: Locale): string {
   return people.find((p) => p.id === ownerId)?.displayName[locale] ?? "—";
 }
 
@@ -60,6 +60,7 @@ export function SlaCell({ c, now }: { c: ServiceCase; now: string }) {
 export function CasesTab({ cases, clientById, now, table, onOpen }: Props) {
   const t = useTranslations("orders.cases");
   const locale = useLocale() as Locale;
+  const { people } = useOrdersLookups();
   const rows = sortCases(cases);
   const open = openCaseCount(cases);
 
@@ -96,7 +97,7 @@ export function CasesTab({ cases, clientById, now, table, onOpen }: Props) {
       sortValue: (c) => c.slaDueAt,
       cell: (c) => <SlaCell c={c} now={now} />,
     },
-    { id: "owner", header: t("col.owner"), cell: (c) => ownerName(c.ownerId, locale) },
+    { id: "owner", header: t("col.owner"), cell: (c) => ownerName(people, c.ownerId, locale) },
     { id: "status", header: t("col.status"), cell: status },
   ];
 
@@ -133,7 +134,7 @@ export function CasesTab({ cases, clientById, now, table, onOpen }: Props) {
                         {name(c)} · {c.orderNumber}
                       </b>
                       <span className="text-ink-soft">
-                        {t(`type.${c.type}`)} · {ownerName(c.ownerId, locale)}
+                        {t(`type.${c.type}`)} · {ownerName(people, c.ownerId, locale)}
                       </span>
                     </span>
                     {status(c)}

@@ -1,0 +1,101 @@
+/**
+ * The Jobs schedule and job cards from PostgreSQL (B-06a), in the shapes the
+ * Phase A screens read (`JobsData`).
+ */
+import { asc, eq, isNull } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import type { JobStatus, ScheduledJob } from "@/demo/jobs";
+import type { ChecklistItemId } from "@/demo/types";
+import type { JobsData } from "@/features/jobs/data";
+import type { DbExecutor } from "@/server/audit/types";
+import { citySlugs, localDate, localTime, orderNumber, peopleOf, typed } from "./shared";
+
+const checklistIds: readonly ChecklistItemId[] = ["vacuum", "floorProtection", "photos"];
+const isChecklistId = (v: unknown): v is ChecklistItemId =>
+  typeof v === "string" && (checklistIds as readonly string[]).includes(v);
+
+/** Owner-facing state of a job (BACKEND §4.4): planned → in progress → waits for the Pix → paid. */
+export function jobStatus(
+  job: { startedAt: Date | null; finishedAt: Date | null },
+  orderStatus: (typeof schema.orderStatus.enumValues)[number],
+): JobStatus {
+  if (orderStatus === "paid") return "paid";
+  if (job.finishedAt) return "awaiting_pix";
+  if (job.startedAt) return "in_progress";
+  return "scheduled";
+}
+
+/** Planned length when the job has none: the two-hour slot of the week grid. */
+const DEFAULT_MINUTES = 120;
+
+export async function loadJobsData(db: DbExecutor): Promise<JobsData> {
+  const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
+
+  const rows = await db
+    .select({ job: schema.jobs, order: schema.orders, client: schema.clients })
+    .from(schema.jobs)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.jobs.orderId))
+    .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
+    .where(isNull(schema.jobs.deletedAt))
+    .orderBy(asc(schema.jobs.scheduledAt));
+
+  const reviewRows = await db
+    .select({ orderId: schema.reviewRequests.orderId, sentAt: schema.reviewRequests.sentAt })
+    .from(schema.reviewRequests);
+  const reviewSent = new Map(reviewRows.map((r) => [r.orderId, r.sentAt]));
+
+  const usedRows = await db
+    .select({
+      jobId: schema.stockMovements.jobId,
+      code: schema.inventoryItems.code,
+      qty: schema.stockMovements.qty,
+    })
+    .from(schema.stockMovements)
+    .innerJoin(schema.inventoryItems, eq(schema.inventoryItems.id, schema.stockMovements.itemId))
+    .where(eq(schema.stockMovements.reason, "job_use"));
+
+  const orderNumbers = await db
+    .select({ number: schema.orders.number })
+    .from(schema.orders)
+    .where(isNull(schema.orders.deletedAt))
+    .orderBy(asc(schema.orders.number));
+
+  const jobs: ScheduledJob[] = rows
+    .filter(({ job }) => job.scheduledAt !== null)
+    .map(({ job, order, client }) => {
+      const scheduledAt = job.scheduledAt!;
+      const status = jobStatus(job, order.status);
+      const sentAt = reviewSent.get(order.id);
+      const consumables = usedRows
+        .filter((u) => u.jobId === job.id)
+        .map((u) => ({ itemId: u.code, qty: Math.abs(u.qty) }));
+      return {
+        id: job.id,
+        orderNumber: orderNumber(order.number),
+        installerId: job.installerId,
+        date: localDate(scheduledAt),
+        time: localTime(scheduledAt),
+        plannedMinutes: job.plannedMinutes ?? DEFAULT_MINUTES,
+        cityId: cities.get(order.cityId) ?? "blumenau",
+        district: client.district ?? "",
+        place: client.condo ?? client.address ?? "",
+        clientFirstName: client.name,
+        accessStatus: client.accessStatus ?? "pending",
+        title: typed(order.title),
+        amountCents: order.finalAmountCents ?? 0,
+        status,
+        // The installer's brief (surface, anchors) is not stored yet: the order's title stands in (B-21a).
+        brief: { service: typed(order.title), surface: typed("—"), anchors: typed("—") },
+        checklistDone: (Array.isArray(job.checklist) ? job.checklist : []).filter(isChecklistId),
+        ...(job.startedAt && { startedAt: localTime(job.startedAt) }),
+        ...(job.finishedAt && { finishedAt: localTime(job.finishedAt) }),
+        photos: { before: job.photosBefore, after: job.photosAfter },
+        consumables,
+        ...(status === "paid" && order.paidAt && { paidAt: localTime(order.paidAt) }),
+        review: order.reviewStatus === "not_yet" ? "not_yet" : "sent",
+        ...(sentAt && { reviewSentAt: localTime(sentAt) }),
+      } satisfies ScheduledJob;
+    });
+
+  return { jobs, people, orderNumbers: orderNumbers.map((o) => orderNumber(o.number)) };
+}

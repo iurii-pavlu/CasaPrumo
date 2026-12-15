@@ -1,14 +1,23 @@
 import { notFound } from "next/navigation";
-import { scheduledJobs } from "@/demo/jobs";
+import { JobsDataProvider } from "@/features/jobs/jobs-context";
 import { JobDetail } from "@/features/jobs/job-detail";
+import { repositories } from "@/server/repositories";
+import { demoRepositories } from "@/server/repositories/demo";
 
-export function generateStaticParams() {
-  return scheduledJobs.map((j) => ({ id: j.id }));
+/** The demo jobs are prerendered; with the database other ids render on request. */
+export async function generateStaticParams() {
+  const { jobs } = await demoRepositories.jobs.load();
+  return jobs.map((j) => ({ id: j.id }));
 }
 
 /** Job card for the owner (S-12). */
 export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
-  if (!scheduledJobs.some((j) => j.id === id)) notFound();
-  return <JobDetail id={id} />;
+  const data = await (await repositories()).jobs.load();
+  if (!data.jobs.some((j) => j.id === id)) notFound();
+  return (
+    <JobsDataProvider data={data}>
+      <JobDetail id={id} />
+    </JobsDataProvider>
+  );
 }

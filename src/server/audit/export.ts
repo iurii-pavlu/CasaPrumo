@@ -13,7 +13,7 @@ export interface ExportRequest {
   entityType: string;
   /** File name shown to the user, e.g. "lancamentos-2026-12.csv". */
   fileName: string;
-  format: "csv" | "xlsx" | "pdf" | "jsonl" | "zip";
+  format: "csv" | "xlsx" | "pdf" | "json" | "jsonl" | "zip";
   /** The filters the file was built with (period, city, person); masked like any diff. */
   filters?: Record<string, unknown>;
 }

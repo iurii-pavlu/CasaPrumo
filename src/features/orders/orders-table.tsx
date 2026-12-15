@@ -4,11 +4,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { cities } from "@/demo/company";
-import { cardLines } from "@/demo/orders-board";
 import { orderStatuses, type Client } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
 import type { BoardOrder } from "./logic";
+import { useOrdersLookups } from "./orders-context";
 
 /** Plain view of the pipeline: one sortable table (docs/03_screens.md S-04). */
 export function OrdersTable({
@@ -20,6 +20,7 @@ export function OrdersTable({
 }) {
   const t = useTranslations("orders");
   const locale = useLocale() as Locale;
+  const { cardLines } = useOrdersLookups();
   const name = (o: BoardOrder) => clientById.get(o.clientId)?.firstName ?? "";
 
   const columns: Column<BoardOrder>[] = [
