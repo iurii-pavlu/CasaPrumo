@@ -5,9 +5,7 @@ import { QuoteError } from "@/server/quotes";
 import { issueQuotePdf } from "@/server/quotes/pdf";
 import { quotePdfRuntime } from "@/server/quotes/pdf/runtime";
 
-/** react-pdf and the S3 client need Node, not the edge runtime. */
-export const runtime = "nodejs";
-
+/** The BACKEND §6 error body. (Route handlers run on Node by default: react-pdf and the S3 client need it.) */
 function apiError(status: number, code: string, message: string) {
   return NextResponse.json(
     { error: { code, message } },

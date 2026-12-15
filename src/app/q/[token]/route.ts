@@ -2,8 +2,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { openClientQuotePdf } from "@/server/quotes/pdf";
 import { quotePdfRuntime } from "@/server/quotes/pdf/runtime";
 
-export const runtime = "nodejs";
-
 /** Client-facing, so PT-BR (CLAUDE.md). The same answer for every refusal: a stranger learns nothing. */
 const GONE = "Este link de orçamento não é válido ou expirou. Peça um novo à Casa Prumo.";
 
