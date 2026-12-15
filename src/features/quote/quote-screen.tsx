@@ -16,18 +16,20 @@ import { canSeeMargin } from "@/lib/permissions";
 import { AddItemSheet } from "./add-item-sheet";
 import { ClientCard, MarginCard } from "./side-cards";
 import { useQuote, weekdayName } from "./use-quote";
+import type { QuoteSource } from "./data";
 import { whatsappLink } from "./model";
 
 const chip =
   "inline-flex min-h-9 items-center rounded-lg border border-border-strong bg-card px-3 text-[13px] text-ink-soft hover:bg-surface aria-pressed:border-primary aria-pressed:bg-accent-soft aria-pressed:text-primary";
 
 /** Quote calculator, S-10 (docs/03_screens.md, docs/mockups/Quote.dc.html). */
-export function QuoteScreen({ id }: { id: string }) {
+export function QuoteScreen({ source }: { source: QuoteSource }) {
+  const { id } = source;
   const t = useTranslations("quote");
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
   const [adding, setAdding] = useState(false);
-  const q = useQuote(id);
+  const q = useQuote(source);
   const { ctx, settings, locale, draft, totals, update } = q;
   const { client, order, seed } = ctx;
   const isB2B = client.channel === "B2B";

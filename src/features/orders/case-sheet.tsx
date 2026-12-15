@@ -11,6 +11,7 @@ import type { Client } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { caseWhatsAppText } from "./cases";
 import { ownerName, shortDateTime, SlaCell } from "./cases-tab";
+import { useOrdersLookups } from "./orders-context";
 
 interface Props {
   serviceCase: ServiceCase;
@@ -37,6 +38,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export function CaseSheet({ serviceCase: c, client, now, onWhatsApp, onResolve, onOpenOrder }: Props) {
   const t = useTranslations("orders.cases");
   const locale = useLocale() as Locale;
+  const { people } = useOrdersLookups();
   const [resolution, setResolution] = useState("");
   const [closing, setClosing] = useState(false);
   const resolved = c.status === "resolved";
@@ -60,7 +62,7 @@ export function CaseSheet({ serviceCase: c, client, now, onWhatsApp, onResolve, 
         <Row label={t("col.sla")}>
           <SlaCell c={c} now={now} />
         </Row>
-        <Row label={t("col.owner")}>{ownerName(c.ownerId, locale)}</Row>
+        <Row label={t("col.owner")}>{ownerName(people, c.ownerId, locale)}</Row>
         <Row label={t("sheet.phone")}>{client.phoneMasked}</Row>
       </dl>
 

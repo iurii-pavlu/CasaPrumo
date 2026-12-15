@@ -9,7 +9,6 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { people } from "@/demo/company";
 import { installerStock } from "@/demo/installer";
 import { checklistItems, type ScheduledJob } from "@/demo/jobs";
 import { AccessBadge } from "@/features/installer/access-badge";
@@ -19,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { ReassignDialog, RescheduleDialog, useWhen } from "./job-dialogs";
 import { canChange, minutesBetweenTimes, orderHref } from "./logic";
 import { cityCode, JobStatusBadge, useDuration } from "./parts";
+import { useJobsData } from "./jobs-context";
 import { useJobs } from "./use-jobs";
 
 function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
@@ -64,6 +64,7 @@ export function JobDetail({ id }: { id: string }) {
   const locale = useLocale();
   const duration = useDuration();
   const when = useWhen();
+  const { people, orderNumbers } = useJobsData();
   const { jobs, move } = useJobs();
   const [dialog, setDialog] = useState<"reschedule" | "reassign" | null>(null);
   const job = jobs.find((j) => j.id === id) as ScheduledJob;
@@ -71,7 +72,7 @@ export function JobDetail({ id }: { id: string }) {
   const { weekday, date } = formatDayParts(job.date, locale);
   const installer = people.find((p) => p.id === job.installerId);
   const changeable = canChange(job);
-  const orderLink = orderHref(job.orderNumber);
+  const orderLink = orderHref(job.orderNumber, orderNumbers);
   const worked = job.startedAt && job.finishedAt ? minutesBetweenTimes(job.startedAt, job.finishedAt) : null;
 
   const pix =

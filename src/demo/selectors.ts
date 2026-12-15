@@ -18,14 +18,14 @@ export function pipelineCounts(): Record<OrderStatus, number> {
   >;
 }
 
-/** Orders paid since the sprint started. */
-export function paidOrdersInSprint(): Order[] {
-  return ordersByStatus("paid").filter((o) => (o.paidAt ?? "") >= company.sprint.startDate);
+/** Orders paid since the sprint started; `list` is the board (demo by default, the database from B-06a). */
+export function paidOrdersInSprint(list: readonly Order[] = orders): Order[] {
+  return list.filter((o) => o.status === "paid" && (o.paidAt ?? "") >= company.sprint.startDate);
 }
 
 /** Average ticket of paid sprint orders, rounded to whole reais (in cents). */
-export function averageTicketCents(): number {
-  const paid = paidOrdersInSprint();
+export function averageTicketCents(list: readonly Order[] = orders): number {
+  const paid = paidOrdersInSprint(list);
   if (paid.length === 0) return 0;
   const total = paid.reduce((sum, o) => sum + (o.amountCents ?? 0), 0);
   return Math.round(total / paid.length / 100) * 100;
