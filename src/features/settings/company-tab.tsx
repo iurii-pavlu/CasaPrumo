@@ -31,6 +31,12 @@ import {
   type CompanySettings,
   type SettingChange,
 } from "./company-logic";
+import {
+  resetCompanySettingsAction,
+  saveCompanySettingsAction,
+  type CompanySaveActionResult,
+} from "./actions";
+import { useServerCompanySettings } from "./company-settings-context";
 import { useCompanySettings } from "./use-company-settings";
 
 const fieldClass =
@@ -68,6 +74,8 @@ export function CompanyTab() {
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
   const [settings, setSettings] = useCompanySettings();
+  // With the database the server stores each save (B-06c); in the demo it stays on this device.
+  const onServer = useServerCompanySettings() !== null;
   const canEdit = canEditSettings(role);
 
   const describe = (c: SettingChange) => {
@@ -91,6 +99,15 @@ export function CompanyTab() {
     });
   };
 
+  /** The server's answer to a save: the stored values, the form's errors, or a toast. */
+  const fromServer = (result: CompanySaveActionResult): CompanyErrors | null => {
+    if (result.status === "ok") apply(result.settings, result.changes);
+    else if (result.status === "unchanged") apply(settings, []);
+    else if (result.status === "invalid") return result.errors;
+    else toast.error(t(`saveFailed.${result.status}`));
+    return null;
+  };
+
   return (
     <ScreenState
       skeleton={
@@ -109,13 +126,19 @@ export function CompanyTab() {
               key={JSON.stringify(settings)}
               settings={settings}
               canEdit={canEdit}
-              onSave={(draft) => {
+              onServer={onServer}
+              onSave={async (draft) => {
+                if (onServer) return fromServer(await saveCompanySettingsAction(draft));
                 const result = saveCompanySettings(role, settings, draft);
                 if (!result.ok) return result.errors;
                 apply(result.settings, result.changes);
                 return null;
               }}
-              onReset={() => {
+              onReset={async () => {
+                if (onServer) {
+                  fromServer(await resetCompanySettingsAction());
+                  return;
+                }
                 const result = resetCompanySettings(role, settings);
                 if (result.ok) apply(result.settings, result.changes);
               }}
@@ -140,11 +163,13 @@ interface QuoteSettingsProps {
   settings: CompanySettings;
   canEdit: boolean;
   /** Returns field errors, or null when saved. */
-  onSave: (draft: CompanyDraft) => CompanyErrors | null;
-  onReset: () => void;
+  /** True when saves go to the database (the note under the form says so). */
+  onServer: boolean;
+  onSave: (draft: CompanyDraft) => Promise<CompanyErrors | null>;
+  onReset: () => Promise<void>;
 }
 
-function QuoteSettingsCard({ settings, canEdit, onSave, onReset }: QuoteSettingsProps) {
+function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: QuoteSettingsProps) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
   const locale = useLocale() as Locale;
@@ -171,10 +196,26 @@ function QuoteSettingsCard({ settings, canEdit, onSave, onReset }: QuoteSettings
     clear(`travel.${city}.${key}`);
   };
 
-  const submit = (event: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = onSave(draft);
-    if (result) setErrors(result);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await onSave(draft);
+      if (result) setErrors(result);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const reset = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onReset();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const fieldProps = (field: string) => ({
@@ -292,10 +333,10 @@ function QuoteSettingsCard({ settings, canEdit, onSave, onReset }: QuoteSettings
 
         {canEdit ? (
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" className="min-h-11">
+            <Button type="submit" className="min-h-11" disabled={saving}>
               {t("save")}
             </Button>
-            <Button type="button" variant="outline" className="min-h-11" onClick={onReset}>
+            <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={reset}>
               {t("reset")}
             </Button>
           </div>
@@ -303,7 +344,7 @@ function QuoteSettingsCard({ settings, canEdit, onSave, onReset }: QuoteSettings
           <p className="text-[13px] text-muted-foreground">{t("readOnly")}</p>
         )}
         <p className="text-[12.5px] text-muted-foreground">
-          {t("quote.note")}{" "}
+          {t(onServer ? "quote.noteServer" : "quote.note")}{" "}
           <Link href="/orders/quote/0151" className="font-semibold text-primary hover:underline">
             {t("quote.openQuote")}
           </Link>

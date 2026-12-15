@@ -7,6 +7,7 @@
       "title": "Meta de ticket médio e acréscimos",
       "lead": "O orçamento usa estes valores na hora: aviso «abaixo da meta», acréscimos, deslocamento e margem.",
       "note": "No protótipo os valores ficam neste aparelho. Na fase B cada alteração vai para o registro, e orçamentos já enviados não são recalculados.",
+      "noteServer": "Cada alteração vai para o registro de atividades e vale a partir de agora; orçamentos já enviados não são recalculados.",
       "openQuote": "Abrir orçamento da Patrícia"
     },
     "fields": {
@@ -35,6 +36,12 @@
     "unchanged": "Nada mudou",
     "saved": "{count, plural, one {# alteração salva} other {# alterações salvas}}",
     "changeLine": "{field}: {from} → {to}",
+    "saveFailed": {
+      "signed_out": "Entre na sua conta para salvar as configurações.",
+      "forbidden": "Somente o proprietário pode alterar as configurações.",
+      "demo": "O modo demo está aberto: as configurações não foram salvas.",
+      "error": "Não foi possível salvar as configurações. Tente de novo."
+    },
     "changes": {
       "target": "Meta de ticket médio",
       "highCeiling": "Pé-direito acima de 3,2 m",
