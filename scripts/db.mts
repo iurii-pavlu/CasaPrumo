@@ -80,7 +80,7 @@ function ensureEnv(): void {
   fill(
     "APP_DATABASE_URL",
     () =>
-      `postgresql://${get("APP_DB_USER")}:${get("APP_DB_PASSWORD")}@localhost:${get("POSTGRES_PORT")}/${get("POSTGRES_DB")}`,
+      `postgresql://${encodeURIComponent(get("APP_DB_USER"))}:${encodeURIComponent(get("APP_DB_PASSWORD"))}@localhost:${get("POSTGRES_PORT")}/${get("POSTGRES_DB")}`,
   );
   fill("S3_ENDPOINT", () => `http://localhost:${get("S3_PORT")}`);
 

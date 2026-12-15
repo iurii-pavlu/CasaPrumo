@@ -6,6 +6,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import {
+  AuditError,
   auditContextFromRequest,
   auditedExport,
   diffOf,
@@ -126,7 +127,7 @@ describe("withAudit", () => {
         entityType: "setting",
         entityId: setting.key,
         channel: "web",
-        requestId: "req-b03-test",
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         ip: "203.0.113.7",
         userAgent: "Mozilla/5.0 (iPhone)",
         result: "ok",
@@ -281,6 +282,78 @@ describe("auditedExport", () => {
         ),
       ).rejects.toThrow("query failed");
       expect(await journalRows(tx)).toHaveLength(before);
+    }));
+});
+
+describe("hardening from the B-03 review", () => {
+  it("keeps the chain intact when a long summary is cut next to an emoji", () =>
+    rolledBack(appDb, async (tx) => {
+      await recordAuditEvent(tx, ownerRequest(), {
+        section: "orders",
+        action: "update",
+        summaryRu: `${"а".repeat(1999)}😀 конец`,
+      });
+      const entry = (await journalRows(tx)).at(-1)!;
+      expect(entry.summaryRu).toBe("а".repeat(1999));
+      expect(await verifyAuditChain(tx)).toMatchObject({ ok: true });
+    }));
+
+  it("refuses a diff that is not an object or an array", () =>
+    rolledBack(appDb, async (tx) => {
+      await expect(
+        recordAuditEvent(tx, ownerRequest(), {
+          section: "orders",
+          action: "update",
+          summaryRu: "Тест",
+          diff: '{"a":1}',
+        }),
+      ).rejects.toThrow(AuditError);
+    }));
+
+  it("masks a phone used as the entity id", () =>
+    rolledBack(appDb, async (tx) => {
+      await recordAuditEvent(tx, ownerRequest(), {
+        section: "orders",
+        action: "create",
+        entityType: "lead",
+        entityId: "+5547999990000",
+        summaryRu: "Новый лид из WhatsApp",
+      });
+      expect((await journalRows(tx)).at(-1)!.entityId).toBe("+55•••••••0000");
+    }));
+
+  it("refuses to append under REPEATABLE READ, where the chain head could be stale", async () => {
+    await expect(
+      appDb.transaction(
+        (tx) =>
+          recordAuditEvent(tx, ownerRequest(), { section: "orders", action: "update", summaryRu: "Тест" }),
+        { isolationLevel: "repeatable read" },
+      ),
+    ).rejects.toThrow(/READ COMMITTED/);
+  });
+
+  it("refuses record() once the work has finished", () =>
+    rolledBack(appDb, async (tx) => {
+      let late: (() => void) | undefined;
+      await withAudit(tx, ownerRequest(), async (_inner, audit) => {
+        audit.record({ section: "orders", action: "update", summaryRu: "Тест" });
+        late = () => audit.record({ section: "orders", action: "update", summaryRu: "Поздно" });
+      });
+      expect(late).toThrow(/after the work had finished/);
+    }));
+
+  it("trusts only the proxy's X-Forwarded-For entry, never X-Real-IP or a zone id", () => {
+    const context = (headers: Record<string, string>) =>
+      auditContextFromRequest(new Headers(headers), { actorType: "user", actorId: OWNER_ID });
+    expect(context({ "x-real-ip": "203.0.113.7" }).ip).toBeNull();
+    expect(context({ "x-forwarded-for": "fe80::1%eth0" }).ip).toBeNull();
+    expect(context({ "x-forwarded-for": "10.0.0.1, ::ffff:203.0.113.7" }).ip).toBe("203.0.113.7");
+  });
+
+  it("refuses to run when the append-only triggers are off", () =>
+    rolledBack(ownerDb, async (tx) => {
+      await tx.execute(sql`alter table audit_events disable trigger audit_events_no_truncate`);
+      await expect(assertAppRole(tx)).rejects.toThrow(/triggers off/);
     }));
 });
 

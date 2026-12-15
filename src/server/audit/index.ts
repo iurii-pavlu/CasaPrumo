@@ -7,7 +7,7 @@ export { auditContextFromRequest, systemContext, type AuditActor } from "./conte
 export { diffOf, type AuditDiff } from "./diff";
 export { auditedExport, type ExportFile, type ExportRequest } from "./export";
 export { AuditError, appendAuditEvents, recordAuditEvent, withAudit } from "./journal";
-export { maskDocument, maskPhone, maskText, maskValue, REMOVED } from "./mask";
+export { maskDocument, maskPhone, maskPixKey, maskText, maskValue, REMOVED } from "./mask";
 export { runAuditChainCheck, verifyAuditChain, type ChainBreak, type ChainCheck } from "./verify";
 export type {
   AuditAction,

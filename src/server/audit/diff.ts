@@ -9,7 +9,9 @@ export type AuditDiff = Record<string, { before?: unknown; after?: unknown }>;
 type Plain = Record<string, unknown> | null | undefined;
 
 const comparable = (value: unknown) =>
-  value instanceof Date ? value.toISOString() : JSON.stringify(value ?? null);
+  value instanceof Date
+    ? value.toISOString()
+    : JSON.stringify(value ?? null, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v));
 
 /** Fields that differ between `before` and `after`; `ignore` skips bookkeeping such as `updatedAt`. */
 export function diffOf(

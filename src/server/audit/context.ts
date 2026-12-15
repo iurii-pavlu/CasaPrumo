@@ -11,36 +11,31 @@ export interface AuditActor {
 }
 
 /**
- * Client address behind the reverse proxy. Caddy (B-38) replaces any
- * X-Forwarded-For sent by the client with the real one, so the LAST address
- * is the one our own proxy saw; earlier ones are whatever the client claimed.
+ * Client address behind the reverse proxy: the LAST X-Forwarded-For entry,
+ * the one our own proxy (Caddy, B-38) appended; earlier ones are whatever the
+ * client claimed. No other header is trusted (a client can send X-Real-IP).
  */
 function clientIp(headers: Headers): string | null {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    const last = forwarded.split(",").at(-1);
-    const ip = cleanIp(last);
-    if (ip) return ip;
-  }
-  return cleanIp(headers.get("x-real-ip"));
+  return cleanIp(headers.get("x-forwarded-for")?.split(",").at(-1));
 }
 
 /**
  * Context for entries written while serving a request (route handler or
  * server action): who, from which address and browser, and one request id
- * shared by the entries and the app logs (§8.2).
+ * shared by the entries and the app logs (§8.2). The id is made here, never
+ * taken from the client's X-Request-Id, so no client can tie its entries to
+ * another request.
  */
 export function auditContextFromRequest(
   headers: Headers,
   actor: AuditActor,
   channel: Extract<AuditChannel, "web" | "phone" | "api" | "agent"> = "web",
 ): AuditContext {
-  const requestId = headers.get("x-request-id");
   return {
     ...actor,
     actorRole: actor.actorRole ?? null,
     channel,
-    requestId: requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(requestId) ? requestId : randomUUID(),
+    requestId: randomUUID(),
     ip: clientIp(headers),
     userAgent: headers.get("user-agent"),
   };

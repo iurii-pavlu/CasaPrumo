@@ -20,8 +20,10 @@ export function createAppDb(url = process.env.APP_DATABASE_URL ?? "", max = 10):
 
 /**
  * Refuses to run as a role that could rewrite the journal: a superuser, the
- * owner of `audit_events`, a role with UPDATE or DELETE on it, or one outside
- * `casaprumo_app`. Call once at start-up of the app and the worker.
+ * owner of `audit_events` (or a member of its owner), a role with UPDATE,
+ * DELETE or TRUNCATE on it (on any column too), one outside `casaprumo_app`,
+ * or a database whose append-only triggers are switched off. Call once at
+ * start-up of the app and the worker.
  */
 export async function assertAppRole(db: DbExecutor): Promise<void> {
   const { rows } = await db.execute<{
@@ -30,15 +32,19 @@ export async function assertAppRole(db: DbExecutor): Promise<void> {
     owner: boolean;
     can_change: boolean;
     member: boolean;
+    guarded: boolean;
   }>(sql`
     select current_user as "user",
            r.rolsuper or r.rolbypassrls as superuser,
-           pg_has_role(current_user, c.relowner, 'USAGE') as owner,
-           has_table_privilege('audit_events', 'UPDATE') or has_table_privilege('audit_events', 'DELETE')
-             or has_table_privilege('audit_events', 'TRUNCATE') as can_change,
-           pg_has_role(current_user, 'casaprumo_app', 'USAGE') as member
+           pg_has_role(current_user, c.relowner, 'MEMBER') as owner,
+           has_table_privilege(c.oid, 'UPDATE') or has_table_privilege(c.oid, 'DELETE')
+             or has_table_privilege(c.oid, 'TRUNCATE') or has_any_column_privilege(c.oid, 'UPDATE') as can_change,
+           pg_has_role(current_user, 'casaprumo_app', 'MEMBER') as member,
+           (select count(*) from pg_trigger t
+             where t.tgrelid = c.oid and t.tgenabled <> 'D'
+               and t.tgname in ('audit_events_no_update_delete', 'audit_events_no_truncate')) = 2 as guarded
       from pg_roles r, pg_class c
-     where r.rolname = current_user and c.oid = 'audit_events'::regclass`);
+     where r.rolname = current_user and c.oid = to_regclass('public.audit_events')`);
   const role = rows[0];
   if (!role) throw new Error("assertAppRole: audit_events not found; run `npm run db:migrate`.");
   const problems = [
@@ -46,6 +52,7 @@ export async function assertAppRole(db: DbExecutor): Promise<void> {
     role.owner && "owns audit_events",
     role.can_change && "may change audit_events",
     !role.member && "is not a member of casaprumo_app",
+    !role.guarded && "would write to audit_events with its append-only triggers off",
   ].filter(Boolean);
   if (problems.length > 0)
     throw new Error(

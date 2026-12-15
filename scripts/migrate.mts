@@ -17,7 +17,18 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 
 // Variables already set in the environment win over .env (loadEnvFile never overrides them).
+// When DATABASE_URL comes from the environment (a server, CI), the app login comes from
+// the environment too: a local .env must never set the login of another database.
+const appFromEnv = {
+  user: process.env.APP_DB_USER,
+  password: process.env.APP_DB_PASSWORD,
+  external: Boolean(process.env.DATABASE_URL),
+};
 if (existsSync(".env")) process.loadEnvFile(".env");
+if (appFromEnv.external) {
+  process.env.APP_DB_USER = appFromEnv.user ?? "";
+  process.env.APP_DB_PASSWORD = appFromEnv.password ?? "";
+}
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.error("DATABASE_URL is not set. Run `npm run db:up` once: it creates .env with it.");
@@ -40,7 +51,10 @@ async function ensureAppLogin(pool: pg.Pool): Promise<void> {
   const user = process.env.APP_DB_USER?.trim() ?? "";
   const password = process.env.APP_DB_PASSWORD ?? "";
   if (!user) {
-    console.warn("APP_DB_USER is not set: the app's own database login was not created (see .env.example).");
+    console.warn(
+      "APP_DB_USER is not set: the app's own database login was not created (see .env.example). " +
+        "With DATABASE_URL set in the environment, set APP_DB_USER and APP_DB_PASSWORD there too.",
+    );
     return;
   }
   if (!/^[a-z_][a-z0-9_]{2,62}$/.test(user) || user === "casaprumo_app")
