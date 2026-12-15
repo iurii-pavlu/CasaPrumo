@@ -7,6 +7,7 @@ import type { Role } from "@/demo/types";
 import { homeFor, roles } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useDemoRole, useDemoViewer } from "./demo-role";
+import { useSignedInViewer } from "./viewer-context";
 
 interface Entry {
   role: Role;
@@ -23,8 +24,12 @@ function entries(): Entry[] {
   });
 }
 
-/** Demo role switcher (no auth in Phase A): see the app as each role sees it. */
-export function RoleSwitcher({ className, onSwitched }: { className?: string; onSwitched?: () => void }) {
+/** Demo role switcher (no auth in Phase A): see the app as each role sees it. Gone once signed in (B-10). */
+export function RoleSwitcher(props: { className?: string; onSwitched?: () => void }) {
+  return useSignedInViewer() ? null : <DemoRoles {...props} />;
+}
+
+function DemoRoles({ className, onSwitched }: { className?: string; onSwitched?: () => void }) {
   const t = useTranslations("shell");
   const router = useRouter();
   const [current, setRole] = useDemoRole();

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { QuotePdfPreview } from "@/features/quote/quote-pdf";
 import { repositories } from "@/server/repositories";
 import { demoRepositories } from "@/server/repositories/demo";
+import { guardPage } from "@/server/access";
 
 /** The demo orders are prerendered; with the database other ids render on request. */
 export async function generateStaticParams() {
@@ -10,6 +11,7 @@ export async function generateStaticParams() {
 
 /** Static preview of the client PDF (Phase A; react-pdf file in Phase B). */
 export default async function QuotePdfPage({ params }: PageProps<"/print/quote/[id]">) {
+  await guardPage({ module: "orders" });
   const { id } = await params;
   const source = await (await repositories()).quotes.load(id);
   if (!source) notFound();

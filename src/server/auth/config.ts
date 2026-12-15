@@ -51,18 +51,21 @@ const LOCAL_HOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 /**
  * The real sign-in's settings, or null for the demo. Never falls back to the
  * demo by mistake: a short secret, a database login without a secret, or
- * CP_AUTH_MODE=real with something missing is an error, not the demo.
+ * CP_AUTH_MODE=real with something missing is an error, not the demo, and
+ * so is the demo where it is refused (`assertDemoAllowed`).
  * CP_AUTH_MODE=demo forces the demo (the demo e2e tests on a PC whose .env
  * has the database); the server's .env sets CP_AUTH_MODE=real (B-38).
  */
 export function realAuthEnv(env: Env = process.env): RealAuthEnv | null {
   const forced = env.CP_AUTH_MODE?.trim();
-  if (forced === "demo") return null;
-  if (forced && forced !== "real")
+  if (forced && forced !== "real" && forced !== "demo")
     throw new AuthConfigError(`CP_AUTH_MODE must be "real", "demo" or empty, not "${forced}".`);
   const appDatabaseUrl = env.APP_DATABASE_URL?.trim() ?? "";
   const secret = env.BETTER_AUTH_SECRET?.trim() ?? "";
-  if (!appDatabaseUrl && !secret && forced !== "real") return null;
+  if (forced === "demo" || (!appDatabaseUrl && !secret && forced !== "real")) {
+    assertDemoAllowed(env, forced === "demo");
+    return null;
+  }
   if (!appDatabaseUrl)
     throw new AuthConfigError("APP_DATABASE_URL is empty: the real sign-in needs the app's database login.");
   if (!secret)
@@ -85,6 +88,27 @@ export function realAuthEnv(env: Env = process.env): RealAuthEnv | null {
   if (production && !baseUrl.startsWith("https://") && !LOCAL_HOST.test(baseUrl))
     throw new AuthConfigError(`APP_BASE_URL must use https:// on the server, not "${baseUrl}".`);
   return { appDatabaseUrl, secret, baseUrl };
+}
+
+/**
+ * The demo has no sign-in and no permission checks (B-10): anyone who opens
+ * the address gets the role picker. So it never runs over the company's real
+ * data (`CP_DATA_SOURCE=db`), whatever CP_AUTH_MODE says, and a production
+ * build (`next start`, the server) runs it only when asked for by name:
+ * `CP_AUTH_MODE=demo` (the Playwright smoke run) or the Phase A phone preview
+ * on Vercel (`VERCEL=1`, set by Vercel itself; the VPS never has it). A
+ * server whose .env lost its sign-in settings stops with an error instead of
+ * opening the panel to everybody.
+ */
+function assertDemoAllowed(env: Env, askedFor: boolean): void {
+  if (env.CP_DATA_SOURCE?.trim().toLowerCase() === "db")
+    throw new AuthConfigError(
+      "CP_DATA_SOURCE=db needs the real sign-in: set APP_DATABASE_URL and BETTER_AUTH_SECRET, not CP_AUTH_MODE=demo.",
+    );
+  if (env.NODE_ENV === "production" && !askedFor && env.VERCEL !== "1")
+    throw new AuthConfigError(
+      "The demo (no sign-in) is refused on a production build: set CP_AUTH_MODE=real with APP_DATABASE_URL and BETTER_AUTH_SECRET, or CP_AUTH_MODE=demo on purpose.",
+    );
 }
 
 export type AuthMode = "real" | "demo";

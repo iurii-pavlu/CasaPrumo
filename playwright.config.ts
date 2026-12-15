@@ -22,8 +22,9 @@ export default defineConfig({
     command: `npm run build && npm run start -- --port ${PORT}`,
     url: `http://localhost:${PORT}/goals`,
     reuseExistingServer: !process.env.CI,
-    // CP_AUTH_MODE: the demo, even on a PC whose .env has the database (B-08).
-    env: { CP_DEV_PAGES: "1", CP_AUTH_MODE: "demo" },
+    // CP_AUTH_MODE: the demo, even on a PC whose .env has the database (B-08); CP_DATA_SOURCE:
+    // the demo data, since the demo is refused over real data (B-10).
+    env: { CP_DEV_PAGES: "1", CP_AUTH_MODE: "demo", CP_DATA_SOURCE: "demo" },
     timeout: 240_000,
   },
 });

@@ -1,0 +1,5 @@
+export { AccessDenied, authorize, guardPage } from "./guard";
+export { decidePage, homeOf, type PageDecision, type PageRule } from "./decide";
+export { allows, loadPermissionMatrix, matrixFromRows, viewableModules } from "./matrix";
+export type { Action, PermissionMatrix } from "./matrix";
+export { requestAccess, type RequestAccess, type SignedInViewer } from "./session";

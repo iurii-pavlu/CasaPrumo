@@ -55,4 +55,22 @@ describe("sign-in mode (B-08)", () => {
       "http://localhost:3101",
     );
   });
+
+  it("refuses the demo over real data and on a production build unless asked for (B-10)", () => {
+    const db = "postgresql://a@b/c";
+    expect(() => authMode({ CP_DATA_SOURCE: "db" })).toThrow(/CP_DATA_SOURCE=db/);
+    expect(() =>
+      authMode({
+        CP_DATA_SOURCE: "db",
+        CP_AUTH_MODE: "demo",
+        APP_DATABASE_URL: db,
+        BETTER_AUTH_SECRET: secret,
+      }),
+    ).toThrow(/CP_DATA_SOURCE=db/);
+    expect(authMode({ CP_DATA_SOURCE: "db", APP_DATABASE_URL: db, BETTER_AUTH_SECRET: secret })).toBe("real");
+    expect(() => authMode({ NODE_ENV: "production" })).toThrow(/production build/);
+    expect(authMode({ NODE_ENV: "production", CP_AUTH_MODE: "demo" })).toBe("demo");
+    expect(authMode({ NODE_ENV: "production", VERCEL: "1" })).toBe("demo");
+    expect(authMode({ NODE_ENV: "development" })).toBe("demo");
+  });
 });
