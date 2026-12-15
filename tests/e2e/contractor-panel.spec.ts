@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 /** A-34: contractor panel (S-25). The contractor sees own campaigns only, no clients, no company finance. */
 

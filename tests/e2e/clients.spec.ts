@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 /** A-20: Orders → Клиенты (S-05), segments builder and LGPD actions. */
 function collectErrors(page: Page): string[] {

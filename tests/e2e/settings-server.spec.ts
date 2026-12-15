@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 /** A-27: Settings → «Сервер и обновления» and «Резервные копии». Nothing runs on a server. */
 

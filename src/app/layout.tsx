@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { Suspense } from "react";
+import { HydrationMark } from "@/components/common/hydration-mark";
 import { I18nProvider } from "@/components/common/i18n-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegister } from "@/features/pwa/service-worker-register";
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <I18nProvider>
             {children}
             <ServiceWorkerRegister />
+            <HydrationMark />
           </I18nProvider>
         </Suspense>
         <Toaster position="bottom-center" duration={3000} />

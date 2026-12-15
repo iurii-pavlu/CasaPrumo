@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 /** A-26: Settings tabs and «ИИ и уведомления». Keys and tokens are write-only. */
 

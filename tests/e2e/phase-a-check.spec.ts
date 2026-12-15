@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 import { sectionIds } from "../../src/config/sections";
 import { canOpenPage, type ShellPage } from "../../src/lib/permissions";
 
