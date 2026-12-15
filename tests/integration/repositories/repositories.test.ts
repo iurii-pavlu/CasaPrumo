@@ -327,7 +327,7 @@ describe("database repositories", () => {
         { section: "reports", entityType: "report", fileName, format: "csv" },
         async (inner) =>
           reportFile(
-            await dbRepositories(inner).reports.load(),
+            await dbRepositories(inner, systemScope).reports.load(),
             "accountant",
             { type: "pnl", period: "week", city: "all" },
             "ru",
