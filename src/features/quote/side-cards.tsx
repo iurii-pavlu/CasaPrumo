@@ -5,7 +5,6 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { hasMarketingConsent } from "@/demo/clients";
 import type { Client, Order } from "@/demo/types";
-import { pricingSettings } from "@/demo/pricing";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
 import { calculateQuote, estimateMargin } from "./calc";
@@ -27,20 +26,23 @@ const minus = (cents: number) => (cents === 0 ? formatMoneyWhole(0) : `−${form
 
 function MarginRows({ quote }: { quote: Quote }) {
   const t = useTranslations("quote");
-  const { margin, ctx, locale, draft, upsells } = quote;
+  const { margin, ctx, locale, draft, upsells, settings, list } = quote;
   const addOn = upsells.find((u) => !u.service.combo);
   const withAddOn =
     addOn &&
-    estimateMargin({
-      totals: calculateQuote({ ...inputFor(ctx, draft), items: addOn.items }),
-      travelCostCents: ctx.seed.travel.costCents,
-      adCostCents: ctx.seed.adCostCents,
-    });
+    estimateMargin(
+      {
+        totals: calculateQuote({ ...inputFor(ctx, draft), items: addOn.items }, settings, list),
+        travelCostCents: ctx.seed.travel.costCents,
+        adCostCents: ctx.seed.adCostCents,
+      },
+      settings,
+    );
   return (
     <div className="flex flex-col gap-2" data-testid="margin-rows">
       <Row label={t("revenue")} value={formatMoneyWhole(margin.revenueCents)} />
       <Row
-        label={t("installerPay", { pct: pricingSettings.installerShareBp / 100 })}
+        label={t("installerPay", { pct: settings.installerShareBp / 100 })}
         value={minus(margin.installerCents)}
       />
       <Row label={t("consumables")} value={minus(margin.consumablesCents)} />

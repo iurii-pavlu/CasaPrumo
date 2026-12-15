@@ -1,3 +1,4 @@
+import { PriceListProvider } from "@/features/quote/price-list-context";
 import { CompanySettingsProvider } from "@/features/settings/company-settings-context";
 import { CompanyTab } from "@/features/settings/company-tab";
 import { guardPage } from "@/server/access";
@@ -6,10 +7,12 @@ import { repositories } from "@/server/repositories";
 /** Settings → «Компания» (S-24, A-28a): target ticket, quote modifiers, travel, company facts. */
 export default async function SettingsCompanyPage() {
   await guardPage({ module: "settings" });
-  const company = await (await repositories()).settings.company();
+  const repos = await repositories();
   return (
-    <CompanySettingsProvider value={company}>
-      <CompanyTab />
+    <CompanySettingsProvider value={await repos.settings.company()}>
+      <PriceListProvider value={await repos.settings.priceList()}>
+        <CompanyTab />
+      </PriceListProvider>
     </CompanySettingsProvider>
   );
 }

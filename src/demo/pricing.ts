@@ -20,6 +20,8 @@ export interface Service {
   upsell?: boolean;
   /** A combo replaces the current items when picked from the upsell chips. */
   combo?: boolean;
+  /** No longer offered (`services.active = false`): kept so a saved draft still prices. */
+  inactive?: boolean;
 }
 
 const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });

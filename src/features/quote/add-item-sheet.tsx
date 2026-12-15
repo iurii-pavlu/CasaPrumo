@@ -2,12 +2,13 @@
 
 import { useTranslations } from "next-intl";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { services } from "@/demo/pricing";
 import type { Channel, LocalizedText } from "@/demo/types";
 import type { PriceStepId } from "@/demo/pricing";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
 import { unitPriceCents } from "./calc";
+import { offeredServices } from "./price-list";
+import { usePriceList } from "./price-list-context";
 
 /** "+ Добавить позицию": service picker from the price list. */
 export function AddItemSheet({
@@ -26,6 +27,7 @@ export function AddItemSheet({
   locale: Locale;
 }) {
   const t = useTranslations("quote");
+  const list = usePriceList();
   const name = (text: LocalizedText) => text[locale];
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -35,7 +37,7 @@ export function AddItemSheet({
           <SheetDescription>{t("addSheetDescription")}</SheetDescription>
         </SheetHeader>
         <ul className="flex flex-col gap-1 overflow-y-auto px-4 pb-4">
-          {services
+          {offeredServices(list)
             .filter((s) => !s.combo)
             .map((s) => (
               <li key={s.id}>
@@ -49,7 +51,7 @@ export function AddItemSheet({
                 >
                   <span>{name(s.name)}</span>
                   <span className="font-semibold tabular-nums">
-                    {formatMoneyWhole(unitPriceCents(s, channel, priceStep))}
+                    {formatMoneyWhole(unitPriceCents(s, channel, priceStep, list))}
                   </span>
                 </button>
               </li>

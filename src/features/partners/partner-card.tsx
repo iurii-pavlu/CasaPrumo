@@ -6,7 +6,8 @@ import { ArrowLeft } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { services } from "@/demo/pricing";
+import { offeredServices } from "@/features/quote/price-list";
+import { usePriceList } from "@/features/quote/price-list-context";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
@@ -42,6 +43,7 @@ function BackLink() {
 /** Partner card (S-19, `/partners/:id`): contacts, contract terms, B2B price list, orders. */
 export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   const t = useTranslations("partners.card");
+  const priceList = usePriceList();
   const tPartners = useTranslations("partners");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
@@ -167,7 +169,7 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                 </tr>
               </thead>
               <tbody>
-                {services.map((s) => (
+                {offeredServices(priceList).map((s) => (
                   <tr key={s.id} className="border-t border-border">
                     <td className="py-1.5 pr-2">{s.name[locale]}</td>
                     <td className="py-1.5 text-right whitespace-nowrap text-muted-foreground tabular-nums">

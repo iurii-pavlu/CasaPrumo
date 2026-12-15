@@ -1,3 +1,4 @@
+import { PriceListProvider } from "@/features/quote/price-list-context";
 import { PartnerCard } from "@/features/partners/partner-card";
 import { guardPage } from "@/server/access";
 import { repositories } from "@/server/repositories";
@@ -17,6 +18,10 @@ export async function generateStaticParams() {
 export default async function PartnerPage({ params }: PageProps<"/partners/[id]">) {
   await guardPage({ module: "partners" });
   const { id } = await params;
-  const data = await (await repositories()).partners.load();
-  return <PartnerCard id={id} data={data} />;
+  const repos = await repositories();
+  return (
+    <PriceListProvider value={await repos.settings.priceList()}>
+      <PartnerCard id={id} data={await repos.partners.load()} />
+    </PriceListProvider>
+  );
 }

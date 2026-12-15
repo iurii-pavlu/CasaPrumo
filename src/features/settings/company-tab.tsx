@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { legalData, stages, workingHours, type Weekday } from "@/demo/company-settings";
 import { payModels, taxRule } from "@/demo/finance";
-import { priceSteps, pricingSettings, services } from "@/demo/pricing";
+import { pricingSettings } from "@/demo/pricing";
 import { travelByCity } from "@/demo/quotes";
 import { orderStatuses, type CityId } from "@/demo/types";
-import { weeklySteps, useActivePriceStep } from "@/features/quote/use-active-price-step";
+import { offeredServices, stepsInForce } from "@/features/quote/price-list";
+import { usePriceList } from "@/features/quote/price-list-context";
+import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { weekdayName } from "@/features/quote/use-quote";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
@@ -431,6 +433,7 @@ function PriceListCard() {
   const tSteps = useTranslations("quote.priceSteps");
   const locale = useLocale() as Locale;
   const [weekStep] = useActivePriceStep();
+  const list = usePriceList();
   return (
     <Card className="gap-3 p-4" data-testid="company-prices">
       <SectionTitle>{t("title")}</SectionTitle>
@@ -450,7 +453,7 @@ function PriceListCard() {
             </tr>
           </thead>
           <tbody>
-            {services.map((s) => (
+            {offeredServices(list).map((s) => (
               <tr key={s.id}>
                 <th scope="row" className={cn(td, "pl-0 text-left font-normal")}>
                   {s.name[locale]}
@@ -469,7 +472,7 @@ function PriceListCard() {
       <div className="flex flex-col gap-2">
         <span className="text-[12.5px] font-semibold text-ink-soft">{t("steps")}</span>
         <ul className="flex flex-wrap gap-2" data-testid="company-price-steps">
-          {weeklySteps.map((step) => (
+          {stepsInForce(list).map((step) => (
             <li
               key={step}
               className={cn(
@@ -480,7 +483,7 @@ function PriceListCard() {
               )}
               aria-current={step === weekStep ? "true" : undefined}
             >
-              {tSteps(step)} · ×{formatBp(priceSteps[step] / 100)}
+              {tSteps(step)} · ×{formatBp(list.steps[step]! / 100)}
             </li>
           ))}
           <li className="rounded-lg border border-border-strong px-2.5 py-1 text-[12.5px]">{t("b2bStep")}</li>
