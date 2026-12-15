@@ -5,15 +5,15 @@
  * installer sees their own card in the app (S-28 Perfil), not here. Phase B
  * keeps the same check in the team service (docs/BACKEND.md §7).
  */
-import { people } from "@/demo/company";
-import { payModels, type PayModel } from "@/demo/finance";
+import type { PayModel } from "@/demo/finance";
 import { installerProfile } from "@/demo/installer";
-import { toolRecords, type ToolRecord } from "@/demo/stock";
-import { teamMembers, teamSettings, type MemberStats, type TeamMember } from "@/demo/team";
+import type { ToolRecord } from "@/demo/stock";
+import { teamSettings, type MemberStats, type TeamMember } from "@/demo/team";
 import type { InstallerSkillId, Person } from "@/demo/types";
 import type { Role } from "@/demo/types";
 import { wholePercent } from "@/lib/money";
 import { canAccess } from "@/lib/permissions";
+import type { TeamData } from "./data";
 
 export interface TeamRow {
   person: Person;
@@ -52,8 +52,8 @@ export interface PersonCard extends TeamRow {
 
 const none: readonly never[] = Object.freeze([]);
 
-function rowsOf(showRankings: boolean): TeamRow[] {
-  const rows = teamMembers.flatMap((member) => {
+function rowsOf({ members, people }: TeamData, showRankings: boolean): TeamRow[] {
+  const rows = members.flatMap((member) => {
     const person = people.find((p) => p.id === member.personId);
     return person ? [{ person, member }] : [];
   });
@@ -71,8 +71,12 @@ function rowsOf(showRankings: boolean): TeamRow[] {
  * Team list for a role: everyone in seed order for the owner, nothing for
  * the other roles. Rankings (a place per person) only when the setting is on.
  */
-export function teamFor(role: Role, showRankings: boolean = teamSettings.showRankings): readonly TeamRow[] {
-  return canAccess(role, "team") ? rowsOf(showRankings) : none;
+export function teamFor(
+  role: Role,
+  data: TeamData,
+  showRankings: boolean = teamSettings.showRankings,
+): readonly TeamRow[] {
+  return canAccess(role, "team") ? rowsOf(data, showRankings) : none;
 }
 
 /** Skills with the paid 5★ jobs behind them; confirmed from the threshold on. */
@@ -99,29 +103,26 @@ export function deriveStats(stats: MemberStats): DerivedStats {
 }
 
 /** Tools the person holds now (issued and not returned). */
-export function toolsHeldBy(personId: string): ToolRecord[] {
-  return toolRecords.filter((t) => t.issuedTo === personId && t.returnedAt === null);
+export function toolsHeldBy(personId: string, tools: readonly ToolRecord[]): ToolRecord[] {
+  return tools.filter((t) => t.issuedTo === personId && t.returnedAt === null);
 }
 
 /** Person card for a role, or null when the role may not see Team or the id is unknown. */
-export function personCardFor(role: Role, personId: string): PersonCard | null {
-  const row = teamFor(role).find((r) => r.person.id === personId);
+export function personCardFor(role: Role, personId: string, data: TeamData): PersonCard | null {
+  const row = teamFor(role, data).find((r) => r.person.id === personId);
   if (!row) return null;
   return {
     ...row,
     skills: skillRows(row.member),
     stats: row.member.stats ? deriveStats(row.member.stats) : null,
-    payModel: payModels.find((m) => m.personId === personId) ?? null,
-    tools: toolsHeldBy(personId),
+    payModel: data.payModels.find((m) => m.personId === personId) ?? null,
+    tools: toolsHeldBy(personId, data.tools),
   };
 }
 
-/** Ids for static person pages. */
-export const teamIds: readonly string[] = teamMembers.map((m) => m.personId);
-
-/** The installer app's skills must agree with the matrix (S-28 Perfil). */
-export function installerSkillsAgree(): boolean {
-  const member = teamMembers.find((m) => m.personId === installerProfile.personId);
+/** The installer app's skills must agree with the matrix (S-28 Perfil, demo set). */
+export function installerSkillsAgree(members: readonly TeamMember[]): boolean {
+  const member = members.find((m) => m.personId === installerProfile.personId);
   if (!member) return false;
   const rows = skillRows(member);
   return installerProfile.skills.every((s) => rows.find((r) => r.id === s.id)?.confirmed === s.confirmed);

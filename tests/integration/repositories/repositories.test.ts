@@ -11,7 +11,14 @@ import { auditContextFromRequest, auditedExport, type DbExecutor } from "@/serve
 import { clientDataFile } from "@/server/exports/client-data";
 import { ledgerFile, packageFile } from "@/server/exports/finance";
 import { sumCents } from "@/lib/money";
+import { objectives as demoObjectives } from "@/demo/goals";
+import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
+import { partners as demoPartners } from "@/demo/partners";
+import { toolRecords as demoTools } from "@/demo/stock";
 import { dbRepositories } from "@/server/repositories/db";
+import { loadGoalsData } from "@/server/repositories/db/goals";
+import { loadPartnersData } from "@/server/repositories/db/partners";
+import { loadTeamData } from "@/server/repositories/db/team";
 import { databaseUrl } from "../db/helpers";
 
 // B-06a on a real PostgreSQL: the database repositories read the demo seed
@@ -137,6 +144,66 @@ describe("database repositories", () => {
       expect(data.unmatchedPix).toEqual([]);
       expect(data.accountantPackages.map((p) => p.month)).toEqual(["2026-11", "2026-12"]);
       expect(data.orders.length).toBeGreaterThan(0);
+    }));
+
+  it("read Goals: the sprint's objectives, KRs and the week's tasks", () =>
+    seeded(async (tx) => {
+      // Mon 07/12/2026 17:42 in São Paulo, the demo's clock.
+      const data = await loadGoalsData(tx, new Date("2026-12-07T20:42:00Z"));
+      expect(data.week).toEqual({ from: "2026-12-07", to: "2026-12-13" });
+      expect(data.planner).toBeNull();
+      expect(data.objectives.map((o) => o.title)).toEqual(demoObjectives.map((o) => o.title));
+      expect(data.objectives.map((o) => o.score)).toEqual(demoObjectives.map((o) => o.score));
+      const values = (list: typeof data.objectives) =>
+        list.flatMap((o) => o.keyResults.map((kr) => [kr.unit, kr.current, kr.target]));
+      expect(values(data.objectives)).toEqual(values(demoObjectives));
+
+      expect(data.weekTasks.map((t) => t.title)).toEqual(demoWeekTasks.map((t) => t.title));
+      const krIds = new Set(data.objectives.flatMap((o) => o.keyResults.map((kr) => kr.id)));
+      const people = new Set(data.people.map((p) => p.id));
+      for (const task of data.weekTasks) {
+        expect(krIds.has(task.krId)).toBe(true);
+        expect(people.has(task.assigneeId)).toBe(true);
+        expect(data.krShortLabels[task.krId]?.ru).toBeTruthy();
+        expect(data.assigneeLines[task.assigneeId]?.ru).toContain(" · ");
+      }
+    }));
+
+  it("read Team: everyone, the installer's month and the tools held", () =>
+    seeded(async (tx) => {
+      const data = await loadTeamData(tx, new Date("2026-12-07T20:42:00Z"));
+      expect(data.members.map((m) => m.personId)).toEqual(data.people.map((p) => p.id));
+      const installer = data.people.find((p) => p.role === "installer")!;
+      const member = data.members.find((m) => m.personId === installer.id)!;
+      expect(member.status).toBe("active");
+      expect(member.stats?.jobsDone).toBeGreaterThan(0);
+      expect(member.stats?.revenueCents).toBeGreaterThan(0);
+      expect(member.stats!.onTimeJobs).toBeLessThanOrEqual(member.stats!.jobsDone);
+      for (const m of data.members) if (m.stats) expect(m.personId).toBe(installer.id);
+      expect(data.payModels.map((m) => m.personId)).toEqual([installer.id]);
+      expect(data.tools.map((t) => t.serial)).toEqual(demoTools.map((t) => t.serial));
+      const held = (list: readonly { issuedTo: string | null; returnedAt: string | null }[]) =>
+        list.filter((t) => t.issuedTo !== null && t.returnedAt === null).length;
+      expect(held(data.tools)).toBe(held(demoTools));
+    }));
+
+  it("read Partners: terms, the clients they brought and the KR target", () =>
+    seeded(async (tx) => {
+      const data = await loadPartnersData(tx, new Date("2026-12-07T20:42:00Z"));
+      // Added in one statement, so listed by name.
+      const byName = <T extends { name: string }>(list: readonly T[]) =>
+        [...list].sort((a, b) => a.name.localeCompare(b.name));
+      const terms = (list: readonly (typeof data.partners)[number][]) =>
+        byName(list).map((p) => [p.name, p.type, p.status, p.cityId, p.contract?.commissionBp ?? null]);
+      expect(terms(data.partners)).toEqual(terms(demoPartners));
+      expect(data.partnersTarget).toBe(5);
+      const clients = new Set(data.clients.map((c) => c.id));
+      const partners = new Set(data.partners.map((p) => p.id));
+      expect(Object.keys(data.clientPartner).length).toBeGreaterThan(0);
+      for (const [client, partner] of Object.entries(data.clientPartner)) {
+        expect(clients.has(client)).toBe(true);
+        expect(partners.has(partner)).toBe(true);
+      }
     }));
 
   it("journal the ledger and accountant package exports", () =>

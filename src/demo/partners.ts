@@ -29,7 +29,8 @@ export interface Partner {
   name: string;
   type: PartnerType;
   status: PartnerStatus;
-  cityId: CityId;
+  /** Null when no city was recorded (`partners.city_id` is optional). */
+  cityId: CityId | null;
   contactName: string;
   /** Masked demo phone, never a real number. */
   phoneMasked: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { partners as seed, type Partner } from "@/demo/partners";
+import type { Partner } from "@/demo/partners";
 
 const KEY = "cp:partners:added";
 const EMPTY: readonly Partner[] = [];
@@ -33,10 +33,14 @@ function read(): readonly Partner[] {
 }
 
 /**
- * Seeded partners plus the ones added with "+ Партнёр". Prototype only: added
- * partners stay in this browser (Phase B writes the `partners` table).
+ * Partners loaded on the server plus the ones added with "+ Партнёр".
+ * Prototype only: added partners stay in this browser until the partner
+ * service writes the `partners` table (A-30 review list).
  */
-export function usePartners(): { partners: readonly Partner[]; add: (partner: Partner) => void } {
+export function usePartners(seed: readonly Partner[]): {
+  partners: readonly Partner[];
+  add: (partner: Partner) => void;
+} {
   const added = useSyncExternalStore(subscribe, read, () => EMPTY);
   const add = (partner: Partner) => {
     window.localStorage.setItem(KEY, JSON.stringify([...read(), partner]));
