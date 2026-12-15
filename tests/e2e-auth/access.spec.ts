@@ -24,6 +24,12 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Подтвердить" }).click();
 }
 
+// Its own client address per width, so these sign-ins never share sign-in.spec.ts's rate-limit window.
+test.beforeEach(async ({ context }, info) => {
+  const ip = info.project.name === "mobile-390" ? "203.0.113.11" : "203.0.113.21";
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": ip });
+});
+
 test.beforeAll(({}, info) => {
   const { email } = info.project.metadata as { email: string };
   execFileSync(process.execPath, ["--import", "./scripts/ts-paths.mts", "scripts/set-password.mts", email], {
@@ -71,4 +77,8 @@ test("signed in: the role decides what opens, the demo role picker is gone", asy
     await expect(page.getByTestId("demo-menu-button")).toHaveCount(0);
     await shoot(page, "owner-goals");
   }
+
+  // Leave no session behind: sign-in.spec.ts counts this person's sessions after its own sign-out.
+  await page.getByTestId("sign-out").filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/login$/);
 });

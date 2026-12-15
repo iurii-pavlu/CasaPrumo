@@ -31,6 +31,7 @@ import {
   type DbExecutor,
 } from "../audit";
 import type { AuditRole } from "../audit/types";
+import { isRole } from "@/lib/permissions";
 import {
   LOGIN_RATE_LIMIT,
   PASSWORD_MAX_LENGTH,
@@ -267,7 +268,9 @@ export async function getCurrentSession(
   const { session, user } = data;
   const tooOld = Date.now() - new Date(session.createdAt).getTime() > SESSION_MAX_SECONDS * 1000;
   const status = (user as { status?: string }).status;
-  if (tooOld || status !== "active") {
+  const role = (user as { role?: unknown }).role;
+  // A person without a known role is signed out, never given the phone app by default (B-10).
+  if (tooOld || status !== "active" || !isRole(role)) {
     await db.delete(authSessions).where(eq(authSessions.id, session.id));
     return null;
   }
@@ -276,7 +279,7 @@ export async function getCurrentSession(
     userId: user.id,
     name: user.name,
     email: user.email,
-    role: (user as { role?: AuditRole }).role ?? "installer",
+    role,
     expiresAt: new Date(session.expiresAt),
   };
 }

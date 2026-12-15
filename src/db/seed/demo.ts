@@ -233,7 +233,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     .returning();
   const userId = (demoId: string) => userRows[demoUsers.findIndex((u) => u.id === demoId)].id;
   const ownerId = userId("owner");
-  // Migration 0010 already holds the default matrix; the seed only makes sure every row is there.
+  // Migration 0011 already holds the default matrix; the seed only makes sure every row is there.
   await db.insert(schema.rolePermissions).values(rolePermissionRows()).onConflictDoNothing();
 
   // Partners.
