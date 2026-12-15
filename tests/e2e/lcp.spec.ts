@@ -25,7 +25,7 @@ const SCREENS = [
   { name: "Orders", path: "/orders", ready: "orders-screen" },
 ] as const;
 
-type Run = { lcp: number; ttfb: number; element: string };
+type Run = { lcp: number; fcp: number; ttfb: number; jsKb: number; element: string };
 
 declare global {
   interface Window {
@@ -33,16 +33,19 @@ declare global {
   }
 }
 
-/** Network.emulateNetworkConditions is deprecated in newer Chrome; fall back to the per-rule form. */
+/**
+ * Network.emulateNetworkConditions is deprecated in current Chrome and did not throttle in CI
+ * (time to first byte stayed at a few ms), so the per-rule form comes first.
+ */
 async function throttleNetwork(cdp: CDPSession) {
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   try {
-    await cdp.send("Network.emulateNetworkConditions", { offline: false, ...NETWORK });
-  } catch {
     await cdp.send("Network.emulateNetworkConditionsByRule", {
       matchedNetworkConditions: [{ urlPattern: "", ...NETWORK }],
     });
+  } catch {
+    await cdp.send("Network.emulateNetworkConditions", { offline: false, ...NETWORK });
   }
 }
 
@@ -73,11 +76,23 @@ async function measure(browser: Browser, path: string, ready: string): Promise<R
     await page.waitForTimeout(1000);
 
     const lcp = await page.evaluate(() => window.__lcp);
-    const ttfb = await page.evaluate(
-      () => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).responseStart,
-    );
+    const timing = await page.evaluate(() => {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+      const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+      const scripts = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter(
+        (r) => r.initiatorType === "script",
+      );
+      const jsBytes = scripts.reduce((sum, r) => sum + r.encodedBodySize, 0);
+      return { ttfb: nav.responseStart, fcp, jsKb: jsBytes / 1024 };
+    });
     expect(lcp, "the browser reported no LCP entry").toBeTruthy();
-    return { lcp: Math.round(lcp!.time), ttfb: Math.round(ttfb), element: lcp!.element };
+    return {
+      lcp: Math.round(lcp!.time),
+      fcp: Math.round(timing.fcp),
+      ttfb: Math.round(timing.ttfb),
+      jsKb: Math.round(timing.jsKb),
+      element: lcp!.element,
+    };
   } finally {
     await context.close();
   }
@@ -86,7 +101,6 @@ async function measure(browser: Browser, path: string, ready: string): Promise<R
 test.describe("load speed on a throttled phone (LCP)", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "throttling uses Chrome DevTools Protocol");
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 500, "phone check, runs once at 390 px");
-  test.describe.configure({ mode: "serial" });
 
   for (const screen of SCREENS) {
     test(`${screen.name} (${screen.path}): LCP under ${BUDGET_MS / 1000} s on 4G with CPU ${CPU_SLOWDOWN}×`, async ({
@@ -103,7 +117,10 @@ test.describe("load speed on a throttled phone (LCP)", () => {
 
       const sorted = runs.map((r) => r.lcp).sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
-      const summary = `${screen.name}: LCP median ${median} ms (runs ${runs.map((r) => r.lcp).join(", ")} ms; TTFB ${runs.map((r) => r.ttfb).join(", ")} ms; element ${runs[0].element})`;
+      const list = (key: "lcp" | "fcp" | "ttfb") => runs.map((r) => r[key]).join(", ");
+      const summary =
+        `${screen.name}: LCP median ${median} ms (LCP ${list("lcp")}; FCP ${list("fcp")}; ` +
+        `TTFB ${list("ttfb")} ms; JS ${runs[0].jsKb} KB compressed; element ${runs[0].element})`;
       console.log(summary);
       testInfo.annotations.push({ type: "LCP", description: summary });
       await testInfo.attach(`lcp-${screen.name.toLowerCase()}.json`, {
@@ -117,7 +134,7 @@ test.describe("load speed on a throttled phone (LCP)", () => {
 
       // Guard: if throttling silently did not apply, the time to first byte would be a few ms, not ≥ one RTT.
       for (const r of runs)
-        expect(r.ttfb, "network throttling did not apply").toBeGreaterThan(NETWORK.latency * 0.9);
+        expect.soft(r.ttfb, "network throttling did not apply").toBeGreaterThan(NETWORK.latency * 0.9);
       expect(median, summary).toBeLessThan(BUDGET_MS);
     });
   }
