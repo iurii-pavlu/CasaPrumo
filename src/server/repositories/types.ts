@@ -12,6 +12,7 @@ import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { ReportsData } from "@/features/reports/data";
+import type { CompanySettings } from "@/features/settings/company-logic";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 
@@ -74,6 +75,15 @@ export interface SocialRepository {
   load(): Promise<SocialData>;
 }
 
+export interface SettingsRepository {
+  /**
+   * Settings → Компания values in force now (target ticket, modifiers,
+   * validity, travel per city). Null in the demo: the prototype keeps them
+   * on the device, as in Phase A.
+   */
+  company(): Promise<CompanySettings | null>;
+}
+
 export interface ReportsRepository {
   /** Records the report builder sums (S-22). */
   load(): Promise<ReportsData>;
@@ -93,4 +103,5 @@ export interface Repositories {
   marketing: MarketingRepository;
   social: SocialRepository;
   reports: ReportsRepository;
+  settings: SettingsRepository;
 }

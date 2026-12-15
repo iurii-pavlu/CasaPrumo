@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { defaultCompanySettings, readStoredSettings, type CompanySettings } from "./company-logic";
+import { useServerCompanySettings } from "./company-settings-context";
 
 const KEY = "cp:company-settings";
 const listeners = new Set<() => void>();
@@ -33,12 +34,16 @@ function read(): CompanySettings {
 /**
  * Company settings (target ticket, quote modifiers and validity, travel per
  * city): one value that Settings → Компания writes and the quote, its PDF
- * and Metrics read. Phase A keeps it on this device; Phase B moves it to the
- * `settings` table (docs/BACKEND.md §2) behind the same shape. Write only
- * what `saveCompanySettings` returned, so the owner check stays in one place.
+ * and Metrics read. With the database (B-06c) the page hands down the
+ * `settings` rows in force (`CompanySettingsProvider`) and the setter only
+ * shows what the server saved; in the demo the value stays on this device.
+ * Write only what a save returned, so the owner check stays in one place.
  */
 export function useCompanySettings(): [CompanySettings, (next: CompanySettings) => void] {
-  const settings = useSyncExternalStore(subscribe, read, () => defaultCompanySettings);
+  const server = useServerCompanySettings();
+  const device = useSyncExternalStore(subscribe, read, () => defaultCompanySettings);
+  if (server) return server;
+  const settings = device;
   const set = (next: CompanySettings) => {
     window.localStorage.setItem(KEY, JSON.stringify(next));
     listeners.forEach((l) => l());

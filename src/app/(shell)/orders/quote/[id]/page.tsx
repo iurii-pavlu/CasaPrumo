@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { QuoteScreen } from "@/features/quote/quote-screen";
+import { CompanySettingsProvider } from "@/features/settings/company-settings-context";
 import { repositories } from "@/server/repositories";
 import { demoRepositories } from "@/server/repositories/demo";
 import { guardPage } from "@/server/access";
@@ -13,7 +14,12 @@ export async function generateStaticParams() {
 export default async function QuotePage({ params }: PageProps<"/orders/quote/[id]">) {
   await guardPage({ module: "orders" });
   const { id } = await params;
-  const source = await (await repositories()).quotes.load(id);
+  const repos = await repositories();
+  const source = await repos.quotes.load(id);
   if (!source) notFound();
-  return <QuoteScreen source={source} />;
+  return (
+    <CompanySettingsProvider value={await repos.settings.company()}>
+      <QuoteScreen source={source} />
+    </CompanySettingsProvider>
+  );
 }
