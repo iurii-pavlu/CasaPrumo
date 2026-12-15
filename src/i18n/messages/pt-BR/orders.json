@@ -230,6 +230,7 @@
       "exportBody": "Arquivo JSON com todos os dados do cliente: contatos, endereço, consentimento e pedidos. Contém dados pessoais: envie apenas ao próprio cliente.",
       "exportConfirm": "Baixar arquivo",
       "exported": "Dados de {name} exportados para o arquivo",
+      "exportFailed": "Não foi possível exportar os dados de {name}. Tente de novo.",
       "eraseTitle": "Excluir dados: {name}?",
       "eraseBody": "Contatos e endereço serão apagados para sempre; os pedidos ficam sem nome para a contabilidade e os impostos. A ação fica registrada no log e não pode ser desfeita.",
       "eraseRequested": "{name} pediu a exclusão dos dados",

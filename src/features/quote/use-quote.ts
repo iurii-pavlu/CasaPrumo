@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
+import type { QuoteSource } from "./data";
 import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "./calc";
 import { toPricingSettings } from "@/features/settings/company-logic";
 import { useCompanySettings } from "@/features/settings/use-company-settings";
@@ -35,12 +36,11 @@ export function inputFor(ctx: QuoteContext, draft: QuoteDraft): QuoteInput {
 }
 
 /** Quote state for one order: seed → saved draft → unsaved edits, priced with the company settings. */
-export function useQuote(id: string) {
+export function useQuote(source: QuoteSource) {
+  const { id } = source;
   const [weekStep] = useActivePriceStep();
   const [company] = useCompanySettings();
-  const found = getQuoteContext(id, weekStep);
-  if (!found) throw new Error(`No order for quote ${id}`);
-  const ctx = withCompanyTravel(found, company);
+  const ctx = withCompanyTravel(getQuoteContext(source, weekStep), company);
   const settings = toPricingSettings(company);
   const locale = useLocale() as Locale;
   const [saved, save] = useSavedDraft(id);

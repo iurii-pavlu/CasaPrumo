@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { cities } from "@/demo/company";
-import { cardLines } from "@/demo/orders-board";
 import type { Client } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { quoteHref, type BoardOrder } from "./logic";
+import { useOrdersLookups } from "./orders-context";
 
 interface Props {
   order: BoardOrder;
@@ -23,6 +23,7 @@ export function OrderCard({ order, client, selected, draggable, onOpen }: Props)
   const t = useTranslations("orders");
   const locale = useLocale() as Locale;
   const city = cities.find((c) => c.id === order.cityId);
+  const { cardLines } = useOrdersLookups();
   const line = cardLines[order.number];
   const lost = order.status === "lost";
   const meta = lost && order.refusalReason ? t(`refusal.${order.refusalReason}`) : null;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { scheduledJobs, type ScheduledJob } from "@/demo/jobs";
+import type { ScheduledJob } from "@/demo/jobs";
+import { useJobsData } from "./jobs-context";
 import { applyMoves, type JobMove, type JobMoves } from "./logic";
 
 const KEY = "cp:jobs:moves";
@@ -34,12 +35,13 @@ function read(): JobMoves {
 }
 
 /**
- * The week's jobs with the owner's moves and reassignments. Prototype only:
- * changes stay in this browser (Phase B writes `orders.scheduled_at`).
+ * The week's jobs (from `JobsDataProvider`) with the owner's moves and
+ * reassignments. Moves still stay in this browser (B-14 writes them).
  */
 export function useJobs(): { jobs: ScheduledJob[]; move: (id: string, to: JobMove) => void } {
   const moves = useSyncExternalStore(subscribe, read, () => EMPTY);
-  const jobs = applyMoves(scheduledJobs, moves);
+  const { jobs: base } = useJobsData();
+  const jobs = applyMoves(base, moves);
   const move = (id: string, to: JobMove) => {
     window.localStorage.setItem(KEY, JSON.stringify({ ...read(), [id]: to }));
     listeners.forEach((l) => l());

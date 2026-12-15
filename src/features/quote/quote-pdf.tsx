@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/format";
 import { formatBp, toPricingSettings } from "@/features/settings/company-logic";
 import { useCompanySettings } from "@/features/settings/use-company-settings";
 import { calculateQuote } from "./calc";
+import type { QuoteSource } from "./data";
 import { getQuoteContext, initialDraft, quoteHref, withCompanyTravel } from "./model";
 import { inputFor, weekdayName } from "./use-quote";
 import { useActivePriceStep } from "./use-active-price-step";
@@ -45,14 +46,13 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function QuotePdfPreview({ id }: { id: string }) {
+export function QuotePdfPreview({ source }: { source: QuoteSource }) {
+  const { id } = source;
   const t = useTranslations("quote");
   const [weekStep] = useActivePriceStep();
   const [companySettings] = useCompanySettings();
-  const found = getQuoteContext(id, weekStep);
   const [saved] = useSavedDraft(id);
-  if (!found) return null;
-  const ctx = withCompanyTravel(found, companySettings);
+  const ctx = withCompanyTravel(getQuoteContext(source, weekStep), companySettings);
   const settings = toPricingSettings(companySettings);
   const draft = saved ?? initialDraft(ctx.seed);
   const totals = calculateQuote(inputFor(ctx, draft), settings);
