@@ -89,6 +89,23 @@ describe("page gate (B-10)", () => {
   });
 });
 
+describe("page gate and contractor work (B-11)", () => {
+  it("opens Social to a content contractor only", () => {
+    expect(decidePage({ module: "social" }, "contractor", defaults, "/social", ["content"])).toEqual({
+      kind: "allow",
+    });
+    expect(decidePage({ module: "social" }, "contractor", defaults, "/social", ["ads"])).toEqual({
+      kind: "redirect",
+      to: "/partner-panel",
+    });
+    expect(decidePage({ module: "social" }, "contractor", defaults, "/social")).toEqual({
+      kind: "redirect",
+      to: "/partner-panel",
+    });
+    expect(decidePage({ module: "social" }, "manager", defaults, "/social")).toEqual({ kind: "allow" });
+  });
+});
+
 describe("route gate helpers (B-10)", () => {
   it("refuses only requests another site started", async () => {
     const { isCrossSite } = await import("./http");

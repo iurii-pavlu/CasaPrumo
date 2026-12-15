@@ -4,7 +4,7 @@ import { ledgerCategories, type PayModel, type PayoutStatus } from "@/demo/finan
 import type { TaskStatus } from "@/demo/goals-week";
 import { leadSources, type FollowUpKind, type FollowUpStatus } from "@/demo/leads";
 import type { MailingStatus } from "@/demo/mailing";
-import { orderStatuses, type KeyResult } from "@/demo/types";
+import { orderStatuses, type ContractorWork, type KeyResult } from "@/demo/types";
 import { refusalReasons } from "@/demo/orders-board";
 import { partnerStatuses, partnerTypes } from "@/demo/partners";
 import { priceTestSteps } from "@/demo/price-test";
@@ -13,6 +13,7 @@ import { roles, shellPages } from "@/lib/permissions";
 import {
   appModule,
   caseStatus,
+  contractorWork,
   caseType,
   followUpKind,
   followUpStatus,
@@ -35,6 +36,11 @@ import {
 
 // The database enums and the app's lists must not drift apart (B-02, B-04, B-05a, B-05b).
 describe("database enums", () => {
+  it("contractor_work has the app's kinds of contractor work", () => {
+    const kinds: readonly ContractorWork[] = ["ads", "content"];
+    expect(contractorWork.enumValues).toEqual(kinds);
+  });
+
   it("user_role has the app's roles", () => {
     expect(userRole.enumValues).toEqual(roles);
   });

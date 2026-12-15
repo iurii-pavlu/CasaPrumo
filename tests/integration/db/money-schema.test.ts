@@ -293,6 +293,8 @@ describe("order status agrees with its money at commit (invariant 2)", () => {
     rolledBack(pool, async (client) => {
       const { order } = await fixture(client);
       await client.query("SET LOCAL ROLE casaprumo_app");
+      // Row-level security (B-11): the app names who acts; "system" sees every row.
+      await client.query("select set_config('casaprumo.scope_role', 'system', true)");
       const charge = (await client.query(insertCharge, [order, TXID, 98000, "active", null])).rows[0].id;
       expect(
         await atCommit(

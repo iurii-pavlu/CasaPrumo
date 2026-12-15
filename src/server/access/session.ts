@@ -6,7 +6,11 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { connection } from "next/server";
+import { eq } from "drizzle-orm";
+import { users } from "@/db/schema";
+import type { ContractorWork } from "@/demo/types";
 import type { Viewer } from "@/lib/viewer";
+import type { DbExecutor } from "../audit/types";
 import { authDeps, errorLabel, getCurrentSession } from "../auth";
 import { loadPermissionMatrix, matrixFromRows, type PermissionMatrix } from "./matrix";
 
@@ -19,6 +23,12 @@ export type RequestAccess =
   { mode: "demo" } | { mode: "real"; viewer: SignedInViewer | null; matrix: PermissionMatrix };
 
 const noRows = matrixFromRows([]);
+
+/** What a contractor does (B-11, `users.contractor_work`): Social opens to a content contractor. */
+async function contractorWorkOf(db: DbExecutor, userId: string): Promise<ContractorWork[]> {
+  const [row] = await db.select({ work: users.contractorWork }).from(users).where(eq(users.id, userId));
+  return row?.work ?? [];
+}
 
 /**
  * The demo, or the real sign-in with the person (null when signed out) and
@@ -37,11 +47,13 @@ export const requestAccess = cache(async (): Promise<RequestAccess> => {
     console.error("[access] session check failed:", errorLabel(error));
   }
   if (!session) return { mode: "real", viewer: null, matrix: noRows };
-  const matrix = await loadPermissionMatrix(deps.db);
+  const [matrix, work] = await Promise.all([
+    loadPermissionMatrix(deps.db),
+    session.role === "contractor" ? contractorWorkOf(deps.db, session.userId) : Promise.resolve([]),
+  ]);
   return {
     mode: "real",
-    // Contractor work (ads / content) has no column yet: Social stays closed to contractors (B-11/B-12).
-    viewer: { role: session.role, personId: session.userId, work: [], name: session.name },
+    viewer: { role: session.role, personId: session.userId, work, name: session.name },
     matrix,
   };
 });

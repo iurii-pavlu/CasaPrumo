@@ -2,11 +2,12 @@
  * The Jobs schedule and job cards from PostgreSQL (B-06a), in the shapes the
  * Phase A screens read (`JobsData`).
  */
-import { asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { JobStatus, ScheduledJob } from "@/demo/jobs";
 import type { ChecklistItemId } from "@/demo/types";
 import type { JobsData } from "@/features/jobs/data";
+import { ownJobsOf, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { citySlugs, localDate, localTime, orderNumber, peopleOf, typed } from "./shared";
 
@@ -28,15 +29,26 @@ export function jobStatus(
 /** Planned length when the job has none: the two-hour slot of the week grid. */
 const DEFAULT_MINUTES = 120;
 
-export async function loadJobsData(db: DbExecutor): Promise<JobsData> {
+/**
+ * The jobs one reader may see (B-11): an installer only their own (BACKEND §1
+ * invariant 6), everyone else the whole schedule. Row-level security on
+ * `jobs`, `orders` and `clients` (migration 0013) repeats the rule.
+ */
+export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<JobsData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
+  const onlyInstaller = ownJobsOf(scope);
 
   const rows = await db
     .select({ job: schema.jobs, order: schema.orders, client: schema.clients })
     .from(schema.jobs)
     .innerJoin(schema.orders, eq(schema.orders.id, schema.jobs.orderId))
     .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
-    .where(isNull(schema.jobs.deletedAt))
+    .where(
+      and(
+        isNull(schema.jobs.deletedAt),
+        onlyInstaller === null ? undefined : eq(schema.jobs.installerId, onlyInstaller),
+      ),
+    )
     .orderBy(asc(schema.jobs.scheduledAt));
 
   const reviewRows = await db

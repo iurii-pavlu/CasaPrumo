@@ -4,12 +4,13 @@
  * (`GoalsData`). Check-ins and scoring come with B-28, task writes with B-29;
  * the Planner stays off (`planner: null`) until Phase E.
  */
-import { and, asc, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { WeekTask } from "@/demo/goals-week";
 import type { KeyResult, LocalizedText, Objective, Person } from "@/demo/types";
 import type { GoalsData } from "@/features/goals/data";
 import { messages } from "@/i18n/messages";
+import { seesEveryonesTasks, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { localDate, peopleOf } from "./shared";
 
@@ -58,10 +59,9 @@ function shortLabel(label: LocalizedText): LocalizedText {
   return { ru: cut(label.ru), "pt-BR": cut(label["pt-BR"]) };
 }
 
-export async function loadGoalsData(db: DbExecutor, now: Date = new Date()): Promise<GoalsData> {
+/** The current sprint's objectives with their key results (Goals, and the partner KR of Partners). */
+export async function loadSprintObjectives(db: DbExecutor, now: Date = new Date()): Promise<Objective[]> {
   const today = localDate(now);
-  const week = weekOf(today);
-  const people = await peopleOf(db);
 
   // The current sprint: the latest that has started; before the first one, the first.
   const sprints = await db.select().from(schema.sprints).orderBy(asc(schema.sprints.startsOn));
@@ -106,6 +106,22 @@ export async function loadGoalsData(db: DbExecutor, now: Date = new Date()): Pro
         unit: kr.unit,
       })),
   }));
+  return objectives;
+}
+
+/**
+ * Goals for one reader (B-11): the owner reads everyone's tasks, every other
+ * role only their own (docs/03_screens.md §8 "own tasks"); row-level security
+ * on `tasks` (migration 0013) repeats the rule.
+ */
+export async function loadGoalsData(
+  db: DbExecutor,
+  scope: RowScope,
+  now: Date = new Date(),
+): Promise<GoalsData> {
+  const week = weekOf(localDate(now));
+  const people = await peopleOf(db);
+  const objectives = await loadSprintObjectives(db, now);
   const keyResults = objectives.flatMap((o) => o.keyResults);
   const krIds = new Set(keyResults.map((kr) => kr.id));
 
@@ -113,7 +129,12 @@ export async function loadGoalsData(db: DbExecutor, now: Date = new Date()): Pro
   const taskRows = await db
     .select()
     .from(schema.tasks)
-    .where(isNull(schema.tasks.deletedAt))
+    .where(
+      and(
+        isNull(schema.tasks.deletedAt),
+        seesEveryonesTasks(scope) ? undefined : eq(schema.tasks.assigneeId, scope.personId ?? ""),
+      ),
+    )
     .orderBy(asc(schema.tasks.createdAt));
   const weekTasks: WeekTask[] = taskRows
     .filter((task) => task.krId === null || krIds.has(task.krId))

@@ -8,6 +8,9 @@
  */
 import { connection } from "next/server";
 import type { Database } from "@/db/client";
+import { AccessDenied } from "@/server/access/errors";
+import { rowScopeOf, type RowScope } from "@/server/access/rows";
+import { requestAccess } from "@/server/access/session";
 import { assertAppRole, createAppDb } from "@/server/db";
 import { dbRepositories } from "./db";
 import { demoRepositories } from "./demo";
@@ -45,12 +48,24 @@ export function appDb(): Promise<Database> {
 }
 
 /**
+ * The rows of the person signed in to this request (B-11). With the database
+ * the demo sign-in is refused (ADR 0010), so there is always a session here
+ * once the page's gate let the request through; without one the read stops.
+ */
+export async function requestRowScope(): Promise<RowScope> {
+  const access = await requestAccess();
+  if (access.mode !== "real" || !access.viewer) throw new AccessDenied(401);
+  return rowScopeOf(access.viewer);
+}
+
+/**
  * The repositories of the configured source. With the database the page is
- * rendered per request (data changes), so the call waits for a request first;
- * the demo set stays static and prerendered.
+ * rendered per request (data changes), so the call waits for a request first,
+ * and every read is limited to the signed-in person's rows (B-11); the demo
+ * set stays static and prerendered.
  */
 export async function repositories(): Promise<Repositories> {
   if (dataSource() === "demo") return demoRepositories;
   await connection();
-  return dbRepositories(await appDb());
+  return dbRepositories(await appDb(), await requestRowScope());
 }

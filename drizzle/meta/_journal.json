@@ -85,6 +85,20 @@
       "when": 1797366793130,
       "tag": "0011_default_role_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797372519139,
+      "tag": "0012_contractor_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797372523134,
+      "tag": "0013_row_level_security",
+      "breakpoints": true
     }
   ]
 }
