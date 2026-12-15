@@ -590,6 +590,12 @@ describe("second step (B-09)", () => {
       status: "rate_limited",
     });
     expect((await lastEntry("login_failed")).errorCode).toBe("ACCOUNT_RATE_LIMITED");
+    // An address without an account gets the same answer after as many tries.
+    const unknown = `ninguem-${seq}@casaprumo.example`;
+    for (let i = 0; i < 10; i++) await signIn(deps, { email: unknown, password: PASSWORD }, request());
+    expect(await signIn(deps, { email: unknown, password: PASSWORD }, request())).toEqual({
+      status: "rate_limited",
+    });
   });
 
   it("gives a half-open session ten minutes", async () => {

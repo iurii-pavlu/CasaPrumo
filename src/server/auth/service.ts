@@ -117,13 +117,20 @@ export function rateLimitAddress(ip: string | null | undefined): string {
 }
 
 /**
- * Failed tries of one account at one step (`login-user:` passwords,
- * `2fa-user:` codes), counted only when they fail (B-09). `over` is checked
+ * Failed tries at one step (`login-email:` passwords per typed address,
+ * `2fa-user:` codes per person), counted only when they fail (B-09). `over` is checked
  * before the step: while the window is full the step is refused without
  * looking at the password or code, and the first refusal is journalled.
  */
 export const accountFailures = {
-  key: (step: "login" | "2fa", userId: string) => `${step}-user:${userId}`,
+  /** Wrong codes of one person. */
+  key: (step: "2fa", userId: string) => `${step}-user:${userId}`,
+  /**
+   * Wrong passwords for one typed address, known or not, so the refusal says
+   * nothing about whether the address has an account. Keyed by a hash: no
+   * address in `auth_rate_limits`.
+   */
+  loginKey: (email: string) => `login-email:${createHash("sha256").update(email).digest("hex")}`,
   async over(db: DbExecutor, key: string): Promise<{ over: boolean; firstRefused: boolean }> {
     if ((await peekRateLimit(db, key, ACCOUNT_FAILURE_LIMIT)) < ACCOUNT_FAILURE_LIMIT.max)
       return { over: false, firstRefused: false };
@@ -234,23 +241,24 @@ export async function signIn(
   if (!email || !password || password.length > PASSWORD_MAX_LENGTH)
     return refused("INVALID_CREDENTIALS", "неверный пароль");
 
-  // Too many wrong passwords for this account from anywhere: wait for the window, whatever is typed now.
-  const accountKey = account ? accountFailures.key("login", account.id) : null;
-  if (account && accountKey) {
-    const check = await accountFailures.over(db, accountKey);
-    if (check.over) {
-      if (check.firstRefused)
-        await recordAuditEvent(db, context, {
-          section: "auth",
-          action: "login_failed",
-          entityType: "user",
-          entityId: account.id,
-          summaryRu: `Вход остановлен: ${account.name}, больше 10 неверных паролей за 15 минут`,
-          result: "error",
-          errorCode: "ACCOUNT_RATE_LIMITED",
-        });
-      return { status: "rate_limited" };
-    }
+  // Too many wrong passwords for this address from anywhere: wait for the window, whatever is typed
+  // now. Unknown addresses are counted the same way, so the answer does not reveal an account.
+  const accountKey = accountFailures.loginKey(email);
+  const check = await accountFailures.over(db, accountKey);
+  if (check.over) {
+    if (check.firstRefused)
+      await recordAuditEvent(db, context, {
+        section: "auth",
+        action: "login_failed",
+        entityType: account ? "user" : null,
+        entityId: account?.id ?? null,
+        summaryRu: account
+          ? `Вход остановлен: ${account.name}, больше 10 неверных паролей за 15 минут`
+          : "Вход остановлен: больше 10 неверных паролей за 15 минут для адреса, которого нет",
+        result: "error",
+        errorCode: "ACCOUNT_RATE_LIMITED",
+      });
+    return { status: "rate_limited" };
   }
   const stampBefore = account ? await passwordStamp(db, account.id) : null;
 
@@ -266,7 +274,7 @@ export async function signIn(
     if (!isAPIError(error)) throw error;
     // The session hook refuses invited and deactivated people after their password matched.
     if (error.body?.code === "INVALID_EMAIL_OR_PASSWORD" || error.body?.code === "INVALID_EMAIL") {
-      if (accountKey) await accountFailures.failed(db, accountKey);
+      await accountFailures.failed(db, accountKey);
       return refused("INVALID_CREDENTIALS", "неверный пароль");
     }
     return refused("ACCOUNT_NOT_ACTIVE", "учётная запись не активна");

@@ -20,12 +20,13 @@ B-09 is split in two PRs. B-09a (this ADR): the code at every sign-in, enrolment
 
 **Replays and races.** `auth_two_factor.last_step` only moves forward, so a code works once, also from two tabs at the same moment. The sign-in reads the password's `updated_at` before and after the password check, in the transaction that keeps the session; if a reset committed in between, the new session is deleted (`login_failed`, `PASSWORD_CHANGED`).
 
-**Limits.** Besides 5 sign-ins a minute per address (B-08): per account, 10 wrong passwords or 10 wrong codes in 15 minutes stop further tries for the rest of the window (a delay, not a lock; the first refusal is journalled as `ACCOUNT_RATE_LIMITED`).
+**Limits.** Besides 5 sign-ins a minute per client address (B-08): 10 wrong passwords for one typed e-mail (counted by a hash of the address, also for addresses without an account, so the answer reveals nothing) or 10 wrong codes for one person in 15 minutes stop further tries for the rest of the window (a delay, not a lock; the first refusal is journalled as `ACCOUNT_RATE_LIMITED`). Someone who knows a person's e-mail can keep that person waiting this way; the journal shows it.
 
 **Resets.** `resetTwoFactor(db, context, userId, by)` clears the secret and backup codes, signs the person out everywhere and journals `two_factor_reset`; the next sign-in enrols again. The owner's button comes with B-09b. For the owner's own lost phone and lost codes: `npm run auth:reset-2fa -- <e-mail>` on the server (`docs/RUNBOOK_2FA.md`).
 
 ## Consequences
 
 - Losing `SECRETS_MASTER_KEY` means nobody can pass the code: every person is reset from the console and enrols again. Changing it has the same effect. The runbooks tell the owner to keep a copy in a password manager.
-- Migration 0012 adds `auth_two_factor`, `auth_backup_codes` and two columns on `auth_sessions`. People who signed in before this release are asked to set up the app at their next sign-in; their open sessions keep working until they end (12 h idle).
+- Migration 0012 adds `auth_two_factor`, `auth_backup_codes` and two columns on `auth_sessions`. Sessions open before the migration have no `two_factor_at`, so they count as half-open and end: everyone signs in again once and sets up the app.
+- Enrolment trusts the password: someone who knows the password of a person who has not set up the app yet (a new person, or after a reset) could set up their own phone. Passwords are set by the owner or by the reset link to the person's own e-mail; the `two_factor_enabled` entry shows when and from where. Invitations (B-12) should be accepted promptly.
 - Not in B-09a: devices list, remote sign-out, password change in Settings, the reset button, "new device" notification (B-09b); the QR code (owner's answer on the library).

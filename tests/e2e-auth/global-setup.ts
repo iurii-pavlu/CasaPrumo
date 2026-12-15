@@ -33,7 +33,8 @@ export default async function globalSetup() {
   // The per-account windows of the two test people (B-09): wrong codes in an earlier run.
   await client.query(
     `delete from auth_rate_limits where key in
-       (select p || id::text from users, unnest(array['login-user:', '2fa-user:']) p where email = any($1))`,
+       (select '2fa-user:' || id::text from users where email = any($1)
+        union all select 'login-email:' || encode(sha256(convert_to(e, 'UTF8')), 'hex') from unnest($1::text[]) e)`,
     [PEOPLE],
   );
   await client.end();
