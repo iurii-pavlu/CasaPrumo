@@ -2,6 +2,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, jsonb, pgTable, primaryKey, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
+import { sprints } from "./goals";
 
 export const cities = pgTable(
   "cities",
@@ -28,8 +29,8 @@ export const cities = pgTable(
 export const stages = pgTable("stages", {
   id: id(),
   name: text("name").notNull(),
-  /** The OKR set of this stage; the Goals tables and their foreign key come in B-05. */
-  okrSetId: uuid("okr_set_id"),
+  /** The OKR set of this stage: its current sprint with its objectives (B-05b, ADR 0007). */
+  okrSetId: uuid("okr_set_id").references(() => sprints.id, { onDelete: "set null" }),
   /** When the next city opens, e.g. OKR met and profit for N weeks (docs/03_screens.md). */
   launchRule: jsonb("launch_rule").notNull().default({}),
   createdAt: createdAt(),

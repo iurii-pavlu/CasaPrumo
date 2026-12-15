@@ -50,6 +50,20 @@
       "when": 1797351051718,
       "tag": "0006_order_payment_state",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797352869652,
+      "tag": "0007_core_schema_part_3b",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797352870675,
+      "tag": "0008_schema_part_3b_history",
+      "breakpoints": true
     }
   ]
 }
