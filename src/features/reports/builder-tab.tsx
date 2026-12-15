@@ -10,11 +10,10 @@ import { Card } from "@/components/ui/card";
 import { cities } from "@/demo/company";
 import type { Role } from "@/demo/types";
 import { shortRange } from "@/features/finance/logic";
-import { downloadCsv } from "@/lib/csv";
+import { downloadFromServer } from "@/lib/download";
 import {
   normalizeSpec,
   periodsFor,
-  reportCsv,
   reportFileName,
   reportTypes,
   type Report,
@@ -64,10 +63,17 @@ export function BuilderTab({ role }: { role: Role }) {
   const report = reportFor(role, spec, sources);
   if (!report) return null;
 
+  // The server builds the file and journals the export (B-06c); the screen only previews.
   const download = () => {
     const file = reportFileName(report);
-    downloadCsv(file, reportCsv(report, labels));
-    toast(t("downloaded", { file }));
+    const query = new URLSearchParams({
+      type: report.spec.type,
+      period: report.spec.period,
+      city: report.spec.city,
+    });
+    downloadFromServer(`/api/exports/report?${query}`, file)
+      .then(() => toast(t("downloaded", { file })))
+      .catch(() => toast.error(t("downloadFailed")));
   };
 
   return (

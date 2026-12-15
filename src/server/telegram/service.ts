@@ -14,7 +14,8 @@
  * an active owner edits these settings (BACKEND §16: "Only the owner edits
  * these screens"); a person may link and unlink their own chat.
  *
- * Not here: the Settings screen wiring (B-06c), the long-polling runner
+ * The Settings card calls these through `src/features/settings/telegram-actions.ts`
+ * (B-06c). Not here: the long-polling runner
  * (B-31), the webhook route with its secret header (B-38a), notification
  * rules and the rate-limited queue (B-32).
  */

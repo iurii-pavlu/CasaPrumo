@@ -10,60 +10,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { financePeriods } from "@/demo/finance";
-import { shortRange } from "@/features/finance/logic";
+import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Cell, ColumnKind, Report, ReportCsvLabels, TextRef } from "./builder-logic";
+import type { Cell, ColumnKind, Report, TextRef } from "./builder-logic";
+import { reportLabels, type FullTranslate, type ReportLabels } from "./report-labels";
 import { useReportsData } from "./reports-context";
 
-/**
- * Words of a report: column headers, names from other sections and the
- * report's own lines. One resolver for the preview, the print page and CSV.
- */
-export function useReportLabels(): ReportCsvLabels & {
-  type: (type: Report["spec"]["type"]) => string;
-  period: (spec: Report["spec"]) => string;
-  city: (city: Report["spec"]["city"]) => string;
-} {
-  const t = useTranslations("reports.builder");
-  const tFinance = useTranslations("finance");
-  const tChannels = useTranslations("marketing.channels");
-  const tMarketing = useTranslations("marketing");
-  const tCities = useTranslations("cities");
-  const locale = useLocale();
+/** The report's words in the reader's language (see `reportLabels`). */
+export function useReportLabels(): ReportLabels {
+  const t = useTranslations();
+  const locale = useLocale() as Locale;
   const { people } = useReportsData();
-
-  const text = (ref: TextRef): string => {
-    switch (ref.ns) {
-      case "line":
-        return t(`lines.${ref.key}`, { count: ref.count ?? 0 });
-      case "category":
-        return tFinance(`categories.${ref.key as "services"}`);
-      case "channel":
-        return tChannels(ref.key as "meta");
-      case "city":
-        return tCities(ref.key as "blumenau");
-      case "person":
-        return people.find((p) => p.id === ref.key)?.displayName[locale] ?? ref.key;
-      case "status":
-        return tMarketing(`campaignStatus.${ref.key as "active"}`);
-      case "localized":
-        return ref.value[locale];
-      case "raw":
-        return ref.value;
-    }
-  };
-
-  return {
-    column: (id) => t(`columns.${id as "line"}`),
-    text,
-    date: formatDate,
-    type: (type) => t(`types.${type}`),
-    period: (spec) => t(`periods.${spec.period}`, { range: shortRange(financePeriods[spec.period]) }),
-    city: (city) => tCities(city as "blumenau"),
-  };
+  return reportLabels(t as unknown as FullTranslate, locale, people);
 }
 
 const numeric: readonly ColumnKind[] = ["money", "count"];

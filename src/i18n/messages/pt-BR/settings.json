@@ -118,7 +118,24 @@
       "testSent": "Protótipo: a mensagem de teste não foi enviada. Na versão real ela chega a todos os conectados.",
       "save": "Salvar",
       "saved": "Token do bot salvo: {last4}",
-      "note": "O token fica criptografado e não aparece depois de salvo. O montador recebe só as notificações dos próprios serviços."
+      "note": "O token fica criptografado e não aparece depois de salvo. O montador recebe só as notificações dos próprios serviços.",
+      "mock": "Simulação: sem token, nenhuma mensagem é enviada",
+      "envToken": "Token definido no servidor (TELEGRAM_BOT_TOKEN)",
+      "untested": "Token salvo · toque em «Enviar teste» para verificar",
+      "testError": "O Telegram recusou o token na última verificação",
+      "testDone": "O bot {bot} responde · teste entregue: {delivered} de {total}",
+      "testNobody": "O bot {bot} responde · ainda não há chats conectados",
+      "testMock": "Simulação: o bot não está configurado, nada foi enviado",
+      "testFailed": "O Telegram recusou o token ou não responde. Confira o token e tente de novo.",
+      "failed": {
+        "demo": "Dados de demonstração: nada mudou no servidor",
+        "signed_out": "Entre de novo para salvar",
+        "forbidden": "Só o dono altera as configurações do Telegram",
+        "token_invalid": "Não parece um token de bot: ele tem o formato 123456789:AA… (números, dois-pontos, letras)",
+        "master_key": "O servidor não consegue criptografar o token: falta SECRETS_MASTER_KEY nas configurações do servidor",
+        "user_not_found": "Esta pessoa não existe ou está desativada",
+        "error": "Não deu certo. Tente de novo."
+      }
     },
     "rules": {
       "title": "Notificações no Telegram",
