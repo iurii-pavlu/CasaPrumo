@@ -1,8 +1,9 @@
 /**
  * Goals from PostgreSQL (B-06b): the current sprint's objectives and key
  * results and the week's tasks, in the shapes the Phase A Goals screen reads
- * (`GoalsData`). Check-ins and scoring come with B-28, task writes with B-29;
- * the Planner stays off (`planner: null`) until Phase E.
+ * (`GoalsData`), and the overview cards (`goals-overview.ts`, B-06c).
+ * Check-ins and scoring come with B-28, task writes with B-29; the Planner
+ * stays off (`planner: null`) until Phase E.
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -12,6 +13,7 @@ import type { GoalsData } from "@/features/goals/data";
 import { messages } from "@/i18n/messages";
 import { seesEveryonesTasks, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadGoalsOverview } from "./goals-overview";
 import { localDate, peopleOf } from "./shared";
 
 /**
@@ -59,13 +61,16 @@ function shortLabel(label: LocalizedText): LocalizedText {
   return { ru: cut(label.ru), "pt-BR": cut(label["pt-BR"]) };
 }
 
+/** Every sprint by start date, and the current one: the latest that has started; before the first one, the first. */
+export async function currentSprint(db: DbExecutor, now: Date) {
+  const today = localDate(now);
+  const sprints = await db.select().from(schema.sprints).orderBy(asc(schema.sprints.startsOn));
+  return { sprints, sprint: sprints.filter((s) => s.startsOn <= today).at(-1) ?? sprints[0] };
+}
+
 /** The current sprint's objectives with their key results (Goals, and the partner KR of Partners). */
 export async function loadSprintObjectives(db: DbExecutor, now: Date = new Date()): Promise<Objective[]> {
-  const today = localDate(now);
-
-  // The current sprint: the latest that has started; before the first one, the first.
-  const sprints = await db.select().from(schema.sprints).orderBy(asc(schema.sprints.startsOn));
-  const sprint = sprints.filter((s) => s.startsOn <= today).at(-1) ?? sprints[0];
+  const { sprint } = await currentSprint(db, now);
 
   const objectiveRows = sprint
     ? await db
@@ -157,5 +162,6 @@ export async function loadGoalsData(
     assigneeInitials: Object.fromEntries(people.map((p) => [p.id, initialsOf(p.displayName.ru)])),
     krShortLabels: Object.fromEntries(keyResults.map((kr) => [kr.id, shortLabel(kr.label)])),
     planner: null,
+    overview: await loadGoalsOverview(db, { now, keyResultIds: [...krIds] }),
   };
 }

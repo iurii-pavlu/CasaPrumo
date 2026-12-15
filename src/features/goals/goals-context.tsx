@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { GoalsData } from "./data";
+import { demoGoalsOverview, type GoalsData } from "./data";
 
 const empty: GoalsData = {
   objectives: [],
@@ -12,6 +12,7 @@ const empty: GoalsData = {
   assigneeInitials: {},
   krShortLabels: {},
   planner: null,
+  overview: demoGoalsOverview,
 };
 
 const GoalsDataContext = createContext<GoalsData>(empty);

@@ -126,9 +126,9 @@ function GoalsBoard({ data }: { data: GoalsData }) {
         data-testid="goals-screen"
       >
         <div className="[grid-area:sprint]">{sprint}</div>
-        {showFinance && (
+        {showFinance && data.overview.financeWeek && (
           <div className="[grid-area:finance]">
-            <FinanceWeekCard />
+            <FinanceWeekCard week={data.overview.financeWeek} />
           </div>
         )}
 
