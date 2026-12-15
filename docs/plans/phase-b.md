@@ -1,8 +1,8 @@
 # Phase B — execution plan
 
-> **Кратко (RU).** План фазы B: порядок задач B-01…B-40 из `06_roadmap.md`, разбитый на волны по 3 параллельных треда без конфликтов, плюс слой данных ИИ-агента и три новые задачи, которых нет в роадмапе (комиссии партнёров, агент обновлений, мониторинг сервера). Задачи больше одного дня разбиты на a/b. Задачи про деньги, вход, права, Pix, вебхуки и бэкапы помечены 🔍 (отдельный тред сверяет PR с `BACKEND.md`). В конце — решения владельца с вариантами и ценами (сервер, домен, хранилище бэкапов, почта, Banco Inter). Фаза B стартует только после согласия владельца с этим планом.
+> **Кратко (RU).** План фазы B: порядок задач B-01…B-40 из `06_roadmap.md`, разбитый на волны по 3 параллельных треда без конфликтов, плюс слой данных ИИ-агента и три новые задачи, которых нет в роадмапе (комиссии партнёров, агент обновлений, мониторинг сервера). В конце фазы — полная инструкция по установке на сервер и привязке домена (на английском и русском), её репетиция на чистой машине в CI и сквозная проверка всего пути денег до запуска (B-45…B-47). Задачи больше одного дня разбиты на a/b. Задачи про деньги, вход, права, Pix, вебхуки и бэкапы помечены 🔍 (отдельный тред сверяет PR с `BACKEND.md`). В конце — решения владельца с вариантами и ценами (сервер, домен, хранилище бэкапов, почта, Banco Inter). Фаза B стартует только после согласия владельца с этим планом.
 
-Status: **approved by the owner on 15/12/2026** (plan and recommendations 1–6). B-42…B-44 and the dependency list are now in `docs/06_roadmap.md`.
+Status: **approved by the owner on 15/12/2026** (plan and recommendations 1–6). B-42…B-44 and the dependency list are now in `docs/06_roadmap.md`. B-45…B-47 (install runbook, its rehearsal on a clean machine, money-path review) added the same day at the owner's request, §4.8.
 
 **Stubs (owner, 15/12/2026):** no company domain and no Banco Inter PJ account yet. Pix stays on the Inter mock, the public address comes from configuration (`APP_BASE_URL`), e-mail on the SMTP mock; B-25b, B-38b and the real-Pix part of the gate wait until the owner has them, then they are connected and tested.
 
@@ -76,12 +76,15 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 17 | B-37 🔍 | Restore rehearsal | Automated restore test (CI + monthly job), `docs/RUNBOOK_RESTORE.md`, rehearsal on a clean Docker host, timed |
 | 18 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |
 | 18 | B-44 (new) | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/health`; the source for the server-health view that BACKEND §11.1 builds later |
-| 19 | B-38b 🔍⏸ (split) | Go live on the VPS | Owner buys the VPS and points the domain; deploy, TLS, backups + offsite there, restore rehearsal repeated on the VPS |
-| 19 | B-43 🔍 (new) | Updater agent (BACKEND §18) | Host service on a Unix socket, check / install / rollback / reboot; install stops if backup or image digest check fails; owner re-enters password + 2FA (A-27); Settings → Server and updates wired |
-| 20 | B-25b 🔍⏸ (split) | Real Banco Inter | Owner sets Inter credentials and certificate path on the server (outside the repo); mTLS webhook; one real R$ 1 Pix end to end |
-| 21 | B-40 | Phase B acceptance | Checklist `docs/acceptance/phase-b.md`, demo on the VPS, one real Pix end to end |
+| 18 | B-47 🔍 (new) | Money path review | Review of the whole money path against BACKEND.md, full-path e2e on the Inter mock with hand-worked totals, `docs/reviews/money-path-b.md`, blockers fixed before B-38b |
+| 19 | B-45 🔍 (new) | Install runbook | `docs/RUNBOOK_INSTALL.md` + `.ru.md` for a non-sysadmin on Windows 11: VPS, SSH, hardening, Docker, secrets, DNS, HTTPS, first owner + 2FA (`owner:create`), offsite backups, restore test, updates, troubleshooting, go-live checklist |
+| 20 | B-46 🔍 (new) | Runbook rehearsal | Fresh Ubuntu 24.04 CI runner follows the runbook end to end: stack up, owner + 2FA, sign-in, backup, restore and compare; on every runbook change and weekly; optional owner dry run on a free Hyper-V VM |
+| 21 | B-38b 🔍⏸ (split) | Go live on the VPS | Owner buys the VPS and points the domain; install follows `RUNBOOK_INSTALL` word for word and every deviation is fixed in the runbook; deploy, TLS, backups + offsite there, restore rehearsal repeated on the VPS |
+| 21 | B-43 🔍 (new) | Updater agent (BACKEND §18) | Host service on a Unix socket, check / install / rollback / reboot; install stops if backup or image digest check fails; owner re-enters password + 2FA (A-27); Settings → Server and updates wired |
+| 22 | B-25b 🔍⏸ (split) | Real Banco Inter | Owner sets Inter credentials and certificate path on the server (outside the repo); mTLS webhook; one real R$ 1 Pix end to end |
+| 23 | B-40 | Phase B acceptance | Checklist `docs/acceptance/phase-b.md`, demo on the VPS, one real Pix end to end |
 
-About 52 PRs (42 roadmap tasks, 7 splits, 3 new tasks). Order inside a wave does not matter; the next wave's task starts as soon as its own dependencies are merged (a wave is a guide, not a wait for the slowest task).
+About 55 PRs (42 roadmap tasks, 7 splits, 6 added tasks B-42…B-47). Order inside a wave does not matter; the next wave's task starts as soon as its own dependencies are merged (a wave is a guide, not a wait for the slowest task).
 
 Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and taxes (D1–D3), real AI calls and the AI chat role filter (E1–E4), ads/GA4/social APIs (C, D5).
 
@@ -91,7 +94,9 @@ Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and
 2. **Restore from backup rehearsed** and timed (B-37), once locally and once on the VPS (target RPO ~5 min, RTO ~2 h, BACKEND §9).
 3. Panel reachable over HTTPS on the owner's domain; nightly backups and offsite copy run there.
 4. Every user signs in with login + password + Google Authenticator code; every role is denied what it may not do (server-side tests, RLS e2e).
-5. `docs/acceptance/phase-b.md` signed by the owner. No ClickUp migration (Q12).
+5. Install runbook rehearsed green on a clean machine (B-46) and followed word for word on the VPS (B-38b).
+6. Money-path review closed with no open blockers (B-47).
+7. `docs/acceptance/phase-b.md` signed by the owner. No ClickUp migration (Q12).
 
 ## 4. Owner decisions (prices checked 15/12/2026; USD at ≈ R$ 5,74, close of 11/12/2026)
 
@@ -130,6 +135,9 @@ All free and open source: `drizzle-orm` + `drizzle-kit`, `pg`, `pg-boss`, `bette
 
 ### 4.7 Three tasks not in the roadmap
 Partner commissions, updater agent (BACKEND §18) and server health (BACKEND §19) are in BACKEND.md but have no roadmap task. Recommendation: add them to Phase B (B-42 in wave 14, B-43 and B-44 in waves 18–19); B-44 also collects the server-health data that the agent view for the server (BACKEND §11.1) will read, because the panel is meant for daily use on the server.
+
+### 4.8 Go-live safety tasks (owner, 15/12/2026)
+The owner asked for a complete guide, at the end of the work, to install the panel on the server and connect it to the domain, and stressed that it will run real money, staff pay and client finances. The plan had restore and update runbooks (B-37, B-43) but no install guide, no rehearsal of the install on a clean machine, and no review of the whole money path. Added B-45 (install runbook, English and Russian), B-46 (rehearsal on a fresh GitHub-hosted runner, free; a paid test server only with the owner's yes) and B-47 (money-path review with a hand-worked full-path e2e). B-38b now waits for B-46 and B-47. Payroll and taxes are Phase D, so B-47 is repeated with them before the Phase D gate.
 
 ## 5. Already decided (no question)
 
