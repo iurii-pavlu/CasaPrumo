@@ -17,7 +17,9 @@
       "highCeiling": "Pé-direito acima de 3,2 m",
       "urgent": "Urgente",
       "porcelain": "Porcelanato, por ponto",
-      "porcelainHint": "Valor fixo por ponto de furação"
+      "porcelainHint": "Valor fixo por ponto de furação",
+      "minPhotosAfter": "Mín. de fotos depois",
+      "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2."
     },
     "daysUnit": "dias",
     "travel": {
@@ -29,6 +31,9 @@
       "routeDay": "Próximo dia de rota: {weekday}",
       "feeLabel": "Deslocamento do cliente, {city}",
       "costLabel": "Nosso custo de deslocamento, {city}"
+    },
+    "jobs": {
+      "title": "Visitas do instalador"
     },
     "save": "Salvar",
     "reset": "Voltar aos valores de demonstração",
@@ -49,13 +54,15 @@
       "urgent": "Urgente",
       "validityDays": "Validade, dias",
       "travelFee": "Deslocamento do cliente, {city}",
-      "travelCost": "Nosso custo de deslocamento, {city}"
+      "travelCost": "Nosso custo de deslocamento, {city}",
+      "minPhotosAfter": "Mín. de fotos depois"
     },
     "errors": {
       "amount": "Digite um valor, por exemplo 750 ou 750,50",
       "percent": "Digite um percentual, por exemplo 30 ou 25,5",
       "days": "Digite um número inteiro de dias",
-      "range": "Valor fora dos limites permitidos"
+      "range": "Valor fora dos limites permitidos",
+      "count": "Digite um número inteiro"
     },
     "legal": {
       "title": "Dados da empresa",
