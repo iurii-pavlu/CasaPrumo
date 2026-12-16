@@ -190,11 +190,17 @@ async function cookiesFrom(auth: Auth, headers: Headers): Promise<CookieToSet[]>
 }
 
 /** When the person's password last changed: a sign-in that checked an older password is refused (B-09). */
-async function passwordStamp(db: DbExecutor, userId: string): Promise<number | null> {
-  const [row] = await db
+/**
+ * When the person's password last changed. `lock` (inside a transaction)
+ * takes a share lock: a password change or reset that holds the row waits
+ * for us, or we wait for it and read its new stamp, never the old one.
+ */
+async function passwordStamp(db: DbExecutor, userId: string, lock = false): Promise<number | null> {
+  const query = db
     .select({ updatedAt: authAccounts.updatedAt })
     .from(authAccounts)
     .where(and(eq(authAccounts.userId, userId), eq(authAccounts.providerId, "credential")));
+  const [row] = lock ? await query.for("share") : await query;
   return row ? row.updatedAt.getTime() : null;
 }
 
@@ -288,7 +294,7 @@ export async function signIn(
     const stale = await db.transaction(async (tx) => {
       // The password checked above may have been changed meanwhile (a reset that committed while
       // Better Auth was checking it): then this new session must not live (docs/adr/0012-two-factor.md).
-      if (account?.id !== signedIn.userId || (await passwordStamp(tx, signedIn.userId)) !== stampBefore)
+      if (account?.id !== signedIn.userId || (await passwordStamp(tx, signedIn.userId, true)) !== stampBefore)
         return true;
       if (previous && previous.session.token !== signedIn.token)
         await tx.delete(authSessions).where(eq(authSessions.id, previous.session.id));

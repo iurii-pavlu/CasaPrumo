@@ -144,7 +144,15 @@ function DevicesCard({ demo, devices }: { demo: boolean; devices: readonly Devic
   );
 }
 
-type PasswordError = "length" | "mismatch" | "wrongPassword" | "samePassword" | "rateLimited" | "failed";
+type PasswordError =
+  | "length"
+  | "mismatch"
+  | "wrongPassword"
+  | "wrongCode"
+  | "noCode"
+  | "samePassword"
+  | "rateLimited"
+  | "failed";
 
 function PasswordCard({ demo }: { demo: boolean }) {
   const t = useTranslations("account.password");
@@ -154,10 +162,22 @@ function PasswordCard({ demo }: { demo: boolean }) {
   const current = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLInputElement>(null);
   const repeat = useRef<HTMLInputElement>(null);
-  const ids = { current: useId(), next: useId(), repeat: useId(), error: useId() };
+  const code = useRef<HTMLInputElement>(null);
+  const ids = {
+    current: useId(),
+    next: useId(),
+    repeat: useId(),
+    code: useId(),
+    hint: useId(),
+    error: useId(),
+  };
 
   const clear = () => {
-    for (const field of [current, next, repeat]) if (field.current) field.current.value = "";
+    for (const field of [current, next, repeat, code]) if (field.current) field.current.value = "";
+  };
+  // A code is good once: after any refusal a new one is typed.
+  const clearCode = () => {
+    if (code.current) code.current.value = "";
   };
 
   const submit = (e: React.FormEvent) => {
@@ -165,12 +185,15 @@ function PasswordCard({ demo }: { demo: boolean }) {
     const typed = current.current?.value ?? "";
     const first = next.current?.value ?? "";
     const second = repeat.current?.value ?? "";
-    if (first.length < PASSWORD_MIN || first.length > PASSWORD_MAX) return setError("length");
+    const oneTime = code.current?.value.trim() ?? "";
+    if ([...first].length < PASSWORD_MIN || first.length > PASSWORD_MAX) return setError("length");
     if (first !== second) return setError("mismatch");
     if (!typed) return setError("wrongPassword");
+    if (!oneTime) return setError("noCode");
     setError(null);
     startTransition(async () => {
-      const result = await changePasswordAction({ current: typed, next: first });
+      const result = await changePasswordAction({ current: typed, next: first, code: oneTime });
+      if (result.status !== "ok" && result.status !== "demo") clearCode();
       if (result.status === "ok") {
         clear();
         toast.success(t("done", { count: result.ended }));
@@ -181,6 +204,7 @@ function PasswordCard({ demo }: { demo: boolean }) {
       } else if (result.status === "signed_out") router.push("/login");
       else if (result.status === "weak_password") setError("length");
       else if (result.status === "wrong_password") setError("wrongPassword");
+      else if (result.status === "wrong_code") setError("wrongCode");
       else if (result.status === "same_password") setError("samePassword");
       else setError(result.status === "rate_limited" ? "rateLimited" : "failed");
     });
@@ -218,6 +242,26 @@ function PasswordCard({ demo }: { demo: boolean }) {
         {field(ids.current, current, t("current"), "current-password", error === "wrongPassword")}
         {field(ids.next, next, t("next"), "new-password", error === "length" || error === "samePassword")}
         {field(ids.repeat, repeat, t("repeat"), "new-password", error === "mismatch")}
+        <label htmlFor={ids.code} className="flex flex-col gap-1.5 text-sm font-semibold">
+          {t("code")}
+          <input
+            id={ids.code}
+            ref={code}
+            type="text"
+            autoComplete="one-time-code"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={32}
+            aria-invalid={error === "wrongCode" || error === "noCode"}
+            aria-describedby={error ? `${ids.hint} ${ids.error}` : ids.hint}
+            className={authInputClass}
+            data-testid="password-code"
+          />
+          <span id={ids.hint} className="text-[12.5px] font-normal text-muted-foreground">
+            {t("codeHint")}
+          </span>
+        </label>
         {error && (
           <p id={ids.error} role="alert" className="text-sm text-destructive">
             {error === "length" ? t("length", { min: PASSWORD_MIN, max: PASSWORD_MAX }) : t(error)}

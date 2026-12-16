@@ -1,5 +1,5 @@
 {
-  "id": "70d75662-6f47-45be-8e43-f3bc6e470265",
+  "id": "ed2759f8-3769-4c38-bdb5-afdfd476f605",
   "prevId": "9cefada8-16b3-4d0d-8103-cded93008ce2",
   "version": "7",
   "dialect": "postgresql",
@@ -483,9 +483,15 @@
         }
       },
       "indexes": {
-        "auth_devices_token_hash_key": {
-          "name": "auth_devices_token_hash_key",
+        "auth_devices_user_token_key": {
+          "name": "auth_devices_user_token_key",
           "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "token_hash",
               "isExpression": false,
@@ -498,11 +504,11 @@
           "method": "btree",
           "with": {}
         },
-        "auth_devices_user_id_idx": {
-          "name": "auth_devices_user_id_idx",
+        "auth_devices_token_hash_idx": {
+          "name": "auth_devices_token_hash_idx",
           "columns": [
             {
-              "expression": "user_id",
+              "expression": "token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

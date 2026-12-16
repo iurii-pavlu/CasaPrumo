@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
-import { passSecondFactor } from "./two-factor";
+import { passSecondFactor, phoneCode } from "./two-factor";
 
 /**
  * B-09b: «Безопасность входа» for every role: the person's own signed-in
  * browsers, signing the others out, the «Новое устройство» notice and a new
- * password that signs every other browser out. The password is set back at
+ * password (current password + authenticator code) that signs every other
+ * browser out. The password is set back at
  * the end, so the specs after this one sign in as before.
  */
 
@@ -80,17 +81,20 @@ test("own devices: a second browser is a new device, signed out from the first; 
   await expect(second).toHaveURL(/\/login$/);
   await other.close();
 
-  // Password: a wrong current one is refused, then changed, then set back.
+  // Password: a wrong current one and a wrong code are refused, then changed, then set back.
   const newPassword = `e2e-b09b-${Date.now()}`;
-  const change = async (current: string, next: string) => {
+  const change = async (current: string, next: string, code?: string) => {
     await page.getByLabel("Текущий пароль").fill(current);
     await page.getByLabel("Новый пароль", { exact: true }).fill(next);
     await page.getByLabel("Повторите новый пароль").fill(next);
+    await page.getByTestId("password-code").fill(code ?? (await phoneCode(email)));
     await page.getByRole("button", { name: "Сменить пароль" }).click();
   };
   await change("not-the-password", newPassword);
   await expect(page.getByText("Текущий пароль неверный.")).toBeVisible();
   await shoot(page, "password-wrong");
+  await change(E2E_PASSWORD, newPassword, "000000");
+  await expect(page.getByText("Код неверный или уже использован.", { exact: false })).toBeVisible();
   await change(E2E_PASSWORD, newPassword);
   await expect(page.getByText(/Пароль изменён\. Другие устройства вышли: \d+\./)).toBeVisible();
   // This browser stays signed in.

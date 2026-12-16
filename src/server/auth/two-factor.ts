@@ -221,37 +221,8 @@ export async function submitSecondFactor(
   let totpStep: number | null = null;
   let backupCodeId: string | null = null;
   const enrolling = pending.stage === "enrol";
-  if (row && (enrolling ? !row.confirmedAt && row.enrolSessionId === pending.sessionId : row.confirmedAt)) {
-    const digits = typed.replace(/\s/g, "");
-    if (/^\d{6}$/.test(digits)) {
-      let secret: Buffer | null = null;
-      try {
-        secret = base32Decode(decryptSecret(row.secret, secretPurpose(pending.userId), env.masterKey));
-      } catch (error) {
-        // The master key changed or the value is damaged: nobody can pass until the owner resets 2FA.
-        console.error(
-          "[auth] authenticator secret unreadable:",
-          error instanceof Error ? error.name : "error",
-        );
-      }
-      if (secret) totpStep = matchTotp(secret, digits, { afterStep: row.lastStep });
-    } else if (!enrolling) {
-      const normalized = normalizeBackupCode(typed);
-      if (normalized) {
-        const [code] = await db
-          .select({ id: authBackupCodes.id })
-          .from(authBackupCodes)
-          .where(
-            and(
-              eq(authBackupCodes.userId, pending.userId),
-              eq(authBackupCodes.codeHash, backupCodeHash(normalized, backupKey(env.masterKey))),
-              isNull(authBackupCodes.usedAt),
-            ),
-          );
-        backupCodeId = code?.id ?? null;
-      }
-    }
-  }
+  if (row && (enrolling ? !row.confirmedAt && row.enrolSessionId === pending.sessionId : row.confirmedAt))
+    ({ totpStep, backupCodeId } = await matchCode(deps, pending.userId, row, typed, !enrolling));
 
   if (totpStep === null && backupCodeId === null) return wrongCode(deps, pending, context, accountKey);
 
@@ -298,31 +269,10 @@ export async function submitSecondFactor(
           entityId: pending.userId,
           summaryRu: `Подключён Google Authenticator: ${pending.name}; выданы 10 резервных кодов`,
         });
-      } else if (totpStep !== null) {
-        // The step only moves forward: two tabs with the same code cannot both pass.
-        const [moved] = await tx
-          .update(authTwoFactor)
-          .set({ lastStep: totpStep })
-          .where(
-            and(
-              eq(authTwoFactor.userId, pending.userId),
-              sql`(${authTwoFactor.lastStep} is null or ${authTwoFactor.lastStep} < ${totpStep})`,
-            ),
-          )
-          .returning({ userId: authTwoFactor.userId });
-        if (!moved) throw new CodeRaced();
       } else {
-        const [used] = await tx
-          .update(authBackupCodes)
-          .set({ usedAt: new Date() })
-          .where(and(eq(authBackupCodes.id, backupCodeId!), isNull(authBackupCodes.usedAt)))
-          .returning({ id: authBackupCodes.id });
+        const used = await useUpCode(tx, pending.userId, { totpStep, backupCodeId });
         if (!used) throw new CodeRaced();
-        const [left] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(authBackupCodes)
-          .where(and(eq(authBackupCodes.userId, pending.userId), isNull(authBackupCodes.usedAt)));
-        remaining = left?.count ?? 0;
+        remaining = used.backupCodesLeft;
       }
 
       await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, pending.userId));
@@ -370,6 +320,111 @@ export async function submitSecondFactor(
       : null,
   };
 }
+
+/** A typed code that matched: the authenticator's time step, or the id of an unused backup code. */
+export interface CodeMatch {
+  totpStep: number | null;
+  backupCodeId: string | null;
+}
+
+/**
+ * Checks a typed code against the person's authenticator row (read only):
+ * 6 digits against the secret (only steps after the last one used), or, when
+ * `allowBackup`, an unused backup code. Neither field set: wrong code.
+ */
+async function matchCode(
+  { db, env }: Pick<AuthDeps, "db" | "env">,
+  userId: string,
+  row: { secret: string; lastStep: number | null },
+  typed: string,
+  allowBackup: boolean,
+): Promise<CodeMatch> {
+  const digits = typed.replace(/\s/g, "");
+  if (/^\d{6}$/.test(digits)) {
+    let secret: Buffer | null = null;
+    try {
+      secret = base32Decode(decryptSecret(row.secret, secretPurpose(userId), env.masterKey));
+    } catch (error) {
+      // The master key changed or the value is damaged: nobody can pass until the owner resets 2FA.
+      console.error("[auth] authenticator secret unreadable:", error instanceof Error ? error.name : "error");
+    }
+    return {
+      totpStep: secret ? matchTotp(secret, digits, { afterStep: row.lastStep }) : null,
+      backupCodeId: null,
+    };
+  }
+  if (!allowBackup) return { totpStep: null, backupCodeId: null };
+  const normalized = normalizeBackupCode(typed);
+  if (!normalized) return { totpStep: null, backupCodeId: null };
+  const [code] = await db
+    .select({ id: authBackupCodes.id })
+    .from(authBackupCodes)
+    .where(
+      and(
+        eq(authBackupCodes.userId, userId),
+        eq(authBackupCodes.codeHash, backupCodeHash(normalized, backupKey(env.masterKey))),
+        isNull(authBackupCodes.usedAt),
+      ),
+    );
+  return { totpStep: null, backupCodeId: code?.id ?? null };
+}
+
+/**
+ * Uses up a matched code in the caller's transaction: the authenticator's
+ * step only moves forward (two tabs with the same code cannot both pass), a
+ * backup code works once. Null when another request used it first.
+ */
+async function useUpCode(
+  tx: DbExecutor,
+  userId: string,
+  match: CodeMatch,
+): Promise<{ backupCodesLeft: number | null } | null> {
+  if (match.totpStep !== null) {
+    const [moved] = await tx
+      .update(authTwoFactor)
+      .set({ lastStep: match.totpStep })
+      .where(
+        and(
+          eq(authTwoFactor.userId, userId),
+          sql`(${authTwoFactor.lastStep} is null or ${authTwoFactor.lastStep} < ${match.totpStep})`,
+        ),
+      )
+      .returning({ userId: authTwoFactor.userId });
+    return moved ? { backupCodesLeft: null } : null;
+  }
+  if (match.backupCodeId === null) return null;
+  const [used] = await tx
+    .update(authBackupCodes)
+    .set({ usedAt: new Date() })
+    .where(and(eq(authBackupCodes.id, match.backupCodeId), isNull(authBackupCodes.usedAt)))
+    .returning({ id: authBackupCodes.id });
+  if (!used) return null;
+  const [left] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(authBackupCodes)
+    .where(and(eq(authBackupCodes.userId, userId), isNull(authBackupCodes.usedAt)));
+  return { backupCodesLeft: left?.count ?? 0 };
+}
+
+/**
+ * Step-up check for a signed-in person (B-09b, password change): their
+ * authenticator code or an unused backup code. Read only; null when wrong or
+ * when the person has no confirmed authenticator.
+ */
+export async function matchOwnCode(
+  deps: Pick<AuthDeps, "db" | "env">,
+  userId: string,
+  typed: unknown,
+): Promise<CodeMatch | null> {
+  if (typeof typed !== "string" || typed.length > 64) return null;
+  const row = await confirmedTwoFactor(deps.db, userId);
+  if (!row?.confirmedAt) return null;
+  const match = await matchCode(deps, userId, row, typed.trim(), true);
+  return match.totpStep === null && match.backupCodeId === null ? null : match;
+}
+
+/** Uses up a code `matchOwnCode` accepted, inside the caller's transaction; null when it was used meanwhile. */
+export const useUpOwnCode = useUpCode;
 
 /** A wrong code: journalled, counted for the account and the session; the fifth ends the session. */
 async function wrongCode(

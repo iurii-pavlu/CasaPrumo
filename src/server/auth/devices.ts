@@ -13,6 +13,11 @@
  *
  * The cookie proves nothing on its own: it only tells a browser seen before
  * from one that is not. Clearing cookies or a private window counts as new.
+ * One browser keeps one value for everyone who signs in on it, so a shared
+ * office computer is reported once per person, not at every change of
+ * person; a value is only ever one the server issued (a planted value is
+ * replaced), and on HTTPS the cookie is `__Host-` so a sibling subdomain
+ * cannot set it.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, count, eq, lt, sql } from "drizzle-orm";
@@ -25,9 +30,9 @@ export const DEVICE_SECONDS = 400 * 24 * 60 * 60;
 const DEVICE_COOKIE = "cp.device";
 const VALUE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-/** `__Secure-cp.device` on HTTPS, like the session cookie. */
+/** `__Host-cp.device` on HTTPS: Secure, path `/`, no Domain, so no other (sub)domain can set it. */
 export function deviceCookieName(secure: boolean): string {
-  return secure ? `__Secure-${DEVICE_COOKIE}` : DEVICE_COOKIE;
+  return secure ? `__Host-${DEVICE_COOKIE}` : DEVICE_COOKIE;
 }
 
 const hashOf = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -156,7 +161,22 @@ export async function recordDevice(
     return { isNew: false, label, cookies: cookie(current) };
   }
   const isNew = (await deviceCount(tx, userId)) > 0;
-  const value = randomBytes(32).toString("base64url");
-  await tx.insert(authDevices).values({ userId, tokenHash: hashOf(value), label });
+  // Another person's known browser (a shared computer) keeps its value; anything else gets a new one.
+  const issued =
+    current &&
+    (
+      await tx
+        .select({ id: authDevices.id })
+        .from(authDevices)
+        .where(eq(authDevices.tokenHash, hashOf(current)))
+    ).length > 0;
+  const value = issued ? current : randomBytes(32).toString("base64url");
+  await tx
+    .insert(authDevices)
+    .values({ userId, tokenHash: hashOf(value), label })
+    .onConflictDoUpdate({
+      target: [authDevices.userId, authDevices.tokenHash],
+      set: { lastSeenAt: new Date(), label },
+    });
   return { isNew, label, cookies: cookie(value) };
 }

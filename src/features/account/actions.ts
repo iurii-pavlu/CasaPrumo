@@ -49,6 +49,7 @@ export type ChangePasswordActionResult = ChangePasswordResult | { status: "demo"
 export async function changePasswordAction(input: {
   current: string;
   next: string;
+  code: string;
 }): Promise<ChangePasswordActionResult> {
   await authorize({ signedIn: true });
   const deps = await authDeps();

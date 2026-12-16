@@ -6,8 +6,8 @@
  * Every function starts from the signed-in session of this browser
  * (`getCurrentSession`) and touches only that person's rows. Journal:
  * `session_ended` (one device or all others), `password_changed`,
- * `password_change_failed` (wrong current password; the typed passwords are
- * never journalled or logged).
+ * `password_change_failed` (wrong current password or authenticator code; the
+ * typed passwords and codes are never journalled or logged).
  */
 import { and, desc, eq, isNotNull, like, ne, sql } from "drizzle-orm";
 import { authAccounts, authSessions, authVerifications } from "@/db/schema";
@@ -15,6 +15,7 @@ import { recordAuditEvent, withAudit } from "../audit";
 import { PASSWORD_MAX_LENGTH, SESSION_MAX_SECONDS } from "./config";
 import { deviceLabel } from "./devices";
 import { hashPassword, verifyPassword } from "./password";
+import { matchOwnCode, useUpOwnCode } from "./two-factor";
 import {
   accountFailures,
   getCurrentSession,
@@ -145,22 +146,30 @@ export async function endOtherSessions(deps: AuthDeps, incoming: Headers): Promi
 
 export type ChangePasswordResult =
   | { status: "ok"; ended: number }
-  | { status: "signed_out" | "wrong_password" | "weak_password" | "same_password" | "rate_limited" };
+  | {
+      status:
+        "signed_out" | "wrong_password" | "wrong_code" | "weak_password" | "same_password" | "rate_limited";
+    };
 
 /**
- * New password from Settings: the current one is asked again, then one
- * transaction stores the new argon2id hash, ends every other session of the
- * person (half-open ones too) and any reset link, and journals it. This
- * browser stays signed in. A sign-in that checked the old password meanwhile
- * is refused by the password stamp (service.ts).
+ * New password from Settings: full re-authentication first (OWASP ASVS 5.0
+ * V7.5.1), the current password and a code from the authenticator app (or an
+ * unused backup code), so an open browser alone, or a password seen over a
+ * shoulder, cannot take the account. Then one transaction uses up the code,
+ * stores the new argon2id hash, ends every other session of the person
+ * (half-open ones too) and any reset link, and journals it. This browser
+ * stays signed in. A sign-in that checked the old password meanwhile is
+ * refused by the password stamp (service.ts).
  *
  * 10 wrong current passwords in 15 minutes stop tries for the window, keyed
- * by the person; the sign-in screen keeps its own count.
+ * by the person (the sign-in screen keeps its own count). Wrong codes count
+ * towards the same 10-in-15-minutes budget as codes on the sign-in screen,
+ * so this form gives no extra guesses.
  */
 export async function changeOwnPassword(
   deps: AuthDeps,
   incoming: Headers,
-  input: { current: unknown; next: unknown },
+  input: { current: unknown; next: unknown; code: unknown },
 ): Promise<ChangePasswordResult> {
   const { db } = deps;
   const current = await getCurrentSession(deps, incoming);
@@ -168,15 +177,20 @@ export async function changeOwnPassword(
   const context = actor(current, incoming);
 
   const key = passwordKey(current.userId);
-  const limit = await accountFailures.over(db, key);
-  if (limit.over) {
+  const codeKey = accountFailures.key("2fa", current.userId);
+  for (const [limitKey, what] of [
+    [key, "неверных паролей"],
+    [codeKey, "неверных кодов 2FA"],
+  ] as const) {
+    const limit = await accountFailures.over(db, limitKey);
+    if (!limit.over) continue;
     if (limit.firstRefused)
       await recordAuditEvent(db, context, {
         section: "auth",
         action: "password_change_failed",
         entityType: "user",
         entityId: current.userId,
-        summaryRu: `Смена пароля остановлена: ${current.name}, больше 10 неверных паролей за 15 минут`,
+        summaryRu: `Смена пароля остановлена: ${current.name}, больше 10 ${what} за 15 минут`,
         result: "error",
         errorCode: "ACCOUNT_RATE_LIMITED",
       });
@@ -208,6 +222,20 @@ export async function changeOwnPassword(
   }
   if (passwordProblem(input.next)) return { status: "weak_password" };
   if (input.next === typed) return { status: "same_password" };
+  const code = await matchOwnCode(deps, current.userId, input.code);
+  if (!code) {
+    await accountFailures.failed(db, codeKey);
+    await recordAuditEvent(db, context, {
+      section: "auth",
+      action: "password_change_failed",
+      entityType: "user",
+      entityId: current.userId,
+      summaryRu: `Смена пароля не выполнена: ${current.name} (неверный код 2FA)`,
+      result: "error",
+      errorCode: "TWO_FACTOR_INVALID",
+    });
+    return { status: "wrong_code" };
+  }
   const passwordHash = await hashPassword(input.next as string);
 
   return withAudit(db, context, async (tx, audit) => {
@@ -219,6 +247,9 @@ export async function changeOwnPassword(
       .for("update");
     if (!now || now.updatedAt.getTime() !== account!.updatedAt.getTime())
       return { status: "wrong_password" } as const;
+    // The code works once: a second tab, or the sign-in screen, with the same code is refused.
+    const used = await useUpOwnCode(tx, current.userId, code);
+    if (!used) return { status: "wrong_code" } as const;
     await storePassword(tx, current.userId, passwordHash);
     await tx
       .delete(authVerifications)
@@ -237,7 +268,11 @@ export async function changeOwnPassword(
       action: "password_changed",
       entityType: "user",
       entityId: current.userId,
-      summaryRu: `Пароль изменён в настройках: ${current.name}; завершено сеансов на других устройствах: ${ended.length}`,
+      summaryRu:
+        `Пароль изменён в настройках: ${current.name}; завершено сеансов на других устройствах: ${ended.length}` +
+        (used.backupCodesLeft === null
+          ? ""
+          : `; подтверждено резервным кодом, осталось кодов: ${used.backupCodesLeft}`),
     });
     return { status: "ok", ended: ended.length } as const;
   });
