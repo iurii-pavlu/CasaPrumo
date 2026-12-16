@@ -32,6 +32,7 @@ import type { FileStorage } from "@/server/files";
 import { localDate } from "@/server/repositories/db/shared";
 import { QuoteError } from "../errors";
 import { loadQuoteSettings } from "../rules";
+import { assertDraftCurrent } from "../service";
 import type { QuoteDb } from "../types";
 import { loadQuotePdfSource, orderLabel, quotePdfData, type QuotePdfSource } from "./data";
 import { quotePdfLink, signQuotePdfToken, verifyQuotePdfToken } from "./link";
@@ -117,7 +118,8 @@ async function storedPdf(
 /**
  * The PDF of the newest quote of order `orderNumber`, made now or reused,
  * with its client link. Throws QuoteError: FORBIDDEN, QUOTE_NOT_FOUND,
- * QUOTE_EMPTY, QUOTE_TOTALS_MISMATCH, SETTINGS_INVALID, PDF_FILE_MISSING.
+ * QUOTE_EMPTY, QUOTE_TOTALS_MISMATCH, SETTINGS_INVALID, PDF_FILE_MISSING, and for a
+ * draft QUOTE_OUTDATED (B-17a) or ORDER_CLOSED.
  */
 export async function issueQuotePdf(
   deps: QuotePdfDeps,
@@ -134,6 +136,9 @@ export async function issueQuotePdf(
     const label = orderLabel(orderNumber);
     const fileName = quotePdfFileName(label);
     const sent = quote.sentAt !== null;
+    // A draft goes to the client only at today's prices (B-17a): an ended price step or a
+    // changed price list stops it until the draft is saved again (QUOTE_OUTDATED).
+    if (!sent) await assertDraftCurrent(tx, quote.id, now);
 
     let fileId: string;
     let bytes: Uint8Array;

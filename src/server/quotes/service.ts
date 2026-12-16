@@ -4,12 +4,15 @@
  * settings, and saves drafts. Every write goes validate (Zod) → check the
  * person → write → journal entry in the same transaction.
  *
- * Not here yet: the route handlers and screens (B-06a, after sign-in B-08),
- * the full permission matrix (B-10: until then owner and manager may quote,
- * as on the Orders screen), sending (B-16/B-17), answers (B-14) and the
- * margin preview (B-19).
+ * The quote screen saves its draft through `saveOrderQuoteDraft` (B-17a).
+ * A draft's prices are checked again before anything reaches the client
+ * (`assertDraftCurrent`, called by the PDF and by sending): a draft whose
+ * price step ended, or whose prices or settings changed since it was saved,
+ * is refused with QUOTE_OUTDATED until it is saved again at today's prices.
+ *
+ * Not here yet: sending (B-17b), answers (B-14) and the margin preview (B-19).
  */
-import { and, asc, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import { cities, clients, orders, priceSteps, quoteItems, quotes, services, users } from "@/db/schema";
 import { priceStepCode } from "@/db/schema/enums";
@@ -26,6 +29,8 @@ import {
 } from "@/lib/quote-engine";
 import { allows, loadPermissionMatrix } from "../access/matrix";
 import { rowScopeOf, setRowScope, withRowScope, type RowScope } from "../access/rows";
+import { withAudit } from "../audit/journal";
+import type { AuditContext, DbExecutor } from "../audit/types";
 import { QuoteError } from "./errors";
 import { loadQuoteSettings, loadTravelFeeCents } from "./rules";
 import type { QuoteAuditRecorder, QuoteDb } from "./types";
@@ -63,6 +68,13 @@ const quoteInputSchema = z
     priceStep: z.enum(priceStepCode.enumValues).optional(),
     items: z.array(itemSchema).max(QUOTE_LIMITS.maxItems),
     modifiers: modifiersSchema,
+    /**
+     * The client message as edited on the screen (PT-BR); null sends the text
+     * made from the items. Left out: a new draft gets null, a changed draft keeps its own.
+     */
+    clientMessage: z.string().trim().min(1).max(1000).nullish(),
+    /** Plan follow-ups when the quote is sent (B-18). Left out: true for a new draft, kept otherwise. */
+    followUp: z.boolean().optional(),
   })
   .strict();
 
@@ -111,6 +123,8 @@ export interface PricedQuote {
 export interface SavedQuote extends PricedQuote {
   quoteId: string;
   created: boolean;
+  /** False when the draft already held exactly this: nothing was written or journalled. */
+  changed: boolean;
 }
 
 type ServiceRow = typeof services.$inferSelect;
@@ -342,7 +356,26 @@ interface QuoteSnapshot {
   totalCents: number;
   targetOk: boolean;
   items: { serviceCode: string; qty: number; unitPriceCents: number }[];
+  /** Whether the message was edited (its text is the client's business, not the journal's). */
+  messageEdited: boolean;
+  followUp: boolean;
 }
+
+/** A stored line, compared field by field to see whether a save changes anything. */
+const lineKey = (l: {
+  serviceId: string;
+  qty: number;
+  unitPriceCents: number;
+  note: string | null;
+  ptPhrase: string | null;
+}) => JSON.stringify([l.serviceId, l.qty, l.unitPriceCents, l.note, l.ptPhrase]);
+
+const modifiersKey = (m: unknown) => {
+  const parsed = modifiersSchema.safeParse(m);
+  return parsed.success
+    ? JSON.stringify([parsed.data.highCeiling, parsed.data.porcelainPoints, parsed.data.urgent])
+    : `invalid:${JSON.stringify(m)}`;
+};
 
 /**
  * Saves a draft quote of an order: a new one, or changes to a draft that was
@@ -368,6 +401,9 @@ export async function saveQuoteDraft(
     at,
   );
 
+  const clientMessage =
+    data.clientMessage !== undefined ? (data.clientMessage ?? null) : (before?.clientMessage ?? null);
+  const followUp = data.followUp ?? before?.followUp ?? true;
   const values = {
     priceStepId: step.id,
     modifiers,
@@ -376,17 +412,42 @@ export async function saveQuoteDraft(
     travelFeeCents: result.travelFeeCents,
     totalCents: result.totalCents,
     targetOk: result.targetOk,
+    clientMessage,
+    followUp,
   };
 
   let quoteId: string;
   let beforeSnapshot: QuoteSnapshot | null = null;
   if (before) {
     const oldItems = await tx
-      .select({ serviceCode: services.code, qty: quoteItems.qty, unitPriceCents: quoteItems.unitPriceCents })
+      .select({
+        serviceId: quoteItems.serviceId,
+        serviceCode: services.code,
+        qty: quoteItems.qty,
+        unitPriceCents: quoteItems.unitPriceCents,
+        note: quoteItems.note,
+        ptPhrase: quoteItems.ptPhrase,
+      })
       .from(quoteItems)
       .innerJoin(services, eq(services.id, quoteItems.serviceId))
       .where(eq(quoteItems.quoteId, before.id))
       .orderBy(asc(quoteItems.position));
+
+    // Saving what the draft already holds writes nothing: its PDF and client link stay valid.
+    const same =
+      before.priceStepId === step.id &&
+      modifiersKey(before.modifiers) === modifiersKey(modifiers) &&
+      before.subtotalCents === values.subtotalCents &&
+      before.modifiersCents === values.modifiersCents &&
+      before.travelFeeCents === values.travelFeeCents &&
+      before.totalCents === values.totalCents &&
+      before.targetOk === values.targetOk &&
+      before.clientMessage === clientMessage &&
+      before.followUp === followUp &&
+      oldItems.length === view.lines.length &&
+      oldItems.every((l, i) => lineKey(l) === lineKey(view.lines[i]));
+    if (same) return { ...view, quoteId: before.id, created: false, changed: false };
+
     const [oldStep] = await tx
       .select({ code: priceSteps.code })
       .from(priceSteps)
@@ -399,7 +460,13 @@ export async function saveQuoteDraft(
       travelFeeCents: before.travelFeeCents,
       totalCents: before.totalCents,
       targetOk: before.targetOk,
-      items: oldItems,
+      items: oldItems.map((l) => ({
+        serviceCode: l.serviceCode,
+        qty: l.qty,
+        unitPriceCents: l.unitPriceCents,
+      })),
+      messageEdited: before.clientMessage !== null,
+      followUp: before.followUp,
     };
     await tx
       .update(quotes)
@@ -443,6 +510,8 @@ export async function saveQuoteDraft(
       qty: l.qty,
       unitPriceCents: l.unitPriceCents,
     })),
+    messageEdited: clientMessage !== null,
+    followUp,
   };
   const label = orderLabel(order.number);
   audit.record({
@@ -456,5 +525,181 @@ export async function saveQuoteDraft(
     diff: { before: beforeSnapshot, after },
   });
 
-  return { ...view, quoteId, created: !before };
+  return { ...view, quoteId, created: !before, changed: true };
+}
+
+/**
+ * Service ids of the price list codes the screen names its items by (the
+ * screen's `serviceId` is the code, as in the demo price list). An unknown
+ * code is SERVICE_NOT_FOUND; whether the service is still offered is the
+ * save's own check.
+ */
+export async function serviceIdsByCode(db: QuoteDb, codes: readonly string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(codes)];
+  const rows = wanted.length
+    ? await db
+        .select({ id: services.id, code: services.code })
+        .from(services)
+        .where(and(inArray(services.code, wanted), isNull(services.deletedAt)))
+    : [];
+  const byCode = new Map(rows.map((r) => [r.code, r.id]));
+  for (const code of wanted)
+    if (!byCode.has(code))
+      throw new QuoteError("SERVICE_NOT_FOUND", "Service not found", { serviceCode: code });
+  return byCode;
+}
+
+/** What the quote screen sends to save: the order by its number, the draft found here. */
+export type OrderDraftInput = Omit<QuoteInput, "orderId" | "quoteId"> & { orderNumber: number };
+
+/**
+ * Saves the quote screen's draft of order `orderNumber` (B-17a): changes the
+ * newest draft that was not sent, or starts a new one (the first quote, or a
+ * new version after a sent one). The order row is locked, so two saves in a
+ * row never make two drafts. Runs inside `withAudit` like `saveQuoteDraft`.
+ */
+export async function saveOrderQuoteDraft(
+  tx: QuoteDb,
+  audit: QuoteAuditRecorder,
+  actorId: string,
+  input: OrderDraftInput,
+  at: Date = new Date(),
+): Promise<SavedQuote> {
+  const { orderNumber, ...rest } = input;
+  if (!Number.isInteger(orderNumber) || orderNumber < 1)
+    throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
+  await setRowScope(tx, await assertCanQuote(tx, actorId));
+  const [order] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt)))
+    .for("update");
+  if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
+  // The order's quote is its newest one (as the PDF and the screen read it): a draft is
+  // updated, after a sent quote a new draft starts. An older unsent draft is left alone.
+  const [newest] = await tx
+    .select({ id: quotes.id, sentAt: quotes.sentAt })
+    .from(quotes)
+    .where(and(eq(quotes.orderId, order.id), isNull(quotes.deletedAt)))
+    .orderBy(desc(quotes.createdAt), desc(quotes.id))
+    .limit(1);
+  const quoteId = newest && !newest.sentAt ? newest.id : undefined;
+  return saveQuoteDraft(tx, audit, actorId, { ...rest, orderId: order.id, quoteId }, at);
+}
+
+/** Carries an unchanged save out of `withAudit`, which commits nothing without a journal entry. */
+class UnchangedDraft extends Error {
+  constructor(readonly saved: SavedQuote) {
+    super("The draft did not change");
+  }
+}
+
+/**
+ * `saveOrderQuoteDraft` in its own transaction with its journal entry (the
+ * screen's save). A save that changes nothing commits nothing and returns
+ * `changed: false`.
+ */
+export async function saveOrderQuoteDraftAudited(
+  db: DbExecutor,
+  context: AuditContext,
+  actorId: string,
+  input: OrderDraftInput,
+  at: Date = new Date(),
+): Promise<SavedQuote> {
+  try {
+    return await withAudit(db, context, async (tx, audit) => {
+      const saved = await saveOrderQuoteDraft(tx, audit, actorId, input, at);
+      if (!saved.changed) throw new UnchangedDraft(saved);
+      return saved;
+    });
+  } catch (error) {
+    if (error instanceof UnchangedDraft) return error.saved;
+    throw error;
+  }
+}
+
+/**
+ * Checks, before a draft reaches the client (its PDF, sending it), that its
+ * stored prices are today's: its price step is still in force, every service
+ * is still offered, and the engine prices its lines, extras and travel fee
+ * exactly as stored. Otherwise QUOTE_OUTDATED, with the reason and the total
+ * it would have now; the screen saves the draft again and shows the new
+ * total before anything goes out. Call it inside the transaction that reads
+ * the quote, after the person's rows' scope is set.
+ */
+export async function assertDraftCurrent(tx: QuoteDb, quoteId: string, at: Date = new Date()): Promise<void> {
+  const [quote] = await tx
+    .select({ quote: quotes, stepCode: priceSteps.code })
+    .from(quotes)
+    .innerJoin(priceSteps, eq(priceSteps.id, quotes.priceStepId))
+    .where(and(eq(quotes.id, quoteId), isNull(quotes.deletedAt)));
+  if (!quote) throw new QuoteError("QUOTE_NOT_FOUND", "Quote not found", { quoteId });
+  const stored = quote.quote;
+  const items = await tx
+    .select({
+      serviceId: quoteItems.serviceId,
+      qty: quoteItems.qty,
+      unitPriceCents: quoteItems.unitPriceCents,
+      note: quoteItems.note,
+      ptPhrase: quoteItems.ptPhrase,
+    })
+    .from(quoteItems)
+    .where(eq(quoteItems.quoteId, quoteId))
+    .orderBy(asc(quoteItems.position));
+  // Stored lines that no longer add up are bad data, not old prices (the PDF's own check says so).
+  if (items.reduce((sum, i) => sum + i.qty * i.unitPriceCents, 0) !== stored.subtotalCents)
+    throw new QuoteError("QUOTE_TOTALS_MISMATCH", "The stored quote's lines do not add up", { quoteId });
+  const modifiers = modifiersSchema.safeParse(stored.modifiers);
+  if (!modifiers.success)
+    throw new QuoteError("QUOTE_TOTALS_MISMATCH", "The stored quote's extras are not valid", { quoteId });
+
+  const outdated = (reason: string, extra: Record<string, unknown> = {}) =>
+    new QuoteError("QUOTE_OUTDATED", "The draft's prices are not today's; save it again", {
+      reason,
+      totalCents: stored.totalCents,
+      ...extra,
+    });
+  let fresh: PricedQuote;
+  let stepId: string;
+  try {
+    ({
+      view: fresh,
+      step: { id: stepId },
+    } = await prepare(
+      tx,
+      {
+        orderId: stored.orderId,
+        priceStep: quote.stepCode,
+        items: items.map((i) => ({ serviceId: i.serviceId, qty: i.qty, note: i.note, ptPhrase: i.ptPhrase })),
+        modifiers: modifiers.data,
+      },
+      null,
+      at,
+    ));
+  } catch (error) {
+    if (error instanceof QuoteError && error.code === "PRICE_STEP_NOT_ACTIVE")
+      throw outdated("price_step_ended", { priceStep: quote.stepCode });
+    // The client moved between B2C and B2B since the draft was saved: its step no longer applies.
+    if (error instanceof QuoteError && error.code === "PRICE_STEP_NOT_ALLOWED")
+      throw outdated("channel_changed", { priceStep: quote.stepCode });
+    if (
+      error instanceof QuoteError &&
+      (error.code === "SERVICE_INACTIVE" || error.code === "SERVICE_NOT_FOUND")
+    )
+      throw outdated("service_not_offered");
+    throw error;
+  }
+  // A newer row of the same step is in force: the draft still points at the ended one.
+  if (stepId !== stored.priceStepId) throw outdated("price_step_ended", { priceStep: quote.stepCode });
+  const sameLines =
+    fresh.lines.length === items.length &&
+    fresh.lines.every((l, i) => l.unitPriceCents === items[i].unitPriceCents && l.qty === items[i].qty);
+  if (
+    !sameLines ||
+    fresh.itemsSubtotalCents !== stored.subtotalCents ||
+    fresh.modifiersCents !== stored.modifiersCents ||
+    fresh.travelFeeCents !== stored.travelFeeCents ||
+    fresh.totalCents !== stored.totalCents
+  )
+    throw outdated("prices_changed", { currentTotalCents: fresh.totalCents });
 }

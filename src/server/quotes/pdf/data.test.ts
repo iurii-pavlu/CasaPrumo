@@ -25,6 +25,8 @@ function source(
       respondedAt: null,
       refusalReason: null,
       pdfFileId: null,
+      clientMessage: null,
+      followUp: true,
       createdBy: null,
       createdAt: new Date(),
       updatedAt: new Date(),
