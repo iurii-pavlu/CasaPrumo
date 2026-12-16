@@ -8,10 +8,13 @@
 import type { Locale } from "@/i18n/config";
 import { people } from "./company";
 import { teamMembers } from "./team";
-import type { LocalizedText, Role } from "./types";
+import type { ContractorWork, LocalizedText, Role } from "./types";
 
-/** `users.status`: a user is deactivated, never deleted (docs/BACKEND.md §7). */
-export type UserStatus = "active" | "inactive";
+/**
+ * `users.status`: invited until the person sets a password from the link
+ * (B-12); deactivated, never deleted (docs/BACKEND.md §7).
+ */
+export type UserStatus = "invited" | "active" | "inactive";
 
 export interface AppUser {
   id: string;
@@ -25,6 +28,10 @@ export interface AppUser {
   totpEnabled: boolean;
   /** `users.last_login_at`; null until the first sign-in (an invitation). */
   lastLoginAt: string | null;
+  /** Contractors: ads, content or both (`users.contractor_work`, B-11). */
+  contractorWork?: readonly ContractorWork[];
+  /** Real data (B-12): when the open invitation link expires; null when none is open. */
+  inviteExpiresAt?: string | null;
 }
 
 /** A signed-in device (`devices` + its `sessions`). */

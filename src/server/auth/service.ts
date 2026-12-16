@@ -88,6 +88,8 @@ export interface CurrentSession {
 
 /** Identifier prefix of password-reset links in `auth_verifications`. */
 export const RESET_PREFIX = "cp-reset:";
+/** Identifier prefix of invitation links in `auth_verifications` (B-12). */
+export const INVITE_PREFIX = "cp-invite:";
 const EMAIL_MAX = 254;
 
 /** Lower-cased and trimmed, or null when it cannot be an address (no journal entry needed for those). */
@@ -146,7 +148,11 @@ export const accountFailures = {
   },
 };
 
-async function limited(db: DbExecutor, kind: "login" | "reset", ip: string | null | undefined) {
+export async function limited(
+  db: DbExecutor,
+  kind: "login" | "reset" | "invite",
+  ip: string | null | undefined,
+) {
   const hit = await hitRateLimit(db, `${kind}:${rateLimitAddress(ip)}`, LOGIN_RATE_LIMIT);
   // A new window for this address: a cheap moment to drop keys that have been quiet for a day.
   if (hit.count === 1) await pruneRateLimits(db);

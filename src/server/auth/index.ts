@@ -11,6 +11,7 @@ export { authMode } from "./config";
 export * from "./service";
 export * from "./two-factor";
 export * from "./account";
+export * from "./invitations";
 export { deviceLabel } from "./devices";
 export { notifyNewDevice } from "./new-device-alert";
 

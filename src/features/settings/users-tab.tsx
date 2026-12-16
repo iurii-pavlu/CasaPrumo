@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, Download, Eye, Minus, Pencil } from "lucide-react";
 import { toast } from "sonner";
@@ -21,7 +21,14 @@ import {
   type ModuleAccess,
 } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import type { UserRow } from "@/server/users";
 import { ConfirmDialog } from "./confirm-dialog";
+import {
+  deactivateUserAction,
+  inviteUserAction,
+  reactivateUserAction,
+  renewInviteAction,
+} from "./users-actions";
 import {
   canDeactivate,
   deactivateUser,
@@ -68,22 +75,64 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 className="text-base font-semibold">{children}</h2>;
 }
 
+/** A row of the users service as the screen's user (one name for both languages). */
+function fromRow(row: UserRow): AppUser {
+  const position = row.position ?? "";
+  return {
+    id: row.id,
+    name: { ru: row.name, "pt-BR": row.name },
+    email: row.email,
+    role: row.role,
+    position: { ru: position, "pt-BR": position },
+    status: row.status,
+    locale: row.locale,
+    totpEnabled: row.totpEnabled,
+    lastLoginAt: row.lastLoginAt,
+    contractorWork: row.contractorWork,
+    inviteExpiresAt: row.inviteExpiresAt,
+  };
+}
+
+/** Real data for the screen (B-12): the owner's list and who is looking; null in the demo. */
+export interface UsersTabData {
+  users: UserRow[];
+  viewerId: string;
+}
+
+/** A fresh invitation link, shown once for the owner to copy. */
+interface ShownLink {
+  name: string;
+  email: string;
+  link: string;
+}
+
+type Refused = "demo" | "signed_out" | "forbidden" | "not_allowed" | "error";
+
 /**
- * Settings → «Пользователи и права» (S-24 `GUESS`, A-28b): users with invite
+ * Settings → «Пользователи и права» (S-24, A-28b, B-12): users with invite
  * and deactivate (never delete), the role × module matrix read from
- * `src/lib/permissions.ts`, and the signed-in devices with remote sign-out.
- * In the prototype changes stay on this screen; Phase B moves them to the
- * users service with the journal (docs/BACKEND.md §7, §8.1).
+ * `src/lib/permissions.ts`, and in the demo the signed-in devices.
+ * With the real sign-in (`real`) the list is the `users` table and every
+ * change goes through the users service with the journal (server actions in
+ * `users-actions.ts`); an invitation shows its link once for the owner to
+ * copy, until the company mailbox exists. In the demo the changes stay on
+ * this screen, as in Phase A.
  */
-export function UsersTab() {
+export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
   const t = useTranslations("usersSettings");
   const locale = useLocale() as Locale;
   const [role] = useDemoRole();
-  const [users, setUsers] = useState<readonly AppUser[]>(demoUsers);
+  const [users, setUsers] = useState<readonly AppUser[]>(() => (real ? real.users.map(fromRow) : demoUsers));
   const [devices, setDevices] = useState<readonly UserDevice[]>(demoDevices);
-  const visibleUsers = usersFor(role, users);
+  const [shown, setShown] = useState<ShownLink | null>(null);
+  const [, startTransition] = useTransition();
+  // Real data comes only to the owner (the page and the service check it); the demo filters by role.
+  const visibleUsers = real ? users : usersFor(role, users);
   const visibleDevices = devicesFor(role, devices);
-  const canEdit = canManageUsers(role);
+  const canEdit = real ? true : canManageUsers(role);
+  const isSelf = (user: AppUser) => (real ? user.id === real.viewerId : user.role === "owner");
+
+  const refused = (status: Refused) => toast.error(t(`failed.${status}`));
 
   return (
     <ScreenState
@@ -98,53 +147,118 @@ export function UsersTab() {
       <div className="flex flex-col gap-4" data-testid="users-tab">
         <h1 className="sr-only">{t("title")}</h1>
         <UsersCard
+          real={real !== null}
           canEdit={canEdit}
           users={visibleUsers}
-          onInvite={(draft) => {
-            const errors = validateInvite(draft, users);
-            if (Object.keys(errors).length > 0) return errors;
-            const result = inviteUser(role, users, draft, `user-${Date.now().toString(36)}`);
-            setUsers(result.users);
-            toast.success(t("invite.sent", { email: result.user.email }), {
-              description: t("invite.sentNote"),
-            });
+          isSelf={isSelf}
+          shown={shown}
+          onCloseLink={() => setShown(null)}
+          onInvite={async (draft) => {
+            if (!real) {
+              const errors = validateInvite(draft, users);
+              if (Object.keys(errors).length > 0) return errors;
+              const result = inviteUser(role, users, draft, `user-${Date.now().toString(36)}`);
+              setUsers(result.users);
+              toast.success(t("invite.sent", { email: result.user.email }), {
+                description: t("invite.sentNote"),
+              });
+              return null;
+            }
+            const result = await inviteUserAction(draft);
+            if (result.status === "invalid") return result.errors;
+            if (result.status !== "ok") {
+              refused(result.status);
+              return {};
+            }
+            setUsers(result.users.map(fromRow));
+            setShown({ name: draft.name.trim(), email: result.email, link: result.link });
             return null;
           }}
+          onRenew={(user) =>
+            startTransition(async () => {
+              const result = await renewInviteAction(user.id);
+              if (result.status !== "ok") return void refused(result.status);
+              setUsers(result.users.map(fromRow));
+              setShown({ name: user.name[locale], email: user.email, link: result.link });
+            })
+          }
           onDeactivate={(user) => {
-            const result = deactivateUser(role, users, devices, user.id);
-            setUsers(result.users);
-            setDevices(result.devices);
-            toast(t("deactivated", { name: user.name[locale], count: result.signedOut }));
+            if (!real) {
+              const result = deactivateUser(role, users, devices, user.id);
+              setUsers(result.users);
+              setDevices(result.devices);
+              toast(t("deactivated", { name: user.name[locale], count: result.signedOut }));
+              return;
+            }
+            startTransition(async () => {
+              const result = await deactivateUserAction(user.id);
+              if (result.status !== "ok") return void refused(result.status);
+              setUsers(result.users.map(fromRow));
+              if (shown?.email === user.email) setShown(null);
+              toast(t("deactivated", { name: user.name[locale], count: result.endedSessions }));
+            });
           }}
           onReactivate={(user) => {
-            setUsers(reactivateUser(role, users, user.id).users);
-            toast(t("reactivated", { name: user.name[locale] }));
+            if (!real) {
+              setUsers(reactivateUser(role, users, user.id).users);
+              toast(t("reactivated", { name: user.name[locale] }));
+              return;
+            }
+            startTransition(async () => {
+              const result = await reactivateUserAction(user.id);
+              if (result.status !== "ok") return void refused(result.status);
+              setUsers(result.users.map(fromRow));
+              toast(
+                t(result.state === "active" ? "reactivated" : "reactivatedInvited", {
+                  name: user.name[locale],
+                }),
+              );
+            });
           }}
         />
         <MatrixCard />
-        <DevicesCard
-          canEdit={canEdit}
-          users={visibleUsers}
-          devices={visibleDevices}
-          onSignOut={(device) => {
-            setDevices(signOutDevice(role, devices, device.id).devices);
-            toast(t("devices.signedOut", { device: device.label }));
-          }}
-        />
+        {/* Real devices of each person come with the owner's sign-out and 2FA reset (B-12 part 2). */}
+        {!real && (
+          <DevicesCard
+            canEdit={canEdit}
+            users={visibleUsers}
+            devices={visibleDevices}
+            onSignOut={(device) => {
+              setDevices(signOutDevice(role, devices, device.id).devices);
+              toast(t("devices.signedOut", { device: device.label }));
+            }}
+          />
+        )}
       </div>
     </ScreenState>
   );
 }
 
 interface UsersCardProps {
+  real: boolean;
   canEdit: boolean;
   users: readonly AppUser[];
-  onInvite: (draft: InviteDraft) => InviteErrors | null;
+  isSelf: (user: AppUser) => boolean;
+  shown: ShownLink | null;
+  onCloseLink: () => void;
+  onInvite: (draft: InviteDraft) => Promise<InviteErrors | null>;
+  onRenew: (user: AppUser) => void;
   onDeactivate: (user: AppUser) => void;
   onReactivate: (user: AppUser) => void;
 }
 
-function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: UsersCardProps) {
+function UsersCard({
+  real,
+  canEdit,
+  users,
+  isSelf,
+  shown,
+  onCloseLink,
+  onInvite,
+  onRenew,
+  onDeactivate,
+  onReactivate,
+}: UsersCardProps) {
   const t = useTranslations("usersSettings");
   const tRoles = useTranslations("shell.roles");
   const locale = useLocale() as Locale;
@@ -166,11 +280,14 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
         )}
       </div>
 
+      {shown && <InviteLinkPanel shown={shown} onClose={onCloseLink} />}
+
       {inviting && (
         <InviteForm
+          real={real}
           onCancel={() => setInviting(false)}
-          onSubmit={(draft) => {
-            const errors = onInvite(draft);
+          onSubmit={async (draft) => {
+            const errors = await onInvite(draft);
             if (!errors) setInviting(false);
             return errors;
           }}
@@ -192,6 +309,8 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
         {users.map((user) => {
           const state = userState(user);
           const twoFactor = twoFactorState(user);
+          const self = isSelf(user);
+          const work = user.role === "contractor" ? (user.contractorWork ?? []) : [];
           return (
             <li
               key={user.id}
@@ -204,14 +323,25 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
               </div>
               <div className="flex flex-col text-[13px]">
                 <span className="font-semibold">{tRoles(user.role)}</span>
-                <span className="text-[12.5px] text-muted-foreground">{user.position[locale]}</span>
+                <span className="text-[12.5px] text-muted-foreground">
+                  {[user.position[locale], ...work.map((w) => t(`invite.works.${w}`))]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </div>
-              <div className="justify-self-end lg:justify-self-start">
+              <div className="flex flex-col items-end gap-0.5 justify-self-end lg:items-start lg:justify-self-start">
                 <span
                   className={cn("rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold", stateTone[state])}
                 >
                   {t(`state.${state}`)}
                 </span>
+                {real && user.status === "invited" && (
+                  <span className="text-[11.5px] text-muted-foreground">
+                    {user.inviteExpiresAt
+                      ? t("inviteUntil", { when: moment(user.inviteExpiresAt, locale) })
+                      : t("inviteNone")}
+                  </span>
+                )}
               </div>
               <span className={cn("text-[13px]", twoFactorTone[twoFactor])}>
                 <span className="text-muted-foreground lg:hidden">{t("users.cols.twoFactor")}: </span>
@@ -221,8 +351,13 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
                 <span className="text-muted-foreground lg:hidden">{t("users.cols.lastLogin")}: </span>
                 {user.lastLoginAt ? moment(user.lastLoginAt, locale) : t("users.never")}
               </span>
-              <div className="col-span-2 flex lg:col-span-1 lg:w-28 lg:justify-end">
-                {canEdit && canDeactivate(user) && (
+              <div className="col-span-2 flex flex-wrap gap-2 lg:col-span-1 lg:w-28 lg:flex-col lg:items-end">
+                {canEdit && real && user.status === "invited" && (
+                  <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => onRenew(user)}>
+                    {t("renew")}
+                  </Button>
+                )}
+                {canEdit && !self && canDeactivate(user) && (
                   <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => setConfirm(user)}>
                     {t("deactivate")}
                   </Button>
@@ -236,15 +371,13 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
                     {t("reactivate")}
                   </Button>
                 )}
-                {user.role === "owner" && (
-                  <span className="text-[12.5px] text-muted-foreground">{t("you")}</span>
-                )}
+                {self && <span className="text-[12.5px] text-muted-foreground">{t("you")}</span>}
               </div>
             </li>
           );
         })}
       </ul>
-      <p className="text-[12.5px] text-muted-foreground">{t("users.note")}</p>
+      <p className="text-[12.5px] text-muted-foreground">{t(real ? "users.noteReal" : "users.note")}</p>
 
       <ConfirmDialog
         open={confirm !== null}
@@ -263,17 +396,68 @@ function UsersCard({ canEdit, users, onInvite, onDeactivate, onReactivate }: Use
   );
 }
 
+/**
+ * The invitation link, shown once after «Пригласить» or «Новая ссылка»
+ * (B-12): no company mailbox yet, so the owner passes it on (WhatsApp).
+ * The server keeps only its hash; leaving the screen hides it for good.
+ */
+function InviteLinkPanel({ shown, onClose }: { shown: ShownLink; onClose: () => void }) {
+  const t = useTranslations("usersSettings.link");
+  const [copied, setCopied] = useState(false);
+  const id = useId();
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-lg border border-border bg-accent-soft p-3"
+      data-testid="invite-link"
+      role="status"
+    >
+      <h3 className="text-[14px] font-semibold">{t("title", { name: shown.name })}</h3>
+      <label htmlFor={id} className="sr-only">
+        {t("field")}
+      </label>
+      <input
+        id={id}
+        readOnly
+        value={shown.link}
+        onFocus={(e) => e.currentTarget.select()}
+        className={cn(fieldClass, "font-mono text-[12.5px] md:text-[12.5px]")}
+        data-testid="invite-link-value"
+      />
+      <p className="text-[12.5px] text-ink-soft">{t("body", { email: shown.email })}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          className="min-h-11 md:min-h-9"
+          onClick={() =>
+            void navigator.clipboard
+              ?.writeText(shown.link)
+              .then(() => setCopied(true))
+              .catch(() => undefined)
+          }
+        >
+          {copied ? t("copied") : t("copy")}
+        </Button>
+        <Button variant="outline" className="min-h-11 md:min-h-9" onClick={onClose}>
+          {t("close")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function InviteForm({
+  real,
   onSubmit,
   onCancel,
 }: {
-  onSubmit: (draft: InviteDraft) => InviteErrors | null;
+  real: boolean;
+  onSubmit: (draft: InviteDraft) => Promise<InviteErrors | null>;
   onCancel: () => void;
 }) {
   const t = useTranslations("usersSettings.invite");
   const tRoles = useTranslations("shell.roles");
   const [draft, setDraft] = useState<InviteDraft>(emptyInvite);
   const [errors, setErrors] = useState<InviteErrors>({});
+  const [pending, startTransition] = useTransition();
 
   const set = <K extends keyof InviteDraft>(key: K, value: InviteDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
@@ -302,8 +486,10 @@ function InviteForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        const result = onSubmit(draft);
-        if (result) setErrors(result);
+        startTransition(async () => {
+          const result = await onSubmit(draft);
+          if (result) setErrors(result);
+        });
       }}
     >
       <h3 className="text-[14px] font-semibold">{t("title")}</h3>
@@ -373,12 +559,37 @@ function InviteForm({
           </select>
         </label>
       </div>
+      {draft.role === "contractor" && (
+        <fieldset
+          className="flex flex-col gap-1.5"
+          aria-invalid={errors.work ? true : undefined}
+          aria-describedby={errors.work ? "invite-work-error" : undefined}
+        >
+          <legend className="mb-1.5 text-[12.5px] font-semibold text-ink-soft">{t("work")}</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {(["ads", "content"] as const).map((w) => (
+              <label key={w} className="flex min-h-11 items-center gap-2 text-[13.5px] md:min-h-9">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={draft.work.includes(w)}
+                  onChange={(e) =>
+                    set("work", e.target.checked ? [...draft.work, w] : draft.work.filter((x) => x !== w))
+                  }
+                />
+                {t(`works.${w}`)}
+              </label>
+            ))}
+          </div>
+          {error("work")}
+        </fieldset>
+      )}
       {draft.role && requiresTwoFactor(draft.role) && (
         <p className="text-[12.5px] text-[#8A5200]">{t("twoFactorNote")}</p>
       )}
-      <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
+      <p className="text-[12.5px] text-muted-foreground">{t(real ? "noteReal" : "note")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="min-h-11">
+        <Button type="submit" className="min-h-11" disabled={pending}>
           {t("submit")}
         </Button>
         <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>

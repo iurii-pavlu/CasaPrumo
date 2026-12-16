@@ -41,6 +41,9 @@ export const SECOND_FACTOR_ATTEMPTS = 5;
 /** A reset link works once, for one hour. */
 export const RESET_TOKEN_SECONDS = 60 * 60;
 
+/** An invitation link (B-12) works once, for 7 days; the owner can issue a new one, which voids the old. */
+export const INVITE_TOKEN_SECONDS = 7 * 24 * 60 * 60;
+
 /** NIST SP 800-63B: at least 8; we ask 10. Better Auth's own upper bound is 128. */
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;

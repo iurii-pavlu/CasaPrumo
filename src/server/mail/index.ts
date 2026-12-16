@@ -3,10 +3,11 @@
  * yet, so every message goes to the mock: kept in memory (tests read it) and,
  * outside production, printed to the server console so a developer can open
  * a reset link. In production the mock prints only that a message was held,
- * never its body and keeps no copy: reset links are secrets. With
+ * never its body and keeps no copy: reset and invitation links are secrets. With
  * MAIL_MOCK_DIR set (a deliberate choice: a PC, or the e2e run), each message
- * is also saved there as a JSON file. The SMTP adapter (SMTP_* variables) replaces the mock at
- * B-12, when the mailbox exists.
+ * is also saved there as a JSON file. The SMTP adapter (SMTP_* variables) replaces the mock
+ * when the company mailbox exists; until then the owner copies invitation
+ * links from Settings → Users (B-12).
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -17,7 +18,7 @@ export interface MailMessage {
   subject: string;
   text: string;
   /** What kind of mail, for the log line: never the body. */
-  kind: "password_reset";
+  kind: "password_reset" | "invitation";
 }
 
 const outbox: MailMessage[] = [];
@@ -31,7 +32,7 @@ export async function sendMail(message: MailMessage): Promise<void> {
     if (outbox.length > OUTBOX_MAX) outbox.shift();
   }
   if (production) {
-    console.warn(`[mail mock] ${message.kind} e-mail held: no SMTP server is set up yet (B-12).`);
+    console.warn(`[mail mock] ${message.kind} e-mail held: no SMTP server is set up yet (SMTP_*).`);
   } else {
     console.info(`[mail mock] To: ${message.to}\nSubject: ${message.subject}\n\n${message.text}\n`);
   }
