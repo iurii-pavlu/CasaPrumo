@@ -92,3 +92,16 @@ export function manifestChecksum(lines: readonly string[], root: string): string
   if (entries.length === 0) throw new Error("the backup has no files");
   return createHash("sha256").update(entries.join("\n")).digest("hex");
 }
+
+/**
+ * A file of WAL-G's store that the offsite copy handles: under `basebackups_005/` or `wal_005/`,
+ * plain names only (no `.` or `..` parts, no spaces), so a path read from the bucket can never
+ * point outside the folder it is restored into.
+ */
+export function isBackupFilePath(path: string): boolean {
+  if (!/^(basebackups_005|wal_005)(\/[A-Za-z0-9._-]+)+$/.test(path)) return false;
+  return path.split("/").every((part) => part !== "." && part !== "..");
+}
+
+/** WAL-G writes `<name>.tmp.<UTC time>-<random>` first and renames it when complete. */
+export const WALG_TEMP_FILE = /\.tmp\.\d{8}T\d{6}Z-[0-9a-f]+$/;

@@ -78,6 +78,39 @@ jobs:
           npm run backup -- status
           npm run backup -- list > backups.txt && grep -q base_ backups.txt
           docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from backup_runs where kind = 'full' and status = 'ok' and checksum ~ '^[0-9a-f]{64}$'" | grep -qx 1
+      - name: Encrypted offsite copy and restore against the local S3 (B-36b)
+        run: |
+          set -a; . ./.env; set +a
+          # A second bucket in SeaweedFS stands in for Backblaze B2; a fresh age key pair for the owner.
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -X PUT "$S3_ENDPOINT/casa-prumo-offsite"
+          docker compose exec -T postgres age-keygen > "$RUNNER_TEMP/owner.key" 2> /dev/null
+          export BACKUP_S3_ENDPOINT="$S3_ENDPOINT" BACKUP_S3_BUCKET=casa-prumo-offsite
+          export BACKUP_S3_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" BACKUP_S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY"
+          export BACKUP_AGE_RECIPIENT="$(grep -m 1 -o 'age1[0-9a-z]*' "$RUNNER_TEMP/owner.key")"
+          npm run backup -- offsite | tee offsite.txt
+          grep -q 'Complete offsite now: base_' offsite.txt
+          npm run backup -- offsite | tee offsite2.txt
+          grep -q 'already there' offsite2.txt
+          if grep -q 'Complete offsite now' offsite2.txt; then echo "a second run copied the backup again"; exit 1; fi
+          npm run backup -- status | tee status.txt
+          grep -q 'Offsite copy ON' status.txt
+          # Only age ciphertext in the bucket: every name ends in .age, every file starts with age's header.
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$S3_ENDPOINT/casa-prumo-offsite?list-type=2" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' > keys.txt
+          test -s keys.txt
+          if grep -v '\.age$' keys.txt; then echo "a file without .age offsite"; exit 1; fi
+          while read -r key; do
+            curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -o object.age "$S3_ENDPOINT/casa-prumo-offsite/$key"
+            test "$(head -c 21 object.age)" = 'age-encryption.org/v1' || { echo "not age ciphertext: $key"; exit 1; }
+          done < keys.txt
+          docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from backup_runs where kind = 'offsite' and status = 'ok' and location like '%/casa-prumo-offsite/pg/%/basebackups_005/base_%'" | grep -qx 1
+          # Restore with the private key into its own folder; checksums must match the backup's row.
+          npm run backup -- offsite-restore --key "$RUNNER_TEMP/owner.key" | tee restore.txt
+          grep -q 'checksum matches' restore.txt
+          docker compose exec -T postgres sh -c 'WALG_FILE_PREFIX=/backups/offsite-restore wal-g backup-list' | grep -q base_
+          # The wrong key opens nothing and says so.
+          docker compose exec -T postgres age-keygen > "$RUNNER_TEMP/other.key" 2> /dev/null
+          if npm run backup -- offsite-restore --key "$RUNNER_TEMP/other.key" --to offsite-wrong-key > wrong.txt 2>&1; then echo "a wrong key must fail"; exit 1; fi
+          grep -q 'does not open the offsite backups' wrong.txt
       - name: Data survives db:down and db:up
         run: |
           node scripts/db.mts down

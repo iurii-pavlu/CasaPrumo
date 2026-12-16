@@ -1,10 +1,38 @@
 /**
- * Backups (B-36a, docs/BACKEND.md §9, docs/adr/0009-backups-local.md): WAL-G base backups and
- * continuous WAL archiving on this machine, `backup_runs`, Telegram alerts. Encryption, the
- * offsite copy, retention and `backup_verify` come with B-36b; the restore rehearsal with B-37.
+ * Backups (docs/BACKEND.md §9): WAL-G base backups and continuous WAL archiving on this machine,
+ * `backup_runs`, Telegram alerts (B-36a, docs/adr/0009-backups-local.md); the age-encrypted
+ * offsite copy and its restore (B-36b, docs/adr/0013-backups-offsite.md). Retention and
+ * `backup_verify` follow in B-36b part 2; the restore rehearsal with B-37.
  */
+export { AGE_IDENTITY, AGE_RECIPIENT, encryptedSize, identityLine, keyFileText, plainSize } from "./age";
 export { alertText, notifyOwner, type AlertResult, type BackupAlert } from "./alerts";
-export { BackupConfigError, localDay, OFFSITE_VARS, readOffsiteState, type OffsiteState } from "./config";
+export {
+  AGE_RECIPIENT_VAR,
+  BackupConfigError,
+  localDay,
+  OFFSITE_VARS,
+  readOffsiteSettings,
+  readOffsiteState,
+  REGION_VAR,
+  type OffsiteSettings,
+  type OffsiteState,
+} from "./config";
+export {
+  checkRestoredBackups,
+  offsiteKey,
+  offsiteSystems,
+  planOffsiteCopy,
+  restoreFromOffsite,
+  RESTORE_ROOT,
+  runOffsiteCopy,
+  type OffsiteCopyOptions,
+  type OffsiteCopyResult,
+  type OffsitePlan,
+  type OffsiteRestoreOptions,
+  type OffsiteRestoreResult,
+  type RestoredCheck,
+} from "./offsite";
+export { MemoryOffsiteStore, S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 export { DockerComposeDriver, failureReason, type DockerComposeDriverOptions } from "./docker-driver";
 export {
   checkBackupOverdue,
@@ -18,5 +46,12 @@ export {
   type WalCheckResult,
 } from "./service";
 export { ARCHIVE_TIMEOUT_MS, evaluateWal, readArchiverStatus, WAL_LAG_LIMIT_MS, type WalHealth } from "./wal";
-export { BASE_BACKUP_FOLDER, BASE_BACKUP_NAME, manifestChecksum, parseBackupList, WAL_FOLDER } from "./walg";
+export {
+  BASE_BACKUP_FOLDER,
+  BASE_BACKUP_NAME,
+  isBackupFilePath,
+  manifestChecksum,
+  parseBackupList,
+  WAL_FOLDER,
+} from "./walg";
 export type * from "./types";

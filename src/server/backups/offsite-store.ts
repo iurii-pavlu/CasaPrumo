@@ -1,0 +1,148 @@
+/**
+ * The offsite bucket (B-36b, docs/adr/0013-backups-offsite.md): any S3-compatible store at another
+ * provider than the server (Backblaze B2 planned; the local SeaweedFS in tests). It only ever
+ * receives age-encrypted bytes; this module neither encrypts nor decrypts. The copy never deletes
+ * or overwrites here: retention offsite is its own step (B-36b part 2).
+ */
+import { Readable } from "node:stream";
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+  type ListObjectsV2CommandOutput,
+} from "@aws-sdk/client-s3";
+import type { OffsiteSettings } from "./config";
+
+export interface OffsiteStore {
+  /** Shown in `backup_runs.location`, e.g. `s3.us-west-004.backblazeb2.com/casa-prumo-backups`. */
+  readonly label: string;
+  /** Every object under `prefix` (key → size in bytes). */
+  list(prefix: string, signal?: AbortSignal): Promise<Map<string, number>>;
+  /** The "folders" right under `prefix` (keys up to the next `/`), e.g. `pg/7449…/`. */
+  folders(prefix: string, signal?: AbortSignal): Promise<string[]>;
+  /** Uploads exactly `length` bytes from `body`; fails (and stores nothing) when the stream errors. */
+  put(key: string, body: Readable, length: number, signal?: AbortSignal): Promise<void>;
+  /** The object's bytes as a stream. */
+  get(key: string, signal?: AbortSignal): Promise<Readable>;
+}
+
+/** The offsite bucket through the S3 API (`@aws-sdk/client-s3`, already used for files). */
+export class S3OffsiteStore implements OffsiteStore {
+  readonly label: string;
+  private readonly client: S3Client;
+  private readonly bucket: string;
+
+  constructor(settings: OffsiteSettings) {
+    this.bucket = settings.bucket;
+    this.label = `${settings.host}/${settings.bucket}`;
+    this.client = new S3Client({
+      endpoint: settings.endpoint,
+      region: settings.region,
+      // Path-style addressing works with B2, R2 and SeaweedFS alike.
+      forcePathStyle: true,
+      credentials: { accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey },
+      // Not every S3-compatible store speaks the newer checksum headers (as in files/storage.ts);
+      // age authenticates every chunk, so a damaged file fails to decrypt instead.
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+      maxAttempts: 3,
+    });
+  }
+
+  private async pages(
+    prefix: string,
+    delimiter: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<ListObjectsV2CommandOutput[]> {
+    const pages: ListObjectsV2CommandOutput[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: prefix,
+          Delimiter: delimiter,
+          ContinuationToken: token,
+        }),
+        { abortSignal: signal },
+      );
+      pages.push(page);
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return pages;
+  }
+
+  async list(prefix: string, signal?: AbortSignal): Promise<Map<string, number>> {
+    const objects = new Map<string, number>();
+    for (const page of await this.pages(prefix, undefined, signal))
+      for (const item of page.Contents ?? []) if (item.Key) objects.set(item.Key, item.Size ?? 0);
+    return objects;
+  }
+
+  async folders(prefix: string, signal?: AbortSignal): Promise<string[]> {
+    const found: string[] = [];
+    for (const page of await this.pages(prefix, "/", signal))
+      for (const item of page.CommonPrefixes ?? []) if (item.Prefix) found.push(item.Prefix);
+    return found.sort();
+  }
+
+  async put(key: string, body: Readable, length: number, signal?: AbortSignal): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentLength: length,
+        ContentType: "application/octet-stream",
+      }),
+      { abortSignal: signal },
+    );
+  }
+
+  async get(key: string, signal?: AbortSignal): Promise<Readable> {
+    const result = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
+      abortSignal: signal,
+    });
+    if (!result.Body) throw new Error(`Offsite object ${key} has no body`);
+    return result.Body as Readable;
+  }
+}
+
+/** Objects kept in memory: unit and integration tests. */
+export class MemoryOffsiteStore implements OffsiteStore {
+  readonly label = "memory/test-bucket";
+  readonly objects = new Map<string, Buffer>();
+  puts = 0;
+
+  async list(prefix: string): Promise<Map<string, number>> {
+    const found = new Map<string, number>();
+    for (const [key, body] of this.objects) if (key.startsWith(prefix)) found.set(key, body.length);
+    return found;
+  }
+
+  async folders(prefix: string): Promise<string[]> {
+    const found = new Set<string>();
+    for (const key of this.objects.keys()) {
+      if (!key.startsWith(prefix)) continue;
+      const slash = key.indexOf("/", prefix.length);
+      if (slash >= 0) found.add(key.slice(0, slash + 1));
+    }
+    return [...found].sort();
+  }
+
+  async put(key: string, body: Readable, length: number): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of body) chunks.push(Buffer.from(chunk as Uint8Array));
+    const data = Buffer.concat(chunks);
+    if (data.length !== length) throw new Error(`Upload of ${key}: ${data.length} bytes, expected ${length}`);
+    this.puts += 1;
+    this.objects.set(key, data);
+  }
+
+  async get(key: string): Promise<Readable> {
+    const body = this.objects.get(key);
+    if (!body) throw new Error(`NoSuchKey: ${key}`);
+    return Readable.from([body]);
+  }
+}

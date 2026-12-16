@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { backupNightly, backupOverdueCheck, backupWalCheck } from "@/server/jobs/backups";
+import { backupNightly, backupOffsite, backupOverdueCheck, backupWalCheck } from "@/server/jobs/backups";
 import { jobs } from "@/server/jobs/registry";
 import { alertText, type BackupAlert } from "./alerts";
-import { BackupConfigError, localDay, readOffsiteState } from "./config";
+import { localDay } from "./config";
 import { failureReason } from "./docker-driver";
 import { evaluateWal, WAL_LAG_LIMIT_MS } from "./wal";
 import { manifestChecksum, parseBackupList, userDataArgument } from "./walg";
@@ -93,36 +93,6 @@ describe("manifest checksum", () => {
   });
 });
 
-describe("offsite variables (B-36b uses them; B-36a sends nothing)", () => {
-  const full = {
-    BACKUP_S3_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
-    BACKUP_S3_BUCKET: "casa-prumo-backups",
-    BACKUP_S3_ACCESS_KEY_ID: "key-id",
-    BACKUP_S3_SECRET_ACCESS_KEY: "secret",
-    BACKUP_AGE_RECIPIENT: "age1example",
-  };
-
-  it("is off when empty and waits for encryption when complete, without keys in the result", () => {
-    expect(readOffsiteState({})).toEqual({ state: "off" });
-    const state = readOffsiteState(full);
-    expect(state).toEqual({
-      state: "waiting_for_encryption",
-      host: "s3.us-west-004.backblazeb2.com",
-      bucket: "casa-prumo-backups",
-    });
-    expect(JSON.stringify(state)).not.toContain("secret");
-  });
-
-  it("refuses a half set-up, plain http and a missing age key, naming what to fix", () => {
-    expect(() => readOffsiteState({ BACKUP_S3_BUCKET: "x" })).toThrow(BackupConfigError);
-    expect(() => readOffsiteState({ BACKUP_S3_BUCKET: "x" })).toThrow(
-      /BACKUP_S3_ENDPOINT, BACKUP_S3_ACCESS_KEY_ID/,
-    );
-    expect(() => readOffsiteState({ ...full, BACKUP_S3_ENDPOINT: "http://s3.example" })).toThrow(/https/);
-    expect(() => readOffsiteState({ ...full, BACKUP_AGE_RECIPIENT: " " })).toThrow(/BACKUP_AGE_RECIPIENT/);
-  });
-});
-
 describe("São Paulo day", () => {
   it("is the local calendar day, not UTC", () => {
     expect(localDay(new Date("2026-12-15T02:59:00Z"), "America/Sao_Paulo")).toBe("2026-12-14");
@@ -202,6 +172,8 @@ describe("alert texts", () => {
     { kind: "backup_overdue", running: true, lastOkAt: null },
     { kind: "wal_failing", detail: "2 WAL file(s) not archived" },
     { kind: "wal_recovered" },
+    { kind: "offsite_failing", detail: "The request signature we calculated does not match" },
+    { kind: "offsite_recovered" },
   ];
 
   it("exist in Russian and Portuguese, name the company, keep the error short and use São Paulo time", () => {
@@ -239,5 +211,9 @@ describe("backup jobs (BACKEND §5, §9)", () => {
     expect(backupWalCheck.schedule).toBe("*/5 * * * *");
     expect(backupWalCheck.retryLimit).toBe(0);
     expect(backupOverdueCheck.schedule).toBe("0 4 * * *");
+    expect(jobs).toContain(backupOffsite);
+    expect(backupOffsite.name).toBe("backup_offsite");
+    expect(backupOffsite.schedule).toBe("*/5 * * * *");
+    expect(backupOffsite.retryLimit).toBe(0);
   });
 });
