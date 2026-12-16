@@ -4,6 +4,7 @@ import {
   canFinish,
   createWorkday,
   missingChecklist,
+  workdayFrom,
   workdayReducer,
   type Workday,
 } from "./job-flow";
@@ -113,5 +114,59 @@ describe("installer workday flow", () => {
     day = workdayReducer(day, { type: "toggleCheck", item: "vacuum" });
     expect(day.jobs.a.checked).toEqual(["photos"]);
     expect(missingChecklist(day.jobs.a)).toEqual(["vacuum", "floorProtection"]);
+  });
+});
+
+describe("installer workday with the database (B-21a)", () => {
+  const stored = {
+    a: {
+      status: "awaitingPayment" as const,
+      required: ALL,
+      checked: ALL,
+      photosAfter: 2,
+      startedAt: T0,
+      finishedAt: T1,
+    },
+    b: { status: "running" as const, required: ALL, checked: [], photosAfter: 0, startedAt: T1 },
+    c: { status: "ready" as const, required: ALL, checked: [], photosAfter: 0 },
+  };
+
+  it("opens the running job after a reload, then the first not started", () => {
+    expect(workdayFrom(["a", "b", "c"], stored, 3, 2).currentId).toBe("b");
+    const { b: _b, ...rest } = stored;
+    void _b;
+    expect(workdayFrom(["a", "b", "c"], rest, 3, 2).currentId).toBe("c");
+    expect(workdayFrom(["a"], { a: stored.a }, 3, 2).currentId).toBe("a");
+    expect(workdayFrom([], {}, 3, 2).currentId).toBeNull();
+  });
+
+  it("uses the min photos setting for Finish", () => {
+    const job = { ...stored.b, checked: ALL, photosAfter: 2 };
+    expect(canFinish(job, 2)).toBe(true);
+    expect(canFinish(job, 3)).toBe(false);
+    const day = run({ ...workdayFrom(["b"], { b: job }, 0, 3) }, { type: "finish", at: T1 });
+    expect(day.jobs.b.status).toBe("running");
+  });
+
+  it("applies the server's answer for one job as it is", () => {
+    const day = run(workdayFrom(["b", "c"], { b: stored.b, c: stored.c }, 0, 2), {
+      type: "sync",
+      id: "b",
+      progress: { ...stored.b, photosAfter: 1 },
+    });
+    expect(day.jobs.b.photosAfter).toBe(1);
+    expect(run(day, { type: "sync", id: "zzz", progress: stored.c })).toBe(day);
+  });
+
+  it("opens a job waiting for its Pix only when none is running", () => {
+    const running = workdayFrom(["a", "b"], { a: stored.a, b: stored.b }, 0, 2);
+    expect(run(running, { type: "select", id: "a" }).currentId).toBe("b");
+    const idle = workdayFrom(["a", "c"], { a: stored.a, c: stored.c }, 0, 2);
+    expect(run(idle, { type: "select", id: "a" }).currentId).toBe("a");
+  });
+
+  it("starts again from fresh data", () => {
+    const fresh = workdayFrom(["c"], { c: stored.c }, 5, 2);
+    expect(run(createWorkday(jobs("x"), 0), { type: "reset", workday: fresh })).toBe(fresh);
   });
 });

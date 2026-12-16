@@ -9,13 +9,7 @@ import type { InstallerJob } from "@/demo/types";
 import { formatClock } from "@/lib/dates";
 import { formatMoney, minutesBetween, splitMinutes } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
-import {
-  MIN_PHOTOS_AFTER,
-  canFinish,
-  missingChecklist,
-  type JobProgress,
-  type WorkdayAction,
-} from "./job-flow";
+import { canFinish, missingChecklist, type JobProgress, type WorkdayAction } from "./job-flow";
 import { PixQrPlaceholder } from "./pix-qr-placeholder";
 
 interface Props {
@@ -23,18 +17,37 @@ interface Props {
   progress: JobProgress;
   position: number;
   total: number;
-  dispatch: React.Dispatch<WorkdayAction>;
+  dispatch: (action: WorkdayAction) => void;
+  /** A step is on its way to the server: the buttons wait. */
+  pending?: boolean;
+  /** Setting "min photos after" (`jobs.rules`). */
+  minPhotosAfter: number;
+  /** Demo: every step on the device. Database: the server stores each step (B-21a). */
+  source?: "demo" | "db";
   /** Prototype: show the Pix error state (`?pix=error`). */
   pixError?: boolean;
 }
 
 /** Current job: details, checklist and Iniciar → Finalizar → Pix → Pago (S-26, BACKEND.md 4.4). */
-export function CurrentJobCard({ job, progress, position, total, dispatch, pixError = false }: Props) {
+export function CurrentJobCard({
+  job,
+  progress,
+  position,
+  total,
+  dispatch,
+  pending = false,
+  minPhotosAfter,
+  source = "demo",
+  pixError = false,
+}: Props) {
   const t = useTranslations("installer");
   const tCities = useTranslations("cities");
   const now = () => new Date().toISOString();
   const amount = formatMoney(job.amountCents);
-  const locked = progress.status === "paid";
+  const demo = source === "demo";
+  // Demo: the paid job is locked. Database: the checklist is stored with Finish, so it locks then.
+  const locked = demo ? progress.status === "paid" : pending || Boolean(progress.finishedAt);
+  const ready = canFinish(progress, minPhotosAfter);
   const missing = missingChecklist(progress);
   const [pixRetried, setPixRetried] = useState(false);
 
@@ -89,6 +102,7 @@ export function CurrentJobCard({ job, progress, position, total, dispatch, pixEr
           <Button
             size="touch"
             className="min-h-[52px]"
+            disabled={pending}
             onClick={() => dispatch({ type: "start", at: now() })}
           >
             {t("start")}
@@ -106,33 +120,49 @@ export function CurrentJobCard({ job, progress, position, total, dispatch, pixEr
           <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>
           <div className="flex items-center justify-between gap-2">
             <span data-testid="photos-after">
-              {t("photosAfter", { count: progress.photosAfter, min: MIN_PHOTOS_AFTER })}
+              {t("photosAfter", { count: progress.photosAfter, min: minPhotosAfter })}
             </span>
-            <Button variant="outline" className="min-h-12" onClick={() => dispatch({ type: "addPhoto" })}>
+            <Button
+              variant="outline"
+              className="min-h-12"
+              disabled={pending}
+              onClick={() => dispatch({ type: "addPhoto" })}
+            >
               <Camera className="size-4" aria-hidden="true" />
-              {t("addPhoto")}
+              {demo ? t("addPhoto") : t("addPhotoCount")}
             </Button>
           </div>
+          {!demo && <span className="text-xs text-muted-foreground">{t("photoUploadLater")}</span>}
           <Button
             size="touch"
             variant="success"
             className="min-h-[52px]"
-            disabled={!canFinish(progress)}
+            disabled={!ready || pending}
             onClick={() => dispatch({ type: "finish", at: now() })}
           >
             {t("finish")}
           </Button>
-          {!canFinish(progress) && (
+          {!ready && (
             <span className="text-center text-xs text-muted-foreground" data-testid="finish-needs">
-              {progress.photosAfter < MIN_PHOTOS_AFTER
-                ? t("finishNeedsPhotos", { min: MIN_PHOTOS_AFTER })
+              {progress.photosAfter < minPhotosAfter
+                ? t("finishNeedsPhotos", { min: minPhotosAfter })
                 : t("finishNeedsChecklist", { count: missing.length })}
             </span>
           )}
         </>
       )}
 
+      {progress.status === "awaitingPayment" && !demo && (
+        <div className="flex flex-col gap-1 rounded-xl border border-border p-3" data-testid="awaiting-pix">
+          <span className="text-xs text-muted-foreground">{t("pixTo")}</span>
+          <b className="text-[22px] font-bold">{amount}</b>
+          <span className="text-[12.5px] text-warning">{t("awaitingPayment")}</span>
+          <span className="text-xs text-muted-foreground">{t("pixNotConnected")}</span>
+        </div>
+      )}
+
       {progress.status === "awaitingPayment" &&
+        demo &&
         (pixError && !pixRetried ? (
           <PixError amount={amount} onRetry={() => setPixRetried(true)} />
         ) : (
@@ -155,7 +185,15 @@ export function CurrentJobCard({ job, progress, position, total, dispatch, pixEr
           </>
         ))}
 
-      {progress.status === "paid" && <PaidBlock job={job} progress={progress} dispatch={dispatch} />}
+      {progress.status === "paid" && (
+        <PaidBlock job={job} progress={progress} dispatch={dispatch} demo={demo} />
+      )}
+
+      {progress.status === "awaitingPayment" && !demo && (
+        <Button size="touch" variant="outline" onClick={() => dispatch({ type: "next" })}>
+          {t("nextJob")}
+        </Button>
+      )}
     </article>
   );
 }
@@ -191,7 +229,12 @@ function PixError({ amount, onRetry }: { amount: string; onRetry: () => void }) 
   );
 }
 
-function PaidBlock({ job, progress, dispatch }: Pick<Props, "job" | "progress" | "dispatch">) {
+function PaidBlock({
+  job,
+  progress,
+  dispatch,
+  demo,
+}: Pick<Props, "job" | "progress" | "dispatch"> & { demo: boolean }) {
   const t = useTranslations("installer");
   const minutes =
     progress.startedAt && progress.finishedAt
@@ -203,11 +246,15 @@ function PaidBlock({ job, progress, dispatch }: Pick<Props, "job" | "progress" |
         <b className="text-base font-bold">{t("paidTitle", { amount: formatMoney(job.amountCents) })}</b>
         <span className="text-[13px]">{t("paidDuration", splitMinutes(minutes))}</span>
       </div>
-      {/* Phase B opens WhatsApp (wa.me) with the prepared PT-BR message; the prototype sends nothing. */}
-      <Button variant="whatsapp" size="touch" onClick={() => toast(t("askReviewDemo"))}>
-        {t("askReview")}
-      </Button>
-      <span className="text-center text-xs text-muted-foreground">{t("askReviewHint")}</span>
+      {/* The review request (wa.me with the PT-BR text) comes with B-26; the demo sends nothing. */}
+      {demo && (
+        <>
+          <Button variant="whatsapp" size="touch" onClick={() => toast(t("askReviewDemo"))}>
+            {t("askReview")}
+          </Button>
+          <span className="text-center text-xs text-muted-foreground">{t("askReviewHint")}</span>
+        </>
+      )}
       <Button size="touch" onClick={() => dispatch({ type: "next" })}>
         {t("nextJob")}
       </Button>

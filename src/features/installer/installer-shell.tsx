@@ -7,8 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { CalendarDays, Home, MessageSquare, Package, User, Wrench } from "lucide-react";
 import { MapBackground } from "@/components/common/map-background";
 import { useSwitchLocale } from "@/components/common/locale-switch";
-import { company } from "@/demo/company";
-import { installerJobsToday } from "@/demo/installer";
+import type { InstallerData } from "./data";
 import { InstallerChat } from "./installer-chat";
 import { WorkdayProvider } from "./workday-context";
 import { formatDayParts } from "@/lib/dates";
@@ -25,7 +24,7 @@ const tabs = [
  * Installer phone app (docs/mockups/Workshop.dc.html): full-screen on a phone,
  * a 390 px phone column over the map on a desktop. Big tap targets (≥ 48 px).
  */
-export function InstallerShell({ children }: { children: React.ReactNode }) {
+export function InstallerShell({ data, children }: { data: InstallerData; children: React.ReactNode }) {
   const t = useTranslations("installer");
   const tCities = useTranslations("cities");
   const tChat = useTranslations("installerChat");
@@ -34,13 +33,15 @@ export function InstallerShell({ children }: { children: React.ReactNode }) {
   const { switchTo, pending } = useSwitchLocale();
   // S-27 deep link: /m?chat=1 opens the assistant.
   const searchParams = useSearchParams();
-  const [chatOpen, setChatOpen] = useState(() => searchParams.get("chat") === "1");
+  // The assistant answers from the demo set only until the real one (phase E): hidden with the database.
+  const withChat = data.source === "demo";
+  const [chatOpen, setChatOpen] = useState(() => withChat && searchParams.get("chat") === "1");
   const closeChat = useCallback(() => setChatOpen(false), []);
-  const { weekday, date } = formatDayParts(company.today, locale);
-  const city = tCities(installerJobsToday[0]?.cityId ?? "balneario-camboriu");
+  const { weekday, date } = formatDayParts(data.today, locale);
+  const cityId = data.jobs[0]?.cityId;
 
   return (
-    <WorkdayProvider>
+    <WorkdayProvider data={data}>
       <div className="relative min-h-dvh bg-page md:flex md:items-center md:justify-center md:bg-[#8FB0C2] md:py-6">
         <div className="hidden md:block">
           <MapBackground />
@@ -54,7 +55,9 @@ export function InstallerShell({ children }: { children: React.ReactNode }) {
               <div className="flex flex-col">
                 <span className="text-[17px] font-bold">{t("appTitle")}</span>
                 <span className="text-xs text-shell-muted">
-                  {t("headerSubtitle", { weekday, date, city })}
+                  {cityId
+                    ? t("headerSubtitle", { weekday, date, city: tCities(cityId) })
+                    : t("headerSubtitleNoCity", { weekday, date })}
                 </span>
               </div>
             </div>
@@ -97,15 +100,17 @@ export function InstallerShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setChatOpen(true)}
-            aria-label={tChat("open")}
-            data-testid="installer-chat-open"
-            className="absolute right-4 bottom-[88px] flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)]"
-          >
-            <MessageSquare className="size-6" aria-hidden="true" />
-          </button>
+          {withChat && (
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              aria-label={tChat("open")}
+              data-testid="installer-chat-open"
+              className="absolute right-4 bottom-[88px] flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-[0_8px_20px_rgba(16,28,40,0.3)]"
+            >
+              <MessageSquare className="size-6" aria-hidden="true" />
+            </button>
+          )}
           {chatOpen && <InstallerChat onClose={closeChat} />}
         </div>
       </div>

@@ -2,10 +2,9 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
-import { installerAgenda } from "@/demo/installer";
 import { formatDayParts } from "@/lib/dates";
 import { AccessBadge } from "./access-badge";
+import { useWorkday } from "./workday-context";
 
 /** Next 7 days after today, grouped by day; days off are shown too (S-28 Agenda). */
 function nextDays(fromIso: string, count: number): string[] {
@@ -19,17 +18,19 @@ export function AgendaView() {
   const t = useTranslations("installer.agenda");
   const tCities = useTranslations("cities");
   const locale = useLocale();
-  const days = nextDays(company.today, 7);
+  const { data } = useWorkday();
+  const agenda = data.agenda;
+  const days = nextDays(data.today, 7);
 
   return (
     <>
       <div className="flex items-baseline justify-between">
         <h1 className="text-lg font-bold">{t("title")}</h1>
-        <span className="text-xs text-muted-foreground">{t("count", { count: installerAgenda.length })}</span>
+        <span className="text-xs text-muted-foreground">{t("count", { count: agenda.length })}</span>
       </div>
       {days.map((day) => {
         const { weekday, date } = formatDayParts(day, locale);
-        const jobs = installerAgenda.filter((j) => j.date === day);
+        const jobs = agenda.filter((j) => j.date === day);
         return (
           <section key={day} className="flex flex-col gap-1.5" data-testid="agenda-day">
             <CardLabel>

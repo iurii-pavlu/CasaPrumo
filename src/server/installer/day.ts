@@ -1,0 +1,208 @@
+/**
+ * The installer phone app's data from PostgreSQL (B-21a): the signed-in
+ * person's own jobs only, read under their row scope (B-11, ADR 0011), so an
+ * installer's screen can never show another installer's job even if a filter
+ * here were wrong. The owner opening `/m` sees their own jobs too (usually none).
+ */
+import { connection } from "next/server";
+import { and, asc, countDistinct, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
+import { demoInstallerData, type InstallerData } from "@/features/installer/data";
+import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
+import { AccessDenied } from "@/server/access/errors";
+import { rowScopeOf, withRowScope } from "@/server/access/rows";
+import { requestAccess } from "@/server/access/session";
+import type { DbExecutor } from "@/server/audit/types";
+import { appDb, dataSource } from "@/server/repositories";
+import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
+import { monthBounds } from "@/server/repositories/db/team";
+import { loadJobRules } from "./rules";
+import { progressOf } from "./service";
+
+/** Days after today on the agenda (S-28). */
+const AGENDA_DAYS = 7;
+/** A job that starts within this many minutes of its slot counts as on time. */
+const ON_TIME_GRACE_MS = 15 * 60_000;
+
+const DAY_MS = 86_400_000;
+
+/** "2026-12-08" plus n days. */
+function addDays(date: string, n: number): string {
+  return new Date(Date.parse(`${date}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The person's day, read with their own rows only. */
+export async function loadInstallerDay(
+  db: DbExecutor,
+  person: { personId: string; name: string },
+  now: Date,
+): Promise<InstallerData> {
+  const { personId } = person;
+  const today = localDate(now);
+  const lastAgendaDay = addDays(today, AGENDA_DAYS);
+  // Up to the end of the last agenda day, São Paulo time.
+  const until = new Date(`${addDays(lastAgendaDay, 1)}T00:00:00-03:00`);
+  const [cities, rules] = await Promise.all([citySlugs(db), loadJobRules(db, now)]);
+
+  const rows = await db
+    .select({ job: schema.jobs, order: schema.orders, client: schema.clients })
+    .from(schema.jobs)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.jobs.orderId))
+    .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
+    .where(
+      and(
+        eq(schema.jobs.installerId, personId),
+        isNull(schema.jobs.deletedAt),
+        isNull(schema.orders.deletedAt),
+        or(
+          // Started and not finished: stays on Today until it is finished, whatever its day.
+          and(isNotNull(schema.jobs.startedAt), isNull(schema.jobs.finishedAt)),
+          and(isNotNull(schema.jobs.scheduledAt), lt(schema.jobs.scheduledAt, until)),
+        ),
+      ),
+    )
+    .orderBy(asc(schema.jobs.scheduledAt));
+
+  // Confirmed payments per order (an advance): the phone shows what is still due, not the full price.
+  const orderIds = [...new Set(rows.map((r) => r.order.id))];
+  const confirmed = new Map<string, number>();
+  if (orderIds.length > 0) {
+    const sums = await db
+      .select({
+        orderId: schema.payments.orderId,
+        cents: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text`,
+      })
+      .from(schema.payments)
+      .where(and(inArray(schema.payments.orderId, orderIds), eq(schema.payments.status, "confirmed")))
+      .groupBy(schema.payments.orderId);
+    for (const row of sums) if (row.orderId) confirmed.set(row.orderId, Number(row.cents));
+  }
+
+  const jobs: InstallerJob[] = [];
+  const progress: Record<string, JobProgress> = {};
+  const agenda: InstallerAgendaJob[] = [];
+  for (const { job, order, client } of rows) {
+    const date = job.scheduledAt ? localDate(job.scheduledAt) : today;
+    const running = job.startedAt !== null && job.finishedAt === null;
+    const district = client.district ?? "";
+    const cityId = cities.get(order.cityId) ?? "blumenau";
+    const accessStatus = client.accessStatus ?? "pending";
+    const summary = district ? `${order.title} · ${district}` : order.title;
+    if (date === today || running) {
+      if (order.status === "lost") continue;
+      jobs.push({
+        id: job.id,
+        orderNumber: orderNumber(order.number),
+        scheduledTime: job.scheduledAt ? localTime(job.scheduledAt) : "",
+        // The installer is told the client's first name only.
+        clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
+        place: client.condo ?? client.address ?? "",
+        district,
+        cityId,
+        accessStatus,
+        summary,
+        // Surface and anchors are not stored yet: the order's title stands in (as on Jobs).
+        details: { service: order.title, surface: "—", anchors: "—" },
+        checklist: [...JOB_CHECKLIST],
+        // Paid: the price; otherwise what is still due after any advance (what the Pix will ask).
+        amountCents:
+          order.status === "paid"
+            ? (order.finalAmountCents ?? 0)
+            : Math.max(0, (order.finalAmountCents ?? 0) - (confirmed.get(order.id) ?? 0)),
+      });
+      progress[job.id] = progressOf(job, order);
+    } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {
+      agenda.push({
+        id: job.id,
+        date,
+        time: job.scheduledAt ? localTime(job.scheduledAt) : "",
+        district,
+        cityId,
+        accessStatus,
+        summary,
+      });
+    }
+  }
+
+  const { from, to } = monthBounds(now);
+  const [done] = await db
+    .select({ n: countDistinct(schema.orders.id) })
+    .from(schema.orders)
+    .innerJoin(schema.jobs, eq(schema.jobs.orderId, schema.orders.id))
+    .where(
+      and(
+        eq(schema.jobs.installerId, personId),
+        isNull(schema.jobs.deletedAt),
+        eq(schema.orders.status, "paid"),
+        gte(schema.orders.paidAt, from),
+        lt(schema.orders.paidAt, to),
+      ),
+    );
+
+  const worked = await db
+    .select({
+      scheduledAt: schema.jobs.scheduledAt,
+      startedAt: schema.jobs.startedAt,
+      finishedAt: schema.jobs.finishedAt,
+    })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.installerId, personId),
+        isNull(schema.jobs.deletedAt),
+        isNotNull(schema.jobs.finishedAt),
+        gte(schema.jobs.finishedAt, from),
+        lt(schema.jobs.finishedAt, to),
+      ),
+    );
+  let minutesWorked = 0;
+  let onTimeJobs = 0;
+  for (const w of worked) {
+    if (!w.startedAt || !w.finishedAt) continue;
+    minutesWorked += Math.round((w.finishedAt.getTime() - w.startedAt.getTime()) / 60_000);
+    if (w.scheduledAt && w.startedAt.getTime() <= w.scheduledAt.getTime() + ON_TIME_GRACE_MS) onTimeJobs += 1;
+  }
+
+  const [payout] = await db
+    .select({ amountCents: schema.payouts.amountCents, dueOn: schema.payouts.dueOn })
+    .from(schema.payouts)
+    .where(and(eq(schema.payouts.userId, personId), eq(schema.payouts.status, "due")))
+    .orderBy(asc(schema.payouts.dueOn))
+    .limit(1);
+
+  return {
+    source: "db",
+    today,
+    jobs,
+    progress,
+    agenda,
+    doneThisMonth: Number(done?.n ?? 0),
+    minPhotosAfter: rules.minPhotosAfter,
+    profile: {
+      name: person.name,
+      // Grade, target and skills have no columns yet (as on Team, team.ts).
+      grade: null,
+      monthlyTarget: null,
+      skills: [],
+      // Reviews are not readable by an installer (B-11): the line is hidden.
+      month: { jobsWorked: worked.length, minutesWorked, onTimeJobs, fiveStarReviews: null },
+      payout: payout
+        ? { accruedCents: Number(payout.amountCents), nextPayoutDate: String(payout.dueOn) }
+        : null,
+    },
+  };
+}
+
+/**
+ * What `/m` shows: the demo set, or the signed-in person's day from the
+ * database. Call after `guardPage({ installerApp: true })`.
+ */
+export async function loadInstallerData(now: Date = new Date()): Promise<InstallerData> {
+  if (dataSource() === "demo") return demoInstallerData;
+  await connection();
+  const access = await requestAccess();
+  if (access.mode !== "real" || !access.viewer) throw new AccessDenied(401);
+  const viewer = access.viewer;
+  return withRowScope(await appDb(), rowScopeOf(viewer), (tx) => loadInstallerDay(tx, viewer, now));
+}
