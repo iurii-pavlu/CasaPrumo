@@ -7,6 +7,7 @@ import {
   priceQuote,
   QuoteError,
   saveOrderQuoteDraft,
+  saveOrderQuoteDraftAudited,
   QUOTE_RULES_KEY,
   saveQuoteDraft,
   TRAVEL_KEY,
@@ -14,6 +15,7 @@ import {
   type QuoteInput,
 } from "@/server/quotes";
 import { rolePermissionRows } from "@/lib/permissions";
+import { auditContextFromRequest } from "@/server/audit";
 import { databaseUrl, rolledBack } from "../db/helpers";
 
 const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
@@ -708,5 +710,90 @@ describe("quote drafts saved from the screen (B-17a)", () => {
       expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
         reason: "service_not_offered",
       });
+      await client.query("update services set active = true where code = 'blind-test'");
+
+      // The +20 row ended and a new +20 row with the same multiplier took over.
+      await client.query("update price_steps set active_to = $1 where code = 'plus20'", [
+        new Date(AT.getTime() - 1000),
+      ]);
+      await client.query(
+        "insert into price_steps (code, name, multiplier_bp, active_from) values ('plus20', 'plus20', 12000, $1)",
+        [new Date(AT.getTime() - 1000)],
+      );
+      expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
+        reason: "price_step_ended",
+      });
+
+      // The client became a shop (B2B): the draft's B2C step no longer applies.
+      const b2bDraft = await saveOrderQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        { orderNumber, priceStep: "base", items: [{ serviceId: f.tv, qty: 1 }], modifiers: none },
+        AT,
+      );
+      await client.query(
+        "update clients set channel = 'B2B' where id = (select client_id from orders where id = $1)",
+        [f.orderB2C],
+      );
+      expect(await outdatedOf(assertDraftCurrent(f.db, b2bDraft.quoteId, AT))).toMatchObject({
+        reason: "channel_changed",
+      });
+    }));
+
+  it("commits nothing and journals nothing for an unchanged save made through the journal (B-17a)", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const orderNumber = await numberOf(client, f.orderB2C);
+      const context = auditContextFromRequest(new Headers({ "user-agent": "vitest" }), {
+        actorType: "user",
+        actorId: f.owner,
+        actorRole: "owner",
+      });
+      const input = {
+        orderNumber,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      const journal = async () =>
+        (await client.query("select count(*)::int as n from audit_events")).rows[0].n as number;
+      const before = await journal();
+      const first = await saveOrderQuoteDraftAudited(f.db, context, f.owner, input, AT);
+      expect(first).toMatchObject({ created: true, changed: true });
+      expect(await journal()).toBe(before + 1);
+      const same = await saveOrderQuoteDraftAudited(f.db, context, f.owner, input, AT);
+      expect(same).toMatchObject({ quoteId: first.quoteId, changed: false, totalCents: first.totalCents });
+      expect(await journal()).toBe(before + 1);
+    }));
+
+  it("saves into the order's newest quote: an older unsent draft is left alone after a sent quote", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const orderNumber = await numberOf(client, f.orderB2C);
+      const input = {
+        orderNumber,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      const stray = await saveOrderQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      // A newer quote that was sent (e.g. made another way), the stray draft still unsent.
+      await client.query(
+        `insert into quotes (order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents, travel_fee_cents,
+           total_cents, target_ok, created_at, sent_at, valid_until)
+         select order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents, travel_fee_cents, total_cents,
+           target_ok, created_at + interval '1 minute', $2, $3 from quotes where id = $1`,
+        [stray.quoteId, AT, new Date(AT.getTime() + 7 * DAY)],
+      );
+      const next = await saveOrderQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        { ...input, items: [{ serviceId: f.tv, qty: 2 }] },
+        AT,
+      );
+      expect(next.created).toBe(true);
+      expect(next.quoteId).not.toBe(stray.quoteId);
     }));
 });

@@ -13,9 +13,14 @@ import { z } from "zod";
 import { priceStepCode } from "@/db/schema/enums";
 import { QUOTE_LIMITS } from "@/lib/quote-engine";
 import { AccessDenied, authorize, routeActor } from "@/server/access";
-import { auditContextFromRequest, withAudit } from "@/server/audit";
+import { auditContextFromRequest } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
-import { QuoteError, saveOrderQuoteDraft, serviceIdsByCode, type QuoteErrorCode } from "@/server/quotes";
+import {
+  QuoteError,
+  saveOrderQuoteDraftAudited,
+  serviceIdsByCode,
+  type QuoteErrorCode,
+} from "@/server/quotes";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type QuoteSaveActionResult =
@@ -56,6 +61,7 @@ export type QuoteDraftActionInput = z.input<typeof draftInput>;
 const blankToNull = (value: string | null | undefined) => (value?.trim() ? value.trim() : null);
 
 /** «Сохранить черновик» (and before the PDF): `id` is the order number without "#". */
+
 export async function saveQuoteDraftAction(
   id: string,
   draft: QuoteDraftActionInput,
@@ -78,24 +84,23 @@ export async function saveQuoteDraftAction(
   try {
     const db = await appDb();
     const context = auditContextFromRequest(await headers(), routeActor(viewer));
-    const saved = await withAudit(db, context, async (tx, audit) => {
-      const ids = await serviceIdsByCode(
-        tx,
-        items.map((i) => i.serviceId),
-      );
-      return saveOrderQuoteDraft(tx, audit, viewer.personId, {
-        orderNumber: Number(id),
-        priceStep,
-        items: items.map((i) => ({
-          serviceId: ids.get(i.serviceId)!,
-          qty: i.qty,
-          note: blankToNull(i.note),
-          ptPhrase: blankToNull(i.ptPhrase),
-        })),
-        modifiers,
-        clientMessage: blankToNull(message),
-        followUp,
-      });
+    // Service ids by code (the price list is the same for everyone; prices are read again when saving).
+    const ids = await serviceIdsByCode(
+      db,
+      items.map((i) => i.serviceId),
+    );
+    const saved = await saveOrderQuoteDraftAudited(db, context, viewer.personId, {
+      orderNumber: Number(id),
+      priceStep,
+      items: items.map((i) => ({
+        serviceId: ids.get(i.serviceId)!,
+        qty: i.qty,
+        note: blankToNull(i.note),
+        ptPhrase: blankToNull(i.ptPhrase),
+      })),
+      modifiers,
+      clientMessage: blankToNull(message),
+      followUp,
     });
     return { status: "ok", changed: saved.changed, totalCents: saved.totalCents };
   } catch (error) {

@@ -62,10 +62,10 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
     .from(schema.quotes)
     .innerJoin(schema.priceSteps, eq(schema.priceSteps.id, schema.quotes.priceStepId))
     .where(and(eq(schema.quotes.orderId, order.id), isNull(schema.quotes.deletedAt)))
-    .orderBy(desc(schema.quotes.createdAt));
+    .orderBy(desc(schema.quotes.createdAt), desc(schema.quotes.id));
   const sent = quoteRows.find((q) => q.quote.sentAt !== null);
-  // The draft the owner saved: the newest quote not sent yet.
-  const draft = quoteRows.find((q) => q.quote.sentAt === null);
+  // The draft the owner saved: the order's newest quote, if it is not sent yet (as saving and the PDF read it).
+  const draft = quoteRows[0]?.quote.sentAt === null ? quoteRows[0] : undefined;
 
   const travel = travelByCity[cityId] ?? null;
   let saved: QuoteSeed | null = null;

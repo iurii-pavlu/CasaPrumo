@@ -29,6 +29,8 @@ import {
 } from "@/lib/quote-engine";
 import { allows, loadPermissionMatrix } from "../access/matrix";
 import { rowScopeOf, setRowScope, withRowScope, type RowScope } from "../access/rows";
+import { withAudit } from "../audit/journal";
+import type { AuditContext, DbExecutor } from "../audit/types";
 import { QuoteError } from "./errors";
 import { loadQuoteSettings, loadTravelFeeCents } from "./rules";
 import type { QuoteAuditRecorder, QuoteDb } from "./types";
@@ -573,13 +575,47 @@ export async function saveOrderQuoteDraft(
     .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt)))
     .for("update");
   if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
-  const [draft] = await tx
-    .select({ id: quotes.id })
+  // The order's quote is its newest one (as the PDF and the screen read it): a draft is
+  // updated, after a sent quote a new draft starts. An older unsent draft is left alone.
+  const [newest] = await tx
+    .select({ id: quotes.id, sentAt: quotes.sentAt })
     .from(quotes)
-    .where(and(eq(quotes.orderId, order.id), isNull(quotes.sentAt), isNull(quotes.deletedAt)))
-    .orderBy(desc(quotes.createdAt))
+    .where(and(eq(quotes.orderId, order.id), isNull(quotes.deletedAt)))
+    .orderBy(desc(quotes.createdAt), desc(quotes.id))
     .limit(1);
-  return saveQuoteDraft(tx, audit, actorId, { ...rest, orderId: order.id, quoteId: draft?.id }, at);
+  const quoteId = newest && !newest.sentAt ? newest.id : undefined;
+  return saveQuoteDraft(tx, audit, actorId, { ...rest, orderId: order.id, quoteId }, at);
+}
+
+/** Carries an unchanged save out of `withAudit`, which commits nothing without a journal entry. */
+class UnchangedDraft extends Error {
+  constructor(readonly saved: SavedQuote) {
+    super("The draft did not change");
+  }
+}
+
+/**
+ * `saveOrderQuoteDraft` in its own transaction with its journal entry (the
+ * screen's save). A save that changes nothing commits nothing and returns
+ * `changed: false`.
+ */
+export async function saveOrderQuoteDraftAudited(
+  db: DbExecutor,
+  context: AuditContext,
+  actorId: string,
+  input: OrderDraftInput,
+  at: Date = new Date(),
+): Promise<SavedQuote> {
+  try {
+    return await withAudit(db, context, async (tx, audit) => {
+      const saved = await saveOrderQuoteDraft(tx, audit, actorId, input, at);
+      if (!saved.changed) throw new UnchangedDraft(saved);
+      return saved;
+    });
+  } catch (error) {
+    if (error instanceof UnchangedDraft) return error.saved;
+    throw error;
+  }
 }
 
 /**
@@ -624,8 +660,12 @@ export async function assertDraftCurrent(tx: QuoteDb, quoteId: string, at: Date 
       ...extra,
     });
   let fresh: PricedQuote;
+  let stepId: string;
   try {
-    ({ view: fresh } = await prepare(
+    ({
+      view: fresh,
+      step: { id: stepId },
+    } = await prepare(
       tx,
       {
         orderId: stored.orderId,
@@ -639,6 +679,9 @@ export async function assertDraftCurrent(tx: QuoteDb, quoteId: string, at: Date 
   } catch (error) {
     if (error instanceof QuoteError && error.code === "PRICE_STEP_NOT_ACTIVE")
       throw outdated("price_step_ended", { priceStep: quote.stepCode });
+    // The client moved between B2C and B2B since the draft was saved: its step no longer applies.
+    if (error instanceof QuoteError && error.code === "PRICE_STEP_NOT_ALLOWED")
+      throw outdated("channel_changed", { priceStep: quote.stepCode });
     if (
       error instanceof QuoteError &&
       (error.code === "SERVICE_INACTIVE" || error.code === "SERVICE_NOT_FOUND")
@@ -646,6 +689,8 @@ export async function assertDraftCurrent(tx: QuoteDb, quoteId: string, at: Date 
       throw outdated("service_not_offered");
     throw error;
   }
+  // A newer row of the same step is in force: the draft still points at the ended one.
+  if (stepId !== stored.priceStepId) throw outdated("price_step_ended", { priceStep: quote.stepCode });
   const sameLines =
     fresh.lines.length === items.length &&
     fresh.lines.every((l, i) => l.unitPriceCents === items[i].unitPriceCents && l.qty === items[i].qty);

@@ -6,6 +6,7 @@ import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import type { QuoteSource } from "./data";
 import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "./calc";
+import { B2B_STEP } from "@/lib/quote-engine";
 import { toPricingSettings } from "@/features/settings/company-logic";
 import { useCompanySettings } from "@/features/settings/use-company-settings";
 import {
@@ -103,7 +104,8 @@ export function useQuote(source: QuoteSource) {
       return { status: "device" };
     }
     const result = await saveQuoteDraftAction(id, {
-      priceStep: ctx.seed.priceStep,
+      // B2B clients are always priced at the B2B step on the server.
+      priceStep: ctx.client.channel === "B2B" ? B2B_STEP : ctx.seed.priceStep,
       items: draft.items.map((i) => ({
         serviceId: i.serviceId,
         qty: i.qty,
