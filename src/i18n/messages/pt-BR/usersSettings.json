@@ -19,7 +19,8 @@
         "lastLogin": "Último acesso"
       },
       "never": "ainda não entrou",
-      "note": "Um usuário não pode ser excluído, só desativado: o acesso e todos os dispositivos são encerrados na hora, e os registros dele no histórico, pedidos e repasses continuam. No protótipo as mudanças ficam só nesta tela."
+      "note": "Um usuário não pode ser excluído, só desativado: o acesso e todos os dispositivos são encerrados na hora, e os registros dele no histórico, pedidos e repasses continuam. No protótipo as mudanças ficam só nesta tela.",
+      "noteReal": "Não é possível excluir um usuário, só desativar: o acesso e todos os dispositivos são encerrados na hora, e os registros dele no histórico, pedidos e pagamentos continuam. Toda alteração fica registrada no histórico."
     },
     "state": {
       "active": "Ativo",
@@ -60,7 +61,16 @@
         "emailInvalid": "Confira o e-mail: precisa ser como nome@site.com",
         "emailTaken": "Este e-mail já está na lista. Se a pessoa está desativada, reative",
         "roleRequired": "Escolha o papel",
-        "positionRequired": "Informe o cargo"
+        "positionRequired": "Informe o cargo",
+        "nameTooLong": "Nome longo demais: no máximo 80 caracteres",
+        "positionTooLong": "Cargo longo demais: no máximo 60 caracteres",
+        "workRequired": "Marque anúncios, conteúdo ou os dois"
+      },
+      "noteReal": "Não dá para convidar outro dono: a empresa tem um só. A pessoa cria a própria senha pelo link e você não a vê. O e-mail da empresa ainda não está conectado, então você copia o link e envia você mesmo.",
+      "work": "O que o prestador faz",
+      "works": {
+        "ads": "Anúncios",
+        "content": "Conteúdo"
       }
     },
     "matrix": {
@@ -95,6 +105,25 @@
       "signOut": "Sair do dispositivo",
       "signedOut": "{device}: sessão encerrada",
       "note": "A sessão termina após 12 horas sem uso e dura no máximo 30 dias. Login em um dispositivo novo chega para você no Telegram."
+    },
+    "renew": "Novo link",
+    "inviteUntil": "link até {when}",
+    "inviteNone": "link expirado ou não emitido",
+    "reactivatedInvited": "{name} foi reativado. O convite ainda não foi aceito: gere um novo link.",
+    "link": {
+      "title": "Link de convite para {name}",
+      "field": "Link de convite",
+      "body": "Envie para a pessoa você mesmo, por exemplo pelo WhatsApp. O link vale por 7 dias e funciona uma vez; ele não aparece aqui de novo. Se perder, toque em «Novo link». O e-mail para {email} passará a ser enviado quando o e-mail da empresa for conectado.",
+      "copy": "Copiar link",
+      "copied": "Copiado",
+      "close": "Pronto"
+    },
+    "failed": {
+      "demo": "Dados de demonstração: nada mudou no servidor",
+      "signed_out": "Entre de novo para salvar",
+      "forbidden": "Só o dono altera usuários",
+      "not_allowed": "Esta ação não está disponível para este usuário. Atualize a página.",
+      "error": "Não deu certo. Tente de novo."
     }
   }
 }

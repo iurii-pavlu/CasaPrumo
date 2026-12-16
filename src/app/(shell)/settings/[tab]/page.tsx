@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { IntegrationsTab } from "@/features/settings/integrations-tab";
 import { SettingsTabPlaceholder } from "@/features/settings/settings-tab-placeholder";
 import { isSettingsTab } from "@/features/settings/tabs";
+import { loadUsers } from "@/features/settings/users-load";
 import { UsersTab } from "@/features/settings/users-tab";
 import { guardPage } from "@/server/access";
 
@@ -15,10 +16,14 @@ export function generateStaticParams() {
 }
 
 export default async function SettingsTabPage({ params }: PageProps<"/settings/[tab]">) {
-  await guardPage({ module: "settings" });
+  const viewer = await guardPage({ module: "settings" });
   const { tab } = await params;
   if (!isSettingsTab(tab)) notFound();
-  if (tab === "users") return <UsersTab />;
+  if (tab === "users") {
+    // B-12: the real `users` table for the signed-in owner; null in the demo.
+    const users = await loadUsers(viewer);
+    return <UsersTab real={users && viewer ? { users, viewerId: viewer.personId } : null} />;
+  }
   if (tab === "integrations") return <IntegrationsTab />;
   return <SettingsTabPlaceholder tab={tab} />;
 }

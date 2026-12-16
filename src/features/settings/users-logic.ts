@@ -15,7 +15,7 @@
  */
 import type { AuditAction } from "@/demo/journal";
 import type { AppUser, UserDevice } from "@/demo/users";
-import type { Role } from "@/demo/types";
+import type { ContractorWork, Role } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { isLocale } from "@/i18n/config";
 import { canManageUsers, requiresTwoFactor } from "@/lib/permissions";
@@ -50,8 +50,7 @@ export function devicesFor(role: Role, devices: readonly UserDevice[]): readonly
 export type UserState = "active" | "invited" | "inactive";
 
 export function userState(user: AppUser): UserState {
-  if (user.status === "inactive") return "inactive";
-  return user.lastLoginAt ? "active" : "invited";
+  return user.status;
 }
 
 /** 2FA column: on, required but not on yet, or optional (no role is optional since 13/12/2026). */
@@ -73,13 +72,34 @@ export interface InviteDraft {
   role: Role | "";
   position: string;
   locale: Locale;
+  /** Contractors only: ads, content or both (B-11: Social opens to content). */
+  work: ContractorWork[];
 }
 
 export type InviteError =
-  "nameRequired" | "emailInvalid" | "emailTaken" | "roleRequired" | "positionRequired";
+  | "nameRequired"
+  | "nameTooLong"
+  | "emailInvalid"
+  | "emailTaken"
+  | "roleRequired"
+  | "positionRequired"
+  | "positionTooLong"
+  | "workRequired";
 export type InviteErrors = Partial<Record<keyof InviteDraft, InviteError>>;
 
-export const emptyInvite: InviteDraft = { name: "", email: "", role: "", position: "", locale: "pt-BR" };
+export const emptyInvite: InviteDraft = {
+  name: "",
+  email: "",
+  role: "",
+  position: "",
+  locale: "pt-BR",
+  work: [],
+};
+
+export const NAME_MAX = 80;
+export const POSITION_MAX = 60;
+const EMAIL_MAX = 254;
+const contractorWorks: readonly ContractorWork[] = ["ads", "content"];
 
 /** Plain check of the shape; the invitation link proves the address works. */
 export function isEmail(value: string): boolean {
@@ -92,14 +112,55 @@ function normalEmail(value: string): string {
 
 export function validateInvite(draft: InviteDraft, users: readonly AppUser[]): InviteErrors {
   const errors: InviteErrors = {};
-  if (!draft.name.trim()) errors.name = "nameRequired";
+  const name = draft.name.trim();
+  if (!name) errors.name = "nameRequired";
+  else if (name.length > NAME_MAX) errors.name = "nameTooLong";
   const email = normalEmail(draft.email);
-  if (!isEmail(email)) errors.email = "emailInvalid";
+  if (!isEmail(email) || email.length > EMAIL_MAX) errors.email = "emailInvalid";
   // A deactivated user keeps the address: turn them on again instead.
   else if (users.some((u) => normalEmail(u.email) === email)) errors.email = "emailTaken";
   if (!draft.role || !invitableRoles.includes(draft.role)) errors.role = "roleRequired";
-  if (!draft.position.trim()) errors.position = "positionRequired";
+  else if (draft.role === "contractor" && !draft.work.some((w) => contractorWorks.includes(w)))
+    errors.work = "workRequired";
+  const position = draft.position.trim();
+  if (!position) errors.position = "positionRequired";
+  else if (position.length > POSITION_MAX) errors.position = "positionTooLong";
   return errors;
+}
+
+/** A checked invitation, ready for the users service (B-12). */
+export interface InviteInput {
+  name: string;
+  email: string;
+  role: Exclude<Role, "owner">;
+  position: string;
+  locale: Locale;
+  contractorWork: ContractorWork[];
+}
+
+/**
+ * The server's check of what the form sent (B-12): the same rules as the
+ * screen, without the list of addresses (the database refuses a taken one).
+ * Contractor work is kept only for contractors, without repeats.
+ */
+export function parseInvite(
+  draft: InviteDraft,
+): { ok: true; value: InviteInput } | { ok: false; errors: InviteErrors } {
+  const errors = validateInvite(draft, []);
+  if (Object.keys(errors).length > 0 || !draft.role || draft.role === "owner" || !isLocale(draft.locale))
+    return { ok: false, errors: Object.keys(errors).length > 0 ? errors : { role: "roleRequired" } };
+  return {
+    ok: true,
+    value: {
+      name: draft.name.trim(),
+      email: normalEmail(draft.email),
+      role: draft.role,
+      position: draft.position.trim(),
+      locale: draft.locale,
+      contractorWork:
+        draft.role === "contractor" ? contractorWorks.filter((w) => draft.work.includes(w)) : [],
+    },
+  };
 }
 
 /**
@@ -124,10 +185,11 @@ export function inviteUser(
     email: normalEmail(draft.email),
     role: draft.role,
     position: { ru: position, "pt-BR": position },
-    status: "active",
+    status: "invited",
     locale: draft.locale,
     totpEnabled: false,
     lastLoginAt: null,
+    contractorWork: draft.role === "contractor" ? [...draft.work] : [],
   };
   return {
     users: [...users, user],
@@ -145,7 +207,7 @@ export function inviteUser(
 
 /** The owner cannot lock themselves out from the panel. */
 export function canDeactivate(user: AppUser): boolean {
-  return user.role !== "owner" && user.status === "active";
+  return user.role !== "owner" && user.status !== "inactive";
 }
 
 /**
@@ -190,7 +252,7 @@ export function reactivateUser(
   if (!target) throw new Error(`Unknown user ${userId}`);
   if (target.status === "active") return { users: [...users], audit: null };
   return {
-    users: users.map((u) => (u.id === userId ? { ...u, status: "active" } : u)),
+    users: users.map((u) => (u.id === userId ? { ...u, status: u.lastLoginAt ? "active" : "invited" } : u)),
     audit: {
       section: "settings",
       action: "update",

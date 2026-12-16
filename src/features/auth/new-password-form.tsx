@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { resetPasswordAction } from "./actions";
+import { acceptInvitationAction, resetPasswordAction } from "./actions";
 import { authInputClass } from "./auth-frame";
 
 const PASSWORD_MIN = 10;
@@ -20,12 +20,14 @@ function tokenFromHash(hash: string): string | null {
 }
 
 /**
- * New password from the e-mailed link (S-29, B-08). Reads the token once and
- * removes it from the address bar and history. The server uses the link up,
- * stores the new password and signs the person out on every device.
+ * New password from the e-mailed link (S-29, B-08), or the first password
+ * from an invitation link (`purpose="invite"`, B-12). Reads the token once and
+ * removes it from the address bar and history. The server uses the link up
+ * and stores the password; a reset also signs the person out on every
+ * device, an invitation makes the person active.
  */
-export function NewPasswordForm() {
-  const t = useTranslations("auth.newPassword");
+export function NewPasswordForm({ purpose = "reset" }: { purpose?: "reset" | "invite" }) {
+  const t = useTranslations(purpose === "invite" ? "auth.invite" : "auth.newPassword");
   const tLogin = useTranslations("auth.login");
   // undefined: not read yet (server render); null: the address has no valid link.
   const [token, setToken] = useState<string | null | undefined>(undefined);
@@ -68,7 +70,7 @@ export function NewPasswordForm() {
           {t("invalidLink")}
         </p>
         <Button asChild size="touch" className="w-full">
-          <Link href="/reset">{t("newLink")}</Link>
+          <Link href={purpose === "invite" ? "/login" : "/reset"}>{t("newLink")}</Link>
         </Button>
       </div>
     );
@@ -91,7 +93,8 @@ export function NewPasswordForm() {
     if (repeat.current) repeat.current.value = "";
     setError(null);
     startTransition(async () => {
-      const result = await resetPasswordAction({ token, password: first });
+      const action = purpose === "invite" ? acceptInvitationAction : resetPasswordAction;
+      const result = await action({ token, password: first });
       if (result.status === "ok" || result.status === "demo") setDone(true);
       else if (result.status === "invalid_token") setError("invalidLink");
       else if (result.status === "weak_password") setError("length");

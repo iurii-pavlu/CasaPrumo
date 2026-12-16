@@ -48,3 +48,13 @@ export function NewPasswordScreen({ mode }: { mode: AuthMode }) {
     </AuthFrame>
   );
 }
+
+/** First password from the owner's invitation link (B-12). */
+export function InvitationScreen({ mode }: { mode: AuthMode }) {
+  const t = useTranslations("auth");
+  return (
+    <AuthFrame title={t("invite.title")} note={mode === "demo" ? t("demoNote") : null}>
+      <NewPasswordForm purpose="invite" />
+    </AuthFrame>
+  );
+}

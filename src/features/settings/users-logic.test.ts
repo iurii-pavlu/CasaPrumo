@@ -14,6 +14,7 @@ import {
   twoFactorState,
   userState,
   usersFor,
+  parseInvite,
   validateInvite,
   type InviteDraft,
 } from "./users-logic";
@@ -24,6 +25,7 @@ const invite: InviteDraft = {
   role: "manager",
   position: "Gerente comercial",
   locale: "pt-BR",
+  work: [],
 };
 
 describe("demo users seed", () => {
@@ -74,11 +76,16 @@ describe("states", () => {
     expect(twoFactorState({ ...installer, role: "manager", totpEnabled: false })).toBe("required");
   });
 
-  it("calls an active user who never signed in invited", () => {
+  it("shows the stored status: a person who set a password is active before the first full sign-in", () => {
     const user = demoUsers[1];
     expect(userState(user)).toBe("active");
-    expect(userState({ ...user, lastLoginAt: null })).toBe("invited");
+    expect(userState({ ...user, lastLoginAt: null })).toBe("active");
     expect(userState({ ...user, status: "inactive" })).toBe("inactive");
+  });
+
+  it("takes the real invited status as it is (B-12)", () => {
+    expect(userState({ ...demoUsers[1], status: "invited" })).toBe("invited");
+    expect(canDeactivate({ ...demoUsers[1], status: "invited" })).toBe(true);
   });
 });
 
@@ -104,18 +111,50 @@ describe("invitations", () => {
     );
   });
 
-  it("adds the invited user active, never signed in, 2FA off", () => {
+  it("adds the user invited, never signed in, 2FA off", () => {
     const { users, user } = inviteUser("owner", demoUsers, invite, "user-new");
     expect(users).toHaveLength(demoUsers.length + 1);
     expect(user).toMatchObject({
       email: "gerente@casaprumo.example",
       role: "manager",
-      status: "active",
+      status: "invited",
       lastLoginAt: null,
       totpEnabled: false,
     });
     expect(userState(user)).toBe("invited");
     expect(twoFactorState(user)).toBe("required");
+  });
+
+  it("asks a contractor's work and keeps it for contractors only", () => {
+    const contractor: InviteDraft = { ...invite, role: "contractor", work: [] };
+    expect(validateInvite(contractor, demoUsers).work).toBe("workRequired");
+    expect(validateInvite({ ...contractor, work: ["content"] }, demoUsers).work).toBeUndefined();
+    const parsed = parseInvite({ ...contractor, work: ["content", "ads", "content"] });
+    expect(parsed.ok && parsed.value.contractorWork).toEqual(["ads", "content"]);
+    const manager = parseInvite({ ...invite, work: ["ads"] });
+    expect(manager.ok && manager.value.contractorWork).toEqual([]);
+  });
+
+  it("parses for the server: trimmed, address lower-cased, lengths bounded", () => {
+    const parsed = parseInvite({ ...invite, name: "  Ana  " });
+    expect(parsed).toEqual({
+      ok: true,
+      value: {
+        name: "Ana",
+        email: "gerente@casaprumo.example",
+        role: "manager",
+        position: "Gerente comercial",
+        locale: "pt-BR",
+        contractorWork: [],
+      },
+    });
+    expect(parseInvite({ ...invite, name: "x".repeat(81) })).toEqual({
+      ok: false,
+      errors: { name: "nameTooLong" },
+    });
+    expect(parseInvite({ ...invite, position: "x".repeat(61) }).ok).toBe(false);
+    expect(parseInvite({ ...invite, role: "owner" }).ok).toBe(false);
+    expect(parseInvite({ ...invite, locale: "en" as never }).ok).toBe(false);
   });
 
   it("refuses an invalid draft even if the screen skipped the check", () => {

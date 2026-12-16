@@ -18,6 +18,7 @@ const PUBLIC_PAGES = new Set([
   "login/2fa/page.tsx",
   "reset/page.tsx",
   "reset/new/page.tsx",
+  "invite/page.tsx",
   "offline/page.tsx",
 ]);
 
