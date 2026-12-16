@@ -6,6 +6,7 @@ import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
 import { defaultCompanySettings, type CompanySettings } from "@/features/settings/company-logic";
 import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/audit";
+import { JOB_RULES_KEY, loadJobRules } from "@/server/installer/rules";
 import { loadQuoteSettings, loadTravelFeeCents, QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
 import { CompanySettingsError, loadCompanySettings, saveCompanySettings } from "@/server/settings";
 import { systemScope } from "@/server/access/rows";
@@ -115,6 +116,33 @@ describe("company settings", () => {
       const travelRows = await tx.select().from(schema.settings).where(eq(schema.settings.key, TRAVEL_KEY));
       expect(travelRows).toHaveLength(1);
       expect((await loadCompanySettings(tx, at)).validityDays).toBe(10);
+    }));
+
+  it("save the minimum after-photos as a new jobs.rules version, and nothing for the quote", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const before = new Date("2026-12-07T12:00:00Z");
+      const at = new Date("2026-12-08T12:00:00Z");
+      const saved = await save(tx, owner, "owner", { ...defaultCompanySettings, minPhotosAfter: 3 }, at);
+      expect(saved.changes).toEqual([{ field: "minPhotosAfter", kind: "count", from: 2, to: 3 }]);
+      // The installer's Finish reads the same row (B-21a), from that moment on.
+      expect((await loadJobRules(tx, at)).minPhotosAfter).toBe(3);
+      expect((await loadJobRules(tx, before)).minPhotosAfter).toBe(2);
+      const rows = await tx
+        .select({ key: schema.settings.key, value: schema.settings.value })
+        .from(schema.settings)
+        .where(eq(schema.settings.effectiveFrom, at));
+      expect(rows).toEqual([{ key: JOB_RULES_KEY, value: { minPhotosAfter: 3 } }]);
+      const [entry] = await tx
+        .select()
+        .from(schema.auditEvents)
+        .where(and(eq(schema.auditEvents.section, "settings"), eq(schema.auditEvents.actorId, owner)));
+      expect(entry.summaryRu).toContain("мин. фото после работы: 2 → 3");
+      expect(
+        await withAudit(tx, context(owner, "owner"), (inner, audit) =>
+          saveCompanySettings(inner, audit, owner, { ...defaultCompanySettings, minPhotosAfter: 21 }, at),
+        ).catch((error: unknown) => (error instanceof CompanySettingsError ? error.code : error)),
+      ).toBe("INVALID");
     }));
 
   it("refuse a manager, an unchanged save and a value outside the limits, saving nothing", () =>

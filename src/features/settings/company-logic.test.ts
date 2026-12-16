@@ -104,6 +104,31 @@ describe("parsing", () => {
   });
 });
 
+describe("min after-photos (jobs.rules)", () => {
+  it("defaults to 2 and takes a whole number from 0 to 20", () => {
+    expect(defaultCompanySettings.minPhotosAfter).toBe(2);
+    expect(draftFrom(defaultCompanySettings).minPhotosAfter).toBe("2");
+    const zero = parseCompanyDraft(draft({ minPhotosAfter: " 0 " }));
+    expect(zero.ok && zero.value.minPhotosAfter).toBe(0);
+    expect(parseCompanyDraft(draft({ minPhotosAfter: "21" }))).toEqual({
+      ok: false,
+      errors: { minPhotosAfter: "range" },
+    });
+    for (const bad of ["", "2,5", "-1", "три"])
+      expect(parseCompanyDraft(draft({ minPhotosAfter: bad }))).toEqual({
+        ok: false,
+        errors: { minPhotosAfter: "count" },
+      });
+  });
+
+  it("is one change in the diff and falls back to 2 when stored badly", () => {
+    const result = saveCompanySettings("owner", defaultCompanySettings, draft({ minPhotosAfter: "4" }));
+    expect(result.ok && result.changes).toEqual([{ field: "minPhotosAfter", kind: "count", from: 2, to: 4 }]);
+    expect(readStoredSettings({ minPhotosAfter: 21 }).minPhotosAfter).toBe(2);
+    expect(readStoredSettings({ minPhotosAfter: 5 }).minPhotosAfter).toBe(5);
+  });
+});
+
 describe("saving", () => {
   it("lets only the owner save or reset, in the rule itself", () => {
     for (const role of roles.filter((r) => r !== "owner")) {

@@ -234,7 +234,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
 
   const field = (
     key: Exclude<keyof CompanyDraft, "travel">,
-    unit: "money" | "percent" | "days",
+    unit: "money" | "percent" | "days" | "count",
     hint?: string,
   ) => (
     <label className={labelClass}>
@@ -243,7 +243,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
         {unit === "money" && <span className="text-sm text-muted-foreground">R$</span>}
         <input
           className={fieldClass}
-          inputMode={unit === "days" ? "numeric" : "decimal"}
+          inputMode={unit === "days" || unit === "count" ? "numeric" : "decimal"}
           value={draft[key]}
           onChange={(e) => set(key, e.target.value)}
           {...fieldProps(key)}
@@ -330,6 +330,13 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2" data-testid="company-jobs">
+          <SectionTitle>{t("jobs.title")}</SectionTitle>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+            {field("minPhotosAfter", "count", t("fields.minPhotosAfterHint"))}
           </div>
         </div>
 
