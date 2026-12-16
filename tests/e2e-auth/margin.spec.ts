@@ -28,14 +28,28 @@ test("owner: the quote's margin comes from the database and follows the edits", 
   );
   // Its own client address, so this sign-in shares no rate-limit window with the other specs.
   await context.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.23" });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console: ${m.text()}`);
+  });
   await page.goto("/login");
   await page.getByLabel("E-mail").fill(OWNER);
   await page.getByLabel("Пароль").fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Войти" }).click();
   await passSecondFactor(page, OWNER);
 
+  await expect(page).not.toHaveURL(/\/login/);
+
   await page.goto("/orders/quote/0151");
   const card = page.getByTestId("margin-card");
+  if (
+    !(await card.waitFor({ timeout: 10_000 }).then(
+      () => true,
+      () => false,
+    ))
+  )
+    console.log("[b19a debug]", page.url(), errors, (await page.locator("body").innerText()).slice(0, 800));
   await expect(card).toBeVisible();
   await expect(card).toContainText("Реклама: расходы ещё не подключены");
   const value = card.getByTestId("margin-value");
