@@ -57,6 +57,7 @@ export async function passSecondFactor(
     await page.getByRole("button", { name: "Подтвердить" }).click();
     return null;
   }
+  await expect(page.getByRole("img", { name: "QR-код для Google Authenticator" })).toBeVisible();
   await shoot?.("2fa-enrol");
   const secret = ((await key.textContent()) ?? "").replace(/\s/g, "");
   await codeField(page).fill(totpCode(base32Decode(secret)!, totpStep(Date.now())));
