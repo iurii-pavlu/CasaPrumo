@@ -6,7 +6,9 @@
  * checks the owner role again. With the real sign-in each change and its
  * journal entry are one transaction; in the demo they answer "demo" and the
  * screen keeps the Phase A behaviour on the device. What comes back: a
- * status, the owner's list of people and, for an invitation, its link once.
+ * status, the owner's list of people and staff devices and, for an
+ * invitation, its link once. B-12b: the owner's «Сбросить 2FA» and signing a
+ * staff member out on one or every device.
  */
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -15,25 +17,38 @@ import { auditContextFromRequest } from "@/server/audit";
 import { authDeps, errorLabel, type AuthDeps } from "@/server/auth";
 import {
   deactivateUser,
+  endAllStaffSessions,
+  endStaffSession,
   inviteUser,
+  listStaffDevices,
   listUsers,
   reactivateUser,
   renewInvitation,
+  resetStaffTwoFactor,
   UsersError,
+  type StaffDeviceRow,
   type UserRow,
+  type UsersActor,
 } from "@/server/users";
 import { parseInvite, type InviteDraft, type InviteErrors } from "./users-logic";
 
 type Refusal = { status: "demo" | "signed_out" | "forbidden" | "not_allowed" | "error" };
 
+/** The owner's screen after a change: people and staff devices, read again. */
+interface Snapshot {
+  users: UserRow[];
+  devices: StaffDeviceRow[];
+}
+
 export type InviteActionResult =
-  | { status: "ok"; users: UserRow[]; link: string; email: string }
+  | ({ status: "ok"; link: string; email: string } & Snapshot)
   | { status: "invalid"; errors: InviteErrors }
   | Refusal;
-export type RenewInviteActionResult = { status: "ok"; users: UserRow[]; link: string } | Refusal;
-export type DeactivateActionResult = { status: "ok"; users: UserRow[]; endedSessions: number } | Refusal;
-export type ReactivateActionResult =
-  { status: "ok"; users: UserRow[]; state: "active" | "invited" } | Refusal;
+export type RenewInviteActionResult = ({ status: "ok"; link: string } & Snapshot) | Refusal;
+export type DeactivateActionResult = ({ status: "ok"; endedSessions: number } & Snapshot) | Refusal;
+export type ReactivateActionResult = ({ status: "ok"; state: "active" | "invited" } & Snapshot) | Refusal;
+export type ResetTwoFactorActionResult = ({ status: "ok"; endedSessions: number } & Snapshot) | Refusal;
+export type EndSessionsActionResult = ({ status: "ok"; ended: number } & Snapshot) | Refusal;
 
 interface Owner {
   deps: AuthDeps;
@@ -73,8 +88,16 @@ async function run<T>(
   }
 }
 
-const actor = (o: Owner) => ({ id: o.viewer.personId, role: o.viewer.role });
+const actor = (o: Owner): UsersActor => ({ id: o.viewer.personId, role: o.viewer.role });
 const userId = z.uuid();
+
+async function snapshot(o: Owner): Promise<Snapshot> {
+  const [people, devices] = await Promise.all([
+    listUsers(o.deps.db, actor(o)),
+    listStaffDevices(o.deps.db, actor(o)),
+  ]);
+  return { users: people, devices };
+}
 
 // What the form sends: strings only, a bounded size, nothing else.
 const inviteInput = z
@@ -96,12 +119,7 @@ export async function inviteUserAction(draft: InviteDraft): Promise<InviteAction
     if (!parsed.ok) return { status: "invalid", errors: parsed.errors } as const;
     try {
       const { link } = await inviteUser(o.deps.db, context, actor(o), parsed.value, o.deps.env.baseUrl);
-      return {
-        status: "ok",
-        users: await listUsers(o.deps.db, actor(o)),
-        link,
-        email: parsed.value.email,
-      } as const;
+      return { status: "ok", ...(await snapshot(o)), link, email: parsed.value.email } as const;
     } catch (error) {
       if (error instanceof UsersError && error.code === "EMAIL_TAKEN")
         return { status: "invalid", errors: { email: "emailTaken" } } as const;
@@ -114,7 +132,7 @@ export async function renewInviteAction(id: string): Promise<RenewInviteActionRe
   return run("new invitation link", async (o, context) => {
     if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
     const { link } = await renewInvitation(o.deps.db, context, actor(o), id, o.deps.env.baseUrl);
-    return { status: "ok", users: await listUsers(o.deps.db, actor(o)), link } as const;
+    return { status: "ok", ...(await snapshot(o)), link } as const;
   });
 }
 
@@ -122,7 +140,7 @@ export async function deactivateUserAction(id: string): Promise<DeactivateAction
   return run("deactivation", async (o, context) => {
     if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
     const { endedSessions } = await deactivateUser(o.deps.db, context, actor(o), id);
-    return { status: "ok", users: await listUsers(o.deps.db, actor(o)), endedSessions } as const;
+    return { status: "ok", ...(await snapshot(o)), endedSessions } as const;
   });
 }
 
@@ -130,6 +148,30 @@ export async function reactivateUserAction(id: string): Promise<ReactivateAction
   return run("reactivation", async (o, context) => {
     if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
     const { status } = await reactivateUser(o.deps.db, context, actor(o), id);
-    return { status: "ok", users: await listUsers(o.deps.db, actor(o)), state: status } as const;
+    return { status: "ok", ...(await snapshot(o)), state: status } as const;
+  });
+}
+
+export async function resetTwoFactorAction(id: string): Promise<ResetTwoFactorActionResult> {
+  return run("2FA reset", async (o, context) => {
+    if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
+    const { endedSessions } = await resetStaffTwoFactor(o.deps.db, context, actor(o), id);
+    return { status: "ok", ...(await snapshot(o)), endedSessions } as const;
+  });
+}
+
+export async function endStaffSessionAction(sessionId: string): Promise<EndSessionsActionResult> {
+  return run("device sign-out", async (o, context) => {
+    if (!userId.safeParse(sessionId).success) return { status: "not_allowed" } as const;
+    const { ended } = await endStaffSession(o.deps.db, context, actor(o), sessionId);
+    return { status: "ok", ...(await snapshot(o)), ended } as const;
+  });
+}
+
+export async function endAllStaffSessionsAction(id: string): Promise<EndSessionsActionResult> {
+  return run("sign-out everywhere", async (o, context) => {
+    if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
+    const { ended } = await endAllStaffSessions(o.deps.db, context, actor(o), id);
+    return { status: "ok", ...(await snapshot(o)), ended } as const;
   });
 }

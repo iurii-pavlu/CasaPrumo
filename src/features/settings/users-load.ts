@@ -1,14 +1,18 @@
 import type { SignedInViewer } from "@/server/access";
 import { authDeps } from "@/server/auth";
-import { listUsers, type UserRow } from "@/server/users";
+import { listStaffDevices, listUsers, type StaffDeviceRow, type UserRow } from "@/server/users";
 
 /**
- * People for Settings → «Пользователи и права» (B-12): the real `users` rows
- * for the signed-in owner, or null in the demo (the screen keeps its invented
- * list). Call after the page's `guardPage`.
+ * People and staff devices for Settings → «Пользователи и права» (B-12): the
+ * real rows for the signed-in owner, or null in the demo (the screen keeps
+ * its invented lists). Call after the page's `guardPage`.
  */
-export async function loadUsers(viewer: SignedInViewer | null): Promise<UserRow[] | null> {
+export async function loadUsers(
+  viewer: SignedInViewer | null,
+): Promise<{ users: UserRow[]; devices: StaffDeviceRow[] } | null> {
   const deps = await authDeps();
   if (!deps || !viewer) return null;
-  return listUsers(deps.db, { id: viewer.personId, role: viewer.role });
+  const actor = { id: viewer.personId, role: viewer.role };
+  const [users, devices] = await Promise.all([listUsers(deps.db, actor), listStaffDevices(deps.db, actor)]);
+  return { users, devices };
 }

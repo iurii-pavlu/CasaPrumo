@@ -21,13 +21,16 @@ import {
   type ModuleAccess,
 } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import type { UserRow } from "@/server/users";
+import type { StaffDeviceRow, UserRow } from "@/server/users";
 import { ConfirmDialog } from "./confirm-dialog";
 import {
   deactivateUserAction,
+  endAllStaffSessionsAction,
+  endStaffSessionAction,
   inviteUserAction,
   reactivateUserAction,
   renewInviteAction,
+  resetTwoFactorAction,
 } from "./users-actions";
 import {
   canDeactivate,
@@ -96,7 +99,19 @@ function fromRow(row: UserRow): AppUser {
 /** Real data for the screen (B-12): the owner's list and who is looking; null in the demo. */
 export interface UsersTabData {
   users: UserRow[];
+  /** Staff devices (B-12b); owners' own devices are on «Безопасность». */
+  devices: StaffDeviceRow[];
   viewerId: string;
+}
+
+function fromDeviceRow(row: StaffDeviceRow, unknown: string, noIp: string): UserDevice {
+  return {
+    id: row.id,
+    userId: row.userId,
+    label: row.label || unknown,
+    place: row.ip ?? noIp,
+    lastActiveAt: row.lastActiveAt,
+  };
 }
 
 /** A fresh invitation link, shown once for the owner to copy. */
@@ -124,11 +139,21 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
   const [role] = useDemoRole();
   const [users, setUsers] = useState<readonly AppUser[]>(() => (real ? real.users.map(fromRow) : demoUsers));
   const [devices, setDevices] = useState<readonly UserDevice[]>(demoDevices);
+  const toDevices = (rows: readonly StaffDeviceRow[]) =>
+    rows.map((row) => fromDeviceRow(row, t("devices.unknown"), t("devices.noIp")));
+  const [realDevices, setRealDevices] = useState<readonly UserDevice[]>(() =>
+    real ? toDevices(real.devices) : [],
+  );
+  /** A real change's answer: the people and staff devices as the server has them now. */
+  const apply = (result: { users: UserRow[]; devices: StaffDeviceRow[] }) => {
+    apply(result);
+    setRealDevices(toDevices(result.devices));
+  };
   const [shown, setShown] = useState<ShownLink | null>(null);
   const [, startTransition] = useTransition();
   // Real data comes only to the owner (the page and the service check it); the demo filters by role.
   const visibleUsers = real ? users : usersFor(role, users);
-  const visibleDevices = devicesFor(role, devices);
+  const visibleDevices = real ? realDevices : devicesFor(role, devices);
   const canEdit = real ? true : canManageUsers(role);
   const isSelf = (user: AppUser) => (real ? user.id === real.viewerId : user.role === "owner");
 
@@ -170,7 +195,7 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
               refused(result.status);
               return {};
             }
-            setUsers(result.users.map(fromRow));
+            apply(result);
             setShown({ name: draft.name.trim(), email: result.email, link: result.link });
             return null;
           }}
@@ -178,7 +203,7 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
             startTransition(async () => {
               const result = await renewInviteAction(user.id);
               if (result.status !== "ok") return void refused(result.status);
-              setUsers(result.users.map(fromRow));
+              apply(result);
               setShown({ name: user.name[locale], email: user.email, link: result.link });
             })
           }
@@ -193,11 +218,28 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
             startTransition(async () => {
               const result = await deactivateUserAction(user.id);
               if (result.status !== "ok") return void refused(result.status);
-              setUsers(result.users.map(fromRow));
+              apply(result);
               if (shown?.email === user.email) setShown(null);
               toast(t("deactivated", { name: user.name[locale], count: result.endedSessions }));
             });
           }}
+          devicesOf={(user) => visibleDevices.filter((d) => d.userId === user.id).length}
+          onResetTwoFactor={(user) =>
+            startTransition(async () => {
+              const result = await resetTwoFactorAction(user.id);
+              if (result.status !== "ok") return void refused(result.status);
+              apply(result);
+              toast(t("resetDone", { name: user.name[locale], count: result.endedSessions }));
+            })
+          }
+          onSignOutAll={(user) =>
+            startTransition(async () => {
+              const result = await endAllStaffSessionsAction(user.id);
+              if (result.status !== "ok") return void refused(result.status);
+              apply(result);
+              toast(t("signedOutAll", { name: user.name[locale], count: result.ended }));
+            })
+          }
           onReactivate={(user) => {
             if (!real) {
               setUsers(reactivateUser(role, users, user.id).users);
@@ -207,7 +249,7 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
             startTransition(async () => {
               const result = await reactivateUserAction(user.id);
               if (result.status !== "ok") return void refused(result.status);
-              setUsers(result.users.map(fromRow));
+              apply(result);
               toast(
                 t(result.state === "active" ? "reactivated" : "reactivatedInvited", {
                   name: user.name[locale],
@@ -217,18 +259,25 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
           }}
         />
         <MatrixCard />
-        {/* Real devices of each person come with the owner's sign-out and 2FA reset (B-12 part 2). */}
-        {!real && (
-          <DevicesCard
-            canEdit={canEdit}
-            users={visibleUsers}
-            devices={visibleDevices}
-            onSignOut={(device) => {
+        <DevicesCard
+          real={real !== null}
+          canEdit={canEdit}
+          users={visibleUsers}
+          devices={visibleDevices}
+          onSignOut={(device) => {
+            if (!real) {
               setDevices(signOutDevice(role, devices, device.id).devices);
               toast(t("devices.signedOut", { device: device.label }));
-            }}
-          />
-        )}
+              return;
+            }
+            startTransition(async () => {
+              const result = await endStaffSessionAction(device.id);
+              if (result.status !== "ok") return void refused(result.status);
+              apply(result);
+              toast(t("devices.signedOut", { device: device.label }));
+            });
+          }}
+        />
       </div>
     </ScreenState>
   );
@@ -245,6 +294,10 @@ interface UsersCardProps {
   onRenew: (user: AppUser) => void;
   onDeactivate: (user: AppUser) => void;
   onReactivate: (user: AppUser) => void;
+  /** Signed-in devices of the person (real data; 0 in the demo, where the card handles them). */
+  devicesOf: (user: AppUser) => number;
+  onResetTwoFactor: (user: AppUser) => void;
+  onSignOutAll: (user: AppUser) => void;
 }
 
 function UsersCard({
@@ -258,12 +311,16 @@ function UsersCard({
   onRenew,
   onDeactivate,
   onReactivate,
+  devicesOf,
+  onResetTwoFactor,
+  onSignOutAll,
 }: UsersCardProps) {
   const t = useTranslations("usersSettings");
   const tRoles = useTranslations("shell.roles");
   const locale = useLocale() as Locale;
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<AppUser | null>(null);
+  const [confirmReset, setConfirmReset] = useState<AppUser | null>(null);
 
   return (
     <Card className="gap-3 p-4" data-testid="users-list">
@@ -362,6 +419,24 @@ function UsersCard({
                     {t("deactivate")}
                   </Button>
                 )}
+                {canEdit && real && !self && user.role !== "owner" && user.totpEnabled && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11 md:min-h-9"
+                    onClick={() => setConfirmReset(user)}
+                  >
+                    {t("resetTwoFactor")}
+                  </Button>
+                )}
+                {canEdit && real && !self && user.role !== "owner" && devicesOf(user) > 0 && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11 md:min-h-9"
+                    onClick={() => onSignOutAll(user)}
+                  >
+                    {t("signOutAll")}
+                  </Button>
+                )}
                 {canEdit && user.status === "inactive" && (
                   <Button
                     variant="outline"
@@ -390,6 +465,19 @@ function UsersCard({
         onConfirm={() => {
           if (confirm) onDeactivate(confirm);
           setConfirm(null);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmReset !== null}
+        title={t("confirmReset.title", { name: confirmReset?.name[locale] ?? "" })}
+        body={t("confirmReset.body")}
+        confirmLabel={t("resetTwoFactor")}
+        cancelLabel={t("confirm.cancel")}
+        destructive
+        onCancel={() => setConfirmReset(null)}
+        onConfirm={() => {
+          if (confirmReset) onResetTwoFactor(confirmReset);
+          setConfirmReset(null);
         }}
       />
     </Card>
@@ -706,11 +794,13 @@ function MatrixCard() {
 }
 
 function DevicesCard({
+  real,
   canEdit,
   users,
   devices,
   onSignOut,
 }: {
+  real: boolean;
   canEdit: boolean;
   users: readonly AppUser[];
   devices: readonly UserDevice[];
@@ -723,7 +813,7 @@ function DevicesCard({
     <Card className="gap-3 p-4" data-testid="users-devices">
       <div className="flex flex-col gap-1">
         <SectionTitle>{t("title", { count: devices.length })}</SectionTitle>
-        <p className="text-[13px] text-muted-foreground">{t("lead")}</p>
+        <p className="text-[13px] text-muted-foreground">{t(real ? "leadReal" : "lead")}</p>
       </div>
       {devices.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">{t("none")}</p>
@@ -758,7 +848,7 @@ function DevicesCard({
           ))}
         </ul>
       )}
-      <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
+      <p className="text-[12.5px] text-muted-foreground">{t(real ? "noteReal" : "note")}</p>
     </Card>
   );
 }

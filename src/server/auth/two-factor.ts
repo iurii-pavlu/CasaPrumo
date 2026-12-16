@@ -21,7 +21,13 @@ import { createHmac } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { authBackupCodes, authSessions, authTwoFactor, users } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "../secrets";
-import { recordAuditEvent, withAudit, type AuditContext, type DbExecutor } from "../audit";
+import {
+  recordAuditEvent,
+  withAudit,
+  type AuditContext,
+  type AuditRecorder,
+  type DbExecutor,
+} from "../audit";
 import type { AuditRole } from "../audit/types";
 import { isRole } from "@/lib/permissions";
 import { SECOND_FACTOR_ATTEMPTS, SECOND_FACTOR_SECONDS } from "./config";
@@ -464,9 +470,10 @@ export type ResetTwoFactorResult =
 /**
  * Clears a person's authenticator and backup codes and signs them out on
  * every device (B-09): their next sign-in enrols a new phone. For the owner
- * resetting staff (the Settings button arrives with B-09b; the caller checks
- * the owner role) and for the server console when the owner lost their own
- * phone and backup codes (`npm run auth:reset-2fa`, docs/RUNBOOK_2FA.md).
+ * resetting staff from Settings → Users (B-12b, `resetStaffTwoFactor` in
+ * `src/server/users/`, which checks the owner role and never resets an
+ * owner) and for the server console when the owner lost their own phone and
+ * backup codes (`npm run auth:reset-2fa`, docs/RUNBOOK_2FA.md).
  */
 export async function resetTwoFactor(
   db: DbExecutor,
@@ -476,10 +483,10 @@ export async function resetTwoFactor(
 ): Promise<ResetTwoFactorResult> {
   return withAudit(db, context, async (tx, audit) => {
     const [person] = await tx
-      .update(users)
-      .set({ totpEnabled: false })
+      .select({ id: users.id, name: users.name })
+      .from(users)
       .where(eq(users.id, userId))
-      .returning({ name: users.name });
+      .for("update");
     if (!person) {
       audit.record({
         section: "auth",
@@ -492,19 +499,35 @@ export async function resetTwoFactor(
       });
       return { status: "not_found" } as const;
     }
-    await tx.delete(authTwoFactor).where(eq(authTwoFactor.userId, userId));
-    await tx.delete(authBackupCodes).where(eq(authBackupCodes.userId, userId));
-    const ended = await tx
-      .delete(authSessions)
-      .where(eq(authSessions.userId, userId))
-      .returning({ id: authSessions.id });
-    audit.record({
-      section: "auth",
-      action: "two_factor_reset",
-      entityType: "user",
-      entityId: userId,
-      summaryRu: `Сброшена 2FA ${by === "console" ? "с консоли сервера" : "владельцем"}: ${person.name}; завершено сеансов: ${ended.length}; при следующем входе подключит телефон заново`,
-    });
-    return { status: "ok", name: person.name, endedSessions: ended.length } as const;
+    const endedSessions = await clearTwoFactor(tx, audit, person, by);
+    return { status: "ok", name: person.name, endedSessions } as const;
   });
+}
+
+/**
+ * The reset itself, inside the caller's journalled transaction, with the
+ * person's row already locked: authenticator and backup codes deleted, every
+ * session ended, `two_factor_reset` journalled. Returns the ended sessions.
+ */
+export async function clearTwoFactor(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  person: { id: string; name: string },
+  by: "owner" | "console",
+): Promise<number> {
+  await tx.update(users).set({ totpEnabled: false }).where(eq(users.id, person.id));
+  await tx.delete(authTwoFactor).where(eq(authTwoFactor.userId, person.id));
+  await tx.delete(authBackupCodes).where(eq(authBackupCodes.userId, person.id));
+  const ended = await tx
+    .delete(authSessions)
+    .where(eq(authSessions.userId, person.id))
+    .returning({ id: authSessions.id });
+  audit.record({
+    section: "auth",
+    action: "two_factor_reset",
+    entityType: "user",
+    entityId: person.id,
+    summaryRu: `Сброшена 2FA ${by === "console" ? "с консоли сервера" : "владельцем"}: ${person.name}; завершено сеансов: ${ended.length}; при следующем входе подключит телефон заново`,
+  });
+  return ended.length;
 }

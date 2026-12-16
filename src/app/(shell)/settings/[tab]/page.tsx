@@ -21,8 +21,8 @@ export default async function SettingsTabPage({ params }: PageProps<"/settings/[
   if (!isSettingsTab(tab)) notFound();
   if (tab === "users") {
     // B-12: the real `users` table for the signed-in owner; null in the demo.
-    const users = await loadUsers(viewer);
-    return <UsersTab real={users && viewer ? { users, viewerId: viewer.personId } : null} />;
+    const data = await loadUsers(viewer);
+    return <UsersTab real={data && viewer ? { ...data, viewerId: viewer.personId } : null} />;
   }
   if (tab === "integrations") return <IntegrationsTab />;
   return <SettingsTabPlaceholder tab={tab} />;

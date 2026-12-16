@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID as randomUuid } from "node:crypto";
 import { desc, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
@@ -26,10 +26,14 @@ import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
 import {
   deactivateUser,
+  endAllStaffSessions,
+  endStaffSession,
   inviteUser,
+  listStaffDevices,
   listUsers,
   reactivateUser,
   renewInvitation,
+  resetStaffTwoFactor,
   UsersError,
   type UsersActor,
 } from "@/server/users";
@@ -392,6 +396,152 @@ describe("deactivation and reactivation", () => {
     await expect(reactivateUser(deps.db, context(), owner, never.id)).rejects.toMatchObject({
       code: "NOT_ALLOWED",
     });
+  });
+});
+
+/** A session row as a sign-in leaves it: complete (code given) unless `halfOpen`. */
+async function sessionFor(userId: string, userAgent: string, halfOpen = false) {
+  const [row] = await ownerDb
+    .insert(schema.authSessions)
+    .values({
+      token: randomBytes(24).toString("base64url"),
+      userId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      ipAddress: "203.0.113.55",
+      userAgent,
+      twoFactorAt: halfOpen ? null : new Date(),
+    })
+    .returning();
+  return row;
+}
+
+const CHROME_WINDOWS =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+
+describe("the owner's 2FA reset and staff devices (B-12b)", () => {
+  it("resets a staff member's 2FA: app, backup codes and sessions gone, the next sign-in enrols again", async () => {
+    const input = draft({ role: "installer" });
+    const { user, cookies } = await invitedAndSignedIn(input);
+    expect((await userRow(user.id)).totpEnabled).toBe(true);
+
+    expect(await resetStaffTwoFactor(deps.db, context(), owner, user.id)).toEqual({ endedSessions: 1 });
+    expect(await getCurrentSession(deps, request(cookies))).toBeNull();
+    expect((await userRow(user.id)).totpEnabled).toBe(false);
+    for (const table of [schema.authTwoFactor, schema.authBackupCodes, schema.authSessions])
+      expect(await ownerDb.select().from(table).where(eq(table.userId, user.id))).toHaveLength(0);
+    const entry = await lastEntry("two_factor_reset");
+    expect(entry).toMatchObject({ section: "auth", entityId: user.id, actorId: owner.id });
+    expect(entry.summaryRu).toContain("владельцем");
+
+    const signed = await signIn(deps, { email: input.email, password: PASSWORD }, request());
+    expect(signed.status).toBe("second_factor");
+    if (signed.status !== "second_factor") return;
+    expect((await secondFactorState(deps, request(signed.cookies))).status).toBe("enrol");
+  });
+
+  it("never resets or signs out an owner from the panel, nor the owner themselves; only the owner may", async () => {
+    const [other] = await ownerDb
+      .insert(schema.users)
+      .values({ name: "Sócia", email: `socia${++seq}@casaprumo.example`, role: "owner", status: "active" })
+      .returning();
+    const ownerSession = await sessionFor(other.id, CHROME_WINDOWS);
+    for (const id of [other.id, owner.id])
+      await expect(resetStaffTwoFactor(deps.db, context(), owner, id)).rejects.toMatchObject({
+        code: "NOT_ALLOWED",
+      });
+    await expect(endAllStaffSessions(deps.db, context(), owner, other.id)).rejects.toMatchObject({
+      code: "NOT_ALLOWED",
+    });
+    await expect(endStaffSession(deps.db, context(), owner, ownerSession.id)).rejects.toMatchObject({
+      code: "NOT_ALLOWED",
+    });
+    expect(
+      await ownerDb.select().from(schema.authSessions).where(eq(schema.authSessions.id, ownerSession.id)),
+    ).toHaveLength(1);
+
+    const { user } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
+    await expect(resetStaffTwoFactor(deps.db, context(), owner, randomUuid())).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    for (const role of ["manager", "installer", "contractor", "accountant"] as const) {
+      const actor = { id: user.id, role };
+      await expect(resetStaffTwoFactor(deps.db, context(), actor, user.id)).rejects.toBeInstanceOf(
+        UsersError,
+      );
+      await expect(listStaffDevices(deps.db, actor)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(endAllStaffSessions(deps.db, context(), actor, user.id)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+    }
+  });
+
+  it("lists staff devices only, and signs one or every device out with a journal entry", async () => {
+    const { user } = await inviteUser(deps.db, context(), owner, draft({ role: "manager" }), env.baseUrl);
+    const phone = await sessionFor(
+      user.id,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1",
+    );
+    const pc = await sessionFor(user.id, CHROME_WINDOWS);
+    const halfOpen = await sessionFor(user.id, CHROME_WINDOWS, true);
+    const ownSession = await sessionFor(owner.id, CHROME_WINDOWS);
+
+    const listed = (await listStaffDevices(deps.db, owner)).filter((d) => d.userId === user.id);
+    expect(listed.map((d) => d.id).sort()).toEqual([phone.id, pc.id].sort());
+    expect(listed.find((d) => d.id === pc.id)).toMatchObject({
+      label: "Chrome · Windows",
+      ip: "203.0.113.55",
+    });
+    expect((await listStaffDevices(deps.db, owner)).some((d) => d.id === ownSession.id)).toBe(false);
+
+    expect(await endStaffSession(deps.db, context(), owner, phone.id)).toEqual({ ended: 1 });
+    expect((await lastEntry("session_ended")).summaryRu).toContain("Владелец завершил сеанс");
+    await expect(endStaffSession(deps.db, context(), owner, phone.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await endAllStaffSessions(deps.db, context(), owner, user.id)).toEqual({ ended: 2 });
+    expect((await lastEntry("session_ended")).summaryRu).toContain("завершено сеансов: 2");
+    const left = await ownerDb
+      .select()
+      .from(schema.authSessions)
+      .where(eq(schema.authSessions.userId, user.id));
+    expect(left).toHaveLength(0);
+    expect(halfOpen.id).toBeTruthy();
+    expect(
+      await ownerDb.select().from(schema.authSessions).where(eq(schema.authSessions.id, ownSession.id)),
+    ).toHaveLength(1);
+  });
+
+  it("deactivation also forgets remembered browsers and unlinks the person's Telegram", async () => {
+    const { user } = await invitedAndSignedIn(draft({ role: "installer" }));
+    expect(
+      await ownerDb.select().from(schema.authDevices).where(eq(schema.authDevices.userId, user.id)),
+    ).toHaveLength(1);
+    const [chat] = await ownerDb
+      .insert(schema.telegramRecipients)
+      .values({ kind: "user", userId: user.id, chatId: 700_000 + seq })
+      .returning();
+    await ownerDb.insert(schema.telegramLinks).values({
+      kind: "user",
+      userId: user.id,
+      codeHash: randomBytes(32).toString("hex"),
+      createdBy: owner.id,
+      expiresAt: new Date(Date.now() + 900_000),
+    });
+
+    await deactivateUser(deps.db, context(), owner, user.id);
+    expect(
+      await ownerDb.select().from(schema.authDevices).where(eq(schema.authDevices.userId, user.id)),
+    ).toHaveLength(0);
+    const [unlinked] = await ownerDb
+      .select()
+      .from(schema.telegramRecipients)
+      .where(eq(schema.telegramRecipients.id, chat.id));
+    expect(unlinked.unlinkedAt).not.toBeNull();
+    expect(unlinked.unlinkedBy).toBe(owner.id);
+    expect(
+      await ownerDb.select().from(schema.telegramLinks).where(eq(schema.telegramLinks.userId, user.id)),
+    ).toHaveLength(0);
+    expect((await lastEntry("user_deactivated")).summaryRu).toContain("Telegram отвязан");
   });
 });
 
