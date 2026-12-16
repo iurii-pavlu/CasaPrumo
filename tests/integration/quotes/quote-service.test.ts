@@ -636,7 +636,10 @@ describe("quote drafts saved from the screen (B-17a)", () => {
         new Date(AT.getTime() + 7 * DAY),
         sent.quoteId,
       ]);
-      const next = await saveOrderQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      // The same draft again repeats the sent quote (B-17b); a change starts a new draft.
+      const same = await saveOrderQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      expect(same).toMatchObject({ quoteId: sent.quoteId, changed: false, created: false });
+      const next = await saveOrderQuoteDraft(f.db, recorder(), f.owner, { ...input, followUp: false }, AT);
       expect(next.created).toBe(true);
       expect(next.quoteId).not.toBe(sent.quoteId);
       expect(
