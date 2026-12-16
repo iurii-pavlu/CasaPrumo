@@ -39,6 +39,19 @@ export interface SessionView {
   current: boolean;
 }
 
+/**
+ * A signed-in device: the code step done (half-open sessions are not devices
+ * yet), within its sliding deadline and the 30-day cap. Also used for the
+ * owner's list of staff devices (B-12b).
+ */
+export function liveSession() {
+  return and(
+    isNotNull(authSessions.twoFactorAt),
+    sql`${authSessions.expiresAt} > now()`,
+    sql`${authSessions.createdAt} > now() - make_interval(secs => ${SESSION_MAX_SECONDS})`,
+  )!;
+}
+
 /** Password tries in Settings use their own key, so they never lock the sign-in screen. */
 const passwordKey = (userId: string) => `password-user:${userId}`;
 
@@ -63,14 +76,7 @@ export async function listOwnSessions(deps: AuthDeps, incoming: Headers): Promis
       lastActiveAt: authSessions.updatedAt,
     })
     .from(authSessions)
-    .where(
-      and(
-        eq(authSessions.userId, current.userId),
-        isNotNull(authSessions.twoFactorAt),
-        sql`${authSessions.expiresAt} > now()`,
-        sql`${authSessions.createdAt} > now() - make_interval(secs => ${SESSION_MAX_SECONDS})`,
-      ),
-    )
+    .where(and(eq(authSessions.userId, current.userId), liveSession()))
     .orderBy(desc(authSessions.updatedAt));
   return rows
     .map((row) => ({

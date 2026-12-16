@@ -8,20 +8,35 @@
  *   end in the same transaction (access is lost at once), history stays.
  * - The owner role is never invited, and an owner row is never deactivated
  *   from the panel, so the panel cannot lock the company out.
- * - Every change and its journal entry (section settings) are one
+ * - The owner resets a staff member's 2FA and signs their devices out
+ *   (B-12b); never an owner's: the owner's own lost phone is the server
+ *   console's `npm run auth:reset-2fa` (docs/RUNBOOK_2FA.md).
+ * - Every change and its journal entry (section settings or auth) are one
  *   transaction. No password, link or 2FA secret is returned or journalled;
  *   an invitation returns its link once, for the owner to copy.
  */
-import { and, asc, eq, like, sql } from "drizzle-orm";
-import { authAccounts, authSessions, authTwoFactor, authVerifications, users } from "@/db/schema";
+import { and, asc, desc, eq, isNull, like, ne, sql } from "drizzle-orm";
+import {
+  authAccounts,
+  authDevices,
+  authSessions,
+  authTwoFactor,
+  authVerifications,
+  telegramLinks,
+  telegramRecipients,
+  users,
+} from "@/db/schema";
 import type { ContractorWork, Role } from "@/demo/types";
 import type { InviteInput } from "@/features/settings/users-logic";
 import type { Locale } from "@/i18n/config";
 import { withAudit, type AuditContext, type DbExecutor } from "../audit";
 import {
+  clearTwoFactor,
+  deviceLabel,
   invitationExpiries,
   invitationUrl,
   issueInvitation,
+  liveSession,
   RESET_PREFIX,
   sendInvitationMail,
   voidInvitations,
@@ -230,12 +245,23 @@ export async function deactivateUser(
       .where(
         and(eq(authVerifications.value, person.id), like(authVerifications.identifier, `${RESET_PREFIX}%`)),
       );
+    // Remembered browsers go too: after reactivation every browser is a new device again (B-09b).
+    await tx.delete(authDevices).where(eq(authDevices.userId, person.id));
+    // No more Telegram to a person without access: the chat is unlinked (row kept), open link codes dropped.
+    const unlinked = await tx
+      .update(telegramRecipients)
+      .set({ unlinkedAt: sql`now()`, unlinkedBy: actor.id })
+      .where(and(eq(telegramRecipients.userId, person.id), isNull(telegramRecipients.unlinkedAt)))
+      .returning({ id: telegramRecipients.id });
+    await tx
+      .delete(telegramLinks)
+      .where(and(eq(telegramLinks.userId, person.id), isNull(telegramLinks.usedAt)));
     audit.record({
       section: "settings",
       action: "user_deactivated",
       entityType: "user",
       entityId: person.id,
-      summaryRu: `Пользователь отключён: ${person.name}; завершено сеансов: ${ended.length}; история сохранена`,
+      summaryRu: `Пользователь отключён: ${person.name}; завершено сеансов: ${ended.length}${unlinked.length > 0 ? "; Telegram отвязан" : ""}; история сохранена`,
       diff: { before: { status: person.status }, after: { status: "inactive" } },
     });
     return { endedSessions: ended.length };
@@ -280,5 +306,139 @@ export async function reactivateUser(
       diff: { before: { status: "inactive" }, after: { status } },
     });
     return { status };
+  });
+}
+
+// ── Staff 2FA and devices (B-12b) ─────────────────────────────────────────
+
+/** One signed-in device of a staff member, as the owner's screen gets it. */
+export interface StaffDeviceRow {
+  id: string;
+  userId: string;
+  /** "Chrome · Windows", or "" when the browser was not recognised. */
+  label: string;
+  ip: string | null;
+  signedInAt: string;
+  lastActiveAt: string;
+}
+
+/**
+ * Locks a staff member's row for a change by the owner: refuses an unknown
+ * id, an owner (the owner's own security is on «Безопасность» and the server
+ * console) and the actor themselves.
+ */
+async function lockStaff(tx: DbExecutor, actor: UsersActor, userId: string) {
+  const [person] = await tx
+    .select({ id: users.id, name: users.name, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  if (!person) throw new UsersError("NOT_FOUND");
+  if (person.role === "owner" || person.id === actor.id) throw new UsersError("NOT_ALLOWED");
+  return person;
+}
+
+/**
+ * The devices where staff are signed in (completed sessions within their
+ * deadlines), most recently used first. Owners' own devices are not listed:
+ * each owner manages theirs on «Безопасность».
+ */
+export async function listStaffDevices(db: DbExecutor, actor: UsersActor): Promise<StaffDeviceRow[]> {
+  assertOwner(actor);
+  const rows = await db
+    .select({
+      id: authSessions.id,
+      userId: authSessions.userId,
+      userAgent: authSessions.userAgent,
+      ip: authSessions.ipAddress,
+      signedInAt: authSessions.twoFactorAt,
+      lastActiveAt: authSessions.updatedAt,
+    })
+    .from(authSessions)
+    .innerJoin(users, eq(users.id, authSessions.userId))
+    .where(and(ne(users.role, "owner"), liveSession()))
+    .orderBy(desc(authSessions.updatedAt));
+  return rows.map((row) => ({
+    id: row.id,
+    userId: row.userId,
+    label: deviceLabel(row.userAgent),
+    ip: row.ip,
+    signedInAt: row.signedInAt!.toISOString(),
+    lastActiveAt: row.lastActiveAt.toISOString(),
+  }));
+}
+
+/** Signs one staff device out: its next request opens the login screen. */
+export async function endStaffSession(
+  db: DbExecutor,
+  context: AuditContext,
+  actor: UsersActor,
+  sessionId: string,
+): Promise<{ ended: number }> {
+  assertOwner(actor);
+  return withAudit(db, context, async (tx, audit) => {
+    const [session] = await tx
+      .select({ userId: authSessions.userId, userAgent: authSessions.userAgent })
+      .from(authSessions)
+      .where(eq(authSessions.id, sessionId));
+    if (!session) throw new UsersError("NOT_FOUND");
+    const person = await lockStaff(tx, actor, session.userId);
+    const ended = await tx
+      .delete(authSessions)
+      .where(and(eq(authSessions.id, sessionId), eq(authSessions.userId, person.id)))
+      .returning({ id: authSessions.id });
+    if (ended.length === 0) throw new UsersError("NOT_FOUND");
+    audit.record({
+      section: "auth",
+      action: "session_ended",
+      entityType: "user",
+      entityId: person.id,
+      summaryRu: `Владелец завершил сеанс: ${person.name}; ${deviceLabel(session.userAgent) || "браузер не распознан"}`,
+    });
+    return { ended: ended.length };
+  });
+}
+
+/** Signs a staff member out on every device, half-open sign-ins included. */
+export async function endAllStaffSessions(
+  db: DbExecutor,
+  context: AuditContext,
+  actor: UsersActor,
+  userId: string,
+): Promise<{ ended: number }> {
+  assertOwner(actor);
+  return withAudit(db, context, async (tx, audit) => {
+    const person = await lockStaff(tx, actor, userId);
+    const ended = await tx
+      .delete(authSessions)
+      .where(eq(authSessions.userId, person.id))
+      .returning({ id: authSessions.id });
+    audit.record({
+      section: "auth",
+      action: "session_ended",
+      entityType: "user",
+      entityId: person.id,
+      summaryRu: `Владелец завершил все сеансы: ${person.name}; завершено сеансов: ${ended.length}`,
+    });
+    return { ended: ended.length };
+  });
+}
+
+/**
+ * «Сбросить 2FA» (B-09b part 2): clears a staff member's authenticator and
+ * backup codes and signs them out everywhere; their next sign-in sets up a
+ * phone again. Never for an owner (the console step, docs/RUNBOOK_2FA.md).
+ */
+export async function resetStaffTwoFactor(
+  db: DbExecutor,
+  context: AuditContext,
+  actor: UsersActor,
+  userId: string,
+): Promise<{ endedSessions: number }> {
+  assertOwner(actor);
+  return withAudit(db, context, async (tx, audit) => {
+    const person = await lockStaff(tx, actor, userId);
+    const endedSessions = await clearTwoFactor(tx, audit, person, "owner");
+    return { endedSessions };
   });
 }

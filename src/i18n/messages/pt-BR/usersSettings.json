@@ -104,7 +104,11 @@
       "current": "Este dispositivo",
       "signOut": "Sair do dispositivo",
       "signedOut": "{device}: sessão encerrada",
-      "note": "A sessão termina após 12 horas sem uso e dura no máximo 30 dias. Login em um dispositivo novo chega para você no Telegram."
+      "note": "A sessão termina após 12 horas sem uso e dura no máximo 30 dias. Login em um dispositivo novo chega para você no Telegram.",
+      "leadReal": "Onde a equipe está conectada agora. Sair encerra a sessão na hora. Os seus aparelhos ficam em «Segurança».",
+      "noteReal": "A sessão termina após 12 horas sem uso e não dura mais de 30 dias. Cada saída fica no registro.",
+      "unknown": "Navegador não reconhecido",
+      "noIp": "endereço desconhecido"
     },
     "renew": "Novo link",
     "inviteUntil": "link até {when}",
@@ -124,6 +128,14 @@
       "forbidden": "Só o dono altera usuários",
       "not_allowed": "Esta ação não está disponível para este usuário. Atualize a página.",
       "error": "Não deu certo. Tente de novo."
+    },
+    "resetTwoFactor": "Redefinir 2FA",
+    "signOutAll": "Sair de todos",
+    "resetDone": "{name}: 2FA redefinida, sessões encerradas: {count}. No próximo login, configura o celular de novo.",
+    "signedOutAll": "{name}: saiu de todos os aparelhos, sessões encerradas: {count}",
+    "confirmReset": {
+      "title": "Redefinir a 2FA de {name}?",
+      "body": "O Google Authenticator e os códigos de backup dessa pessoa deixam de funcionar e ela sai de todos os aparelhos. No próximo login com a senha, configura o celular de novo. Faça isso se a pessoa perdeu o celular ou se o acesso não foi dela."
     }
   }
 }

@@ -6,8 +6,9 @@ import { passSecondFactor } from "./two-factor";
 /**
  * B-12: Settings → «Пользователи и права» on the real users table. The owner
  * invites a person, copies the link shown once, the person sets a password
- * from it and is asked to set up Google Authenticator at the first sign-in;
- * the owner then deactivates them and the password stops working. Runs once, in
+ * from it and sets up Google Authenticator at the first sign-in; the owner
+ * signs their devices out (all, then one), resets their 2FA (B-12b), then
+ * deactivates them and the password stops working. Runs once, in
  * the 1440 px project (the owner's person there), with each screen also taken at
  * 390 px, so the 390 px project's other specs never meet an owner signed in by it.
  */
@@ -57,8 +58,8 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await expect(list).toBeVisible();
   await expect(list.getByText(OWNER)).toBeVisible();
   await expect(list.getByText("Это вы")).toBeVisible();
-  // Real data: the demo's invented devices are not shown.
-  await expect(page.getByTestId("users-devices")).toHaveCount(0);
+  // Real data: the devices card lists staff sign-ins, not the demo's invented devices.
+  await expect(page.getByTestId("users-devices")).toContainText("Где сейчас вошли сотрудники");
   await shoot(page, "users");
 
   // Invite.
@@ -106,6 +107,8 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await typeCredentials(guest, email, INVITE_PASSWORD);
   await expect(guest).toHaveURL(/\/login\/2fa$/);
   await expect(guest.getByRole("img", { name: "QR-код для Google Authenticator" })).toBeVisible();
+  await passSecondFactor(guest, email);
+  await expect(guest).not.toHaveURL(/\/login/);
 
   // The link works once: the form opens, the server refuses the used link.
   const again = await guestContext.newPage();
@@ -115,10 +118,48 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await again.getByRole("button", { name: "Задать пароль" }).click();
   await expect(again.getByTestId("reset-link-invalid")).toBeVisible();
 
-  // The owner sees the person active and deactivates them.
+  // B-12b: the owner sees the person's device and signs them out everywhere.
   await page.reload();
   const active = list.getByRole("listitem").filter({ hasText: email });
   await expect(active.getByText("Активен")).toBeVisible();
+  await expect(active.getByText("Включена")).toBeVisible();
+  const devices = page.getByTestId("users-devices");
+  await expect(devices.getByRole("listitem").filter({ hasText: "Ana Convidada" })).toHaveCount(1);
+  await shoot(page, "devices");
+  await active.getByRole("button", { name: "Выйти везде" }).click();
+  await expect(page.getByText("Ana Convidada: выход на всех устройствах")).toBeVisible();
+  await expect(devices.getByRole("listitem").filter({ hasText: "Ana Convidada" })).toHaveCount(0);
+  await guest.reload();
+  await expect(guest).toHaveURL(/\/login$/);
+
+  // Signed in again; the owner ends that one device.
+  await typeCredentials(guest, email, INVITE_PASSWORD);
+  await passSecondFactor(guest, email);
+  await expect(guest).not.toHaveURL(/\/login/);
+  await page.reload();
+  const device = devices.getByRole("listitem").filter({ hasText: "Ana Convidada" });
+  await expect(device).toHaveCount(1);
+  await device.getByRole("button", { name: "Выйти на устройстве" }).click();
+  await expect(device).toHaveCount(0);
+  await guest.reload();
+  await expect(guest).toHaveURL(/\/login$/);
+
+  // «Сбросить 2FA»: asked first; the next sign-in sets the phone up again.
+  await active.getByRole("button", { name: "Сбросить 2FA" }).click();
+  const resetDialog = page.getByRole("dialog");
+  await expect(resetDialog).toContainText("Сбросить 2FA для Ana Convidada?");
+  await shoot(page, "reset-2fa");
+  await resetDialog.getByRole("button", { name: "Сбросить 2FA" }).click();
+  await expect(active.getByText("Обязательна, не включена")).toBeVisible();
+  await expect(active.getByRole("button", { name: "Сбросить 2FA" })).toHaveCount(0);
+  await typeCredentials(guest, email, INVITE_PASSWORD);
+  await expect(guest).toHaveURL(/\/login\/2fa$/);
+  await expect(guest.getByRole("img", { name: "QR-код для Google Authenticator" })).toBeVisible();
+  // The owner's own row has neither button: the owner's lost phone is the console step.
+  const ownRow = list.getByRole("listitem").filter({ hasText: OWNER });
+  await expect(ownRow.getByRole("button", { name: "Сбросить 2FA" })).toHaveCount(0);
+
+  // The owner deactivates them.
   await active.getByRole("button", { name: "Отключить" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Отключить" }).click();
   await expect(active.getByText("Отключён")).toBeVisible();
