@@ -24,6 +24,7 @@ import type {
   LocalFile,
   OffsiteDriver,
   RestoreSession,
+  RetentionDriver,
 } from "./types";
 
 export interface DockerComposeDriverOptions {
@@ -40,7 +41,7 @@ export interface DockerComposeDriverOptions {
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
-export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
+export class DockerComposeDriver implements BackupDriver, OffsiteDriver, RetentionDriver {
   readonly target = "local";
   private readonly cwd: string;
   private readonly service: string;
@@ -65,6 +66,27 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
 
   async listBase(signal?: AbortSignal): Promise<BaseBackup[]> {
     return parseBackupList(await this.exec(["wal-g", "backup-list", "--json", "--detail"], signal));
+  }
+
+  async remove(paths: readonly string[], backups: readonly string[], signal?: AbortSignal): Promise<void> {
+    if (paths.length === 0 && backups.length === 0) return;
+    for (const path of paths) if (!isBackupFilePath(path)) throw new Error(`Not a backup file: ${path}`);
+    for (const name of backups)
+      if (!BASE_BACKUP_NAME.test(name)) throw new Error(`Not a base backup name: ${name}`);
+    // Paths go in through stdin, NUL-separated, so no list is ever too long for one command; rm
+    // takes them in order. Then each dropped backup's folder goes, only if nothing is left in it.
+    await this.execWithInput(
+      [
+        "sh",
+        "-c",
+        'set -e; cd "$1"; shift; xargs -0 -r rm -f --; for b in "$@"; do if [ -d "basebackups_005/$b" ]; then find "basebackups_005/$b" -depth -type d -empty -delete; fi; done',
+        "sh",
+        this.prefix,
+        ...backups,
+      ],
+      paths.map((p) => `${p}\0`).join(""),
+      signal,
+    );
   }
 
   async manifest(name: string, signal?: AbortSignal): Promise<string[]> {

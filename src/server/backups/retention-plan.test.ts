@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vitest";
+import { alertText } from "./alerts";
+import { backupsInFiles, isoWeek, planRetention, selectKept, type RetentionBackup } from "./retention-plan";
+
+const TZ = "America/Sao_Paulo";
+const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+/** The n-th WAL file on a timeline (256 segments of 16 MB per log file). */
+const seg = (n: number, timeline = 1) => `${hex(timeline)}${hex(Math.floor(n / 256))}${hex(n % 256)}`;
+
+/** One nightly backup per day, 03:00 São Paulo (06:00 UTC), from `first` for `days` days; backup i starts at segment 10*i+1. */
+function nightly(first: string, days: number): RetentionBackup[] {
+  const start = Date.parse(`${first}T06:00:00Z`);
+  return Array.from({ length: days }, (_, i) => ({
+    name: `base_${seg(10 * i + 1)}`,
+    finishTime: new Date(start + i * 86_400_000),
+    finishLsn: (10 * i + 2) * 2 ** 24 + 100, // ends in segment 10*i+2
+  }));
+}
+
+function storeFiles(backups: readonly RetentionBackup[], lastSegment: number): string[] {
+  const files: string[] = [];
+  for (const b of backups)
+    files.push(
+      `basebackups_005/${b.name}_backup_stop_sentinel.json`,
+      `basebackups_005/${b.name}/metadata.json`,
+      `basebackups_005/${b.name}/tar_partitions/part_1.tar.lz4`,
+    );
+  for (let n = 1; n <= lastSegment; n += 1) files.push(`wal_005/${seg(n)}.lz4`);
+  return files;
+}
+
+describe("retention 7 daily / 4 weekly / 12 monthly", () => {
+  it("knows ISO weeks across a year end", () => {
+    expect(isoWeek("2026-12-16")).toBe("2026-W51");
+    expect(isoWeek("2026-12-28")).toBe("2026-W53");
+    expect(isoWeek("2027-01-03")).toBe("2026-W53");
+    expect(isoWeek("2027-01-04")).toBe("2027-W01");
+    expect(isoWeek("2024-12-30")).toBe("2025-W01");
+  });
+
+  it("keeps everything while there are fewer than 7 days", () => {
+    const backups = nightly("2026-12-10", 5);
+    const plan = planRetention(storeFiles(backups, 45), backups, TZ);
+    expect(plan.drop).toEqual([]);
+    expect(plan.delete).toEqual([]);
+  });
+
+  it("keeps 7 daily, 4 weekly and 12 monthly out of 400 nightly backups", () => {
+    const backups = nightly("2025-11-12", 400); // the last one is 2026-12-16
+    const { keep, daily } = selectKept(backups, TZ);
+    expect(daily).toHaveLength(7);
+    // 7 days (Dec 10-16), the newest of weeks W51 (Dec 16), W50 (Dec 13), W49 (Dec 6), W48 (Nov 29),
+    // and of 12 months Jan-Dec 2026 (the newest of December is already daily).
+    const kept = backups.filter((b) => keep.has(b.name)).map((b) => b.finishTime!.toISOString().slice(0, 10));
+    expect(kept).toEqual([
+      "2026-01-31",
+      "2026-02-28",
+      "2026-03-31",
+      "2026-04-30",
+      "2026-05-31",
+      "2026-06-30",
+      "2026-07-31",
+      "2026-08-31",
+      "2026-09-30",
+      "2026-10-31",
+      "2026-11-29",
+      "2026-11-30",
+      "2026-12-06",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+    ]);
+  });
+
+  it("deletes dropped backups sentinel first, keeps 7 days of WAL and each older kept backup's own WAL", () => {
+    const backups = nightly("2026-10-01", 77); // Oct 1 .. Dec 16
+    const files = storeFiles(backups, 77 * 10 + 5);
+    const plan = planRetention(files, backups, TZ);
+    const kept = new Set(plan.keep);
+    // Sentinels go before any other file.
+    const firstOther = plan.delete.findIndex((p) => !p.endsWith("_backup_stop_sentinel.json"));
+    expect(plan.delete.slice(0, firstOther).every((p) => p.endsWith("_backup_stop_sentinel.json"))).toBe(
+      true,
+    );
+    expect(plan.delete.slice(firstOther).some((p) => p.endsWith("_backup_stop_sentinel.json"))).toBe(false);
+    for (const name of plan.drop) {
+      expect(kept.has(name)).toBe(false);
+      expect(plan.delete).toContain(`basebackups_005/${name}_backup_stop_sentinel.json`);
+      expect(plan.delete).toContain(`basebackups_005/${name}/tar_partitions/part_1.tar.lz4`);
+    }
+    for (const name of plan.keep) expect(plan.delete.some((p) => p.includes(name))).toBe(false);
+    // WAL from the oldest daily backup (Dec 10, index 70, segment 701) is all kept.
+    const deletedWal = plan.delete.filter((p) => p.startsWith("wal_005/"));
+    expect(deletedWal.some((p) => p >= `wal_005/${seg(701)}`)).toBe(false);
+    expect(plan.walDeleted).toBe(deletedWal.length);
+    // An older kept backup keeps its first and last WAL file (from finish_lsn), loses the rest.
+    const older = backups.filter((b, i) => kept.has(b.name) && i < 70);
+    expect(older.length).toBeGreaterThan(0);
+    for (const b of older) {
+      const n = parseInt(b.name.slice(-16, -8), 16) * 256 + parseInt(b.name.slice(-8), 16);
+      expect(deletedWal).not.toContain(`wal_005/${seg(n)}.lz4`);
+      expect(deletedWal).not.toContain(`wal_005/${seg(n + 1)}.lz4`);
+      expect(deletedWal).toContain(`wal_005/${seg(n + 2)}.lz4`);
+    }
+    expect(plan.walSkipped).toBeNull();
+  });
+
+  it("without finish_lsn keeps an older backup's WAL up to the next backup's first file", () => {
+    const backups = nightly("2026-10-01", 77).map(({ name, finishTime }) => ({ name, finishTime }));
+    const plan = planRetention(storeFiles(backups, 775), backups, TZ);
+    const kept = new Set(plan.keep);
+    const deleted = new Set(plan.delete);
+    backups.forEach((b, i) => {
+      if (!kept.has(b.name) || i >= 70) return;
+      for (let n = 10 * i + 1; n <= 10 * i + 11; n += 1)
+        expect(deleted.has(`wal_005/${seg(n)}.lz4`)).toBe(false);
+    });
+  });
+
+  it("always keeps protected backups and backups of unknown time", () => {
+    const backups: RetentionBackup[] = [
+      { name: `base_${seg(1)}`, finishTime: null },
+      ...nightly("2026-12-01", 16).map((b) => ({ ...b, name: b.name.replace(seg(1), seg(2)) })),
+    ];
+    const protect = new Set([backups[3].name]);
+    const plan = planRetention(storeFiles(backups, 0), backups, TZ, protect);
+    expect(plan.keep).toContain(`base_${seg(1)}`);
+    expect(plan.keep).toContain(backups[3].name);
+  });
+
+  it("keeps the newest of several backups on one day and drops the others outside the window", () => {
+    const day = (iso: string, n: number): RetentionBackup => ({
+      name: `base_${seg(n)}`,
+      finishTime: new Date(iso),
+    });
+    const backups = [day("2026-12-16T06:00:00Z", 10), day("2026-12-16T15:00:00Z", 20)];
+    const plan = planRetention(storeFiles(backups, 0), backups, TZ);
+    expect(plan.keep).toEqual([`base_${seg(20)}`]);
+    expect(plan.drop).toEqual([`base_${seg(10)}`]);
+  });
+
+  it("never deletes unknown files, temporary files or history files", () => {
+    const backups = nightly("2026-10-01", 30);
+    const files = [
+      ...storeFiles(backups, 305),
+      "wal_005/00000001.history.lz4",
+      `wal_005/${seg(3)}.lz4.tmp.20261216T060000Z-abcdef`,
+      "basebackups_005/notes.txt",
+      `basebackups_005/base_${seg(4)}/half-made.tar.lz4`, // a backup without a sentinel
+    ];
+    const plan = planRetention(files, backups, TZ);
+    for (const path of files.slice(-4)) expect(plan.delete).not.toContain(path);
+  });
+
+  it("keeps all WAL when there is more than one timeline", () => {
+    const backups = nightly("2026-10-01", 30);
+    const files = [...storeFiles(backups, 305), `wal_005/${seg(400, 2)}.lz4`];
+    const plan = planRetention(files, backups, TZ);
+    expect(plan.walSkipped).toMatch(/2 timelines/);
+    expect(plan.delete.some((p) => p.startsWith("wal_005/"))).toBe(false);
+    expect(plan.drop.length).toBeGreaterThan(0);
+  });
+
+  it("refuses delta backups", () => {
+    const backups = [{ name: `base_${seg(5)}_D_${seg(1)}`, finishTime: new Date() }];
+    expect(() => planRetention([], backups, TZ)).toThrow(/delta backup/);
+  });
+
+  it("finds the backups of a store by their sentinels", () => {
+    expect(backupsInFiles(storeFiles(nightly("2026-12-15", 2), 3))).toEqual([
+      `base_${seg(1)}`,
+      `base_${seg(11)}`,
+    ]);
+  });
+
+  it("words the retention alert in both languages", () => {
+    expect(alertText({ kind: "retention_failed", detail: "offsite bucket: AccessDenied" }, "ru")).toContain(
+      "не удалось удалить старые бэкапы",
+    );
+    expect(
+      alertText({ kind: "retention_failed", detail: "offsite bucket: AccessDenied" }, "pt-BR"),
+    ).toContain("não foi possível apagar os backups antigos");
+  });
+});

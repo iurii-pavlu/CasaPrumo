@@ -2,10 +2,11 @@
  * The offsite bucket (B-36b, docs/adr/0013-backups-offsite.md): any S3-compatible store at another
  * provider than the server (Backblaze B2 planned; the local SeaweedFS in tests). It only ever
  * receives age-encrypted bytes; this module neither encrypts nor decrypts. The copy never deletes
- * or overwrites here: retention offsite is its own step (B-36b part 2).
+ * or overwrites here: only retention deletes (B-36b part 2b, `retention.ts`).
  */
 import { Readable } from "node:stream";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -25,6 +26,8 @@ export interface OffsiteStore {
   put(key: string, body: Readable, length: number, signal?: AbortSignal): Promise<void>;
   /** The object's bytes as a stream. */
   get(key: string, signal?: AbortSignal): Promise<Readable>;
+  /** Deletes the objects one by one, in the order given (retention only). */
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** The offsite bucket through the S3 API (`@aws-sdk/client-s3`, already used for files). */
@@ -107,6 +110,16 @@ export class S3OffsiteStore implements OffsiteStore {
     if (!result.Body) throw new Error(`Offsite object ${key} has no body`);
     return result.Body as Readable;
   }
+
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
+    // One call per object, in order: a sentinel goes before its backup's files, so a stopped run
+    // never leaves a backup listed with files missing. (DeleteObjects needs a checksum header
+    // that not every S3-compatible store accepts; deletes are free at B2.)
+    for (const key of keys)
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }), {
+        abortSignal: signal,
+      });
+  }
 }
 
 /** Objects kept in memory: unit and integration tests. */
@@ -144,5 +157,14 @@ export class MemoryOffsiteStore implements OffsiteStore {
     const body = this.objects.get(key);
     if (!body) throw new Error(`NoSuchKey: ${key}`);
     return Readable.from([body]);
+  }
+
+  deletes: string[] = [];
+
+  async delete(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      this.deletes.push(key);
+      this.objects.delete(key);
+    }
   }
 }

@@ -34,7 +34,9 @@ export type BackupAlert =
       backup: string | null;
       failed: ("fresh" | "checksum" | "size" | "offsite")[];
       detail: string;
-    };
+    }
+  /** Old backups could not be deleted (B-36b retention): the disk or the bucket keeps filling. */
+  | { kind: "retention_failed"; detail: string };
 
 export interface AlertResult {
   recipients: number;
@@ -104,6 +106,10 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
         ? `Casa Prumo: бэкап ${name} не прошёл ежедневную проверку: ${labels}. Подробности: ${cut(alert.detail)}`
         : `Casa Prumo: o backup ${name} não passou na verificação diária: ${labels}. Detalhes: ${cut(alert.detail)}`;
     }
+    case "retention_failed":
+      return ru
+        ? `Casa Prumo: не удалось удалить старые бэкапы. Причина: ${cut(alert.detail)}\nНовые бэкапы продолжают делаться, но место на диске или в хранилище будет заканчиваться.`
+        : `Casa Prumo: não foi possível apagar os backups antigos. Motivo: ${cut(alert.detail)}\nOs novos backups continuam, mas o espaço no disco ou no armazenamento vai acabar.`;
   }
 }
 

@@ -4,6 +4,7 @@ import {
   backupNightly,
   backupOffsite,
   backupOverdueCheck,
+  backupRetention,
   backupVerify,
   backupWalCheck,
 } from "@/server/jobs/backups";
@@ -225,5 +226,9 @@ describe("backup jobs (BACKEND §5, §9)", () => {
     expect(backupVerify.name).toBe("backup_verify");
     expect(backupVerify.schedule).toBe("40 3 * * *");
     expect(backupVerify.retryLimit).toBe(0);
+    expect(jobs).toContain(backupRetention);
+    expect(backupRetention.name).toBe("backup_retention");
+    expect(backupRetention.schedule).toBe("52 3 * * *");
+    expect(backupRetention.retryLimit).toBe(0);
   });
 });
