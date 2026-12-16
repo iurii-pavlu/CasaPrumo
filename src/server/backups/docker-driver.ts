@@ -187,9 +187,22 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver, Retenti
     exited.catch((error: Error) => out.destroy(error));
     if (input) {
       // A failed download must not end age's input cleanly (that would encrypt a cut file).
+      let inputFailed: Error | null = null;
+      input.once("error", (error: Error) => {
+        inputFailed = error;
+      });
       pipeline(input, child.stdin).catch((error: Error) => {
-        out.destroy(error);
-        if (child.exitCode === null && child.signalCode === null) child.kill();
+        if (inputFailed) {
+          out.destroy(inputFailed);
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+          return;
+        }
+        // age stopped reading (a wrong key, a damaged file): its exit says why, not the broken
+        // pipe, so "no identity matched" reaches the restore; an exit 0 here is still a failure.
+        exited.then(
+          () => out.destroy(error),
+          () => undefined,
+        );
       });
     } else child.stdin.end();
     // A failed upload drops the stream early: stop `docker compose exec` too, or it would wait
