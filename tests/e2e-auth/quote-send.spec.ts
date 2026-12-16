@@ -143,6 +143,14 @@ test("owner: quote → PDF → wa.me link, the quote is marked sent and logged",
   await chat.close();
   await expect(page.getByText("Чат WhatsApp открыт")).toBeVisible();
 
+  // A second tap repeats the same send: the same chat, nothing new stored (checked below).
+  const againTab = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Отправить в WhatsApp" }).click();
+  const again = await againTab;
+  await again.waitForURL(/^https:\/\/wa\.me\//);
+  expect(again.url()).toBe(chat.url());
+  await again.close();
+
   // The client's link opens the PDF without a sign-in.
   const clientPdf = await page.request.get(link!, { headers: { cookie: "" } });
   expect(clientPdf.status()).toBe(200);
@@ -151,7 +159,8 @@ test("owner: quote → PDF → wa.me link, the quote is marked sent and logged",
 
   // After a reload the screen shows the sent quote and its chat.
   await page.reload();
-  await expect(page.getByTestId("quote-sent")).toContainText("Смета отправлена");
+  const amount = total.replace(/^R\$\s*/, "").replace(/\./g, "\\.");
+  await expect(page.getByTestId("quote-sent")).toContainText(new RegExp(`Смета на R\\$\\s${amount}`));
   await expect(page.getByTestId("quote-sent-chat")).toHaveAttribute("href", chat.url());
   await shoot(page, "sent");
   await page.setViewportSize({ width: 390, height: 844 });

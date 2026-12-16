@@ -71,7 +71,6 @@ export function initialDraft(seed: QuoteSeed): QuoteDraft {
   return { items: seed.items, modifiers: seed.modifiers, followUp: true, message: null };
 }
 
-/** Joins phrases the Portuguese way: "a, b e c". */
 /**
  * Client message from the `orcamento` template (PT-BR, client-facing; the
  * server sends the same text, `quoteMessagePt`).

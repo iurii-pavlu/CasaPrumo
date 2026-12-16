@@ -26,7 +26,7 @@ import { sendQuote } from "@/server/quotes/send";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type QuoteSaveActionResult =
-  | { status: "ok"; changed: boolean; totalCents: number }
+  | { status: "ok"; changed: boolean; quoteId: string; totalCents: number }
   | { status: "refused"; code: QuoteErrorCode; details: Record<string, unknown> }
   | { status: "demo" | "signed_out" | "forbidden" | "error" };
 
@@ -104,7 +104,7 @@ export async function saveQuoteDraftAction(
       clientMessage: blankToNull(message),
       followUp,
     });
-    return { status: "ok", changed: saved.changed, totalCents: saved.totalCents };
+    return { status: "ok", changed: saved.changed, quoteId: saved.quoteId, totalCents: saved.totalCents };
   } catch (error) {
     if (error instanceof QuoteError) {
       if (error.code === "FORBIDDEN") return { status: "forbidden" };
@@ -125,7 +125,10 @@ export type QuoteSendActionResult =
  * takes the PDF, marks the quote sent and prepares the WhatsApp chat; the
  * screen opens the wa.me link and the owner sends it in WhatsApp.
  */
-export async function sendQuoteAction(id: string): Promise<QuoteSendActionResult> {
+// The quote the screen saved and the total it showed: the server sends exactly that, or refuses.
+const sendInput = z.object({ quoteId: z.uuid(), totalCents: z.number().int().nonnegative() }).strict();
+
+export async function sendQuoteAction(id: string, expected: unknown): Promise<QuoteSendActionResult> {
   if (dataSource() !== "db") return { status: "demo" };
   let viewer;
   try {
@@ -135,13 +138,14 @@ export async function sendQuoteAction(id: string): Promise<QuoteSendActionResult
     throw error;
   }
   if (!viewer) return { status: "signed_out" };
-  if (!/^\d{1,9}$/.test(id)) return { status: "error" };
+  const shown = sendInput.safeParse(expected);
+  if (!/^\d{1,9}$/.test(id) || !shown.success) return { status: "error" };
 
   try {
     const deps = await quotePdfRuntime();
     if (!deps) return { status: "storage_off" };
     const context = auditContextFromRequest(await headers(), routeActor(viewer));
-    const sent = await sendQuote(deps, context, viewer.personId, Number(id));
+    const sent = await sendQuote(deps, context, viewer.personId, Number(id), shown.data);
     return {
       status: "ok",
       waLink: sent.waLink,

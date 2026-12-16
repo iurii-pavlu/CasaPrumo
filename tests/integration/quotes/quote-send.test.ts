@@ -7,7 +7,14 @@ import { formatMoney } from "@/lib/format";
 import { rolePermissionRows } from "@/lib/permissions";
 import { auditContextFromRequest, type AuditContext, type DbExecutor } from "@/server/audit";
 import { MemoryFileStorage } from "@/server/files";
-import { QuoteError, QUOTE_RULES_KEY, saveQuoteDraft, TRAVEL_KEY, type QuoteInput } from "@/server/quotes";
+import {
+  QuoteError,
+  QUOTE_RULES_KEY,
+  saveOrderQuoteDraft,
+  saveQuoteDraft,
+  TRAVEL_KEY,
+  type QuoteInput,
+} from "@/server/quotes";
 import { openClientQuotePdf, quoteLinkKey, type QuotePdfDeps } from "@/server/quotes/pdf";
 import { sendQuote } from "@/server/quotes/send";
 import { databaseUrl } from "../db/helpers";
@@ -56,6 +63,13 @@ async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   }
   return undefined;
 }
+
+/** What the screen saved and showed: the send must match it. */
+const shown = (q: { quoteId: string; totalCents: number }) => ({
+  quoteId: q.quoteId,
+  totalCents: q.totalCents,
+});
+const NO_QUOTE = { quoteId: "00000000-0000-7000-8000-000000000000", totalCents: 0 };
 
 const context = (actorId: string): AuditContext =>
   auditContextFromRequest(new Headers({ "user-agent": "vitest" }), {
@@ -121,7 +135,7 @@ async function fixture(tx: DbExecutor) {
   };
   const draft = (changes: Partial<QuoteInput> = {}) =>
     saveQuoteDraft(tx, { record: () => undefined }, owner, { ...input, ...changes }, AT);
-  return { owner, manager, installer, quoted, empty, storage, deps, draft };
+  return { owner, manager, installer, quoted, empty, storage, deps, draft, input, tv, blind };
 }
 
 const count = async (tx: DbExecutor, table: "message_queue" | "files") =>
@@ -144,7 +158,7 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       const total = formatMoney(saved.totalCents);
       const before = (await journal(tx)).rows.length;
 
-      const sent = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, AT);
+      const sent = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, shown(saved), AT);
       expect(sent.alreadySent).toBe(false);
       expect(sent.totalCents).toBe(saved.totalCents);
       expect(sent.text).toContain(
@@ -165,7 +179,7 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       const { rows: orderRows } = await tx.execute(sql`select status from orders where id = ${f.quoted.id}`);
       expect(orderRows[0]).toEqual({ status: "quote_sent" });
       const { rows: chats } = await tx.execute(
-        sql`select kind, status, rendered_text, wa_link, created_by, order_id from message_queue`,
+        sql`select kind, status, rendered_text, wa_link, created_by, order_id, quote_id from message_queue`,
       );
       expect(chats).toEqual([
         {
@@ -175,6 +189,7 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
           wa_link: sent.waLink,
           created_by: f.manager,
           order_id: f.quoted.id,
+          quote_id: sent.quoteId,
         },
       ]);
       const entries = (await journal(tx)).rows.slice(before);
@@ -190,12 +205,14 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       });
       // The text and the phone stay out of the journal.
       expect(JSON.stringify(entries[1].diff)).not.toContain("5547900000001");
+      expect(JSON.stringify(entries[1].diff)).not.toContain("Cliente");
 
       const again = await sendQuote(
         f.deps,
         context(f.owner),
         f.owner,
         f.quoted.number,
+        shown(saved),
         new Date(AT.getTime() + DAY),
       );
       expect(again).toMatchObject({
@@ -213,49 +230,157 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
     rolledBack(async (tx) => {
       const f = await fixture(tx);
       const saved = await f.draft({ clientMessage: "Oi! O valor fica R$ 1,00. Pode ser?" });
-      expect(await codeOf(sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, AT))).toBe(
-        "QUOTE_MESSAGE_TOTAL",
-      );
+      expect(
+        await codeOf(sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT)),
+      ).toBe("QUOTE_MESSAGE_TOTAL");
       const { rows } = await tx.execute(sql`select sent_at from quotes`);
       expect(rows[0]).toEqual({ sent_at: null });
       expect(await count(tx, "message_queue")).toBe(0);
       expect(await count(tx, "files")).toBe(0);
 
       const text = `Oi! O valor fica ${formatMoney(saved.totalCents).replace(/\s/g, " ")}. Pode ser?`;
-      await f.draft({ clientMessage: text });
-      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, AT);
+      const edited = await f.draft({ clientMessage: text, quoteId: saved.quoteId });
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(edited), AT);
       expect(sent.text.startsWith(`${text}\n\n${BASE}/q/`)).toBe(true);
     }));
 
   it("refuses an outdated draft, an order without a quote and a person who may not quote, writing nothing", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);
-      await f.draft();
+      const saved = await f.draft();
+      const send = (actor: string, order: number, expected: { quoteId: string; totalCents: number }) =>
+        codeOf(sendQuote(f.deps, context(actor), actor, order, expected, AT));
+      // Another total or another quote than the screen showed (a save in another tab meanwhile).
+      expect(
+        await send(f.owner, f.quoted.number, { ...shown(saved), totalCents: saved.totalCents + 100 }),
+      ).toBe("QUOTE_CHANGED");
+      expect(await send(f.owner, f.quoted.number, NO_QUOTE)).toBe("QUOTE_CHANGED");
       await tx.execute(sql`update services set base_price_cents = 40000 where code = 'tv-test'`);
-      expect(await codeOf(sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, AT))).toBe(
-        "QUOTE_OUTDATED",
-      );
-      expect(await codeOf(sendQuote(f.deps, context(f.owner), f.owner, f.empty.number, AT))).toBe(
-        "QUOTE_NOT_FOUND",
-      );
-      expect(await codeOf(sendQuote(f.deps, context(f.installer), f.installer, f.quoted.number, AT))).toBe(
-        "FORBIDDEN",
-      );
+      expect(await send(f.owner, f.quoted.number, shown(saved))).toBe("QUOTE_OUTDATED");
+      expect(await send(f.owner, f.empty.number, NO_QUOTE)).toBe("QUOTE_NOT_FOUND");
+      expect(await send(f.owner, 999_999, NO_QUOTE)).toBe("ORDER_NOT_FOUND");
+      expect(await send(f.installer, f.quoted.number, shown(saved))).toBe("FORBIDDEN");
       const { rows } = await tx.execute(sql`select count(*)::int as n from quotes where sent_at is not null`);
       expect(rows[0]).toEqual({ n: 0 });
       expect(await count(tx, "message_queue")).toBe(0);
+      expect(await count(tx, "files")).toBe(0);
     }));
 
   it("works for the app's database role under row-level security (B-11)", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);
-      await f.draft();
+      const saved = await f.draft();
       await tx.execute(sql`set local role casaprumo_app`);
       await clearScope(tx);
-      const sent = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, AT);
+      const sent = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, shown(saved), AT);
       expect(sent.alreadySent).toBe(false);
       await clearScope(tx);
-      const again = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, AT);
+      const again = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, shown(saved), AT);
       expect(again.messageId).toBe(sent.messageId);
+    }));
+
+  it("from the screen: save, send, save the same again and send again repeat one send", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      const audit = { record: () => undefined };
+      const input = {
+        orderNumber: f.quoted.number,
+        priceStep: "plus20" as const,
+        items: [
+          { serviceId: f.tv, qty: 1 },
+          { serviceId: f.blind, qty: 2, note: "sala" },
+        ],
+        modifiers: { highCeiling: false, porcelainPoints: 0, urgent: false },
+        followUp: true,
+      };
+      const first = await saveOrderQuoteDraft(tx, audit, f.owner, input, AT);
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(first), AT);
+      const later = new Date(AT.getTime() + DAY);
+      // The same draft again: nothing new, the sent quote comes back.
+      const same = await saveOrderQuoteDraft(tx, audit, f.owner, input, later);
+      expect(same).toMatchObject({ quoteId: sent.quoteId, changed: false, created: false });
+      const again = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(same), later);
+      expect(again).toMatchObject({ alreadySent: true, messageId: sent.messageId });
+      expect(await count(tx, "message_queue")).toBe(1);
+      const { rows } = await tx.execute(sql`select count(*)::int as n from quotes`);
+      expect(rows[0]).toEqual({ n: 1 });
+      const { rows: sends } = await tx.execute(
+        sql`select count(*)::int as n from audit_events where action = 'send_prepared' and entity_id = ${sent.quoteId}`,
+      );
+      expect(sends[0]).toEqual({ n: 1 });
+
+      // A change starts a new draft, which is sent on its own.
+      const changed = await saveOrderQuoteDraft(tx, audit, f.owner, { ...input, followUp: false }, later);
+      expect(changed).toMatchObject({ changed: true, created: true });
+      expect(changed.quoteId).not.toBe(sent.quoteId);
+    }));
+
+  it("an expired sent quote is not sent again; saving it starts a new draft", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      const audit = { record: () => undefined };
+      const input = {
+        orderNumber: f.quoted.number,
+        priceStep: "plus20" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: { highCeiling: false, porcelainPoints: 0, urgent: false },
+      };
+      const first = await saveOrderQuoteDraft(tx, audit, f.owner, input, AT);
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(first), AT);
+      const expired = new Date(sent.validUntil.getTime() + 1);
+      expect(
+        await codeOf(sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(first), expired)),
+      ).toBe("QUOTE_EXPIRED");
+      const fresh = await saveOrderQuoteDraft(tx, audit, f.owner, input, expired);
+      expect(fresh).toMatchObject({ changed: true, created: true });
+    }));
+
+  it("leaves an order past «new lead» where it is and gives the client a PDF of today", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      await tx.execute(sql`update orders set status = 'quote_sent' where id = ${f.quoted.id}`);
+      const saved = await f.draft();
+      // A draft PDF of 5 days ago would leave the client 2 days: sending makes it again.
+      const early = new Date(AT.getTime() - 5 * DAY);
+      await saveQuoteDraft(
+        tx,
+        { record: () => undefined },
+        f.owner,
+        { ...f.input, quoteId: saved.quoteId },
+        early,
+      );
+      const { issueQuotePdf } = await import("@/server/quotes/pdf");
+      const old = await issueQuotePdf(f.deps, context(f.owner), f.owner, f.quoted.number, early);
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT);
+      expect(sent.validUntil.toISOString()).toBe("2026-12-23T02:59:59.999Z");
+      expect(sent.validUntil.getTime()).toBeGreaterThan(old.validUntil.getTime());
+      expect(await count(tx, "files")).toBe(2);
+      const { rows } = await tx.execute(sql`select status from orders where id = ${f.quoted.id}`);
+      expect(rows[0]).toEqual({ status: "quote_sent" });
+      const { rows: entries } = await tx.execute<{ diff: Record<string, Record<string, unknown>> }>(
+        sql`select diff from audit_events where action = 'send_prepared' and entity_id = ${sent.quoteId}`,
+      );
+      expect(entries[0].diff.before.orderStatus).toBe("quote_sent");
+      expect(entries[0].diff.after.orderStatus).toBe("quote_sent");
+    }));
+
+  it("an installer under row-level security cannot read or write the message log", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      const saved = await f.draft();
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT);
+      const { rows } = await tx.execute<{ client_id: string }>(
+        sql`select client_id from message_queue where id = ${sent.messageId}`,
+      );
+      await tx.execute(sql`set local role casaprumo_app`);
+      await tx.execute(
+        sql`select set_config('casaprumo.scope_role', 'installer', true), set_config('casaprumo.scope_user', ${f.installer}, true)`,
+      );
+      expect(await count(tx, "message_queue")).toBe(0);
+      await expect(
+        tx.execute(
+          sql`insert into message_queue (client_id, kind, rendered_text, wa_link) values (${rows[0].client_id}, 'service', 'x', 'https://wa.me/1')`,
+        ),
+      ).rejects.toThrow();
     }));
 });

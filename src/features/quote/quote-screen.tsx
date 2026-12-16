@@ -12,11 +12,12 @@ import { Card, CardLabel } from "@/components/ui/card";
 import type { QuoteItem } from "@/demo/quotes";
 import { formatBp } from "@/features/settings/company-logic";
 import { formatDate, localDateOf } from "@/lib/dates";
-import { formatMoneyWhole } from "@/lib/format";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canSeeMargin } from "@/lib/permissions";
 import { AddItemSheet } from "./add-item-sheet";
 import { ClientCard, MarginCard } from "./side-cards";
 import { useQuote, weekdayName, type QuoteSaveResult } from "./use-quote";
+import type { QuoteSendActionResult } from "./actions";
 import type { QuoteSource } from "./data";
 import { whatsappLink } from "./model";
 
@@ -35,6 +36,11 @@ const knownRefusals = [
   "QUOTE_OUTDATED",
   "QUOTE_MESSAGE_TOTAL",
   "QUOTE_EMPTY",
+  "QUOTE_CHANGED",
+  "QUOTE_EXPIRED",
+  "QUOTE_ALREADY_SENT",
+  "PDF_FILE_MISSING",
+  "QUOTE_TOTALS_MISMATCH",
 ] as const;
 const isKnownRefusal = (code: string): code is (typeof knownRefusals)[number] =>
   (knownRefusals as readonly string[]).includes(code);
@@ -71,10 +77,14 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const setMods = (patch: Partial<typeof mods>) => update({ modifiers: { ...mods, ...patch } });
 
   /**
-   * Saves and tells what happened: "saved", "repriced" when the server's total
-   * differs from the screen (its total is the one kept), or false.
+   * Saves and tells what happened: the saved quote and its total, `repriced`
+   * when the server's total differs from the screen (its total is the one
+   * kept), or false. `holdBusy` keeps the buttons off for a send that follows.
    */
-  const runSave = async (quiet = false): Promise<"saved" | "repriced" | false> => {
+  const runSave = async (
+    quiet = false,
+    holdBusy = false,
+  ): Promise<{ repriced: boolean; quoteId?: string; totalCents?: number } | false> => {
     setSaving(true);
     let result: QuoteSaveResult;
     try {
@@ -82,22 +92,22 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     } catch {
       result = { status: "error" };
     } finally {
-      setSaving(false);
+      if (!holdBusy) setSaving(false);
     }
     switch (result.status) {
       case "device":
         if (!quiet) toast.success(t("draftSaved"));
-        return "saved";
+        return { repriced: false };
       case "ok":
         // The server priced the draft from the database; when it differs from the screen, its total is the one kept.
         if (result.totalCents !== totals.totalCents) {
           toast.warning(t("pricesUpdated", { total: money(result.totalCents) }));
-          return "repriced";
+          return { repriced: true, quoteId: result.quoteId, totalCents: result.totalCents };
         }
         if (!quiet) toast.success(result.changed ? t("draftSavedServer") : t("draftUnchanged"));
-        return "saved";
+        return { repriced: false, quoteId: result.quoteId, totalCents: result.totalCents };
       case "refused":
-        refused(result.code);
+        refused(result.code, result.details);
         return false;
       case "forbidden":
         toast.error(t("saveForbidden"));
@@ -111,8 +121,10 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     }
   };
 
-  const refused = (code: string) =>
-    toast.error(isKnownRefusal(code) ? t(`refused.${code}`) : t("refusedOther", { code }));
+  const refused = (code: string, details?: Record<string, unknown>) => {
+    const total = typeof details?.totalCents === "number" ? formatMoney(details.totalCents) : "";
+    toast.error(isKnownRefusal(code) ? t(`refused.${code}`, { total }) : t("refusedOther", { code }));
+  };
 
   const saveDraft = () => void runSave();
 
@@ -134,16 +146,16 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const sendFromServer = async () => {
     // Opened now, while the tap still counts, so the browser does not block it after the save.
     const tab = window.open("about:blank", "_blank");
-    const saved = await runSave(true);
-    // A new total is shown first: nothing goes out until the owner has seen it.
-    if (saved !== "saved") {
-      tab?.close();
-      return;
-    }
-    setSaving(true);
-    let result;
+    let result: QuoteSendActionResult | null = null;
     try {
-      result = await q.send();
+      const saved = await runSave(true, true);
+      // A new total is shown first: nothing goes out until the owner has seen it.
+      if (!saved || saved.repriced || !saved.quoteId || saved.totalCents === undefined) {
+        tab?.close();
+        return;
+      }
+      // The server sends this quote at this total, or refuses if either changed meanwhile.
+      result = await q.send({ quoteId: saved.quoteId, totalCents: saved.totalCents });
     } catch {
       result = null;
     } finally {
@@ -158,7 +170,7 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
       return;
     }
     tab?.close();
-    if (result?.status === "refused") refused(result.code);
+    if (result?.status === "refused") refused(result.code, result.details);
     else if (result?.status === "forbidden") toast.error(t("saveForbidden"));
     else if (result?.status === "signed_out") toast.error(t("saveSignedOut"));
     else if (result?.status === "storage_off") toast.error(t("sendStorageOff"));
@@ -247,6 +259,7 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
             >
               <span>
                 {t("sentState", {
+                  total: formatMoney(q.sent.totalCents),
                   sent: formatDate(localDateOf(q.sent.sentAt)),
                   until: formatDate(localDateOf(q.sent.validUntil)),
                 })}

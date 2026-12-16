@@ -49,7 +49,8 @@ export function withPdfLink(message: string, link: string): string {
  * wa.me link to the client's number with the text filled in; the owner sends
  * it in WhatsApp. Without a number (`null`), WhatsApp asks whom to send to.
  */
-export function waMeLink(phoneE164: string | null, text: string): string {
-  const digits = phoneE164?.replace(/\D/g, "") ?? "";
+export function waMeLink(phoneE164: string, text: string): string {
+  const digits = phoneE164.replace(/\D/g, "");
+  if (digits.length < 8) throw new Error("waMeLink needs the client's full phone number");
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

@@ -9,7 +9,7 @@
  * both in `message_queue` as the message log. Sending again a quote already
  * sent writes nothing and returns the chat prepared the first time.
  */
-import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { clients, messageQueue, orders, quoteItems, quotes, services } from "@/db/schema";
 import {
   DEFAULT_SLOTS_PT,
@@ -51,27 +51,31 @@ class AlreadySent extends Error {
   }
 }
 
-/** The chat prepared when the quote was sent: the newest service message of the order since then. */
-async function chatOf(tx: QuoteDb, orderId: string, sentAt: Date) {
+/** The chat prepared when the quote was sent (its `message_queue` row, B-17b). */
+async function chatOf(tx: QuoteDb, quoteId: string) {
   const [row] = await tx
     .select({ id: messageQueue.id, text: messageQueue.renderedText, waLink: messageQueue.waLink })
     .from(messageQueue)
-    .where(
-      and(
-        eq(messageQueue.orderId, orderId),
-        eq(messageQueue.kind, "service"),
-        gte(messageQueue.createdAt, sentAt),
-      ),
-    )
-    .orderBy(desc(messageQueue.createdAt))
+    .where(and(eq(messageQueue.quoteId, quoteId), eq(messageQueue.kind, "service")))
+    .orderBy(asc(messageQueue.createdAt))
     .limit(1);
   return row ?? null;
 }
 
+/** The quote the screen saved and the total it showed: only that goes out. */
+export interface ExpectedQuote {
+  quoteId: string;
+  totalCents: number;
+}
+
 /**
- * Sends the newest quote of order `orderNumber`. Throws QuoteError: FORBIDDEN,
- * QUOTE_NOT_FOUND, QUOTE_EMPTY, QUOTE_OUTDATED (save the draft again),
- * QUOTE_MESSAGE_TOTAL (the edited message names another total), ORDER_CLOSED,
+ * Sends the newest quote of order `orderNumber`, if it is `expected.quoteId`
+ * at `expected.totalCents`. Throws QuoteError: FORBIDDEN, ORDER_NOT_FOUND,
+ * QUOTE_NOT_FOUND, QUOTE_CHANGED (another quote or total than the screen
+ * showed), QUOTE_EMPTY, QUOTE_OUTDATED (save the draft again),
+ * QUOTE_MESSAGE_TOTAL (the edited message names another total),
+ * QUOTE_EXPIRED (sent before and no longer valid: make a new one),
+ * QUOTE_ALREADY_SENT (sent without a prepared chat), ORDER_CLOSED,
  * SETTINGS_INVALID, QUOTE_TOTALS_MISMATCH, PDF_FILE_MISSING.
  */
 export async function sendQuote(
@@ -79,15 +83,14 @@ export async function sendQuote(
   context: AuditContext,
   actorId: string,
   orderNumber: number,
+  expected: ExpectedQuote,
   now: Date = new Date(),
 ): Promise<SentQuote> {
   try {
     return await withAudit(deps.db, context, async (tx, audit) => {
       await assertCanIssue(tx, actorId);
-      // Locks the quote row: a save, a PDF or another send of this quote waits for this one.
-      const source = await loadQuotePdfSource(tx, orderNumber, now);
-      if (!source) throw new QuoteError("QUOTE_NOT_FOUND", "This order has no quote", { orderNumber });
-      const { quote } = source;
+      // The order first, then its quote, as a save locks them: a save and a send of one
+      // order wait for each other instead of deadlocking, and no new draft appears meanwhile.
       const [order] = await tx
         .select({
           id: orders.id,
@@ -98,10 +101,23 @@ export async function sendQuote(
         })
         .from(orders)
         .innerJoin(clients, eq(clients.id, orders.clientId))
-        .where(eq(orders.id, quote.orderId));
+        .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt)))
+        .for("update", { of: orders });
+      if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
+      const source = await loadQuotePdfSource(tx, orderNumber, now);
+      if (!source) throw new QuoteError("QUOTE_NOT_FOUND", "This order has no quote", { orderNumber });
+      const { quote } = source;
+      if (quote.id !== expected.quoteId || quote.totalCents !== expected.totalCents)
+        throw new QuoteError("QUOTE_CHANGED", "The quote changed since the screen showed it", {
+          totalCents: quote.totalCents,
+        });
 
-      if (quote.sentAt && quote.validUntil) {
-        const chat = await chatOf(tx, order.id, quote.sentAt);
+      if (quote.sentAt) {
+        if (!quote.validUntil || quote.validUntil.getTime() <= now.getTime())
+          throw new QuoteError("QUOTE_EXPIRED", "The sent quote is no longer valid; make a new one", {
+            validUntil: quote.validUntil?.toISOString() ?? null,
+          });
+        const chat = await chatOf(tx, quote.id);
         if (!chat)
           throw new QuoteError("QUOTE_ALREADY_SENT", "The quote was sent without a prepared chat", {
             quoteId: quote.id,
@@ -119,15 +135,17 @@ export async function sendQuote(
         });
       }
 
-      // Checks today's prices (QUOTE_OUTDATED), makes or reuses the PDF, journals the export.
-      const pdf = await issuePdfFor(tx, audit, deps, source, actorId, now);
-
-      // An edited message keeps what the owner typed; it must still name the total the server saved.
+      // An edited message keeps what the owner typed; it must still name the total the server
+      // saved. Checked before the PDF, so a refused send leaves no file behind.
       let message = quote.clientMessage;
       if (message !== null && !messageNamesTotal(message, quote.totalCents))
         throw new QuoteError("QUOTE_MESSAGE_TOTAL", "The edited message does not name the quote's total", {
           totalCents: quote.totalCents,
         });
+
+      // Checks today's prices (QUOTE_OUTDATED), makes the PDF (or reuses today's), journals the export.
+      // The client gets the whole validity: a draft PDF of an earlier day is made again.
+      const pdf = await issuePdfFor(tx, audit, deps, source, actorId, now, { madeToday: true });
 
       if (message === null) {
         const items = await tx
@@ -147,17 +165,25 @@ export async function sendQuote(
       const text = withPdfLink(message, pdf.clientLink);
       const waLink = waMeLink(order.phone, text);
 
-      await tx
+      const marked = await tx
         .update(quotes)
         .set({ sentAt: now, validUntil: pdf.validUntil })
-        .where(and(eq(quotes.id, quote.id), isNull(quotes.sentAt)));
-      const movedToSent = order.status === "new_lead";
-      if (movedToSent) await tx.update(orders).set({ status: "quote_sent" }).where(eq(orders.id, order.id));
+        .where(and(eq(quotes.id, quote.id), isNull(quotes.sentAt)))
+        .returning({ id: quotes.id });
+      if (marked.length !== 1) throw new Error(`quote ${quote.id} was not marked sent`);
+      // Only a new lead moves on; the order is locked, so the status read above is current.
+      const moved = await tx
+        .update(orders)
+        .set({ status: "quote_sent" })
+        .where(and(eq(orders.id, order.id), eq(orders.status, "new_lead")))
+        .returning({ status: orders.status });
+      const statusAfter = moved[0]?.status ?? order.status;
       const [chat] = await tx
         .insert(messageQueue)
         .values({
           clientId: order.clientId,
           orderId: order.id,
+          quoteId: quote.id,
           kind: "service",
           renderedText: text,
           waLink,
@@ -174,9 +200,9 @@ export async function sendQuote(
         entityType: "quote",
         entityId: quote.id,
         summaryRu: `Смета заказа ${label} подготовлена к отправке в WhatsApp: ${formatMoney(quote.totalCents)}, действует до ${formatDate(localDate(pdf.validUntil))}`,
-        // The text and the phone stay out of the journal: the message log keeps them.
+        // The text, the client's name and the phone stay out of the journal: the message log keeps them.
         diff: {
-          before: { sentAt: null, orderStatus: order.status },
+          before: { sentAt: null, validUntil: null, orderStatus: order.status },
           after: {
             sentAt: now.toISOString(),
             validUntil: pdf.validUntil.toISOString(),
@@ -185,7 +211,7 @@ export async function sendQuote(
             messageId: chat.id,
             messageEdited: quote.clientMessage !== null,
             followUp: quote.followUp,
-            orderStatus: movedToSent ? "quote_sent" : order.status,
+            orderStatus: statusAfter,
           },
         },
       });

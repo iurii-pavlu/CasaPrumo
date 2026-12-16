@@ -19,7 +19,9 @@ export type QuoteErrorCode =
   | "FILE_STORAGE_OFF"
   | "PDF_FILE_MISSING"
   | "QUOTE_OUTDATED"
-  | "QUOTE_MESSAGE_TOTAL";
+  | "QUOTE_MESSAGE_TOTAL"
+  | "QUOTE_CHANGED"
+  | "QUOTE_EXPIRED";
 
 /** HTTP status of each code, for the route handlers (BACKEND §6 error shape). */
 const statusOf: Record<QuoteErrorCode, number> = {
@@ -53,6 +55,8 @@ const statusOf: Record<QuoteErrorCode, number> = {
   QUOTE_OUTDATED: 409,
   // B-17b: an edited client message must name the quote's total as saved.
   QUOTE_MESSAGE_TOTAL: 409,
+  QUOTE_CHANGED: 409,
+  QUOTE_EXPIRED: 409,
 };
 
 export class QuoteError extends Error {

@@ -2,7 +2,7 @@
  * The quote calculator's order, client and saved draft from PostgreSQL
  * (B-06a), in the shape the Phase A screen reads (`QuoteSource`).
  */
-import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
 import type { QuoteSource, ServerDraftState, ServerSentState } from "@/features/quote/data";
@@ -80,18 +80,12 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
       stepEnded: draft.stepFrom.getTime() > now || (draft.stepTo !== null && draft.stepTo.getTime() <= now),
     };
   } else if (newest?.quote.sentAt && newest.quote.validUntil) {
-    // The chat prepared when it was sent (B-17b): the newest service message of the order since then.
+    // The chat prepared when it was sent (B-17b): the quote's own message in the log.
     const [chat] = await db
       .select({ waLink: schema.messageQueue.waLink })
       .from(schema.messageQueue)
-      .where(
-        and(
-          eq(schema.messageQueue.orderId, order.id),
-          eq(schema.messageQueue.kind, "service"),
-          gte(schema.messageQueue.createdAt, newest.quote.sentAt),
-        ),
-      )
-      .orderBy(desc(schema.messageQueue.createdAt))
+      .where(and(eq(schema.messageQueue.quoteId, newest.quote.id), eq(schema.messageQueue.kind, "service")))
+      .orderBy(asc(schema.messageQueue.createdAt))
       .limit(1);
     serverSent = {
       sentAt: newest.quote.sentAt.toISOString(),

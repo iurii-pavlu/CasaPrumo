@@ -148,6 +148,7 @@ export async function issuePdfFor(
   source: QuotePdfSource,
   actorId: string,
   now: Date,
+  options: { madeToday?: boolean } = {},
 ): Promise<IssuedQuotePdf> {
   const { quote } = source;
   const label = orderLabel(source.orderNumber);
@@ -175,7 +176,14 @@ export async function issuePdfFor(
     });
   } else {
     const currentUntil = current && !sent ? await draftPdfValidUntil(tx, current.createdAt) : null;
-    if (current && currentUntil && currentUntil.getTime() > now.getTime()) {
+    // `madeToday` (sending, B-17b): only a PDF of today counts, so the client gets the whole validity.
+    const latest = options.madeToday ? (await draftPdfValidUntil(tx, now)).getTime() : now.getTime() + 1;
+    if (
+      current &&
+      currentUntil &&
+      currentUntil.getTime() > now.getTime() &&
+      currentUntil.getTime() >= latest
+    ) {
       ({ id: fileId, bytes } = current);
       validUntil = currentUntil;
       reused = true;

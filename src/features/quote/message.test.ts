@@ -23,6 +23,6 @@ describe("quote message (B-17b)", () => {
     const link = waMeLink("+55 47 90000-4410", text);
     expect(link).toBe(`https://wa.me/5547900004410?text=${encodeURIComponent(text)}`);
     expect(new URL(link).searchParams.get("text")).toBe(text);
-    expect(waMeLink(null, "x")).toBe("https://wa.me/?text=x");
+    expect(() => waMeLink("", "x")).toThrow();
   });
 });

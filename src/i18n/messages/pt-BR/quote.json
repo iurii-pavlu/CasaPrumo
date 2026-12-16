@@ -64,8 +64,13 @@
       "QUOTE_TOO_LARGE": "O orçamento passa do limite permitido",
       "SETTINGS_INVALID": "As configurações do orçamento estão com erro: confira «Configurações → Empresa»",
       "QUOTE_OUTDATED": "Os preços mudaram: salve o rascunho de novo e confira o total",
-      "QUOTE_MESSAGE_TOTAL": "O texto editado para o cliente não traz o total do orçamento. Corrija o valor no texto ou volte ao texto padrão",
-      "QUOTE_EMPTY": "O orçamento não tem itens"
+      "QUOTE_MESSAGE_TOTAL": "O texto editado para o cliente não traz o total do orçamento no formato {total}. Corrija o valor no texto ou volte ao texto padrão",
+      "QUOTE_EMPTY": "O orçamento não tem itens",
+      "QUOTE_CHANGED": "O orçamento mudou depois de salvo (outra aba ou outra pessoa): confira o total e toque de novo",
+      "QUOTE_EXPIRED": "Este orçamento venceu: altere algo e salve para criar um novo",
+      "QUOTE_ALREADY_SENT": "O orçamento já foi enviado: alterações criam um novo orçamento",
+      "PDF_FILE_MISSING": "O PDF do orçamento enviado não está no armazenamento: avise o desenvolvedor",
+      "QUOTE_TOTALS_MISMATCH": "Os valores do orçamento no banco não fecham: nada foi enviado, avise o desenvolvedor"
     },
     "waReady": "Link do WhatsApp pronto",
     "waPrototype": "No protótipo o WhatsApp não abre. Link: {link}",
@@ -99,7 +104,7 @@
     "sentOpened": "Conversa do WhatsApp aberta: envie a mensagem ao cliente por lá. O orçamento foi marcado como enviado.",
     "sentBefore": "O orçamento já tinha sido enviado: a mesma conversa foi aberta.",
     "sentValidUntil": "Orçamento válido até {date}",
-    "sentState": "Orçamento enviado em {sent}, válido até {until}. Alterações criam um novo rascunho.",
+    "sentState": "Orçamento de {total} enviado em {sent}, válido até {until}. Alterações criam um novo rascunho.",
     "sentOpenChat": "Abrir conversa no WhatsApp",
     "sendStorageOff": "Não enviado: o armazenamento de arquivos do PDF não está configurado (S3_* no .env)",
     "sendFailed": "Não enviado: o servidor não respondeu. Tente de novo"

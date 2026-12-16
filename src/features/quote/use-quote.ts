@@ -127,9 +127,12 @@ export function useQuote(source: QuoteSource) {
   };
 
   /** Sends the saved quote (B-17b): the server prepares the chat; null in the demo. */
-  const send = async (): Promise<QuoteSendActionResult | null> => {
+  const send = async (saved: {
+    quoteId: string;
+    totalCents: number;
+  }): Promise<QuoteSendActionResult | null> => {
     if (!server) return null;
-    const result = await sendQuoteAction(id);
+    const result = await sendQuoteAction(id, saved);
     // The screen then shows the quote as sent.
     if (result.status === "ok") router.refresh();
     return result;
