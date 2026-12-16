@@ -16,7 +16,8 @@ export default async function QuotePage({ params }: PageProps<"/orders/quote/[id
   await guardPage({ module: "orders" });
   const { id } = await params;
   const repos = await repositories();
-  const source = await repos.quotes.load(id);
+  // The owner's margin card needs what the margin is made of; the repository sends it to the owner only.
+  const source = await repos.quotes.load(id, { margin: true });
   if (!source) notFound();
   return (
     <CompanySettingsProvider value={await repos.settings.company()}>

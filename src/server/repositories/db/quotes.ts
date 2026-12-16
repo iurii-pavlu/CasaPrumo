@@ -8,6 +8,7 @@ import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "
 import type { QuoteSource, ServerDraftState, ServerSentState } from "@/features/quote/data";
 import { DEFAULT_SLOTS_PT } from "@/features/quote/message";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadOrderMarginContext } from "@/server/margin/inputs";
 import { boardStatus } from "./orders";
 import { citySlugs, displayPhone, localDate, orderNumber, sourceLabel, typed } from "./shared";
 
@@ -36,7 +37,15 @@ export async function quoteIds(db: DbExecutor): Promise<string[]> {
   return rows.map((r) => orderNumber(r.number).slice(1));
 }
 
-export async function loadQuoteSource(db: DbExecutor, id: string): Promise<QuoteSource | null> {
+/**
+ * The screen's order, client and quote. `withMargin` is true only for the
+ * owner (`canSeeMargin`): anyone else's page gets `margin: null`.
+ */
+export async function loadQuoteSource(
+  db: DbExecutor,
+  id: string,
+  { withMargin = false, now = new Date() }: { withMargin?: boolean; now?: Date } = {},
+): Promise<QuoteSource | null> {
   if (!/^\d{1,9}$/.test(id)) return null;
   const [row] = await db
     .select({ order: schema.orders, client: schema.clients, lead: schema.leads })
@@ -72,12 +81,13 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
   let serverDraft: ServerDraftState | null = null;
   let serverSent: ServerSentState | null = null;
   if (draft) {
-    const now = Date.now();
     serverDraft = {
       message: draft.quote.clientMessage,
       followUp: draft.quote.followUp,
       // A price-test step that ended (or has not started) no longer prices this draft (B-17a).
-      stepEnded: draft.stepFrom.getTime() > now || (draft.stepTo !== null && draft.stepTo.getTime() <= now),
+      stepEnded:
+        draft.stepFrom.getTime() > now.getTime() ||
+        (draft.stepTo !== null && draft.stepTo.getTime() <= now.getTime()),
     };
   } else if (newest?.quote.sentAt && newest.quote.validUntil) {
     // The chat prepared when it was sent (B-17b): the quote's own message in the log.
@@ -148,5 +158,6 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
     saved,
     travel,
     server: { draft: serverDraft, sent: serverSent },
+    margin: withMargin ? await loadOrderMarginContext(db, order.id, now) : null,
   };
 }
