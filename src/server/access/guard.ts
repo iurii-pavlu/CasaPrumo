@@ -40,12 +40,23 @@ export async function guardPage(rule: PageRule, currentPath?: string): Promise<S
 /**
  * Gate of a route handler or server action that reads or changes `module`.
  * Returns the person (the journal's actor), or null in the demo; throws
- * `AccessDenied` otherwise.
+ * `AccessDenied` otherwise. `{ installerApp: true }` is the phone app's gate
+ * (installers and the owner, as `guardPage`): the installer has no module in
+ * the matrix, and the service behind it checks the job is the person's own.
  */
-export async function authorize(module: ShellPage, action: Action): Promise<SignedInViewer | null> {
+export async function authorize(module: ShellPage, action: Action): Promise<SignedInViewer | null>;
+export async function authorize(rule: { installerApp: true }): Promise<SignedInViewer | null>;
+export async function authorize(
+  target: ShellPage | { installerApp: true },
+  action?: Action,
+): Promise<SignedInViewer | null> {
   const access = await requestAccess();
   if (access.mode === "demo") return null;
   if (!access.viewer) throw new AccessDenied(401);
-  if (!allows(access.matrix, access.viewer.role, module, action)) throw new AccessDenied(403);
+  const allowed =
+    typeof target === "object"
+      ? decidePage(target, access.viewer.role, access.matrix).kind === "allow"
+      : allows(access.matrix, access.viewer.role, target, action ?? "view");
+  if (!allowed) throw new AccessDenied(403);
   return access.viewer;
 }

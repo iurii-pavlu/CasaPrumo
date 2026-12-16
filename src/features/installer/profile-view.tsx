@@ -9,7 +9,6 @@ import { useSignedInViewer } from "@/components/shell/viewer-context";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { installerProfile } from "@/demo/installer";
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyWhole, splitMinutes } from "@/lib/format";
@@ -22,37 +21,40 @@ export function ProfileView() {
   const [, setRole] = useDemoRole();
   // The switch to the owner's panel is a demo shortcut; signed in, the role is the account's (B-10).
   const demo = useSignedInViewer() === null;
-  const { state } = useWorkday();
-  const { grade, monthlyTarget, skills, month, payout } = installerProfile;
+  const { data, state } = useWorkday();
+  const { grade, monthlyTarget, skills, month, payout } = data.profile;
   const worked = splitMinutes(month.minutesWorked);
 
   return (
     <>
       <Card className="gap-1 p-4">
-        <h1 className="text-lg font-bold">{t("title")}</h1>
+        <h1 className="text-lg font-bold">{data.profile.name ?? t("title")}</h1>
         <span className="text-sm text-muted-foreground">
-          {tInst("monthlyTarget", { grade: tInst(`grades.${grade}`) })} ·{" "}
-          {tInst("monthlyTargetValue", { done: state.doneThisMonth, target: monthlyTarget.target })}
+          {grade && monthlyTarget !== null
+            ? `${tInst("monthlyTarget", { grade: tInst(`grades.${grade}`) })} · ${tInst("monthlyTargetValue", { done: state.doneThisMonth, target: monthlyTarget })}`
+            : tInst("monthlyDoneValue", { done: state.doneThisMonth })}
         </span>
       </Card>
 
-      <Card className="gap-2 p-4">
-        <CardLabel>{t("skillsTitle")}</CardLabel>
-        <ul className="flex flex-wrap gap-1.5">
-          {skills.map((s) => (
-            <li key={s.id}>
-              <Badge variant={s.confirmed ? "success" : "neutral"}>
-                {s.confirmed && <Check aria-hidden="true" />}
-                {t(`skills.${s.id}`)}
-                {!s.confirmed && ` · ${t("skillPending")}`}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {skills.length > 0 && (
+        <Card className="gap-2 p-4">
+          <CardLabel>{t("skillsTitle")}</CardLabel>
+          <ul className="flex flex-wrap gap-1.5">
+            {skills.map((s) => (
+              <li key={s.id}>
+                <Badge variant={s.confirmed ? "success" : "neutral"}>
+                  {s.confirmed && <Check aria-hidden="true" />}
+                  {t(`skills.${s.id}`)}
+                  {!s.confirmed && ` · ${t("skillPending")}`}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card className="gap-2 p-4" data-testid="profile-month">
-        <CardLabel>{t("monthTitle")}</CardLabel>
+        <CardLabel>{demo ? t("monthTitle") : t("thisMonth")}</CardLabel>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
           <dt className="text-muted-foreground">{t("jobsDone")}</dt>
           <dd className="text-right font-semibold">{state.doneThisMonth}</dd>
@@ -60,19 +62,29 @@ export function ProfileView() {
           <dd className="text-right font-semibold">{t("hoursValue", worked)}</dd>
           <dt className="text-muted-foreground">{t("onTime")}</dt>
           <dd className="text-right font-semibold">
-            {t("onTimeValue", { onTime: month.onTimeJobs, total: monthlyTarget.done })}
+            {t("onTimeValue", { onTime: month.onTimeJobs, total: month.jobsWorked })}
           </dd>
-          <dt className="text-muted-foreground">{t("reviews")}</dt>
-          <dd className="text-right font-semibold">{month.fiveStarReviews}</dd>
+          {month.fiveStarReviews !== null && (
+            <>
+              <dt className="text-muted-foreground">{t("reviews")}</dt>
+              <dd className="text-right font-semibold">{month.fiveStarReviews}</dd>
+            </>
+          )}
         </dl>
       </Card>
 
       <Card className="gap-2 p-4" data-testid="profile-payout">
         <CardLabel>{t("payoutTitle")}</CardLabel>
-        <b className="text-[22px] font-bold">{formatMoneyWhole(payout.accruedCents)}</b>
-        <span className="text-sm text-muted-foreground">
-          {t("nextPayout", { date: formatDate(payout.nextPayoutDate) })}
-        </span>
+        {payout ? (
+          <>
+            <b className="text-[22px] font-bold">{formatMoneyWhole(payout.accruedCents)}</b>
+            <span className="text-sm text-muted-foreground">
+              {t("nextPayout", { date: formatDate(payout.nextPayoutDate) })}
+            </span>
+          </>
+        ) : (
+          <span className="text-sm text-muted-foreground">{t("noPayout")}</span>
+        )}
       </Card>
 
       <Card className="flex-row items-center justify-between gap-3 p-4">

@@ -19,6 +19,7 @@ export function InstallerChat({ onClose }: { onClose: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // The assistant runs on the demo set only (the shell hides it with the database).
   const target = installerProfile.monthlyTarget.target;
   const { messages, ask, used, limit, exhausted } = useDemoChat(
     [

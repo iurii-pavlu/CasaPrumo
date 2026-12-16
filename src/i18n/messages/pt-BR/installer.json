@@ -78,7 +78,8 @@
       "low": "Pouco",
       "usedOne": "Usei 1",
       "usedToast": "Registrado: {name} −1",
-      "hint": "Quando um material está acabando, o Iurii vê e repõe (protótipo: só neste celular)."
+      "hint": "Quando um material está acabando, o Iurii vê e repõe (protótipo: só neste celular).",
+      "notYet": "O estoque no celular chega depois. Por enquanto o Iurii controla os materiais no painel."
     },
     "profile": {
       "title": "Mestre",
@@ -100,7 +101,36 @@
       "reviews": "Avaliações 5★",
       "payoutTitle": "A receber",
       "nextPayout": "Pagamento em {date}",
-      "language": "Idioma"
+      "language": "Idioma",
+      "thisMonth": "Este mês",
+      "noPayout": "Nenhum pagamento em aberto"
+    },
+    "headerSubtitleNoCity": "{weekday}, {date}",
+    "monthlyDone": "Feitos neste mês",
+    "monthlyDoneValue": "{done, plural, one {# serviço pago} other {# serviços pagos}}",
+    "openJob": "Abrir",
+    "addPhotoCount": "Registrar foto",
+    "photoUploadLater": "O envio de fotos chega depois: por enquanto só a quantidade é registrada.",
+    "pixNotConnected": "O QR Pix aparece quando o banco for conectado. O Iurii vê que o pedido aguarda pagamento.",
+    "errors": {
+      "INVALID_INPUT": "Não deu certo: os dados não passaram na verificação. Atualize a página.",
+      "FORBIDDEN": "Sem acesso a esta ação",
+      "JOB_NOT_FOUND": "Este serviço não é seu ou foi removido",
+      "NOT_DUE_YET": "Este serviço está marcado para outro dia",
+      "OTHER_JOB_RUNNING": "Finalize primeiro o serviço em andamento",
+      "ALREADY_STARTED": "O trabalho já foi iniciado",
+      "NOT_STARTED": "Inicie o trabalho primeiro",
+      "ALREADY_FINISHED": "O trabalho já foi finalizado",
+      "CHECKLIST_INCOMPLETE": "Marque todo o checklist",
+      "PHOTOS_MISSING": "Faltam fotos do depois",
+      "ORDER_CLOSED": "O pedido foi encerrado, não há trabalho nele",
+      "ORDER_NOT_READY": "O pedido ainda não foi confirmado para a instalação",
+      "AMOUNT_MISSING": "O pedido não tem valor a cobrar. Avise o Iurii.",
+      "UNCHANGED": "Já está salvo",
+      "SETTINGS_INVALID": "Erro nas configurações. Avise o Iurii.",
+      "forbidden": "Sem acesso a esta ação",
+      "failed": "Não foi possível salvar. Tente de novo.",
+      "offline": "Sem conexão. Tente de novo quando tiver sinal."
     }
   },
   "installerChat": {
