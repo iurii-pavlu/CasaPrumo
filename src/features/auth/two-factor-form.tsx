@@ -17,10 +17,29 @@ import {
   type SecondFactorStateActionResult,
 } from "./actions";
 import { authInputClass } from "./auth-frame";
+import { qrPath } from "./qr";
 
 /** Only digits, at most six: what an authenticator app shows. */
 export function normalizeCode(value: string): string {
   return value.replace(/\D/g, "").slice(0, 6);
+}
+
+/** The QR code to scan with Google Authenticator; dark on white in every theme, as scanners need. */
+function SetupQr({ uri }: { uri: string }) {
+  const t = useTranslations("auth.twoFactor");
+  const { size, path } = qrPath(uri);
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={t("qrLabel")}
+      data-testid="totp-qr"
+      shapeRendering="crispEdges"
+      className="size-48 self-center rounded-xl bg-white"
+    >
+      <path d={path} fill="#000" />
+    </svg>
+  );
 }
 
 /** The setup key in groups of four, as it is typed into the app. */
@@ -243,6 +262,7 @@ function RealCodeForm({
             <li>{t("enrolStep1")}</li>
             <li>{t("enrolStep2")}</li>
           </ol>
+          <SetupQr uri={enrol.uri} />
           <a
             href={enrol.uri}
             className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border-strong px-4 font-semibold"
