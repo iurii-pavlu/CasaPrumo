@@ -46,10 +46,13 @@ export async function snapshotOrderMargin(
   reason: SnapshotReason,
   now: Date,
 ): Promise<SnapshotOutcome> {
+  // The order row is locked (the paying transaction holds it already): a nightly recompute and a
+  // payment of the same order take their snapshot one after the other, never both inserting.
   const [order] = await tx
     .select({ number: schema.orders.number, status: schema.orders.status, paidAt: schema.orders.paidAt })
     .from(schema.orders)
-    .where(and(eq(schema.orders.id, orderId), isNull(schema.orders.deletedAt)));
+    .where(and(eq(schema.orders.id, orderId), isNull(schema.orders.deletedAt)))
+    .for("update");
   if (!order || order.status !== "paid" || !order.paidAt) return "skipped";
   const margin = await orderMargin(tx, orderId, order.paidAt);
   if (!margin) return "skipped";
@@ -90,7 +93,9 @@ export async function snapshotOrderMargin(
     entityId: orderId,
     summaryRu: stored
       ? `Маржа заказа ${label} пересчитана`
-      : `Маржа заказа ${label} зафиксирована при оплате`,
+      : reason === "close"
+        ? `Маржа заказа ${label} зафиксирована при оплате`
+        : `Маржа заказа ${label} посчитана ночным пересчётом`,
     diff: {
       before: stored ? { marginCents: stored.marginCents, marginBp: stored.marginBp } : null,
       after: { marginCents: breakdown.marginCents, marginBp: breakdown.marginBp, reason },

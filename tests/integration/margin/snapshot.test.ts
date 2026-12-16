@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
 import { systemContext, type DbExecutor } from "@/server/audit";
 import { MARGIN_RULES_KEY, recomputeOpenMargins } from "@/server/margin";
-import { asOwner, inWorld, readyToFinish, run } from "../installer/world";
+import { asOwner, inWorld, orderStatusOf, readyToFinish, run } from "../installer/world";
 
 // B-19b on a real PostgreSQL, as the app role with row-level security: the
 // margin snapshot taken when Finish closes a paid order, kept from the
@@ -97,6 +97,34 @@ describe("margin snapshot (B-19b)", () => {
       expect(Number((await snapshotOf(tx, w.orderB))?.margin_cents)).toBe(snapshot?.breakdown.marginCents);
     }));
 
+  it("never undoes the payment when the database refuses the snapshot", () =>
+    inWorld(async (tx, w) => {
+      // A failing write inside the step (not only a setting that does not parse): the savepoint
+      // must roll back to the payment, which stays, with its journal, and no margin row or entry.
+      await asOwner(tx, async () => {
+        await tx.execute(
+          sql`create function pg_temp.refuse_margin() returns trigger language plpgsql as $$ begin raise exception 'refused for the test'; end $$`,
+        );
+        await tx.execute(
+          sql`create trigger refuse_margin before insert on order_margins for each row execute function pg_temp.refuse_margin()`,
+        );
+      });
+      await payInAdvance(tx, w.orderB);
+      await readyToFinish(tx, w.installerB, w.jobB);
+      const done = await run(tx, w.installerB, w.jobB, { type: "finish" });
+      expect(done.job.status).toBe("paid");
+      expect(await orderStatusOf(tx, w.orderB)).toBe("paid");
+      expect(await snapshotOf(tx, w.orderB)).toBeNull();
+      expect(await journalOf(tx, w.orderB)).toEqual([]);
+      const orderJournal = await asOwner(tx, async () => {
+        const { rows } = await tx.execute<{ action: string }>(
+          sql`select action from audit_events where entity_type = 'order' and entity_id = ${w.orderB} order by seq`,
+        );
+        return rows.map((r) => r.action);
+      });
+      expect(orderJournal).toContain("update");
+    }));
+
   it("never undoes the payment when the margin cannot be computed; the nightly run fills it in", () =>
     inWorld(async (tx, w) => {
       await asOwner(tx, () =>
@@ -141,5 +169,30 @@ describe("margin snapshot (B-19b)", () => {
       const after = await snapshotOf(tx, w.orderB);
       expect(Number(after?.margin_cents)).toBeGreaterThan(Number(before?.margin_cents));
       expect(await journalOf(tx, w.orderB)).toEqual(["create", "update"]);
+    }));
+
+  it("leaves orders paid before the open periods as they were snapshotted", () =>
+    inWorld(async (tx) => {
+      const first = await recomputeOpenMargins(tx, systemContext("job"));
+      expect(first.created).toBeGreaterThan(0);
+      const stored = () =>
+        asOwner(tx, async () => {
+          const { rows } = await tx.execute<{ s: string }>(
+            sql`select string_agg(order_id::text || ':' || margin_cents || ':' || computed_at, ',' order by order_id) as s from order_margins`,
+          );
+          return rows[0].s;
+        });
+      const before = await stored();
+      // Every installer's pay changes from before the orders: an open period would be rewritten.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`insert into pay_models (user_id, type, params, effective_from) select id, 'pct_of_job', '{"share_bp": 1000}', '2020-01-01' from users where role = 'installer'`,
+        ),
+      );
+      // Four months on, every seeded order is out of the open periods and already has its snapshot.
+      const later = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
+      const result = await recomputeOpenMargins(tx, systemContext("job"), later);
+      expect(result).toEqual({ checked: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, failed: 0 });
+      expect(await stored()).toBe(before);
     }));
 });
