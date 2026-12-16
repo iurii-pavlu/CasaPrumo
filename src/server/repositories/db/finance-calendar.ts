@@ -29,11 +29,15 @@ export async function loadFinanceCalendar(
   const month = { from: `${today.slice(0, 8)}01`, to: today };
   const { sprint } = await currentSprint(db, now);
   const stored = await settingAt(db, OPENING_CASH_KEY, now);
-  let openingCash: FinanceCalendar["openingCash"] = { cents: 0, on: firstLedgerDay ?? today };
+  let openingCash: FinanceCalendar["openingCash"] = {
+    cents: 0,
+    on: firstLedgerDay ?? today,
+    stored: false,
+  };
   if (stored !== undefined) {
     const parsed = openingCashValue.safeParse(stored);
     if (!parsed.success) throw new Error(`Setting "${OPENING_CASH_KEY}" is not valid`);
-    openingCash = parsed.data;
+    openingCash = { ...parsed.data, stored: true };
   }
   return {
     now: localInstant(now),
