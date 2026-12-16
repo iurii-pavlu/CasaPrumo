@@ -120,6 +120,50 @@ jobs:
           grep -q 'no valid age private key' typo.txt
           if grep -q "$(grep AGE-SECRET "$RUNNER_TEMP/other.key" | cut -c17-40)" typo.txt wrong.txt; then echo "the key leaked into the output"; exit 1; fi
           test -z "$(docker compose exec -T postgres sh -c 'ls -A /dev/shm | grep casa-prumo-restore || true')" || { echo "a key was left in /dev/shm"; exit 1; }
+      - name: Encrypted copy of the file storage and its restore (B-36b part 3)
+        run: |
+          set -a; . ./.env; set +a
+          export BACKUP_S3_ENDPOINT="$S3_ENDPOINT" BACKUP_S3_BUCKET=casa-prumo-offsite
+          export BACKUP_S3_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" BACKUP_S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY"
+          export BACKUP_AGE_RECIPIENT="$(grep -m 1 -o 'age1[0-9a-z]*' "$RUNNER_TEMP/owner.key")"
+          s3() { curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$@"; }
+          # A photo and a PDF in the app's storage, next to probe.txt from the storage step.
+          head -c 300000 /dev/urandom > photo.webp
+          printf '%%PDF-1.7 quote' > quote.pdf
+          s3 -T photo.webp "$S3_ENDPOINT/$S3_BUCKET/jobs/ci/before/photo.webp"
+          s3 -T quote.pdf "$S3_ENDPOINT/$S3_BUCKET/quotes/ci/quote.pdf"
+          npm run backup -- files | tee files.txt
+          grep -q 'File copy OK .*: 3 file(s) sent now' files.txt
+          npm run backup -- files | tee files2.txt
+          grep -q '0 file(s) sent now.*3 already there' files2.txt
+          docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from backup_runs where kind = 'files' and status = 'ok'" | grep -qx 2
+          # Only age ciphertext offsite, under files/<storage bucket>/.
+          s3 "$S3_ENDPOINT/casa-prumo-offsite?list-type=2&prefix=files/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' > fkeys.txt
+          sort fkeys.txt | diff - <(printf '%s\n' "files/$S3_BUCKET/jobs/ci/before/photo.webp.age" "files/$S3_BUCKET/probe.txt.age" "files/$S3_BUCKET/quotes/ci/quote.pdf.age" | sort)
+          while read -r key; do
+            s3 -o object.age "$S3_ENDPOINT/casa-prumo-offsite/$key"
+            test "$(head -c 21 object.age)" = 'age-encryption.org/v1' || { echo "not age ciphertext: $key"; exit 1; }
+          done < fkeys.txt
+          # Restore into an empty bucket: the same bytes, a usable content type; a second run skips all.
+          s3 -X PUT "$S3_ENDPOINT/casa-prumo-files-restored"
+          npm run backup -- files-restore --key "$RUNNER_TEMP/owner.key" --to-bucket casa-prumo-files-restored | tee frestore.txt
+          grep -q '3 file(s) decrypted' frestore.txt
+          for key in jobs/ci/before/photo.webp quotes/ci/quote.pdf probe.txt; do
+            test "$(s3 "$S3_ENDPOINT/$S3_BUCKET/$key" | sha256sum)" = "$(s3 "$S3_ENDPOINT/casa-prumo-files-restored/$key" | sha256sum)" || { echo "restored $key differs"; exit 1; }
+          done
+          s3 -I "$S3_ENDPOINT/casa-prumo-files-restored/quotes/ci/quote.pdf" | grep -qi '^content-type: application/pdf'
+          npm run backup -- files-restore --key "$RUNNER_TEMP/owner.key" --to-bucket casa-prumo-files-restored | grep -q '0 file(s) decrypted.*3 already there'
+          # The wrong key writes nothing and leaves no key behind; a changed file is never overwritten.
+          s3 -X PUT "$S3_ENDPOINT/casa-prumo-files-wrong-key"
+          if npm run backup -- files-restore --key "$RUNNER_TEMP/other.key" --to-bucket casa-prumo-files-wrong-key > fwrong.txt 2>&1; then cat fwrong.txt; echo "a wrong key must fail"; exit 1; fi
+          grep -q 'does not open the offsite files' fwrong.txt
+          test -z "$(s3 "$S3_ENDPOINT/casa-prumo-files-wrong-key?list-type=2" | grep -o '<Key>' || true)"
+          test -z "$(docker compose exec -T postgres sh -c 'ls -A /dev/shm | grep casa-prumo-restore || true')" || { echo "a key was left in /dev/shm"; exit 1; }
+          echo changed > changed.pdf
+          s3 -T changed.pdf "$S3_ENDPOINT/casa-prumo-files-restored/quotes/ci/quote.pdf"
+          if npm run backup -- files-restore --key "$RUNNER_TEMP/owner.key" --to-bucket casa-prumo-files-restored > fconflict.txt 2>&1; then cat fconflict.txt; echo "a changed file must stop the restore"; exit 1; fi
+          grep -q 'nothing was written' fconflict.txt
+          s3 "$S3_ENDPOINT/casa-prumo-files-restored/quotes/ci/quote.pdf" | grep -qx changed
       - name: Daily backup check passes, and fails when a file is missing offsite (B-36b part 2)
         run: |
           set -a; . ./.env; set +a

@@ -21,7 +21,7 @@ import type { ClientProvider } from "./service";
 import type { BackupDb, LocalFile, OffsiteDriver } from "./types";
 import { BASE_BACKUP_FOLDER, isBackupFilePath, manifestChecksum, WAL_FOLDER, WALG_TEMP_FILE } from "./walg";
 
-/** Folder of the database backups in the offsite bucket (files from the bucket come later). */
+/** Folder of the database backups in the offsite bucket (the file storage is under `files/`). */
 export const OFFSITE_PG = "pg";
 /** Suffix of every encrypted object. */
 export const AGE_SUFFIX = ".age";
@@ -91,7 +91,7 @@ export function planOffsiteCopy(
 }
 
 /** Passes `stream` on and fails it unless it carries exactly `length` bytes. */
-function exactly(stream: Readable, length: number, label: string): Readable {
+export function exactly(stream: Readable, length: number, label: string): Readable {
   let seen = 0;
   const counted = new Transform({
     transform(chunk: Buffer, _encoding, done) {

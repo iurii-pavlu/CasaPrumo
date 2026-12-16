@@ -36,7 +36,12 @@ export type BackupAlert =
       detail: string;
     }
   /** Old backups could not be deleted (B-36b retention): the disk or the bucket keeps filling. */
-  | { kind: "retention_failed"; detail: string };
+  | { kind: "retention_failed"; detail: string }
+  /**
+   * The nightly encrypted copy of the file storage (photos, PDFs) failed (B-36b part 3): files
+   * added since the last good copy exist only on this server.
+   */
+  | { kind: "files_failed"; detail: string; lastOkAt: Date | null };
 
 export interface AlertResult {
   recipients: number;
@@ -110,6 +115,10 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? `Casa Prumo: не удалось удалить старые бэкапы. Причина: ${cut(alert.detail)}\nНовые бэкапы продолжают делаться, но место на диске или в хранилище будет заканчиваться.`
         : `Casa Prumo: não foi possível apagar os backups antigos. Motivo: ${cut(alert.detail)}\nOs novos backups continuam, mas o espaço no disco ou no armazenamento vai acabar.`;
+    case "files_failed":
+      return ru
+        ? `Casa Prumo: копия файлов (фото, PDF) во внешнее хранилище не удалась. Причина: ${cut(alert.detail)}\nФайлы, добавленные после последней удачной копии (${when(alert.lastOkAt, locale)}), есть только на сервере. Повтор будет следующей ночью.`
+        : `Casa Prumo: a cópia dos arquivos (fotos, PDF) para o armazenamento externo falhou. Motivo: ${cut(alert.detail)}\nOs arquivos adicionados desde a última cópia boa (${when(alert.lastOkAt, locale)}) estão só no servidor. Nova tentativa na próxima noite.`;
   }
 }
 

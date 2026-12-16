@@ -111,3 +111,24 @@ export interface RetentionDriver {
    */
   remove(paths: readonly string[], backups: readonly string[], signal?: AbortSignal): Promise<void>;
 }
+
+/** Decrypts age files with the owner's private key, for a restore of the file storage (B-36b part 3). */
+export interface DecryptSession {
+  /** The public key (`age1…`) of the private key the session decrypts with. */
+  readonly publicKey: string;
+  /** The plaintext of `ciphertext`; the stream fails when age fails (wrong key, damaged file). */
+  decrypt(ciphertext: Readable, signal?: AbortSignal): Readable;
+  /** Removes the private key from the container. Always call it, also after a failure. */
+  close(): Promise<void>;
+}
+
+/**
+ * age for bytes that are not on the backup volume: the files of the app's S3 storage (photos,
+ * PDFs) are streamed through it on their way to and from the offsite bucket (B-36b part 3).
+ */
+export interface FilesCryptoDriver {
+  /** `input` encrypted to `recipient`; the stream fails when age or `input` fails. */
+  encryptStream(input: Readable, recipient: string, signal?: AbortSignal): Readable;
+  /** Puts the owner's private key where age can read it, like `OffsiteDriver.openRestore`. */
+  openDecrypt(identity: string, signal?: AbortSignal): Promise<DecryptSession>;
+}
