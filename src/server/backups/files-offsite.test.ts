@@ -8,6 +8,7 @@ import {
   planFilesCopy,
   restoreFilesFromOffsite,
 } from "./files-offsite";
+import { upload } from "./offsite";
 import { MemoryOffsiteStore } from "./offsite-store";
 import type { DecryptSession, FilesCryptoDriver } from "./types";
 
@@ -206,5 +207,23 @@ describe("file restore", () => {
         identity: OWNER.identity,
       }),
     ).rejects.toThrow(/Unexpected object/);
+  });
+});
+
+describe("upload", () => {
+  it("aborts the request and fails with the stream's error when the stream fails on the way", async () => {
+    // Like the S3 client: it does not listen for errors on the body and waits for more bytes
+    // until the request is aborted.
+    class WaitingStore extends MemoryOffsiteStore {
+      async put(_key: string, _body: Readable, _length: number, signal?: AbortSignal): Promise<void> {
+        await new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("Request aborted"))),
+        );
+      }
+    }
+    const body = new Readable({ read() {} });
+    const done = upload(new WaitingStore(), "k", body, 10);
+    body.destroy(new Error("age -d failed: age: error: no identity matched any of the recipients"));
+    await expect(done).rejects.toThrow(/no identity matched/);
   });
 });

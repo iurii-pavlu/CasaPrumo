@@ -10,7 +10,6 @@
  * on the server stays safe there. A restore decrypts the objects back into a storage bucket, only
  * where the key is missing, and never overwrites a file that is there.
  */
-import type { Readable } from "node:stream";
 import { and, desc, eq } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
@@ -18,7 +17,7 @@ import { s3SettingsFromEnv, type S3Settings } from "@/server/files/storage";
 import { errorText } from "@/server/jobs/runner";
 import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
-import { AGE_SUFFIX, exactly } from "./offsite";
+import { AGE_SUFFIX, exactly, upload } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 import { sendAlert, type ClientProvider } from "./service";
 import type { BackupDb, FilesCryptoDriver } from "./types";
@@ -87,40 +86,6 @@ export function planFilesCopy(
     else plan.conflicts.push(key);
   }
   return plan;
-}
-
-/**
- * Uploads `body` and fails cleanly when the stream fails on the way (age refused the key, a file
- * changed size): the request is aborted instead of waiting for bytes that never come, and the
- * stream's error is what the caller sees.
- */
-async function upload(
-  store: OffsiteStore,
-  key: string,
-  body: Readable,
-  length: number,
-  signal?: AbortSignal,
-  contentType?: string,
-): Promise<void> {
-  const abort = new AbortController();
-  let failure: unknown = null;
-  body.on("error", (error) => {
-    failure ??= error;
-    abort.abort(error);
-  });
-  try {
-    await store.put(
-      key,
-      body,
-      length,
-      signal ? AbortSignal.any([signal, abort.signal]) : abort.signal,
-      contentType,
-    );
-  } catch (error) {
-    body.destroy();
-    throw failure ?? error;
-  }
-  if (failure) throw failure;
 }
 
 /** The app's storage bucket (S3_* variables) as a store that can be listed, read and written. */
