@@ -55,6 +55,7 @@ export async function passSecondFactor(
   if (!(await key.isVisible())) {
     await codeField(page).fill(await phoneCode(email));
     await page.getByRole("button", { name: "Подтвердить" }).click();
+    await signedIn(page);
     return null;
   }
   await expect(page.getByRole("img", { name: "QR-код для Google Authenticator" })).toBeVisible();
@@ -68,7 +69,17 @@ export async function passSecondFactor(
   const codes = (await list.getByRole("listitem").allTextContents()).map((c) => c.trim());
   expect(codes).toHaveLength(10);
   await page.getByRole("button", { name: "Коды сохранены, продолжить" }).click();
+  await signedIn(page);
   return codes;
+}
+
+/**
+ * Waits until the code was accepted and the app left the sign-in pages. A test that navigates
+ * on at once can abort the code's request before the session cookie is set, and then lands back
+ * on /login (the quote-send flake after B-09b made that step slower).
+ */
+async function signedIn(page: Page) {
+  await expect(page).not.toHaveURL(/\/login(\/|$|\?)/, { timeout: 15_000 });
 }
 
 /** Clears the person's 2FA with the owner's console command, as after a lost phone. */

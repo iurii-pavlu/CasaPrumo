@@ -1,12 +1,30 @@
 /**
- * WAL-G inside the `postgres` service of docker-compose.yml, reached with `docker compose exec`
- * (B-36a). This is how the worker on the owner's PC (Windows, macOS or Linux, Docker Desktop)
- * makes and lists backups; the server's way is chosen at B-38a. Every command is passed as an
- * argument list, never through a shell, and runs as the `postgres` user of the container.
+ * WAL-G and age inside the `postgres` service of docker-compose.yml, reached with
+ * `docker compose exec` (B-36a, B-36b). This is how the worker on the owner's PC (Windows, macOS
+ * or Linux, Docker Desktop) makes, lists and encrypts backups; the server's way is chosen at
+ * B-38a. Every command is an argument list; the few `sh -c` scripts are fixed text and get their
+ * values only as positional arguments, after checking them. Everything runs as the container's
+ * `postgres` user, which owns the backup volume.
  */
-import { execFile } from "node:child_process";
-import { BASE_BACKUP_FOLDER, BASE_BACKUP_NAME, parseBackupList, userDataArgument } from "./walg";
-import type { BackupDriver, BackupUserData, BaseBackup } from "./types";
+import { execFile, spawn } from "node:child_process";
+import { type Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { AGE_IDENTITY, AGE_RECIPIENT } from "./age";
+import {
+  BASE_BACKUP_FOLDER,
+  BASE_BACKUP_NAME,
+  isBackupFilePath,
+  parseBackupList,
+  userDataArgument,
+} from "./walg";
+import type {
+  BackupDriver,
+  BackupUserData,
+  BaseBackup,
+  LocalFile,
+  OffsiteDriver,
+  RestoreSession,
+} from "./types";
 
 export interface DockerComposeDriverOptions {
   /** Folder with docker-compose.yml; defaults to the current folder (npm scripts run from the repo). */
@@ -22,7 +40,7 @@ export interface DockerComposeDriverOptions {
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
-export class DockerComposeDriver implements BackupDriver {
+export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
   readonly target = "local";
   private readonly cwd: string;
   private readonly service: string;
@@ -50,8 +68,12 @@ export class DockerComposeDriver implements BackupDriver {
   }
 
   async manifest(name: string, signal?: AbortSignal): Promise<string[]> {
+    return this.manifestAt(this.prefix, name, signal);
+  }
+
+  async manifestAt(root: string, name: string, signal?: AbortSignal): Promise<string[]> {
     if (!BASE_BACKUP_NAME.test(name)) throw new Error(`Not a base backup name: ${name}`);
-    const folder = this.baseBackupRoot;
+    const folder = `${checkedRoot(root)}/${BASE_BACKUP_FOLDER}`;
     const stdout = await this.exec(
       [
         "find",
@@ -69,9 +91,140 @@ export class DockerComposeDriver implements BackupDriver {
     return stdout.split("\n").filter((line) => line.trim() !== "");
   }
 
+  async systemIdentifier(signal?: AbortSignal): Promise<string> {
+    const out = await this.exec(["pg_controldata", "-D", this.dataDir], signal);
+    const match = /^Database system identifier:\s+(\d{1,20})\s*$/m.exec(out);
+    if (!match) throw new Error("pg_controldata printed no database system identifier");
+    return match[1];
+  }
+
+  async listFiles(root: string, signal?: AbortSignal): Promise<LocalFile[]> {
+    const folder = checkedRoot(root);
+    // `stat -c '%s %n'` prints "<bytes> <path>"; a missing folder is an empty list.
+    const out = await this.exec(
+      ["sh", "-c", 'if [ -d "$1" ]; then find "$1" -type f -exec stat -c "%s %n" {} +; fi', "sh", folder],
+      signal,
+    );
+    const files: LocalFile[] = [];
+    for (const line of out.split("\n")) {
+      const match = /^(\d+) (.+)$/.exec(line.trim());
+      if (!match || !match[2].startsWith(`${folder}/`)) continue;
+      files.push({ path: match[2].slice(folder.length + 1), size: Number(match[1]) });
+    }
+    return files;
+  }
+
+  encrypt(path: string, recipient: string, signal?: AbortSignal): Readable {
+    if (!isBackupFilePath(path)) throw new Error(`Not a backup file: ${path}`);
+    if (!AGE_RECIPIENT.test(recipient)) throw new Error("Not an age public key");
+    const child = this.spawn(["age", "-r", recipient, "--", `${this.prefix}/${path}`], signal);
+    child.stdin.end();
+    const exited = exitOf(child, "age");
+    // The stream ends only after age exits cleanly, so a failed encryption can never look like
+    // a complete file to the upload.
+    const out = new Transform({
+      transform(chunk, _encoding, done) {
+        done(null, chunk);
+      },
+      flush(done) {
+        exited.then(() => done(), done);
+      },
+    });
+    child.stdout.pipe(out);
+    exited.catch((error: Error) => out.destroy(error));
+    // A failed upload drops the stream early: stop `docker compose exec` too, or it would wait
+    // forever on a full pipe (one stuck process per failed upload).
+    out.once("close", () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    });
+    return out;
+  }
+
+  async openRestore(identity: string, signal?: AbortSignal): Promise<RestoreSession> {
+    if (!AGE_IDENTITY.test(identity)) throw new Error("Not an age private key");
+    // The key goes in through stdin (never as an argument) to a fresh folder in the container's
+    // memory-only /dev/shm that only the postgres user can read; close() removes it.
+    const out = await this.execWithInput(
+      [
+        "sh",
+        "-c",
+        // If anything fails before the folder is handed back, the key is removed here: a mistyped
+        // key passes our pattern check but not age-keygen's checksum, and must not stay behind.
+        'set -e; umask 077; d=$(mktemp -d /dev/shm/casa-prumo-restore.XXXXXX); trap \'rm -rf "$d"\' EXIT; cat > "$d/key"; age-keygen -y "$d/key"; echo "$d"; trap - EXIT',
+      ],
+      `${identity}\n`,
+      signal,
+    ).catch((error: unknown) => {
+      // age-keygen's own message is not passed on: a parse error could quote part of the key.
+      if (error instanceof Error && error.message.startsWith("sh failed:"))
+        throw new Error(
+          "The key file holds no valid age private key: copy the whole AGE-SECRET-KEY-1… line again",
+        );
+      throw error;
+    });
+    const [publicKey, folder] = out.trim().split(/\r?\n/);
+    const folderOk = /^\/dev\/shm\/casa-prumo-restore\.[A-Za-z0-9]+$/.test(folder ?? "");
+    if (!AGE_RECIPIENT.test(publicKey ?? "") || !folderOk) {
+      if (folderOk) await this.exec(["rm", "-rf", folder]).catch(() => undefined);
+      throw new Error("Could not prepare the key for the restore");
+    }
+    const keyFile = `${folder}/key`;
+    return {
+      publicKey,
+      write: async (root, path, ciphertext, writeSignal) => {
+        if (!isBackupFilePath(path)) throw new Error(`Not a backup file: ${path}`);
+        const target = `${checkedRoot(root)}/${path}`;
+        const child = this.spawn(
+          [
+            "sh",
+            "-c",
+            'set -e; umask 077; mkdir -p "$(dirname "$2")"; age -d -i "$1" -o "$2.part"; mv "$2.part" "$2"',
+            "sh",
+            keyFile,
+            target,
+          ],
+          writeSignal,
+        );
+        child.stdout.resume();
+        const exited = exitOf(child, "age -d");
+        const [piped, exit] = await Promise.allSettled([pipeline(ciphertext, child.stdin), exited]);
+        // age's own error explains more than the broken pipe it causes.
+        if (exit.status === "rejected") throw exit.reason;
+        if (piped.status === "rejected") throw piped.reason;
+      },
+      close: async () => {
+        await this.exec(["rm", "-rf", folder]);
+      },
+    };
+  }
+
+  /** `docker compose exec -T --user postgres <service> <command…>` with stdin, stdout and stderr as pipes. */
+  private spawn(command: string[], signal?: AbortSignal) {
+    return spawn("docker", this.execArgs(command), {
+      cwd: this.cwd,
+      signal,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  }
+
+  private execArgs(command: string[]): string[] {
+    return ["compose", "exec", "-T", "--user", "postgres", this.service, ...command];
+  }
+
+  /** Like `exec`, with `input` written to the command's stdin. */
+  private async execWithInput(command: string[], input: string, signal?: AbortSignal): Promise<string> {
+    const child = this.spawn(command, signal);
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stdin.end(input);
+    await exitOf(child, command[0]);
+    return stdout;
+  }
+
   /** `docker compose exec -T --user postgres <service> <command…>`; resolves with stdout. */
   private exec(command: string[], signal?: AbortSignal): Promise<string> {
-    const args = ["compose", "exec", "-T", "--user", "postgres", this.service, ...command];
+    const args = this.execArgs(command);
     return new Promise((resolve, reject) => {
       execFile(
         "docker",
@@ -95,6 +248,33 @@ export class DockerComposeDriver implements BackupDriver {
       );
     });
   }
+}
+
+/** A folder of the backup volume: `/backups/<name>`, plain names only. */
+function checkedRoot(root: string): string {
+  if (!/^\/backups\/[a-z0-9][a-z0-9-]{0,39}$/.test(root)) throw new Error(`Not a backup folder: ${root}`);
+  return root;
+}
+
+/** Resolves when the spawned `docker compose exec` exits with 0; rejects with its stderr otherwise. */
+function exitOf(child: ReturnType<typeof spawn>, label: string): Promise<void> {
+  let stderr = "";
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    if (stderr.length < 8192) stderr += chunk;
+  });
+  return new Promise((resolve, reject) => {
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT")
+        reject(new Error("Docker is not installed or not on PATH: backups need Docker Desktop running"));
+      else if (error.name === "AbortError")
+        reject(new Error(`${label} was stopped (timeout or worker stop)`));
+      else reject(error);
+    });
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${label} failed: ${failureReason(stderr || `exit code ${code}`)}`));
+    });
+  });
 }
 
 /**

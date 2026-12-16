@@ -164,7 +164,12 @@ export async function runBaseBackup(db: BackupDb, options: BaseBackupOptions): P
 }
 
 /** Resolves the client and sends; a client that cannot be built (bad token config) is logged, not thrown. */
-async function sendAlert(db: BackupDb, client: ClientProvider, alert: Parameters<typeof notifyOwner>[2]) {
+/** Sends a backup alert with the client of the moment; never throws. */
+export async function sendAlert(
+  db: BackupDb,
+  client: ClientProvider,
+  alert: Parameters<typeof notifyOwner>[2],
+) {
   try {
     return await notifyOwner(db, await client(db), alert);
   } catch (error) {
