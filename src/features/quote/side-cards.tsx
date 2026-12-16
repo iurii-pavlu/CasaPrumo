@@ -7,7 +7,7 @@ import { hasMarketingConsent } from "@/demo/clients";
 import type { Client, Order } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
-import { calculateQuote, estimateMargin } from "./calc";
+import { calculateQuote, estimateMargin, type MarginEstimate } from "./calc";
 import type { useQuote } from "./use-quote";
 import { inputFor } from "./use-quote";
 
@@ -24,9 +24,9 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 
 const minus = (cents: number) => (cents === 0 ? formatMoneyWhole(0) : `−${formatMoneyWhole(cents)}`);
 
-function MarginRows({ quote }: { quote: Quote }) {
+function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate }) {
   const t = useTranslations("quote");
-  const { margin, ctx, locale, draft, upsells, settings, list } = quote;
+  const { ctx, locale, draft, upsells, settings, list, marginContext } = quote;
   const addOn = upsells.find((u) => !u.service.combo);
   const withAddOn =
     addOn &&
@@ -35,19 +35,31 @@ function MarginRows({ quote }: { quote: Quote }) {
         totals: calculateQuote({ ...inputFor(ctx, draft), items: addOn.items }, settings, list),
         travelCostCents: ctx.seed.travel.costCents,
         adCostCents: ctx.seed.adCostCents,
+        ...(marginContext && { context: marginContext }),
       },
       settings,
     );
+  const share = margin.installerShareBp;
   return (
     <div className="flex flex-col gap-2" data-testid="margin-rows">
       <Row label={t("revenue")} value={formatMoneyWhole(margin.revenueCents)} />
       <Row
-        label={t("installerPay", { pct: settings.installerShareBp / 100 })}
+        label={share === null ? t("installerPayPlain") : t("installerPay", { pct: share / 100 })}
         value={minus(margin.installerCents)}
       />
-      <Row label={t("consumables")} value={minus(margin.consumablesCents)} />
+      <Row
+        label={margin.sources.consumables === "actual" ? t("consumablesActual") : t("consumables")}
+        value={minus(margin.consumablesCents)}
+      />
       <Row label={t("travelCost")} value={minus(margin.travelCostCents)} />
-      <Row label={t("adCost", { channel: ctx.order.source[locale] })} value={minus(margin.adCostCents)} />
+      <Row
+        label={
+          margin.sources.adCost === "none"
+            ? t("adCostNone")
+            : t("adCost", { channel: ctx.order.source[locale] })
+        }
+        value={minus(margin.adCostCents)}
+      />
       <Row label={t("tax")} value={minus(margin.taxCents)} />
       <div className="mt-1 flex items-center justify-between border-t border-border pt-2.5">
         <span className="text-sm font-semibold">{t("margin")}</span>
@@ -84,6 +96,9 @@ function MarginRows({ quote }: { quote: Quote }) {
 /** Owner-only order margin (docs/BACKEND.md §4.5); collapsed on phones. */
 export function MarginCard({ quote }: { quote: Quote }) {
   const t = useTranslations("quote");
+  const { margin } = quote;
+  // No margin context reached this page (B-19: the server sends it to the owner only).
+  if (!margin) return null;
   return (
     <>
       <Card className="hidden gap-3 px-4 py-4 lg:flex" data-testid="margin-card">
@@ -91,7 +106,7 @@ export function MarginCard({ quote }: { quote: Quote }) {
           <CardLabel>{t("marginTitle")}</CardLabel>
           <span className="text-xs text-muted-foreground">{t("ownerOnly")}</span>
         </div>
-        <MarginRows quote={quote} />
+        <MarginRows quote={quote} margin={margin} />
       </Card>
       <details
         className="group rounded-xl border bg-card px-4 py-3 shadow-sm lg:hidden"
@@ -101,13 +116,13 @@ export function MarginCard({ quote }: { quote: Quote }) {
           {t("marginMobile")}
           <span className="text-success">
             {t("marginValue", {
-              amount: formatMoneyWhole(quote.margin.marginCents),
-              pct: quote.margin.marginPercent,
+              amount: formatMoneyWhole(margin.marginCents),
+              pct: margin.marginPercent,
             })}
           </span>
         </summary>
         <div className="pt-3">
-          <MarginRows quote={quote} />
+          <MarginRows quote={quote} margin={margin} />
         </div>
       </details>
     </>

@@ -5,7 +5,8 @@
  * screen's price list (`PriceList`: the demo one, or the database's) and
  * settings to it.
  */
-import { percentOf, sumCents, wholePercent } from "@/lib/money";
+import { marginInContext, type MarginBreakdown, type MarginContext } from "@/lib/margin-engine";
+import { sumCents, wholePercent } from "@/lib/money";
 import {
   computeQuote,
   suggestUpsells as engineUpsells,
@@ -94,39 +95,46 @@ export function calculateQuote(
 
 export interface MarginInput {
   totals: QuoteTotals;
+  /** The demo's travel cost and ad cost; with a `context` the context's own apply. */
   travelCostCents: number;
   adCostCents: number;
+  /** The order's margin context from the database (B-19, owner only); absent in the demo. */
+  context?: MarginContext;
 }
 
-export interface MarginEstimate {
-  revenueCents: number;
-  installerCents: number;
-  consumablesCents: number;
-  travelCostCents: number;
-  adCostCents: number;
-  taxCents: number;
-  marginCents: number;
+export type MarginEstimate = MarginBreakdown & {
+  /** Whole percent for the screen. */
   marginPercent: number;
+};
+
+/** The demo's context: no installer yet (the default share), the settings' tax, nothing used from stock. */
+export function demoMarginContext(
+  settings: Settings,
+  travelCostCents: number,
+  adCostCents: number,
+): MarginContext {
+  return {
+    installers: [],
+    consumablesActualCents: null,
+    travelCostCents,
+    adCostCents,
+    rules: { defaultInstallerShareBp: settings.installerShareBp, taxBp: settings.taxBp },
+  };
 }
 
-/** margin = revenue − installer pay − consumables − travel − ad cost − tax estimate. */
+/** Services' consumables estimate of the quote's lines, `services.consumables_est_cents` × qty. */
+export function consumablesEstimateCents(totals: QuoteTotals): number {
+  return sumCents(totals.lines.map((l) => l.service.consumablesCents * l.item.qty));
+}
+
+/**
+ * margin = revenue − installer pay − consumables − travel − ad cost − tax estimate,
+ * by the shared engine (`src/lib/margin-engine.ts`) the server uses too (B-19).
+ */
 export function estimateMargin(input: MarginInput, settings: Settings = pricingSettings): MarginEstimate {
-  const revenueCents = input.totals.totalCents;
-  const installerCents = percentOf(revenueCents, settings.installerShareBp);
-  const consumablesCents = sumCents(input.totals.lines.map((l) => l.service.consumablesCents * l.item.qty));
-  const taxCents = percentOf(revenueCents, settings.taxBp);
-  const marginCents =
-    revenueCents - installerCents - consumablesCents - input.travelCostCents - input.adCostCents - taxCents;
-  return {
-    revenueCents,
-    installerCents,
-    consumablesCents,
-    travelCostCents: input.travelCostCents,
-    adCostCents: input.adCostCents,
-    taxCents,
-    marginCents,
-    marginPercent: wholePercent(marginCents, revenueCents),
-  };
+  const context = input.context ?? demoMarginContext(settings, input.travelCostCents, input.adCostCents);
+  const margin = marginInContext(context, input.totals.totalCents, consumablesEstimateCents(input.totals));
+  return { ...margin, marginPercent: wholePercent(margin.marginCents, margin.revenueCents) };
 }
 
 export interface Upsell {

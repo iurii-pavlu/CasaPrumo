@@ -6,6 +6,7 @@
  */
 import type { QuoteSeed, QuoteTravel } from "@/demo/quotes";
 import type { Client, Order } from "@/demo/types";
+import type { MarginContext } from "@/lib/margin-engine";
 
 export interface QuoteSource {
   /** Route id: the order number without "#", e.g. "0151". */
@@ -22,6 +23,13 @@ export interface QuoteSource {
    * `sent` the newest quote when it was sent (then `saved` shows it).
    */
   server?: { draft: ServerDraftState | null; sent: ServerSentState | null };
+  /**
+   * What the order's margin is made of, from the database (B-19): pay models,
+   * stock used, travel cost and `margin.rules`. Sent only to the owner
+   * (`canSeeMargin`); null for anyone else, so no other role's page carries
+   * it. Absent in the demo, where the margin uses the demo settings.
+   */
+  margin?: MarginContext | null;
 }
 
 /** The order's newest quote when it was sent (B-17b): the screen shows it and its chat. */

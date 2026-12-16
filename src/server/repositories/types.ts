@@ -35,8 +35,12 @@ export interface JobsRepository {
 export interface QuotesRepository {
   /** Route ids of the orders a quote can be opened for ("0151"). */
   ids(): Promise<string[]>;
-  /** The order, client and saved draft behind `/orders/quote/<id>`; null if no such order. */
-  load(id: string): Promise<QuoteSource | null>;
+  /**
+   * The order, client and saved draft behind `/orders/quote/<id>`; null if no such order.
+   * `margin: true` asks for the order's margin context (B-19), which only the owner
+   * ever gets; any other page (the client PDF preview included) leaves it out.
+   */
+  load(id: string, options?: { margin?: boolean }): Promise<QuoteSource | null>;
 }
 
 export interface FinanceRepository {

@@ -87,10 +87,21 @@ export function useQuote(source: QuoteSource) {
 
   const input = inputFor(ctx, draft);
   const totals = calculateQuote(input, settings, list);
-  const margin = estimateMargin(
-    { totals, travelCostCents: ctx.seed.travel.costCents, adCostCents: ctx.seed.adCostCents },
-    settings,
-  );
+  // The database sends what the margin is made of only to the owner (B-19): null for anyone
+  // else, so no margin is computed; absent in the demo, which uses the demo settings.
+  const marginContext = source.margin;
+  const margin =
+    marginContext === null
+      ? null
+      : estimateMargin(
+          {
+            totals,
+            travelCostCents: ctx.seed.travel.costCents,
+            adCostCents: ctx.seed.adCostCents,
+            ...(marginContext && { context: marginContext }),
+          },
+          settings,
+        );
   const upsells = suggestUpsells(input, settings, list);
   const generatedMessage = clientMessage(
     ctx.client.firstName,
@@ -146,6 +157,7 @@ export function useQuote(source: QuoteSource) {
     draft,
     totals,
     margin,
+    marginContext: marginContext ?? undefined,
     upsells,
     message,
     update,
