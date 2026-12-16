@@ -5,7 +5,7 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
-import type { QuoteSource } from "@/features/quote/data";
+import type { QuoteSource, ServerDraftState } from "@/features/quote/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { boardStatus } from "./orders";
 import { citySlugs, displayPhone, localDate, orderNumber, sourceLabel, typed } from "./shared";
@@ -53,18 +53,31 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
   const cityId = cities.get(order.cityId) ?? "blumenau";
 
   const quoteRows = await db
-    .select({ quote: schema.quotes, step: schema.priceSteps.code })
+    .select({
+      quote: schema.quotes,
+      step: schema.priceSteps.code,
+      stepFrom: schema.priceSteps.activeFrom,
+      stepTo: schema.priceSteps.activeTo,
+    })
     .from(schema.quotes)
     .innerJoin(schema.priceSteps, eq(schema.priceSteps.id, schema.quotes.priceStepId))
     .where(and(eq(schema.quotes.orderId, order.id), isNull(schema.quotes.deletedAt)))
-    .orderBy(desc(schema.quotes.createdAt));
+    .orderBy(desc(schema.quotes.createdAt), desc(schema.quotes.id));
   const sent = quoteRows.find((q) => q.quote.sentAt !== null);
-  // The draft the owner saved: the newest quote not sent yet.
-  const draft = quoteRows.find((q) => q.quote.sentAt === null);
+  // The draft the owner saved: the order's newest quote, if it is not sent yet (as saving and the PDF read it).
+  const draft = quoteRows[0]?.quote.sentAt === null ? quoteRows[0] : undefined;
 
   const travel = travelByCity[cityId] ?? null;
   let saved: QuoteSeed | null = null;
+  let serverDraft: ServerDraftState | null = null;
   if (draft) {
+    const now = Date.now();
+    serverDraft = {
+      message: draft.quote.clientMessage,
+      followUp: draft.quote.followUp,
+      // A price-test step that ended (or has not started) no longer prices this draft (B-17a).
+      stepEnded: draft.stepFrom.getTime() > now || (draft.stepTo !== null && draft.stepTo.getTime() <= now),
+    };
     const items = await db
       .select({ item: schema.quoteItems, code: schema.services.code })
       .from(schema.quoteItems)
@@ -116,5 +129,6 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
     },
     saved,
     travel,
+    server: { draft: serverDraft },
   };
 }

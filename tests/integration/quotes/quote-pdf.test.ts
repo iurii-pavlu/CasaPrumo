@@ -284,6 +284,19 @@ describe("quote PDF (B-16)", () => {
       );
     }));
 
+  it("makes no PDF of a draft whose prices are no longer today's (B-17a)", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      await f.draft();
+      const before = (await exportEntries(tx)).rows.length;
+      await tx.execute(sql`update services set base_price_cents = base_price_cents + 1000`);
+      expect(await codeOf(issueQuotePdf(f.deps, context(f.owner), f.owner, f.quoted.number, AT))).toBe(
+        "QUOTE_OUTDATED",
+      );
+      expect((await exportEntries(tx)).rows).toHaveLength(before);
+      expect(f.storage.files.size).toBe(0);
+    }));
+
   it("refuses people who may not quote, orders with no quote and stored totals that do not add up", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);

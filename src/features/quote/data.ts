@@ -16,4 +16,17 @@ export interface QuoteSource {
   saved: QuoteSeed | null;
   /** Next route day and travel cost of the order's city; null when the city has none. */
   travel: Omit<QuoteTravel, "cityId"> | null;
+  /**
+   * Set when the draft is kept in the database (B-17a); absent in the demo,
+   * where the draft stays on the device. `draft` describes the saved draft.
+   */
+  server?: { draft: ServerDraftState | null };
+}
+
+export interface ServerDraftState {
+  /** The client message as the owner edited it; null uses the text made from the items. */
+  message: string | null;
+  followUp: boolean;
+  /** The draft's price step is no longer in force: the screen moves it to the week's step. */
+  stepEnded: boolean;
 }
