@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
 import { passSecondFactor } from "./two-factor";
@@ -6,16 +7,22 @@ import { passSecondFactor } from "./two-factor";
  * B-12: Settings → «Пользователи и права» on the real users table. The owner
  * invites a person, copies the link shown once, the person sets a password
  * from it and is asked to set up Google Authenticator at the first sign-in;
- * the owner then deactivates them and the password stops working. Both widths
- * sign in as the owner (the 390 px run is the owner's phone).
+ * the owner then deactivates them and the password stops working. Runs once, in
+ * the 1440 px project (the owner's person there), with each screen also taken at
+ * 390 px, so the 390 px project's other specs never meet an owner signed in by it.
  */
 
 const OWNER = "iurii@casaprumo.example";
 const INVITE_PASSWORD = "senha-do-convidado-e2e";
 
+/** The screen at the phone's width and the computer's. */
 async function shoot(page: Page, name: string) {
-  const width = page.viewportSize()?.width ?? 0;
-  await page.screenshot({ path: `test-results/screens/b12-${name}-${width}.png`, fullPage: true });
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.screenshot({ path: `test-results/screens/b12-${name}-${width}.png`, fullPage: true });
+  }
+  await page.setViewportSize(size);
 }
 
 async function typeCredentials(page: Page, email: string, password: string) {
@@ -25,19 +32,26 @@ async function typeCredentials(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "Войти" }).click();
 }
 
+test.beforeAll(() => {
+  // sign-in.spec.ts gives the owner a new password by the reset link; back to the known one.
+  execFileSync(process.execPath, ["--import", "./scripts/ts-paths.mts", "scripts/set-password.mts", OWNER], {
+    input: `${E2E_PASSWORD}\n`,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+});
+
 test("the owner invites a person, the link sets their password, deactivation closes the door", async ({
   page,
   browser,
 }, info) => {
-  const mobile = info.project.name === "mobile-390";
+  test.skip(info.project.name !== "desktop-1440", "the owner's run; the 390 px screens are taken in it");
   // Own client addresses, so these sign-ins never share another spec's rate-limit window.
-  const ownerIp = mobile ? "203.0.113.71" : "203.0.113.73";
-  const guestIp = mobile ? "203.0.113.72" : "203.0.113.74";
-  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": ownerIp });
-  const email = `convite-${mobile ? "m" : "d"}-${Date.now()}@casaprumo.example`;
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.73" });
+  const email = `convite-${Date.now()}@casaprumo.example`;
 
   await typeCredentials(page, OWNER, E2E_PASSWORD);
   await passSecondFactor(page, OWNER);
+  await expect(page).not.toHaveURL(/\/login/);
   await page.goto("/settings/users");
   const list = page.getByTestId("users-list");
   await expect(list).toBeVisible();
@@ -75,7 +89,7 @@ test("the owner invites a person, the link sets their password, deactivation clo
   // The person opens the link in their own browser.
   const guestContext = await browser.newContext({
     ...info.project.use,
-    extraHTTPHeaders: { "x-forwarded-for": guestIp },
+    extraHTTPHeaders: { "x-forwarded-for": "203.0.113.74" },
   });
   const guest = await guestContext.newPage();
   await guest.goto(new URL(link).pathname + new URL(link).hash);
@@ -93,9 +107,12 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await expect(guest).toHaveURL(/\/login\/2fa$/);
   await expect(guest.getByRole("img", { name: "QR-код для Google Authenticator" })).toBeVisible();
 
-  // The link works once.
+  // The link works once: the form opens, the server refuses the used link.
   const again = await guestContext.newPage();
   await again.goto(new URL(link).pathname + new URL(link).hash);
+  await again.getByLabel("Пароль", { exact: true }).fill(INVITE_PASSWORD);
+  await again.getByLabel("Повторите пароль").fill(INVITE_PASSWORD);
+  await again.getByRole("button", { name: "Задать пароль" }).click();
   await expect(again.getByTestId("reset-link-invalid")).toBeVisible();
 
   // The owner sees the person active and deactivates them.
