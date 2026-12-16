@@ -60,7 +60,16 @@ export const auditResult = pgEnum("audit_result", ["ok", "error"]);
 export const runStatus = pgEnum("run_status", ["running", "ok", "failed"]);
 
 /** docs/BACKEND.md §9 */
-export const backupKind = pgEnum("backup_kind", ["full", "wal", "files", "verify", "restore_test"]);
+// `offsite` (B-36b): the encrypted copy at the second provider, one row per state change and per
+// base backup that became complete there.
+export const backupKind = pgEnum("backup_kind", [
+  "full",
+  "wal",
+  "files",
+  "verify",
+  "restore_test",
+  "offsite",
+]);
 
 // ── Core schema part 2 (B-04): clients, sales, pricing, orders and jobs ──
 // Values match the Phase A types (src/demo/*.ts); `enums.test.ts` keeps the lists equal.

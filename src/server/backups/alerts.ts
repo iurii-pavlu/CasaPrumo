@@ -20,7 +20,11 @@ export type BackupAlert =
   /** WAL files are not being archived: the ~5 minute promise is broken. */
   | { kind: "wal_failing"; detail: string }
   /** Archiving works again after `wal_failing`. */
-  | { kind: "wal_recovered" };
+  | { kind: "wal_recovered" }
+  /** The encrypted offsite copy failed (B-36b): backups are only on this machine. */
+  | { kind: "offsite_failing"; detail: string }
+  /** The offsite copy works again after `offsite_failing`. */
+  | { kind: "offsite_recovered" };
 
 export interface AlertResult {
   recipients: number;
@@ -64,6 +68,14 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? "Casa Prumo: копирование журнала изменений базы (WAL) в бэкап снова работает."
         : "Casa Prumo: a cópia do registro de alterações do banco (WAL) para o backup voltou a funcionar.";
+    case "offsite_failing":
+      return ru
+        ? `Casa Prumo: бэкапы не копируются во внешнее хранилище, они есть только на этом сервере. Причина: ${cut(alert.detail)}\nПроверьте ключи BACKUP_S3_* в .env и доступ к хранилищу.`
+        : `Casa Prumo: os backups não estão sendo copiados para o armazenamento externo; existem só neste servidor. Motivo: ${cut(alert.detail)}\nVerifique as chaves BACKUP_S3_* no .env e o acesso ao armazenamento.`;
+    case "offsite_recovered":
+      return ru
+        ? "Casa Prumo: копирование бэкапов во внешнее хранилище снова работает."
+        : "Casa Prumo: a cópia dos backups para o armazenamento externo voltou a funcionar.";
   }
 }
 

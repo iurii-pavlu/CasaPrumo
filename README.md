@@ -21,7 +21,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
 | `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
-| `npm run backup` | Full database backup now (`-- list`, `-- status` for the WAL archive); needs `db:up` |
+| `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- offsite`, `-- offsite-restore --key <file>`); needs `db:up` |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
@@ -78,13 +78,22 @@ If the worker says the job tables are missing or out of date, run `npm run db:mi
 
 ## Backups (Phase B)
 
-The database backs itself up on this PC (B-36a, BACKEND.md §9): every change goes to a backup copy within 5 minutes (the WAL archive), and the worker makes a full backup every night at 03:00. Both live in the Docker volume `backup-data`, apart from the database itself. The copy to a second provider, encrypted, comes with B-36b.
+The database backs itself up on this PC (B-36a, BACKEND.md §9): every change goes to a backup copy within 5 minutes (the WAL archive), and the worker makes a full backup every night at 03:00. Both live in the Docker volume `backup-data`, apart from the database itself. When the `BACKUP_*` variables are filled in (B-36b, see below), the worker also encrypts every new backup file and copies it to a bucket at a second provider within 5 minutes.
 
 1. `npm run db:up`. The first time after this change it builds the database image with WAL-G (a few minutes, needs internet, once); your data stays.
 2. `npm run backup` makes a full backup now and prints its name, size and checksum. `npm run backup -- list` lists the backups, `npm run backup -- status` says whether the WAL archive works (exit code 1 if not).
 3. With `npm run worker` running, the backup runs at 03:00, the WAL archive is checked every 5 minutes, and at 04:00 the worker checks that today's backup exists. A failure or a missing backup goes to the owner's Telegram (once it is linked, B-30/B-31) and to the activity journal; every run is a row in `backup_runs`.
 
 If `docker compose down --volumes` is run, the backups are deleted together with the database.
+
+### Offsite copy (B-36b)
+
+Until the bucket exists the copy is off: `npm run backup -- status` says «Offsite copy: OFF» and names the variables. To turn it on (Backblaze B2 or any S3-compatible bucket, `docs/adr/0013-backups-offsite.md`):
+
+1. Make the encryption key pair on your own PC: `docker compose exec postgres age-keygen` prints a private key (`AGE-SECRET-KEY-1…`) and its public key (`age1…`). Save the whole output as a file in your password manager and keep a second copy offline. Never put the private key on the server or in `.env`.
+2. Create a private bucket and an application key limited to it, then fill in `.env`: `BACKUP_S3_ENDPOINT` (https), `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_AGE_RECIPIENT` (the `age1…` public key); `BACKUP_S3_REGION` only if the provider needs one that is not in the address.
+3. `npm run backup -- offsite` copies everything now and prints how many files went; the worker does the same every 5 minutes. A failure goes to the owner's Telegram once, and once more when it works again.
+4. To check a restore: `npm run backup -- offsite-restore --key <path to the private key file>` downloads and decrypts the copy into the volume folder `/backups/offsite-restore` (not over the live backups) and compares each backup's checksum with the one recorded when it was made.
 
 ## Test on a phone
 

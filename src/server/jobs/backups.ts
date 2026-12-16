@@ -3,8 +3,12 @@ import {
   checkWalArchiving,
   DockerComposeDriver,
   runBaseBackup,
+  runOffsiteCopy,
   type BackupDriver,
   type ClientProvider,
+  type OffsiteDriver,
+  type OffsiteStore,
+  type OffsiteSettings,
 } from "@/server/backups";
 import { resolveTelegramClient } from "@/server/telegram";
 import { JOB_DEFAULTS, type JobDefinition } from "./types";
@@ -13,8 +17,10 @@ import { JOB_DEFAULTS, type JobDefinition } from "./types";
 export const telegramClient: ClientProvider = async (db) => (await resolveTelegramClient(db)).client;
 
 export interface BackupJobDeps {
-  driver?: BackupDriver;
+  driver?: BackupDriver & OffsiteDriver;
   client?: ClientProvider;
+  store?: (settings: OffsiteSettings) => OffsiteStore;
+  env?: Record<string, string | undefined>;
 }
 
 /** BACKEND §5 `backup_nightly`: base backup at 03:00 São Paulo time (B-36a). */
@@ -68,6 +74,57 @@ export function backupOverdueCheckJob(deps: BackupJobDeps = {}): JobDefinition {
   };
 }
 
+/** Said once per worker start, not every 5 minutes, while the offsite copy is not set up. */
+let offWarned = false;
+
+/**
+ * BACKEND §9 offsite copy (B-36b): every 5 minutes, the new base backup and WAL files, encrypted
+ * with age, to the bucket of the BACKUP_S3_* variables. Off (one warning in the log) until they
+ * are set; a failure alerts the owner once and again when it works.
+ */
+export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
+  return {
+    name: "backup_offsite",
+    description:
+      "Copies new backup files, encrypted with the owner's age key, to the offsite bucket every 5 minutes",
+    schedule: "*/5 * * * *",
+    // The next run comes in 5 minutes and continues where this one stopped.
+    retryLimit: 0,
+    // The first copy of a large backup can take long; runs of one queue never overlap in the worker.
+    timeoutSeconds: 3 * 3600,
+    async run({ db, signal }) {
+      const result = await runOffsiteCopy(db, {
+        driver: deps.driver ?? new DockerComposeDriver(),
+        client: deps.client ?? telegramClient,
+        store: deps.store,
+        env: deps.env,
+        signal,
+      });
+      if (result.state === "off") {
+        if (!offWarned)
+          console.warn(
+            JSON.stringify({
+              level: "warn",
+              msg: "offsite backup copy is OFF: backups exist only on this machine. Set BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY and BACKUP_AGE_RECIPIENT to turn it on",
+            }),
+          );
+        offWarned = true;
+      } else if (result.uploaded > 0)
+        console.log(
+          JSON.stringify({
+            level: "info",
+            msg: "offsite backup copy",
+            uploaded: result.uploaded,
+            bytes: result.bytes,
+            completed: result.completed,
+            location: result.location,
+          }),
+        );
+    },
+  };
+}
+
 export const backupNightly = backupNightlyJob();
 export const backupWalCheck = backupWalCheckJob();
 export const backupOverdueCheck = backupOverdueCheckJob();
+export const backupOffsite = backupOffsiteJob();
