@@ -294,6 +294,132 @@ describe("ledger entries (B-27a)", () => {
       expect(shown.linked).toBe("payment");
     }));
 
+  it("locks order income and payout rows that were not typed through the form", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
+      const rows = await tx
+        .insert(schema.ledgerEntries)
+        .values([
+          {
+            type: "income",
+            category: "services",
+            amountCents: 50_000,
+            date: "2026-12-05",
+            method: "cash",
+            description: "Pago em dinheiro",
+            orderId: order!.id,
+          },
+          {
+            type: "expense",
+            category: "payouts",
+            amountCents: 30_000,
+            date: "2026-12-05",
+            method: "pix",
+            description: "Repasse",
+          },
+        ])
+        .returning();
+      const journalBefore = (await journal(tx)).length;
+      for (const row of rows) {
+        const version = row.updatedAt.toISOString();
+        expect(
+          await code(
+            journalled(tx, owner, (inner, audit) =>
+              updateLedgerEntry(
+                inner,
+                audit,
+                owner,
+                { id: row.id, version, draft: draft({ amount: "1,00" }), reason: "Teste de bloqueio" },
+                at,
+              ),
+            ),
+          ),
+        ).toBe("LOCKED");
+        expect(
+          await code(
+            journalled(tx, owner, (inner, audit) =>
+              deleteLedgerEntry(
+                inner,
+                audit,
+                owner,
+                { id: row.id, version, reason: "Teste de bloqueio" },
+                at,
+              ),
+            ),
+          ),
+        ).toBe("LOCKED");
+      }
+      expect(await journal(tx)).toHaveLength(journalBefore);
+    }));
+
+  it("keeps «transfer» only on a row that already has it", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      expect(
+        await code(
+          journalled(tx, owner, (inner, audit) =>
+            createLedgerEntry(inner, audit, owner, { draft: draft({ method: "transfer" }) }, at),
+          ),
+        ),
+      ).toBe("INVALID");
+      const created = await journalled(tx, owner, (inner, audit) =>
+        createLedgerEntry(inner, audit, owner, { draft: draft() }, at),
+      );
+      const edit = (id: string, version: string, d: LedgerDraft) =>
+        code(
+          journalled(tx, owner, (inner, audit) =>
+            updateLedgerEntry(inner, audit, owner, { id, version, draft: d, reason: "Conferido" }, later(1)),
+          ),
+        );
+      expect(await edit(created.id, created.version, draft({ method: "transfer" }))).toBe("INVALID");
+
+      const [old] = await tx
+        .insert(schema.ledgerEntries)
+        .values({
+          type: "expense",
+          category: "consumables",
+          amountCents: 10_000,
+          date: "2026-12-01",
+          method: "transfer",
+          description: "TED",
+        })
+        .returning();
+      expect(
+        await edit(old!.id, old!.updatedAt.toISOString(), draft({ method: "transfer", date: "2026-12-01" })),
+      ).toBe("saved");
+    }));
+
+  it("names the order as the system writes it and always moves the version on", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const order = await anOrder(tx);
+      const typed = `#${Number(order.number.slice(1))}`;
+      const created = await journalled(tx, owner, (inner, audit) =>
+        createLedgerEntry(inner, audit, owner, { draft: draft({ orderNumber: typed }) }, at),
+      );
+      const edit = (version: string, d: LedgerDraft) =>
+        journalled(tx, owner, (inner, audit) =>
+          updateLedgerEntry(
+            inner,
+            audit,
+            owner,
+            { id: created.id, version, draft: d, reason: "Conferido" },
+            at,
+          ),
+        );
+      // The same order, typed with or without the leading zeros, is no change.
+      expect(await code(edit(created.version, draft({ orderNumber: order.number })))).toBe("UNCHANGED");
+      expect(await code(edit(created.version, draft({ orderNumber: typed })))).toBe("UNCHANGED");
+
+      // A change in the same millisecond still makes the opened version old.
+      const saved = await edit(created.version, draft({ orderNumber: typed, amount: "200" }));
+      expect(saved.version).not.toBe(created.version);
+      const entry = (await journal(tx)).at(-1)!;
+      expect(entry.diff).toMatchObject({ before: { order: order.number }, after: { order: order.number } });
+      expect(await code(edit(created.version, draft({ amount: "210" })))).toBe("STALE");
+    }));
+
   it("lets only the active owner write", () =>
     seeded(async (tx) => {
       const other = await personOf(tx, "other");
