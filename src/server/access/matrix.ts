@@ -12,7 +12,7 @@
  * A missing row means no access: the matrix fails closed.
  */
 import { rolePermissions } from "@/db/schema";
-import type { Role } from "@/demo/types";
+import type { ContractorWork, Role } from "@/demo/types";
 import { shellPages, type ModuleAccess, type RolePermissionRow, type ShellPage } from "@/lib/permissions";
 import type { DbExecutor } from "../audit/types";
 
@@ -44,6 +44,17 @@ export function allows(matrix: PermissionMatrix, role: Role, module: ShellPage, 
 /** The modules `role` may open, in dock order (the owner's matrix order). */
 export function viewableModules(matrix: PermissionMatrix, role: Role): ShellPage[] {
   return shellPages.filter((module) => allows(matrix, role, module, "view"));
+}
+
+/**
+ * The modules one person may open: the role's viewable modules, and Social
+ * for a contractor only with content work (own posts, A-34b, B-11). The dock
+ * and the page gate agree on this.
+ */
+export function pagesOf(matrix: PermissionMatrix, role: Role, work: readonly ContractorWork[]): ShellPage[] {
+  return viewableModules(matrix, role).filter(
+    (module) => !(module === "social" && role === "contractor" && !work.includes("content")),
+  );
 }
 
 /** Reads `role_permissions`. Called per request: the table has 65 rows at most. */

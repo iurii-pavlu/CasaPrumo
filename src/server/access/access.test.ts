@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rolePermissionRows, roles, shellPages } from "@/lib/permissions";
 import { decidePage, homeOf } from "./decide";
-import { allows, matrixFromRows } from "./matrix";
+import { allows, matrixFromRows, pagesOf } from "./matrix";
 
 const defaults = matrixFromRows(rolePermissionRows());
 const none = matrixFromRows([]);
@@ -115,5 +115,25 @@ describe("route gate helpers (B-10)", () => {
     expect(isCrossSite(at("none"))).toBe(false);
     expect(isCrossSite(at("cross-site"))).toBe(true);
     expect(isCrossSite(at("same-site"))).toBe(true);
+  });
+});
+
+describe("a person's pages from the stored matrix (B-12c)", () => {
+  const defaults = matrixFromRows(rolePermissionRows());
+
+  it("are the role's viewable modules; Social for a content contractor only", () => {
+    expect(pagesOf(defaults, "contractor", ["content"])).toEqual(["goals", "social", "partner-panel"]);
+    expect(pagesOf(defaults, "contractor", ["ads"])).toEqual(["goals", "partner-panel"]);
+    expect(pagesOf(defaults, "owner", [])).toEqual([...shellPages]);
+  });
+
+  it("lose a module the owner took away", () => {
+    const narrowed = matrixFromRows(
+      rolePermissionRows().map((r) =>
+        r.role === "manager" && r.module === "mailing" ? { ...r, canView: false, canEdit: false } : r,
+      ),
+    );
+    expect(pagesOf(narrowed, "manager", [])).not.toContain("mailing");
+    expect(pagesOf(narrowed, "manager", [])).toContain("orders");
   });
 });

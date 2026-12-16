@@ -12,7 +12,7 @@ import type { ContractorWork } from "@/demo/types";
 import type { Viewer } from "@/lib/viewer";
 import type { DbExecutor } from "../audit/types";
 import { authDeps, errorLabel, getCurrentSession } from "../auth";
-import { loadPermissionMatrix, matrixFromRows, type PermissionMatrix } from "./matrix";
+import { loadPermissionMatrix, matrixFromRows, pagesOf, type PermissionMatrix } from "./matrix";
 
 /** The signed-in person as screens see them. */
 export interface SignedInViewer extends Viewer {
@@ -53,7 +53,13 @@ export const requestAccess = cache(async (): Promise<RequestAccess> => {
   ]);
   return {
     mode: "real",
-    viewer: { role: session.role, personId: session.userId, work, name: session.name },
+    viewer: {
+      role: session.role,
+      personId: session.userId,
+      work,
+      name: session.name,
+      pages: pagesOf(matrix, session.role, work),
+    },
     matrix,
   };
 });

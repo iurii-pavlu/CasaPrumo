@@ -11,6 +11,11 @@
  * - The owner resets a staff member's 2FA and signs their devices out
  *   (B-12b); never an owner's: the owner's own lost phone is the server
  *   console's `npm run auth:reset-2fa` (docs/RUNBOOK_2FA.md).
+ * - The owner changes a staff member's role, position and contractor work
+ *   (B-12c); never to or from owner. An installer with unfinished visits
+ *   keeps the role until the visits are finished or given to someone else.
+ *   The role is read from \`users\` on every request, so the change applies
+ *   at the person's next click; their sessions stay.
  * - Every change and its journal entry (section settings or auth) are one
  *   transaction. No password, link or 2FA secret is returned or journalled;
  *   an invitation returns its link once, for the owner to copy.
@@ -22,13 +27,15 @@ import {
   authSessions,
   authTwoFactor,
   authVerifications,
+  jobs,
   telegramLinks,
   telegramRecipients,
   users,
 } from "@/db/schema";
 import type { ContractorWork, Role } from "@/demo/types";
-import type { InviteInput } from "@/features/settings/users-logic";
+import type { InviteInput, RoleInput } from "@/features/settings/users-logic";
 import type { Locale } from "@/i18n/config";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "../audit";
 import {
   clearTwoFactor,
@@ -61,7 +68,7 @@ export interface UserRow {
 
 export class UsersError extends Error {
   constructor(
-    readonly code: "FORBIDDEN" | "NOT_FOUND" | "EMAIL_TAKEN" | "NOT_ALLOWED" | "INVALID",
+    readonly code: "FORBIDDEN" | "NOT_FOUND" | "EMAIL_TAKEN" | "NOT_ALLOWED" | "INVALID" | "OPEN_JOBS",
     message: string = code,
   ) {
     super(message);
@@ -306,6 +313,108 @@ export async function reactivateUser(
       diff: { before: { status: "inactive" }, after: { status } },
     });
     return { status };
+  });
+}
+
+/** Role names as the journal writes them (Russian, as the owner reads it). */
+export const roleNameRu: Record<Role, string> = {
+  owner: "Владелец",
+  manager: "Менеджер",
+  installer: "Монтажник",
+  contractor: "Подрядчик",
+  accountant: "Бухгалтер",
+};
+
+const workNameRu: Record<ContractorWork, string> = { ads: "реклама", content: "контент" };
+
+function sameWorks(a: readonly ContractorWork[], b: readonly ContractorWork[]): boolean {
+  return a.length === b.length && a.every((w) => b.includes(w));
+}
+
+/**
+ * Changes a staff member's role, position and contractor work. Refuses the
+ * owner role (either way), the actor, a deactivated person (turn them on
+ * first) and an installer who still has unfinished visits («OPEN_JOBS»):
+ * the phone app is how a visit is started and finished. Nothing changed:
+ * nothing is written (`changed: false`).
+ */
+export async function changeUserRole(
+  db: DbExecutor,
+  context: AuditContext,
+  actor: UsersActor,
+  userId: string,
+  input: RoleInput,
+): Promise<{ changed: boolean }> {
+  assertOwner(actor);
+  if (!invitable.has(input.role)) throw new UsersError("INVALID", "role");
+  if (input.role === "contractor" ? input.contractorWork.length === 0 : input.contractorWork.length > 0)
+    throw new UsersError("INVALID", "work");
+  // Nothing to change: nothing written (a journal entry needs a change).
+  const [current] = await db
+    .select({
+      role: users.role,
+      status: users.status,
+      position: users.position,
+      contractorWork: users.contractorWork,
+    })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!current) throw new UsersError("NOT_FOUND");
+  if (current.role === "owner" || userId === actor.id || current.status === "inactive")
+    throw new UsersError("NOT_ALLOWED");
+  if (
+    current.role === input.role &&
+    current.position === input.position &&
+    sameWorks(current.contractorWork, input.contractorWork)
+  )
+    return { changed: false };
+  return withAudit(db, context, async (tx, audit) => {
+    const [person] = await tx
+      .select({
+        id: users.id,
+        name: users.name,
+        role: users.role,
+        status: users.status,
+        position: users.position,
+        contractorWork: users.contractorWork,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    if (!person) throw new UsersError("NOT_FOUND");
+    if (person.role === "owner" || person.id === actor.id || person.status === "inactive")
+      throw new UsersError("NOT_ALLOWED");
+    const before = { role: person.role, position: person.position, contractorWork: person.contractorWork };
+    const after = { role: input.role, position: input.position, contractorWork: input.contractorWork };
+    const sameWork = sameWorks(before.contractorWork, after.contractorWork);
+    if (person.role === "installer" && input.role !== "installer") {
+      // jobs is under row-level security (migration 0013): with no scope it shows no rows,
+      // so name the owner for the rest of this transaction before looking.
+      await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
+      const [open] = await tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.installerId, person.id), isNull(jobs.finishedAt), isNull(jobs.deletedAt)))
+        .limit(1);
+      if (open) throw new UsersError("OPEN_JOBS");
+    }
+    await tx.update(users).set(after).where(eq(users.id, person.id));
+    const parts = [
+      before.role !== after.role && `роль ${roleNameRu[before.role]} → ${roleNameRu[after.role]}`,
+      before.position !== after.position && `должность «${before.position ?? ""}» → «${after.position}»`,
+      !sameWork &&
+        after.role === "contractor" &&
+        `направления: ${after.contractorWork.map((w) => workNameRu[w]).join(", ")}`,
+    ].filter(Boolean);
+    audit.record({
+      section: "settings",
+      action: "user_role_changed",
+      entityType: "user",
+      entityId: person.id,
+      summaryRu: `Изменены роль и должность: ${person.name}; ${parts.join("; ")}`,
+      diff: { before, after },
+    });
+    return { changed: true };
   });
 }
 
