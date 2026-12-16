@@ -6,7 +6,8 @@
  * 4 most recent ISO weeks and of each of the 12 most recent months (São Paulo calendar), plus
  * any backup the caller protects and any backup whose time is unknown. WAL: every file from the
  * first WAL file of the oldest daily backup kept (point-in-time recovery over the last 7 days),
- * plus, for each older kept backup, the WAL files it needs to be restored on its own. Files the
+ * plus, for each older kept backup, the WAL files it needs to be restored on its own. A backup
+ * whose sentinel is in the store but not in the list given is kept as one of unknown time. Files the
  * plan does not recognise (`.history`, temporary files, an unfinished backup) are never deleted.
  */
 import { localDay } from "./config";
@@ -107,11 +108,20 @@ export interface RetentionPlan {
  */
 export function planRetention(
   files: readonly string[],
-  backups: readonly RetentionBackup[],
+  listedBackups: readonly RetentionBackup[],
   timeZone: string,
   protect: ReadonlySet<string> = new Set(),
   counts: RetentionCounts = RETENTION,
 ): RetentionPlan {
+  // A sentinel the list does not name (WAL-G could not read it, or the list came from another
+  // source) is still a backup: keep it, and the WAL it needs, as one of unknown time.
+  const listed = new Set(listedBackups.map((b) => b.name));
+  const backups: RetentionBackup[] = [
+    ...listedBackups,
+    ...backupsInFiles(files)
+      .filter((name) => !listed.has(name))
+      .map((name): RetentionBackup => ({ name, finishTime: null })),
+  ];
   for (const b of backups) {
     if (!BASE_BACKUP_NAME.test(b.name)) throw new Error(`Not a base backup name: ${b.name}`);
     // Delta backups depend on older ones; we never make them, so their presence means someone

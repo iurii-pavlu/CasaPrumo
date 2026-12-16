@@ -132,6 +132,18 @@ describe("retention 7 daily / 4 weekly / 12 monthly", () => {
     expect(plan.keep).toContain(backups[3].name);
   });
 
+  it("keeps a backup whose sentinel is in the store but missing from the list, with its WAL", () => {
+    const backups = nightly("2026-10-01", 77);
+    const files = storeFiles(backups, 775);
+    // WAL-G lists only the last 7 nightly backups (it could not read the older sentinels).
+    const plan = planRetention(files, backups.slice(70), TZ);
+    expect(plan.drop).toEqual([]);
+    expect(plan.keep).toHaveLength(77);
+    // Nothing of a backup and none of the WAL from its first file to the next backup's is deleted.
+    expect(plan.delete.filter((p) => p.startsWith("basebackups_005/"))).toEqual([]);
+    for (let n = 1; n <= 701; n += 1) expect(plan.delete).not.toContain(`wal_005/${seg(n)}.lz4`);
+  });
+
   it("keeps the newest of several backups on one day and drops the others outside the window", () => {
     const day = (iso: string, n: number): RetentionBackup => ({
       name: `base_${seg(n)}`,
