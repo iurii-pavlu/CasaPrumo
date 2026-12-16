@@ -1,6 +1,7 @@
 /**
  * The installer's job actions on the phone (B-21a, docs/BACKEND.md §4.4):
- * Start, the checklist, a photo after the work and Finish. ADR 0011: an
+ * Start, the checklist and Finish; the photos are uploaded by `addJobPhoto`
+ * (B-21b, ./photos.ts) through the same person check and job lock. ADR 0011: an
  * installer writes no table directly; these services check the person (active,
  * installer or owner, the job's own installer), take the times from the server
  * clock, then write as `system` with the journal entry in the same transaction
@@ -29,13 +30,11 @@ import { PixError } from "@/server/payments/errors";
 import type { PixProvider } from "@/server/payments/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
+import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 
 export type JobCommand =
-  | { type: "start" }
-  | { type: "finish" }
-  | { type: "check"; item: ChecklistItemId; checked: boolean }
-  | { type: "photo" };
+  { type: "start" } | { type: "finish" } | { type: "check"; item: ChecklistItemId; checked: boolean };
 
 /** What Finish did to the order: it now waits for this amount (B-23 charges it). */
 export interface Billing {
@@ -59,7 +58,7 @@ export interface JobActionResult {
   repeated: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Order statuses in which the work itself may be done (a second visit of a paid order too). */
 const WORKABLE: ReadonlySet<string> = new Set([
@@ -69,8 +68,8 @@ const WORKABLE: ReadonlySet<string> = new Set([
   "paid",
 ]);
 
-/** Most photos counted on one job: a stuck button must not count forever. */
-const MAX_PHOTOS = 50;
+/** Most photos of one kind (before or after) on one job: a stuck button must not upload forever. */
+export const MAX_PHOTOS = 50;
 
 export const jobCommandInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start") }).strict(),
@@ -82,13 +81,12 @@ export const jobCommandInput = z.discriminatedUnion("type", [
       checked: z.boolean(),
     })
     .strict(),
-  z.object({ type: z.literal("photo") }).strict(),
 ]);
 
 type JobRow = typeof schema.jobs.$inferSelect;
 type OrderRow = typeof schema.orders.$inferSelect;
 
-interface Locked {
+export interface Locked {
   actorName: string;
   job: JobRow;
   order: OrderRow;
@@ -99,7 +97,7 @@ const checkedOf = (job: JobRow): ChecklistItemId[] =>
 
 /** The phone's view of a job (BACKEND §4.4): ready → running → waits for the Pix → paid. */
 export function progressOf(
-  job: Pick<JobRow, "id" | "startedAt" | "finishedAt" | "checklist" | "photosAfter">,
+  job: Pick<JobRow, "id" | "startedAt" | "finishedAt" | "checklist" | "photosAfter" | "photosBefore">,
   order: Pick<OrderRow, "status" | "paidAt">,
 ): JobProgress & { id: string } {
   const status: JobProgress["status"] = job.finishedAt
@@ -115,6 +113,7 @@ export function progressOf(
     required: [...JOB_CHECKLIST],
     checked: checkedOf(job as JobRow),
     photosAfter: job.photosAfter,
+    photosBefore: job.photosBefore,
     ...(job.startedAt && { startedAt: job.startedAt.toISOString() }),
     ...(job.finishedAt && { finishedAt: job.finishedAt.toISOString() }),
     ...(status === "paid" && order.paidAt && { paidAt: order.paidAt.toISOString() }),
@@ -126,7 +125,7 @@ export function progressOf(
  * transaction, which from here on writes as `system` (ADR 0011). Another
  * person's job answers JOB_NOT_FOUND, as a job that does not exist.
  */
-async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promise<Locked> {
+export async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promise<Locked> {
   if (!UUID.test(actorId)) throw new JobFlowError("FORBIDDEN", "Unknown person");
   if (!UUID.test(jobId)) throw new JobFlowError("JOB_NOT_FOUND", "No such job");
   const [actor] = await tx
@@ -155,7 +154,7 @@ async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promi
   return { actorName: actor.name, job, order };
 }
 
-function assertWorkable(order: OrderRow): void {
+export function assertWorkable(order: OrderRow): void {
   if (!WORKABLE.has(order.status))
     throw new JobFlowError("ORDER_NOT_READY", "The order is not scheduled for the job yet", {
       status: order.status,
@@ -229,27 +228,6 @@ async function check(
     entityId: job.id,
     summaryRu: `${actorName} ${checked ? "отметил(а)" : "снял(а) отметку"} «${item}» в чек-листе заказа ${orderNumber(order.number)}`,
     diff: { before: { checklist: before }, after: { checklist: after } },
-  });
-  return updated;
-}
-
-async function photo(tx: DbExecutor, audit: AuditRecorder, { actorName, job, order }: Locked) {
-  if (!job.startedAt) throw new JobFlowError("NOT_STARTED", "Photos after the work come after Start");
-  if (job.finishedAt) throw new JobFlowError("ALREADY_FINISHED", "The job is finished");
-  if (job.photosAfter >= MAX_PHOTOS)
-    throw new JobFlowError("INVALID_INPUT", "Too many photos on one job", { max: MAX_PHOTOS });
-  const [updated] = await tx
-    .update(schema.jobs)
-    .set({ photosAfter: job.photosAfter + 1 })
-    .where(eq(schema.jobs.id, job.id))
-    .returning();
-  audit.record({
-    section: "jobs",
-    action: "photo_recorded",
-    entityType: "job",
-    entityId: job.id,
-    summaryRu: `${actorName} добавил(а) фото после работы по заказу ${orderNumber(order.number)} (${updated.photosAfter})`,
-    diff: { before: { photosAfter: job.photosAfter }, after: { photosAfter: updated.photosAfter } },
   });
   return updated;
 }
@@ -364,7 +342,6 @@ const REPEATS: Record<JobCommand["type"], string> = {
   start: "ALREADY_STARTED",
   finish: "ALREADY_FINISHED",
   check: "UNCHANGED",
-  photo: "",
 };
 
 /** The job as its installer sees it now, read with their own rows only (RLS). */
@@ -388,7 +365,8 @@ export async function readJobProgress(
         ),
       );
     if (!row) return null;
-    const progress = progressOf(row.job, row.order);
+    const photos = (await jobPhotosOf(tx, [row.job.id])).get(row.job.id) ?? [];
+    const progress = { ...progressOf(row.job, row.order), photos };
     if (progress.status !== "awaitingPayment" || !row.job.finishedAt) return progress;
     const pix = (await orderPixViews(tx, [row.order], now)).get(row.order.id);
     return pix ? { ...progress, pix } : progress;
@@ -467,30 +445,24 @@ export async function runJobCommand(
   try {
     result = await withAudit(db, context, async (tx, audit) => {
       const locked = await lockOwnJob(tx, actor.personId, jobId);
+      let done: { job: JobRow; order: OrderRow; billing: Billing | null };
       switch (command.type) {
         case "start":
-          return {
-            job: progressOf(await start(tx, audit, locked, now), locked.order),
-            billing: null,
-            repeated: false,
-          };
+          done = { job: await start(tx, audit, locked, now), order: locked.order, billing: null };
+          break;
         case "check":
-          return {
-            job: progressOf(await check(tx, audit, locked, command.item, command.checked), locked.order),
+          done = {
+            job: await check(tx, audit, locked, command.item, command.checked),
+            order: locked.order,
             billing: null,
-            repeated: false,
           };
-        case "photo":
-          return {
-            job: progressOf(await photo(tx, audit, locked), locked.order),
-            billing: null,
-            repeated: false,
-          };
-        case "finish": {
-          const done = await finish(tx, audit, locked, now);
-          return { job: progressOf(done.job, done.order), billing: done.billing, repeated: false };
-        }
+          break;
+        case "finish":
+          done = await finish(tx, audit, locked, now);
+          break;
       }
+      const photos = (await jobPhotosOf(tx, [jobId])).get(jobId) ?? [];
+      return { job: { ...progressOf(done.job, done.order), photos }, billing: done.billing, repeated: false };
     });
   } catch (error) {
     if (!(error instanceof JobFlowError && error.code === REPEATS[command.type])) throw error;
