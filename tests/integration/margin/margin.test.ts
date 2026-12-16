@@ -178,7 +178,7 @@ describe("margin engine on the server (B-19)", () => {
       expect(await orderMargin(tx, f.order, AT)).toBeNull();
     }));
 
-  it("counts no travel cost for a city with no travel setting", () =>
+  it("marks a city with no travel setting instead of counting a free road", () =>
     rolledBack(pool, async (client) => {
       const f = await fixture(client);
       const other = (
@@ -189,8 +189,11 @@ describe("margin engine on the server (B-19)", () => {
       await client.query("update orders set city_id = $1 where id = $2", [other, f.order]);
       const tx = drizzle({ client, schema });
       const context = await loadOrderMarginContext(tx, f.order, AT);
-      // Same rule as the client's travel fee: R$ 0 for a city with no setting.
-      expect(context?.travelCostCents).toBe(0);
+      // B-19b: unknown, not R$ 0; the margin says it leaves the road out.
+      expect(context?.travelCostCents).toBeNull();
+      const result = await orderMargin(tx, f.order, AT);
+      expect(result?.breakdown.travelCostCents).toBe(0);
+      expect(result?.breakdown.sources.travel).toBe("missing");
     }));
 
   it("refuses a margin read under any scope but the owner's or the server's", () =>
@@ -281,5 +284,20 @@ describe("quote page data (B-19, owner only)", () => {
       ).toBeNull();
       // A page that does not ask for it (the client PDF preview) gets none, the owner's included.
       expect((await ownerRepos.quotes.load("0151"))?.margin).toBeNull();
+    }));
+
+  it("still opens the quote when margin.rules does not parse, and says the margin is unavailable", () =>
+    seeded(async (tx) => {
+      const { rows } = await tx.execute<{ id: string }>(
+        sql`select id from users where role = 'owner' and status = 'active' limit 1`,
+      );
+      await tx.execute(
+        sql`insert into settings (key, value, version, effective_from) values (${MARGIN_RULES_KEY}, '{"taxBp": -1}', 900, '2020-01-01')`,
+      );
+      const ownerRepos = dbRepositories(tx, rowScopeOf({ role: "owner", personId: rows[0]!.id }));
+      const page = await ownerRepos.quotes.load("0151", { margin: true });
+      expect(page?.client.firstName).toBe("Patrícia");
+      expect(page?.margin).toBeNull();
+      expect(page?.marginUnavailable).toBe(true);
     }));
 });

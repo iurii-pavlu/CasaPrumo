@@ -20,7 +20,9 @@
  * Consumables: what the order's jobs took from stock when anything was
  * recorded, otherwise the services' estimates. Ad cost: the CAC of the lead's
  * channel for the month, unknown (counted as R$ 0 and marked) until ad spend
- * is tracked (Phase C, C1). Tax: revenue × `taxBp` of `margin.rules`, an
+ * is tracked (Phase C, C1). Travel: the city's tariff (`quote.travel_by_city`);
+ * a city with none is counted as R$ 0 and marked `missing`, so the screen and
+ * the snapshot say the margin leaves the road out instead of showing R$ 0. Tax: revenue × `taxBp` of `margin.rules`, an
  * estimate until the regime table (`tax_rules`, Phase D).
  */
 import { roundCents, sumCents } from "./money";
@@ -51,7 +53,8 @@ export interface MarginInput {
   installers: readonly MarginInstaller[];
   /** Stock used by the order's jobs (`actual`) or the services' estimates. */
   consumables: { source: "actual" | "estimate"; cents: number };
-  travelCostCents: number;
+  /** Travel cost of the order's city; null when the city has no tariff. */
+  travelCostCents: number | null;
   /** CAC of the lead's channel for the month; null while ad spend is not tracked. */
   adCostCents: number | null;
   rules: MarginRules;
@@ -75,6 +78,8 @@ export interface MarginBreakdown {
     consumables: "actual" | "estimate";
     /** `none` while ad spend is not tracked: the ad cost is counted as 0. */
     adCost: "cac" | "none";
+    /** `missing` when the city has no travel tariff: the travel cost is counted as 0. */
+    travel: "city_tariff" | "missing";
   };
   /** The single installer share shown on the screen ("40%"), null when pay is not one share. */
   installerShareBp: number | null;
@@ -113,7 +118,7 @@ function checkBp(name: string, value: number, min = 0): void {
 function checkInput(input: MarginInput): void {
   checkCents("revenueCents", input.revenueCents, MARGIN_LIMITS.maxRevenueCents);
   checkCents("consumables", input.consumables.cents);
-  checkCents("travelCostCents", input.travelCostCents);
+  if (input.travelCostCents !== null) checkCents("travelCostCents", input.travelCostCents);
   if (input.adCostCents !== null) checkCents("adCostCents", input.adCostCents);
   checkBp("defaultInstallerShareBp", input.rules.defaultInstallerShareBp);
   checkBp("taxBp", input.rules.taxBp);
@@ -177,14 +182,15 @@ export function computeMargin(input: MarginInput): MarginBreakdown {
   const installer = installerPay(input);
   const consumablesCents = input.consumables.cents;
   const adCostCents = input.adCostCents ?? 0;
+  const travelCostCents = input.travelCostCents ?? 0;
   const taxCents = shareOfShare(revenueCents, input.rules.taxBp, 10_000);
   const marginCents =
-    revenueCents - installer.cents - consumablesCents - input.travelCostCents - adCostCents - taxCents;
+    revenueCents - installer.cents - consumablesCents - travelCostCents - adCostCents - taxCents;
   return {
     revenueCents,
     installerCents: installer.cents,
     consumablesCents,
-    travelCostCents: input.travelCostCents,
+    travelCostCents,
     adCostCents,
     taxCents,
     marginCents,
@@ -193,6 +199,7 @@ export function computeMargin(input: MarginInput): MarginBreakdown {
       installer: installer.source,
       consumables: input.consumables.source,
       adCost: input.adCostCents === null ? "none" : "cac",
+      travel: input.travelCostCents === null ? "missing" : "city_tariff",
     },
     installerShareBp: installer.shareBp,
   };
@@ -208,8 +215,8 @@ export interface MarginContext {
   installers: MarginInstaller[];
   /** What the order's jobs took from stock, net of returns; null when nothing was recorded. */
   consumablesActualCents: number | null;
-  /** Travel cost of the order's city (`quote.travel_by_city` → `costCents`). */
-  travelCostCents: number;
+  /** Travel cost of the order's city (`quote.travel_by_city` → `costCents`); null when the city has none. */
+  travelCostCents: number | null;
   /** CAC of the lead's channel for the month: null until ad spend is tracked (Phase C, C1). */
   adCostCents: number | null;
   rules: MarginRules;
