@@ -284,3 +284,38 @@ test("Pix inbox and accountant package in Portuguese", async ({ page, context })
   await page.getByRole("tab", { name: "Pacote do contador" }).click();
   await expect(page.getByTestId("package-status")).toContainText("Pacote de 11/2026");
 });
+
+test("the owner corrects the opening cash after a review step; others see no button", async ({
+  page,
+  context,
+}) => {
+  const errors = collectErrors(page);
+  await openFinance(page);
+  const flow = page.getByTestId("finance-cash-flow");
+  await expect(page.getByTestId("finance-opening-cash")).toHaveText("R$ 3.440");
+
+  await page.getByTestId("opening-cash-edit").click();
+  const form = page.getByTestId("opening-cash-form");
+  await form.getByLabel("Сумма, R$").fill("4440");
+  // A correction without a reason is refused on the screen first.
+  await form.getByRole("button", { name: "Проверить" }).click();
+  await expect(form).toContainText("Напишите причину");
+  await form.getByLabel("Причина исправления").fill("Сверка с выпиской банка");
+  await form.getByRole("button", { name: "Проверить" }).click();
+
+  const review = page.getByTestId("opening-cash-review");
+  await expect(review).toContainText("Было:");
+  await expect(review).toContainText("Причина: Сверка с выпиской банка");
+  await shoot(page, "opening-cash-review");
+  await page.getByTestId("opening-cash-confirm").click();
+
+  await expect(page.getByTestId("finance-opening-cash")).toHaveText("R$ 4.440");
+  await expect(page.getByTestId("finance-cash-now")).toHaveText("R$ 9.430");
+  await expect(flow.getByTestId("opening-cash-edit")).toBeVisible();
+  expect(errors).toEqual([]);
+
+  await asRole(context, "accountant");
+  await openFinance(page);
+  await expect(page.getByTestId("finance-cash-flow")).toBeVisible();
+  await expect(page.getByTestId("opening-cash-edit")).toHaveCount(0);
+});
