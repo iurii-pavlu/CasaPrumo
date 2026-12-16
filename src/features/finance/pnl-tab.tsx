@@ -72,8 +72,8 @@ export function PnlTab({
   const tCities = useTranslations("cities");
   const tChannels = useTranslations("marketing.channels");
   const locale = useLocale();
-  const { people } = useFinanceData();
-  const range = financePeriods[period];
+  const { people, calendar } = useFinanceData();
+  const range = calendar.periods[period];
   const totals = pnlTotals(entries, range);
   const rows = breakdown(entries, dimension, range);
 
@@ -149,7 +149,7 @@ export function PnlTab({
         options={periodIds}
         value={period}
         onChange={onPeriodChange}
-        text={(p) => t(`pnl.periods.${p}`, { range: shortRange(financePeriods[p]) })}
+        text={(p) => t(`pnl.periods.${p}`, { range: shortRange(calendar.periods[p]) })}
       />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         <Card className="gap-3 p-4 text-sm" data-testid="pnl-statement">

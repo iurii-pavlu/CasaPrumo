@@ -5,8 +5,7 @@ import { KpiTile } from "@/components/blocks/kpi-tile";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
-import { dasMeiMonthlyCents, financePeriods, openingCashCents, type LedgerType } from "@/demo/finance";
+import type { LedgerType } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyChange, formatMoneyWhole } from "@/lib/format";
 import { useFinanceData } from "./finance-context";
@@ -42,7 +41,9 @@ export function SummaryTab({
   onShowMissingReceipts: () => void;
 }) {
   const t = useTranslations("finance");
-  const { ledger: ledgerEntries, payouts } = useFinanceData();
+  const { ledger: ledgerEntries, payouts, calendar } = useFinanceData();
+  const { periods: financePeriods, openingCash, today: day, taxRule } = calendar;
+  const sinceOpening = ledgerEntries.filter((e) => e.date >= openingCash.on);
   // The next payout still due (the installer app shows the same figure).
   const nextPayout = payouts.find((p) => p.status === "due") ?? payouts[0];
   const tSection = useTranslations("sectionTitles");
@@ -50,8 +51,8 @@ export function SummaryTab({
   const month = pnlTotals(ledgerEntries, financePeriods.month);
   const week = pnlTotals(ledgerEntries, financePeriods.week);
   const sprint = pnlTotals(ledgerEntries, financePeriods.sprint);
-  const cash = cashBalance(openingCashCents, ledgerEntries, company.today);
-  const today = cashChangeOn(ledgerEntries, company.today);
+  const cash = cashBalance(openingCash.cents, sinceOpening, day);
+  const today = cashChangeOn(ledgerEntries, day);
   const monthRange = shortRange(financePeriods.month);
   const missing = missingReceipts(ledgerEntries);
   const lines = (type: LedgerType) =>
@@ -79,7 +80,11 @@ export function SummaryTab({
           value={formatMoneyWhole(month.profitCents)}
           sub={month.marginPercent === null ? undefined : t("kpi.margin", { percent: month.marginPercent })}
         />
-        <KpiTile label={t("kpi.taxes")} value={formatMoney(dasMeiMonthlyCents)} sub={t("kpi.taxesSub")} />
+        <KpiTile
+          label={t("kpi.taxes")}
+          value={formatMoney(taxRule.dasMonthlyCents)}
+          sub={t("kpi.taxesSub")}
+        />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-3">
@@ -119,8 +124,8 @@ export function SummaryTab({
           <CardLabel>{t("cashFlow.label")}</CardLabel>
           <dl className="flex flex-col gap-1.5">
             <Line
-              label={t("cashFlow.opening", { date: formatDate(financePeriods.sprint.from) })}
-              value={formatMoneyWhole(openingCashCents)}
+              label={t("cashFlow.opening", { date: formatDate(openingCash.on) })}
+              value={formatMoneyWhole(openingCash.cents)}
             />
             <Line label={t("cashFlow.income")} value={formatMoneyChange(sprint.incomeCents)} />
             <Line label={t("cashFlow.expense")} value={formatMoneyChange(-sprint.expenseCents)} />

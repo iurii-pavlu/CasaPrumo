@@ -1,4 +1,4 @@
-import { and, eq, ne, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, inArray, ne, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
@@ -140,7 +140,12 @@ describe("company settings", () => {
       expect(
         await code(save(tx, "not-a-uuid", "owner", { ...defaultCompanySettings, urgentBp: 1 }, at)),
       ).toBe("FORBIDDEN");
-      expect(await tx.select().from(schema.settings)).toHaveLength(2);
+      expect(
+        await tx
+          .select()
+          .from(schema.settings)
+          .where(inArray(schema.settings.key, [QUOTE_RULES_KEY, TRAVEL_KEY])),
+      ).toHaveLength(2);
       expect(
         await tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.section, "settings")),
       ).toHaveLength(0);

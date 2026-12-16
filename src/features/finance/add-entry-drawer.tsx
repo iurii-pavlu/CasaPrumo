@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
-import { company } from "@/demo/company";
 import {
   ledgerCategories,
   paymentMethods,
@@ -32,11 +31,12 @@ interface Props {
 /** "+ Операция" sheet: the entry stays on this screen only (Phase A). */
 export function AddEntryDrawer({ open, onOpenChange, onAdd }: Props) {
   const t = useTranslations("finance");
-  const { clients, orders } = useFinanceData();
+  const { clients, orders, calendar } = useFinanceData();
+  const { today } = calendar;
   const [type, setType] = useState<LedgerType>("expense");
   const [category, setCategory] = useState<LedgerCategory>(ledgerCategories.expense[0]);
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(company.today);
+  const [date, setDate] = useState(today);
   const [method, setMethod] = useState<PaymentMethod>("pix");
   const [orderNumber, setOrderNumber] = useState("");
   const [note, setNote] = useState("");
@@ -48,7 +48,7 @@ export function AddEntryDrawer({ open, onOpenChange, onAdd }: Props) {
     setType("expense");
     setCategory(ledgerCategories.expense[0]);
     setAmount("");
-    setDate(company.today);
+    setDate(today);
     setMethod("pix");
     setOrderNumber("");
     setNote("");
@@ -153,8 +153,8 @@ export function AddEntryDrawer({ open, onOpenChange, onAdd }: Props) {
             <input
               type="date"
               value={date}
-              max={company.today}
-              onChange={(e) => setDate(e.target.value || company.today)}
+              max={today}
+              onChange={(e) => setDate(e.target.value || today)}
               className={fieldClass}
             />
           </label>

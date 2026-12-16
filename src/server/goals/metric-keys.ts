@@ -11,3 +11,9 @@ export const ACTIVE_PARTNERS_METRIC = "active_partners";
  * The Goals funnel line goes under the objective whose KR is bound to the OMTM.
  */
 export const LEAD_TO_AGREED_QUOTE_METRIC = "lead_to_agreed_quote";
+
+/** Orders paid in the sprint (Orders KPI «Оплачено за спринт»). */
+export const PAID_ORDERS_METRIC = "paid_orders";
+
+/** Average ticket of the orders paid in the sprint, in centavos (Orders KPI «Средний чек»). */
+export const AVERAGE_TICKET_METRIC = "average_ticket";
