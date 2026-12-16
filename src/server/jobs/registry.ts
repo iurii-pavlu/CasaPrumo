@@ -1,5 +1,6 @@
 import { auditChainCheck } from "./audit-chain-check";
 import {
+  backupFiles,
   backupNightly,
   backupOffsite,
   backupOverdueCheck,
@@ -18,6 +19,7 @@ export const jobs: readonly JobDefinition[] = [
   backupWalCheck,
   backupOverdueCheck,
   backupOffsite,
+  backupFiles,
   backupVerify,
   backupRetention,
 ];

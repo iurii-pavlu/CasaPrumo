@@ -21,7 +21,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
 | `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
-| `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- verify`, `-- retention [--dry-run]`, `-- offsite`, `-- offsite-restore --key <file>`); needs `db:up` |
+| `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- verify`, `-- retention [--dry-run]`, `-- offsite`, `-- offsite-restore --key <file>`, `-- files`, `-- files-restore --key <file>`); needs `db:up` |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
@@ -82,7 +82,7 @@ The database backs itself up on this PC (B-36a, BACKEND.md §9): every change go
 
 1. `npm run db:up`. The first time after this change it builds the database image with WAL-G (a few minutes, needs internet, once); your data stays.
 2. `npm run backup` makes a full backup now and prints its name, size and checksum. `npm run backup -- list` lists the backups, `npm run backup -- status` says whether the WAL archive works (exit code 1 if not).
-3. With `npm run worker` running, the backup runs at 03:00, the WAL archive is checked every 5 minutes, at 03:40 the newest backup is checked (recent, files unchanged, plausible size, complete offsite copy; `npm run backup -- verify` does it now), at 03:52, after a passed check, backups beyond 7 daily, 4 weekly and 12 monthly are deleted here and offsite (`npm run backup -- retention --dry-run` shows what would go), and at 04:00 the worker checks that today's backup exists. A failure or a missing backup goes to the owner's Telegram (once it is linked, B-30/B-31) and to the activity journal; every run is a row in `backup_runs`.
+3. With `npm run worker` running, the backup runs at 03:00, the WAL archive is checked every 5 minutes, at 03:20 new photos and PDFs are copied offsite, encrypted (once the copy is set up), at 03:40 the newest backup is checked (recent, files unchanged, plausible size, complete offsite copy; `npm run backup -- verify` does it now), at 03:52, after a passed check, backups beyond 7 daily, 4 weekly and 12 monthly are deleted here and offsite (`npm run backup -- retention --dry-run` shows what would go), and at 04:00 the worker checks that today's backup exists. A failure or a missing backup goes to the owner's Telegram (once it is linked, B-30/B-31) and to the activity journal; every run is a row in `backup_runs`.
 
 If `docker compose down --volumes` is run, the backups are deleted together with the database.
 
@@ -94,6 +94,7 @@ Until the bucket exists the copy is off: `npm run backup -- status` says «Offsi
 2. Create a private bucket and an application key limited to it, with read and write rights (retention deletes old backups in it). On B2 give the bucket a custom lifecycle rule that deletes a hidden file 7 days after it was hidden: a delete there only hides a file, so a wrong delete can be undone for a week and the space is freed after. Then fill in `.env`: `BACKUP_S3_ENDPOINT` (https), `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_AGE_RECIPIENT` (the `age1…` public key); `BACKUP_S3_REGION` only if the provider needs one that is not in the address.
 3. `npm run backup -- offsite` copies everything now and prints how many files went; the worker does the same every 5 minutes. A failure goes to the owner's Telegram once, and once more when it works again.
 4. To check a restore: `npm run backup -- offsite-restore --key <path to the private key file>` downloads and decrypts the copy into the volume folder `/backups/offsite-restore` (not over the live backups) and compares each backup's checksum with the one recorded when it was made.
+5. Photos, PDFs and the other files of the storage go to the same bucket, encrypted with the same key, every night at 03:20 (`files/<bucket>/…`); `npm run backup -- files` copies them now. Nothing is ever deleted there, also when a file is deleted on the server. To get them back: `npm run backup -- files-restore --key <path to the private key file>` writes the missing files into the storage (`S3_BUCKET`) and never overwrites one that is there; add `--to-bucket <name>` to restore into another, empty bucket of the same storage as a trial.
 
 ## Test on a phone
 
