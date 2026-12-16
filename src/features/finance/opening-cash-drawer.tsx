@@ -87,7 +87,7 @@ export function OpeningCashDrawer({ open, onOpenChange, mode, current, today, on
     if (!review) return;
     setBusy(true);
     try {
-      answer(await saveOpeningCashAction(mode, { amount, on, reason }, true), review);
+      answer(await saveOpeningCashAction(mode, { amount, on, reason }, true, current), review);
     } catch {
       setFailure(t("status.error"));
       setReview(null);
