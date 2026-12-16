@@ -2,10 +2,11 @@
  * The offsite bucket (B-36b, docs/adr/0013-backups-offsite.md): any S3-compatible store at another
  * provider than the server (Backblaze B2 planned; the local SeaweedFS in tests). It only ever
  * receives age-encrypted bytes; this module neither encrypts nor decrypts. The copy never deletes
- * or overwrites here: retention offsite is its own step (B-36b part 2).
+ * or overwrites here: only retention deletes (B-36b part 2b, `retention.ts`).
  */
 import { Readable } from "node:stream";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -21,10 +22,15 @@ export interface OffsiteStore {
   list(prefix: string, signal?: AbortSignal): Promise<Map<string, number>>;
   /** The "folders" right under `prefix` (keys up to the next `/`), e.g. `pg/7449…/`. */
   folders(prefix: string, signal?: AbortSignal): Promise<string[]>;
-  /** Uploads exactly `length` bytes from `body`; fails (and stores nothing) when the stream errors. */
-  put(key: string, body: Readable, length: number, signal?: AbortSignal): Promise<void>;
+  /**
+   * Uploads exactly `length` bytes from `body`; fails (and stores nothing) when the stream errors.
+   * `contentType` only for a file restored into the app's storage; offsite it is always binary.
+   */
+  put(key: string, body: Readable, length: number, signal?: AbortSignal, contentType?: string): Promise<void>;
   /** The object's bytes as a stream. */
   get(key: string, signal?: AbortSignal): Promise<Readable>;
+  /** Deletes the objects one by one, in the order given (retention only). */
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** The offsite bucket through the S3 API (`@aws-sdk/client-s3`, already used for files). */
@@ -87,14 +93,20 @@ export class S3OffsiteStore implements OffsiteStore {
     return found.sort();
   }
 
-  async put(key: string, body: Readable, length: number, signal?: AbortSignal): Promise<void> {
+  async put(
+    key: string,
+    body: Readable,
+    length: number,
+    signal?: AbortSignal,
+    contentType = "application/octet-stream",
+  ): Promise<void> {
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
         Key: key,
         Body: body,
         ContentLength: length,
-        ContentType: "application/octet-stream",
+        ContentType: contentType,
       }),
       { abortSignal: signal },
     );
@@ -107,13 +119,29 @@ export class S3OffsiteStore implements OffsiteStore {
     if (!result.Body) throw new Error(`Offsite object ${key} has no body`);
     return result.Body as Readable;
   }
+
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
+    // One call per object, in order: a sentinel goes before its backup's files, so a stopped run
+    // never leaves a backup listed with files missing. (DeleteObjects needs a checksum header
+    // that not every S3-compatible store accepts; deletes are free at B2.)
+    for (const key of keys)
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }), {
+        abortSignal: signal,
+      });
+  }
 }
 
 /** Objects kept in memory: unit and integration tests. */
 export class MemoryOffsiteStore implements OffsiteStore {
-  readonly label = "memory/test-bucket";
   readonly objects = new Map<string, Buffer>();
+  readonly contentTypes = new Map<string, string>();
   puts = 0;
+
+  readonly label: string;
+
+  constructor(label = "memory/test-bucket") {
+    this.label = label;
+  }
 
   async list(prefix: string): Promise<Map<string, number>> {
     const found = new Map<string, number>();
@@ -131,18 +159,34 @@ export class MemoryOffsiteStore implements OffsiteStore {
     return [...found].sort();
   }
 
-  async put(key: string, body: Readable, length: number): Promise<void> {
+  async put(
+    key: string,
+    body: Readable,
+    length: number,
+    _signal?: AbortSignal,
+    contentType = "application/octet-stream",
+  ): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const chunk of body) chunks.push(Buffer.from(chunk as Uint8Array));
     const data = Buffer.concat(chunks);
     if (data.length !== length) throw new Error(`Upload of ${key}: ${data.length} bytes, expected ${length}`);
     this.puts += 1;
     this.objects.set(key, data);
+    this.contentTypes.set(key, contentType);
   }
 
   async get(key: string): Promise<Readable> {
     const body = this.objects.get(key);
     if (!body) throw new Error(`NoSuchKey: ${key}`);
     return Readable.from([body]);
+  }
+
+  deletes: string[] = [];
+
+  async delete(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      this.deletes.push(key);
+      this.objects.delete(key);
+    }
   }
 }

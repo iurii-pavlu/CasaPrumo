@@ -21,7 +21,7 @@ import type { ClientProvider } from "./service";
 import type { BackupDb, LocalFile, OffsiteDriver } from "./types";
 import { BASE_BACKUP_FOLDER, isBackupFilePath, manifestChecksum, WAL_FOLDER, WALG_TEMP_FILE } from "./walg";
 
-/** Folder of the database backups in the offsite bucket (files from the bucket come later). */
+/** Folder of the database backups in the offsite bucket (the file storage is under `files/`). */
 export const OFFSITE_PG = "pg";
 /** Suffix of every encrypted object. */
 export const AGE_SUFFIX = ".age";
@@ -91,7 +91,7 @@ export function planOffsiteCopy(
 }
 
 /** Passes `stream` on and fails it unless it carries exactly `length` bytes. */
-function exactly(stream: Readable, length: number, label: string): Readable {
+export function exactly(stream: Readable, length: number, label: string): Readable {
   let seen = 0;
   const counted = new Transform({
     transform(chunk: Buffer, _encoding, done) {
@@ -108,6 +108,40 @@ function exactly(stream: Readable, length: number, label: string): Readable {
     if (!stream.destroyed) stream.destroy();
   });
   return stream.pipe(counted);
+}
+
+/**
+ * Uploads `body` and fails cleanly when the stream fails on the way (age refused the key, a file
+ * changed size): the request is aborted instead of waiting for bytes that never come, and the
+ * stream's error is what the caller sees.
+ */
+export async function upload(
+  store: OffsiteStore,
+  key: string,
+  body: Readable,
+  length: number,
+  signal?: AbortSignal,
+  contentType?: string,
+): Promise<void> {
+  const abort = new AbortController();
+  let failure: unknown = null;
+  body.on("error", (error) => {
+    failure ??= error;
+    abort.abort(error);
+  });
+  try {
+    await store.put(
+      key,
+      body,
+      length,
+      signal ? AbortSignal.any([signal, abort.signal]) : abort.signal,
+      contentType,
+    );
+  } catch (error) {
+    body.destroy();
+    throw failure ?? error;
+  }
+  if (failure) throw failure;
 }
 
 export interface OffsiteCopyOptions {
@@ -169,9 +203,8 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
       const length = encryptedSize(file.size);
       const body = exactly(driver.encrypt(file.path, settings.recipient, signal), length, file.path);
       try {
-        await store.put(offsiteKey(systemId, file.path), body, length, signal);
+        await upload(store, offsiteKey(systemId, file.path), body, length, signal);
       } catch (error) {
-        body.destroy();
         throw new Error(`Upload of ${file.path} failed: ${errorText(error)}`);
       }
       bytes += length;

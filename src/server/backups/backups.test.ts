@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  backupFiles,
   backupNightly,
   backupOffsite,
   backupOverdueCheck,
+  backupRetention,
   backupVerify,
   backupWalCheck,
 } from "@/server/jobs/backups";
@@ -180,6 +182,7 @@ describe("alert texts", () => {
     { kind: "wal_recovered" },
     { kind: "offsite_failing", detail: "The request signature we calculated does not match" },
     { kind: "offsite_recovered" },
+    { kind: "files_failed", detail: "Upload of jobs/j1/before/p1.webp failed", lastOkAt: null },
   ];
 
   it("exist in Russian and Portuguese, name the company, keep the error short and use São Paulo time", () => {
@@ -225,5 +228,13 @@ describe("backup jobs (BACKEND §5, §9)", () => {
     expect(backupVerify.name).toBe("backup_verify");
     expect(backupVerify.schedule).toBe("40 3 * * *");
     expect(backupVerify.retryLimit).toBe(0);
+    expect(jobs).toContain(backupRetention);
+    expect(backupRetention.name).toBe("backup_retention");
+    expect(backupRetention.schedule).toBe("52 3 * * *");
+    expect(backupRetention.retryLimit).toBe(0);
+    expect(jobs).toContain(backupFiles);
+    expect(backupFiles.name).toBe("backup_files");
+    expect(backupFiles.schedule).toBe("20 3 * * *");
+    expect(backupFiles.retryLimit).toBe(0);
   });
 });

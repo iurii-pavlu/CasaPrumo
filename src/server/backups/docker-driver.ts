@@ -21,9 +21,12 @@ import type {
   BackupDriver,
   BackupUserData,
   BaseBackup,
+  DecryptSession,
+  FilesCryptoDriver,
   LocalFile,
   OffsiteDriver,
   RestoreSession,
+  RetentionDriver,
 } from "./types";
 
 export interface DockerComposeDriverOptions {
@@ -40,7 +43,7 @@ export interface DockerComposeDriverOptions {
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
-export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
+export class DockerComposeDriver implements BackupDriver, OffsiteDriver, RetentionDriver, FilesCryptoDriver {
   readonly target = "local";
   private readonly cwd: string;
   private readonly service: string;
@@ -65,6 +68,27 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
 
   async listBase(signal?: AbortSignal): Promise<BaseBackup[]> {
     return parseBackupList(await this.exec(["wal-g", "backup-list", "--json", "--detail"], signal));
+  }
+
+  async remove(paths: readonly string[], backups: readonly string[], signal?: AbortSignal): Promise<void> {
+    if (paths.length === 0 && backups.length === 0) return;
+    for (const path of paths) if (!isBackupFilePath(path)) throw new Error(`Not a backup file: ${path}`);
+    for (const name of backups)
+      if (!BASE_BACKUP_NAME.test(name)) throw new Error(`Not a base backup name: ${name}`);
+    // Paths go in through stdin, NUL-separated, so no list is ever too long for one command; rm
+    // takes them in order. Then each dropped backup's folder goes, only if nothing is left in it.
+    await this.execWithInput(
+      [
+        "sh",
+        "-c",
+        'set -e; cd "$1"; shift; xargs -0 -r rm -f --; for b in "$@"; do if [ -d "basebackups_005/$b" ]; then find "basebackups_005/$b" -depth -type d -empty -delete; fi; done',
+        "sh",
+        this.prefix,
+        ...backups,
+      ],
+      paths.map((p) => `${p}\0`).join(""),
+      signal,
+    );
   }
 
   async manifest(name: string, signal?: AbortSignal): Promise<string[]> {
@@ -117,11 +141,40 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
   encrypt(path: string, recipient: string, signal?: AbortSignal): Readable {
     if (!isBackupFilePath(path)) throw new Error(`Not a backup file: ${path}`);
     if (!AGE_RECIPIENT.test(recipient)) throw new Error("Not an age public key");
-    const child = this.spawn(["age", "-r", recipient, "--", `${this.prefix}/${path}`], signal);
-    child.stdin.end();
-    const exited = exitOf(child, "age");
-    // The stream ends only after age exits cleanly, so a failed encryption can never look like
-    // a complete file to the upload.
+    return this.ageStream(["age", "-r", recipient, "--", `${this.prefix}/${path}`], "age", null, signal);
+  }
+
+  encryptStream(input: Readable, recipient: string, signal?: AbortSignal): Readable {
+    if (!AGE_RECIPIENT.test(recipient)) throw new Error("Not an age public key");
+    return this.ageStream(["age", "-r", recipient], "age", input, signal);
+  }
+
+  async openDecrypt(identity: string, signal?: AbortSignal): Promise<DecryptSession> {
+    const { publicKey, folder } = await this.prepareKey(identity, signal);
+    const keyFile = `${folder}/key`;
+    return {
+      publicKey,
+      decrypt: (ciphertext, decryptSignal) =>
+        this.ageStream(["age", "-d", "-i", keyFile], "age -d", ciphertext, decryptSignal),
+      close: async () => {
+        await this.exec(["rm", "-rf", folder]);
+      },
+    };
+  }
+
+  /**
+   * stdout of an age command run in the container, with `input` (or nothing) as its stdin. The
+   * stream ends only after age exits cleanly, so a failed run can never look like a complete file
+   * to the upload; a failed `input` fails it too.
+   */
+  private ageStream(
+    command: string[],
+    label: string,
+    input: Readable | null,
+    signal?: AbortSignal,
+  ): Readable {
+    const child = this.spawn(command, signal);
+    const exited = exitOf(child, label);
     const out = new Transform({
       transform(chunk, _encoding, done) {
         done(null, chunk);
@@ -132,18 +185,45 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
     });
     child.stdout.pipe(out);
     exited.catch((error: Error) => out.destroy(error));
+    if (input) {
+      // A failed download must not end age's input cleanly (that would encrypt a cut file).
+      let inputFailed: Error | null = null;
+      input.once("error", (error: Error) => {
+        inputFailed = error;
+      });
+      pipeline(input, child.stdin).catch((error: Error) => {
+        if (inputFailed) {
+          out.destroy(inputFailed);
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+          return;
+        }
+        // age stopped reading (a wrong key, a damaged file): its exit says why, not the broken
+        // pipe, so "no identity matched" reaches the restore; an exit 0 here is still a failure.
+        exited.then(
+          () => out.destroy(error),
+          () => undefined,
+        );
+      });
+    } else child.stdin.end();
     // A failed upload drops the stream early: stop `docker compose exec` too, or it would wait
     // forever on a full pipe (one stuck process per failed upload).
     out.once("close", () => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
+      if (input && !input.destroyed) input.destroy();
     });
     return out;
   }
 
-  async openRestore(identity: string, signal?: AbortSignal): Promise<RestoreSession> {
+  /**
+   * Puts the private key into a fresh folder of the container's memory-only /dev/shm that only
+   * the postgres user can read, and returns its public key and the folder (remove it after).
+   */
+  private async prepareKey(
+    identity: string,
+    signal?: AbortSignal,
+  ): Promise<{ publicKey: string; folder: string }> {
     if (!AGE_IDENTITY.test(identity)) throw new Error("Not an age private key");
-    // The key goes in through stdin (never as an argument) to a fresh folder in the container's
-    // memory-only /dev/shm that only the postgres user can read; close() removes it.
+    // The key goes in through stdin, never as an argument.
     const out = await this.execWithInput(
       [
         "sh",
@@ -168,6 +248,11 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
       if (folderOk) await this.exec(["rm", "-rf", folder]).catch(() => undefined);
       throw new Error("Could not prepare the key for the restore");
     }
+    return { publicKey, folder };
+  }
+
+  async openRestore(identity: string, signal?: AbortSignal): Promise<RestoreSession> {
+    const { publicKey, folder } = await this.prepareKey(identity, signal);
     const keyFile = `${folder}/key`;
     return {
       publicKey,

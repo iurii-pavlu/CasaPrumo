@@ -1,8 +1,9 @@
 /**
  * Backups (docs/BACKEND.md §9): WAL-G base backups and continuous WAL archiving on this machine,
  * `backup_runs`, Telegram alerts (B-36a, docs/adr/0009-backups-local.md); the age-encrypted
- * offsite copy and its restore (B-36b, docs/adr/0013-backups-offsite.md). Retention and
- * `backup_verify` is B-36b part 2 (verify.ts); retention follows; the restore rehearsal is B-37.
+ * offsite copy and its restore (B-36b, docs/adr/0013-backups-offsite.md); the daily check
+ * `backup_verify` (verify.ts) and retention 7/4/12 (retention.ts) are B-36b part 2; the nightly
+ * encrypted copy of the file storage (files-offsite.ts) is part 3; the restore rehearsal is B-37.
  */
 export { AGE_IDENTITY, AGE_RECIPIENT, encryptedSize, identityLine, keyFileText, plainSize } from "./age";
 export { alertText, notifyOwner, type AlertResult, type BackupAlert } from "./alerts";
@@ -33,6 +34,38 @@ export {
   type RestoredCheck,
 } from "./offsite";
 export { MemoryOffsiteStore, S3OffsiteStore, type OffsiteStore } from "./offsite-store";
+export {
+  contentTypeOf,
+  filesOffsiteKey,
+  offsiteFileBuckets,
+  OFFSITE_FILES,
+  planFilesCopy,
+  restoreFilesFromOffsite,
+  runFilesCopy,
+  storageBucket,
+  type FilesCopyOptions,
+  type FilesCopyPlan,
+  type FilesCopyResult,
+  type FilesRestoreOptions,
+  type FilesRestoreResult,
+} from "./files-offsite";
+export {
+  backupsInFiles,
+  isoWeek,
+  planRetention,
+  RETENTION,
+  selectKept,
+  type KeptBackups,
+  type RetentionBackup,
+  type RetentionCounts,
+  type RetentionPlan,
+} from "./retention-plan";
+export {
+  runBackupRetention,
+  type RetentionOptions,
+  type RetentionResult,
+  type StoreOutcome,
+} from "./retention";
 export { DockerComposeDriver, failureReason, type DockerComposeDriverOptions } from "./docker-driver";
 export {
   checkBackupOverdue,

@@ -3,14 +3,19 @@ import {
   checkWalArchiving,
   DockerComposeDriver,
   runBaseBackup,
+  runBackupRetention,
   runBackupVerify,
+  runFilesCopy,
   runOffsiteCopy,
   type BackupDriver,
   type ClientProvider,
+  type FilesCryptoDriver,
   type OffsiteDriver,
   type OffsiteStore,
   type OffsiteSettings,
+  type RetentionDriver,
 } from "@/server/backups";
+import type { S3Settings } from "@/server/files/storage";
 import { resolveTelegramClient } from "@/server/telegram";
 import { JOB_DEFAULTS, type JobDefinition } from "./types";
 
@@ -19,8 +24,14 @@ export const telegramClient: ClientProvider = async (db) => (await resolveTelegr
 
 export interface BackupJobDeps {
   driver?: BackupDriver & OffsiteDriver;
+  /** For `backup_retention`, which also deletes; tests pass a fake. */
+  retentionDriver?: BackupDriver & OffsiteDriver & RetentionDriver;
+  /** For `backup_files`: age for the storage's objects; tests pass a fake. */
+  filesDriver?: FilesCryptoDriver;
   client?: ClientProvider;
   store?: (settings: OffsiteSettings) => OffsiteStore;
+  /** For `backup_files`: the app's storage bucket; tests pass one in memory. */
+  source?: (settings: S3Settings) => OffsiteStore;
   env?: Record<string, string | undefined>;
 }
 
@@ -150,8 +161,90 @@ export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
   };
 }
 
+/**
+ * BACKEND §9 retention 7 daily / 4 weekly / 12 monthly (B-36b part 2b) at 03:52, after
+ * `backup_verify` (03:40) and between two runs of the 5-minute offsite copy: deletes old base
+ * backups and WAL locally, then offsite, only after today's check passed.
+ */
+export function backupRetentionJob(deps: BackupJobDeps = {}): JobDefinition {
+  return {
+    name: "backup_retention",
+    description:
+      "At 03:52, after a passed daily check, deletes base backups and WAL beyond 7 daily, 4 weekly and 12 monthly, here and offsite",
+    schedule: "52 3 * * *",
+    // A failure is alerted once; the next day's run deletes what is left.
+    retryLimit: 0,
+    timeoutSeconds: 3600,
+    async run({ db, signal }) {
+      await runBackupRetention(db, {
+        driver: deps.retentionDriver ?? new DockerComposeDriver(),
+        client: deps.client ?? telegramClient,
+        store: deps.store,
+        env: deps.env,
+        signal,
+      });
+    },
+  };
+}
+
+/** Said once per worker start while the file copy has nothing to do. */
+let filesOffWarned = false;
+
+/**
+ * BACKEND §9 "Files … nightly copy to a second bucket" (B-36b part 3) at 03:20: every object of
+ * the app's storage (photos, PDFs) not yet offsite, encrypted with the owner's age key, to the
+ * offsite bucket. Off until the BACKUP_* variables are set; every failure alerts the owner.
+ */
+export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
+  return {
+    name: "backup_files",
+    description:
+      "At 03:20 copies new files of the storage (photos, PDFs), encrypted with the owner's age key, to the offsite bucket",
+    schedule: "20 3 * * *",
+    // A failure is alerted; the next night's run copies everything still missing.
+    retryLimit: 0,
+    // The first copy sends every file there is.
+    timeoutSeconds: 3 * 3600,
+    async run({ db, signal }) {
+      const result = await runFilesCopy(db, {
+        driver: deps.filesDriver ?? new DockerComposeDriver(),
+        client: deps.client ?? telegramClient,
+        store: deps.store,
+        source: deps.source,
+        env: deps.env,
+        signal,
+      });
+      if (result.state === "off") {
+        if (!filesOffWarned)
+          console.warn(
+            JSON.stringify({
+              level: "warn",
+              msg:
+                result.reason === "offsite"
+                  ? "file storage offsite copy is OFF: photos and PDFs exist only on this machine. Set the BACKUP_S3_* variables and BACKUP_AGE_RECIPIENT to turn it on"
+                  : "file storage offsite copy has nothing to copy: the S3_* file storage is not set up",
+            }),
+          );
+        filesOffWarned = true;
+      } else
+        console.log(
+          JSON.stringify({
+            level: "info",
+            msg: "file storage offsite copy",
+            uploaded: result.uploaded,
+            bytes: result.bytes,
+            present: result.present,
+            location: result.location,
+          }),
+        );
+    },
+  };
+}
+
 export const backupNightly = backupNightlyJob();
 export const backupWalCheck = backupWalCheckJob();
 export const backupOverdueCheck = backupOverdueCheckJob();
 export const backupOffsite = backupOffsiteJob();
 export const backupVerify = backupVerifyJob();
+export const backupRetention = backupRetentionJob();
+export const backupFiles = backupFilesJob();
