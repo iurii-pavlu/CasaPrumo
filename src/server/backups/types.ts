@@ -102,3 +102,12 @@ export interface OffsiteDriver {
   /** `sha256sum` lines of one base backup under `root` (as `BackupDriver.manifest` for the live store). */
   manifestAt(root: string, name: string, signal?: AbortSignal): Promise<string[]>;
 }
+
+/** Deleting from the local store, for retention only (B-36b part 2b). */
+export interface RetentionDriver {
+  /**
+   * Deletes files of the local store (paths relative to it, in the order given), then the
+   * folders of `backups` once empty.
+   */
+  remove(paths: readonly string[], backups: readonly string[], signal?: AbortSignal): Promise<void>;
+}

@@ -3,6 +3,7 @@ import {
   checkWalArchiving,
   DockerComposeDriver,
   runBaseBackup,
+  runBackupRetention,
   runBackupVerify,
   runOffsiteCopy,
   type BackupDriver,
@@ -10,6 +11,7 @@ import {
   type OffsiteDriver,
   type OffsiteStore,
   type OffsiteSettings,
+  type RetentionDriver,
 } from "@/server/backups";
 import { resolveTelegramClient } from "@/server/telegram";
 import { JOB_DEFAULTS, type JobDefinition } from "./types";
@@ -19,6 +21,8 @@ export const telegramClient: ClientProvider = async (db) => (await resolveTelegr
 
 export interface BackupJobDeps {
   driver?: BackupDriver & OffsiteDriver;
+  /** For `backup_retention`, which also deletes; tests pass a fake. */
+  retentionDriver?: BackupDriver & OffsiteDriver & RetentionDriver;
   client?: ClientProvider;
   store?: (settings: OffsiteSettings) => OffsiteStore;
   env?: Record<string, string | undefined>;
@@ -150,8 +154,35 @@ export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
   };
 }
 
+/**
+ * BACKEND §9 retention 7 daily / 4 weekly / 12 monthly (B-36b part 2b) at 03:52, after
+ * `backup_verify` (03:40) and between two runs of the 5-minute offsite copy: deletes old base
+ * backups and WAL locally, then offsite, only after today's check passed.
+ */
+export function backupRetentionJob(deps: BackupJobDeps = {}): JobDefinition {
+  return {
+    name: "backup_retention",
+    description:
+      "At 03:52, after a passed daily check, deletes base backups and WAL beyond 7 daily, 4 weekly and 12 monthly, here and offsite",
+    schedule: "52 3 * * *",
+    // A failure is alerted once; the next day's run deletes what is left.
+    retryLimit: 0,
+    timeoutSeconds: 3600,
+    async run({ db, signal }) {
+      await runBackupRetention(db, {
+        driver: deps.retentionDriver ?? new DockerComposeDriver(),
+        client: deps.client ?? telegramClient,
+        store: deps.store,
+        env: deps.env,
+        signal,
+      });
+    },
+  };
+}
+
 export const backupNightly = backupNightlyJob();
 export const backupWalCheck = backupWalCheckJob();
 export const backupOverdueCheck = backupOverdueCheckJob();
 export const backupOffsite = backupOffsiteJob();
 export const backupVerify = backupVerifyJob();
+export const backupRetention = backupRetentionJob();

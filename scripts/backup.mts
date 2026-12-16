@@ -7,6 +7,11 @@
  *   npm run backup -- list      the base backups on this machine, newest last
  *   npm run backup -- status    is WAL archiving keeping up (the ~5 minute promise), is the offsite copy on
  *   npm run backup -- offsite   copy new backup files offsite now (same code as the 5-minute job)
+ *   npm run backup -- verify    check the newest base backup now (same code as the 03:40 job)
+ *   npm run backup -- retention [--dry-run]
+ *                               delete backups beyond 7 daily / 4 weekly / 12 monthly here and
+ *                               offsite (same code as the 03:52 job; only after today's check passed);
+ *                               --dry-run only shows what would go
  *   npm run backup -- offsite-restore --key <age key file> [--to <folder>] [--database <id>]
  *                               download and decrypt the offsite copy into the backup volume
  *                               (folder /backups/offsite-restore by default), then check it
@@ -27,12 +32,14 @@ import {
   readOffsiteSettings,
   restoreFromOffsite,
   RESTORE_ROOT,
+  runBackupRetention,
   runBackupVerify,
   runBaseBackup,
   runOffsiteCopy,
   S3OffsiteStore,
   type BaseBackup,
   type OffsiteCopyResult,
+  type StoreOutcome,
 } from "@/server/backups";
 import { telegramClient } from "@/server/jobs/backups";
 
@@ -91,6 +98,27 @@ try {
         `  ${check.name}: ${check.skipped ? "skipped" : check.ok ? "ok" : "FAILED"}${check.detail ? ` (${check.detail})` : ""}`,
       );
     if (!result.ok) process.exitCode = 1;
+  } else if (command === "retention") {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { "dry-run": { type: "boolean" } },
+    });
+    const dryRun = values["dry-run"] === true;
+    const result = await runBackupRetention(db, { driver, client: telegramClient, context: manual, dryRun });
+    const line = (o: StoreOutcome) =>
+      `${o.label}: keep ${o.keep.length} backup(s), ${dryRun ? "would delete" : "deleted"} ${o.drop.length} backup(s) and ${o.walFiles} WAL file(s), ${o.files} file(s) in all${o.walSkipped ? ` (${o.walSkipped})` : ""}${o.drop.length > 0 ? `\n  ${dryRun ? "would delete" : "deleted"}: ${o.drop.join(", ")}` : ""}`;
+    if (result.state === "skipped") {
+      console.log(
+        `Retention skipped: ${result.reason}. It deletes only after a passed check today (npm run backup -- verify).`,
+      );
+      if (!dryRun) process.exitCode = 1;
+    } else {
+      console.log(
+        `Retention${dryRun ? " (dry run, nothing deleted)" : ""}, ${result.verified} passed today's check:`,
+      );
+      console.log(`  ${line(result.local)}`);
+      console.log(result.offsite ? `  ${line(result.offsite)}` : "  offsite copy is off");
+    }
   } else if (command === "offsite-restore") {
     const { values } = parseArgs({
       args: process.argv.slice(3),
@@ -168,7 +196,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | verify | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>]]",
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>]]",
     );
     process.exitCode = 1;
   }
