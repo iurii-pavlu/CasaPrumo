@@ -34,6 +34,7 @@ export default async function globalSetup() {
   await client.query(
     `delete from auth_rate_limits where key in
        (select '2fa-user:' || id::text from users where email = any($1)
+        union all select 'password-user:' || id::text from users where email = any($1)
         union all select 'login-email:' || encode(sha256(convert_to(e, 'UTF8')), 'hex') from unnest($1::text[]) e)`,
     [PEOPLE],
   );

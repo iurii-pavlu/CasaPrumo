@@ -170,7 +170,7 @@ Order: data and auth first, then the money path end to end (orders → quote →
 | B-09 🔍 | TOTP 2FA (Google Authenticator) for **every** role (owner decision 13/12/2026): enrolment at first sign-in, backup codes, attempt limit, devices list, remote sign-out, sign-out of all devices on password change, owner resets a person's 2FA with audit, owner-lost-phone procedure, "new device" audit + notification hook | B-08 | e2e login + 2FA |
 | B-10 🔍 | RBAC from `role_permissions` server-side on every route and action; role switcher removed outside demo | B-08 | Tests: each role denied on forbidden routes/actions |
 | B-11 🔍 | Postgres RLS for installer rows and contractor aggregates + repository guards | B-10 | e2e: installer cannot see another installer's job (BACKEND §13) |
-| B-12 | Users & permissions settings wired (invite, deactivate, matrix edit) | B-10 | Deactivated user loses access immediately |
+| B-12 | Users & permissions settings wired (invite, deactivate, matrix edit; from B-09b: owner's «Сбросить 2FA» button with audit and staff devices with remote sign-out) | B-10 | Deactivated user loses access immediately |
 
 ### Epic B3 — Orders and the five priority features
 

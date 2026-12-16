@@ -18,6 +18,7 @@ import { useWorkday } from "./workday-context";
 export function ProfileView() {
   const t = useTranslations("installer.profile");
   const tInst = useTranslations("installer");
+  const tAccount = useTranslations("account");
   const [, setRole] = useDemoRole();
   // The switch to the owner's panel is a demo shortcut; signed in, the role is the account's (B-10).
   const demo = useSignedInViewer() === null;
@@ -92,6 +93,11 @@ export function ProfileView() {
         <LocaleSwitch />
       </Card>
 
+      <Button asChild size="touch" variant="outline">
+        <Link href="/m/seguranca" data-testid="security-link">
+          {tAccount("link")}
+        </Link>
+      </Button>
       {demo && (
         <Button asChild size="touch" variant="outline">
           <Link href="/goals" onClick={() => setRole("owner")}>

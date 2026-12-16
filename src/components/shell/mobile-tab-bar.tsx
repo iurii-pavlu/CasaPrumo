@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { MoreHorizontal, Settings2 } from "lucide-react";
+import { MoreHorizontal, Settings2, ShieldCheck } from "lucide-react";
 import { LocaleSwitch } from "@/components/common/locale-switch";
 import { PathIcon } from "@/components/common/path-icon";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -119,6 +119,15 @@ export function MobileTabBar() {
                 {t("shell.settings")}
               </Link>
             )}
+            <Link
+              href="/account"
+              onClick={() => setMoreOpen(false)}
+              className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-surface"
+              data-testid="account-link-mobile"
+            >
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              {t("account.link")}
+            </Link>
             <div className="flex items-center justify-between px-3">
               <span className="text-sm">{t("common.language")}</span>
               <LocaleSwitch />
