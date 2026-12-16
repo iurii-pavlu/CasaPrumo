@@ -146,11 +146,18 @@ function errorLabel(error: unknown): string {
   return error instanceof Error ? error.name : "unknown error";
 }
 
-/** A recompute that wrote nothing: its transaction ends with no journal entry. */
+/**
+ * A recompute that wrote nothing: its transaction ends with no journal entry.
+ * No constructor parameter property: the worker loads this file with Node's
+ * type stripping, which refuses them.
+ */
 class NothingWritten extends Error {
-  constructor(readonly outcome: "unchanged" | "skipped") {
+  readonly outcome: "unchanged" | "skipped";
+
+  constructor(outcome: "unchanged" | "skipped") {
     super("nothing written");
     this.name = "NothingWritten";
+    this.outcome = outcome;
   }
 }
 

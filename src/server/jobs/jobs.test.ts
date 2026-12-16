@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
 import { assertValidJobs, jobs } from "./registry";
@@ -66,4 +67,24 @@ describe("errorText", () => {
     expect(long).toHaveLength(1000);
     expect(long.endsWith("…")).toBe(true);
   });
+});
+
+describe("worker start (B-19b)", () => {
+  // `npm run worker` runs src/ with Node's type stripping, not the bundler vitest uses: syntax
+  // it refuses (a constructor parameter property, an enum) would stop every job, backups
+  // included, while every other check stays green. Load the registry the way plain Node does.
+  it("loads every job module with plain Node", () => {
+    const out = execFileSync(
+      process.execPath,
+      [
+        "--import",
+        "./scripts/ts-paths.mts",
+        "--input-type=module",
+        "-e",
+        "const { jobs } = await import('@/server/jobs/registry'); console.log(jobs.length);",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    expect(Number(out.trim())).toBe(jobs.length);
+  }, 30_000);
 });
