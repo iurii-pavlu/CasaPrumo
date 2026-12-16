@@ -10,6 +10,7 @@ import { formatClock } from "@/lib/dates";
 import { formatMoney, minutesBetween, splitMinutes } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
 import { canFinish, missingChecklist, type JobProgress, type WorkdayAction } from "./job-flow";
+import { PixChargePanel } from "./pix-charge";
 import { PixQrPlaceholder } from "./pix-qr-placeholder";
 
 interface Props {
@@ -26,6 +27,8 @@ interface Props {
   source?: "demo" | "db";
   /** Prototype: show the Pix error state (`?pix=error`). */
   pixError?: boolean;
+  /** Pix runs on the bank mock: "Pix test mode" (B-23). */
+  pixTestMode?: boolean;
 }
 
 /** Current job: details, checklist and Iniciar → Finalizar → Pix → Pago (S-26, BACKEND.md 4.4). */
@@ -39,6 +42,7 @@ export function CurrentJobCard({
   minPhotosAfter,
   source = "demo",
   pixError = false,
+  pixTestMode = false,
 }: Props) {
   const t = useTranslations("installer");
   const tCities = useTranslations("cities");
@@ -153,12 +157,13 @@ export function CurrentJobCard({
       )}
 
       {progress.status === "awaitingPayment" && !demo && (
-        <div className="flex flex-col gap-1 rounded-xl border border-border p-3" data-testid="awaiting-pix">
-          <span className="text-xs text-muted-foreground">{t("pixTo")}</span>
-          <b className="text-[22px] font-bold">{amount}</b>
-          <span className="text-[12.5px] text-warning">{t("awaitingPayment")}</span>
-          <span className="text-xs text-muted-foreground">{t("pixNotConnected")}</span>
-        </div>
+        <PixChargePanel
+          pix={progress.pix}
+          amountCents={job.amountCents}
+          testMode={pixTestMode}
+          pending={pending}
+          onRenew={() => dispatch({ type: "finish", at: now() })}
+        />
       )}
 
       {progress.status === "awaitingPayment" &&

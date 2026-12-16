@@ -57,6 +57,7 @@ export function TodayView() {
           minPhotosAfter={state.minPhotosAfter}
           source={data.source}
           pixError={pixError}
+          pixTestMode={data.pixTestMode}
         />
       ) : (
         <div

@@ -16,6 +16,33 @@ export const JOB_CHECKLIST: readonly ChecklistItemId[] = ["vacuum", "floorProtec
 
 export type JobStatus = "ready" | "running" | "awaitingPayment" | "paid";
 
+/**
+ * The order's Pix charge as the phone shows it after Finish (B-23,
+ * docs/BACKEND.md §4.4). The server decides the amount (what is still due) and
+ * the charge; `testMode` is true when the charge came from the bank mock
+ * (no Banco Inter account yet), whose QR no bank app can pay.
+ */
+export type PixView =
+  | {
+      state: "active";
+      amountCents: number;
+      /** "Pix Copia e Cola" text the QR encodes. */
+      qrPayload: string;
+      /** ISO time the QR stops being payable. */
+      expiresAt: string;
+      testMode: boolean;
+    }
+  /** The QR ran out before it was paid: Finish again asks for a new one. */
+  | { state: "expired"; amountCents: number; testMode: boolean }
+  /** The bank has the charge paid; the order turns paid when the payment is booked (B-24). */
+  | { state: "confirming"; amountCents: number; testMode: boolean }
+  /** No QR yet (the bank did not answer at Finish): Finish again asks for one. */
+  | { state: "missing" }
+  | { state: "error"; code: PixErrorCode };
+
+/** Why the phone has no QR: the bank was unreachable, the charge no longer matches, or another failure. */
+export type PixErrorCode = "PIX_UNAVAILABLE" | "CHARGE_STALE" | "FAILED";
+
 export interface JobProgress {
   status: JobStatus;
   /** Items that must be ticked before Finish. */
@@ -25,6 +52,8 @@ export interface JobProgress {
   startedAt?: string;
   finishedAt?: string;
   paidAt?: string;
+  /** With the database: the order's Pix charge while it waits for payment (B-23). */
+  pix?: PixView;
 }
 
 export interface Workday {
