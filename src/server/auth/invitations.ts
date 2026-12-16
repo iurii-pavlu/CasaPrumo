@@ -130,17 +130,31 @@ export async function acceptInvitation(
 
   try {
     await withAudit(db, context, async (tx, audit) => {
-      const [used] = await tx
-        .delete(authVerifications)
-        .where(and(eq(authVerifications.identifier, identifier), sql`${authVerifications.expiresAt} > now()`))
-        .returning({ userId: authVerifications.value });
-      if (!used) throw new InvalidInvitation();
+      const [link] = await tx
+        .select({ userId: authVerifications.value })
+        .from(authVerifications)
+        .where(and(eq(authVerifications.identifier, identifier), sql`${authVerifications.expiresAt} > now()`));
+      if (!link) throw new InvalidInvitation();
+      // The person's row first, then the link: the same lock order as deactivation and a new link,
+      // so an acceptance racing either waits for it instead of deadlocking.
       const [person] = await tx
         .select({ id: users.id, name: users.name, role: users.role, status: users.status })
         .from(users)
-        .where(eq(users.id, used.userId))
+        .where(eq(users.id, link.userId))
         .for("update");
       if (!person || person.status !== "invited") throw new InvalidInvitation();
+      // Uses the link up; a second acceptance of the same link that waited above finds nothing here.
+      const [used] = await tx
+        .delete(authVerifications)
+        .where(
+          and(
+            eq(authVerifications.identifier, identifier),
+            eq(authVerifications.value, person.id),
+            sql`${authVerifications.expiresAt} > now()`,
+          ),
+        )
+        .returning({ userId: authVerifications.value });
+      if (!used) throw new InvalidInvitation();
       await storePassword(tx, person.id, passwordHash);
       await tx.update(users).set({ status: "active" }).where(eq(users.id, person.id));
       // Nothing should exist yet; a session from before (a reused address) must not survive.

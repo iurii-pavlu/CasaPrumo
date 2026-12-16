@@ -238,6 +238,30 @@ describe("invitations", () => {
     expect((await secondFactorState(deps, request(signed.cookies))).status).toBe("enrol");
   });
 
+  it("one link accepted twice at once: one acceptance wins, the other is refused", async () => {
+    const { user, link } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
+    const token = tokenOf(link);
+    const results = await Promise.all([
+      acceptInvitation(deps, { token, password: PASSWORD }, request()),
+      acceptInvitation(deps, { token, password: "outra-senha-forte" }, request()),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(["invalid_token", "ok"]);
+    expect((await userRow(user.id)).status).toBe("active");
+  });
+
+  it("an acceptance racing a deactivation never fails and leaves the person inactive", async () => {
+    for (let round = 0; round < 5; round++) {
+      const { user, link } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
+      const [accepted, deactivated] = await Promise.all([
+        acceptInvitation(deps, { token: tokenOf(link), password: PASSWORD }, request()),
+        deactivateUser(deps.db, context(), owner, user.id),
+      ]);
+      expect(["ok", "invalid_token"]).toContain(accepted.status);
+      expect(deactivated.endedSessions).toBe(0);
+      expect((await userRow(user.id)).status).toBe("inactive");
+    }
+  });
+
   it("refuses a short password, a malformed, unknown or expired link", async () => {
     const { user, link } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
     const token = tokenOf(link);
