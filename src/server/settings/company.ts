@@ -3,7 +3,9 @@
  * the target ticket, the quote modifiers, the validity and the travel fee and
  * cost per city. They are the same `settings` rows the quote engine reads
  * (`quote.rules`, `quote.travel_by_city`, src/server/quotes/rules.ts), so the
- * quote screen, its PDF and a saved quote all use what the owner saved.
+ * quote screen, its PDF and a saved quote all use what the owner saved. The
+ * installer's minimum after-photos before Finish is the `jobs.rules` row the
+ * job steps read (src/server/installer/rules.ts, B-21b).
  *
  * A save never edits a row: it adds the next `version` of each key that
  * changed, in force from now, so a quote priced earlier keeps the values of
@@ -21,6 +23,7 @@ import {
   type SettingChange,
 } from "@/features/settings/company-logic";
 import type { AuditRecorder, DbExecutor } from "@/server/audit";
+import { JOB_RULES_KEY, jobRulesValue, loadJobRules } from "@/server/installer/rules";
 import {
   loadQuoteSettings,
   loadTravelByCity,
@@ -53,6 +56,7 @@ const noTravel = { feeCents: 0, costCents: 0 };
 export async function loadCompanySettings(db: DbExecutor, at: Date): Promise<CompanySettings> {
   const rules = await loadQuoteSettings(db, at);
   const travel = await loadTravelByCity(db, at);
+  const jobRules = await loadJobRules(db, at);
   return {
     targetTicketCents: rules.targetTicketCents,
     highCeilingBp: rules.highCeilingBp,
@@ -60,6 +64,7 @@ export async function loadCompanySettings(db: DbExecutor, at: Date): Promise<Com
     urgentBp: rules.urgentBp,
     validityDays: rules.validityDays,
     travel: Object.fromEntries(travelCities.map((city) => [city, travel[city] ?? noTravel])),
+    minPhotosAfter: jobRules.minPhotosAfter,
   };
 }
 
@@ -95,9 +100,16 @@ function changeRu(c: SettingChange): string {
     validityDays: "срок сметы",
     travelFee: "выезд для клиента",
     travelCost: "наш расход на выезд",
+    minPhotosAfter: "мин. фото после работы",
   };
   const value = (n: number) =>
-    c.kind === "money" ? money(n) : c.kind === "percent" ? `${n / 100}%` : `${n} дн.`;
+    c.kind === "money"
+      ? money(n)
+      : c.kind === "percent"
+        ? `${n / 100}%`
+        : c.kind === "count"
+          ? String(n)
+          : `${n} дн.`;
   return `${names[c.field]}${c.city ? ` (${c.city})` : ""}: ${value(c.from)} → ${value(c.to)}`;
 }
 
@@ -129,7 +141,8 @@ export async function saveCompanySettings(
     validityDays: next.validityDays,
   });
   const cityTravel = travelValue.safeParse(next.travel);
-  if (!rules.success || !cityTravel.success)
+  const jobRules = jobRulesValue.safeParse({ minPhotosAfter: next.minPhotosAfter });
+  if (!rules.success || !cityTravel.success || !jobRules.success)
     throw new CompanySettingsError("INVALID", "A company setting is outside its limits");
 
   // Two saves at once would take the same next version; one waits for the other.
@@ -150,8 +163,15 @@ export async function saveCompanySettings(
     });
     keys.push(key);
   };
-  if (changes.some((c) => c.field !== "travelFee" && c.field !== "travelCost"))
-    await add(QUOTE_RULES_KEY, rules.data);
+  const quoteFields: ReadonlySet<SettingChange["field"]> = new Set([
+    "target",
+    "highCeiling",
+    "porcelain",
+    "urgent",
+    "validityDays",
+  ]);
+  if (changes.some((c) => quoteFields.has(c.field))) await add(QUOTE_RULES_KEY, rules.data);
+  if (changes.some((c) => c.field === "minPhotosAfter")) await add(JOB_RULES_KEY, jobRules.data);
   if (changes.some((c) => c.field === "travelFee" || c.field === "travelCost")) {
     // Cities not on this screen keep their stored values.
     const stored = travelValue.safeParse((await settingAt(tx, TRAVEL_KEY, at)) ?? {});
