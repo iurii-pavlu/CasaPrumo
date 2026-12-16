@@ -266,6 +266,17 @@ describe("restore from the offsite copy", () => {
     expect(one.restored).toBe(3);
   });
 
+  it("refuses a folder that already holds files of another backup, without touching them", async () => {
+    const { driver, store } = await filled();
+    const other = new Map([["wal_005/0000000100000000000000AA.lz4", Buffer.from("other database")]]);
+    driver.folders.set("/backups/offsite-restore", new Map(other));
+    await expect(restoreFromOffsite({ driver, store, identity: IDENTITY })).rejects.toThrow(
+      /not in this offsite copy.*empty folder/,
+    );
+    expect(driver.folders.get("/backups/offsite-restore")).toEqual(other);
+    expect(driver.keyPresent).toBe(false);
+  });
+
   it("refuses objects it does not expect instead of writing them anywhere", async () => {
     const { driver, store } = await filled();
     await store.put(`pg/${SYSTEM}/wal_005/..%2Fx.age`, Readable.from([Buffer.alloc(200)]), 200);

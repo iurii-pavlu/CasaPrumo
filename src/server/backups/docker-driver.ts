@@ -132,6 +132,11 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
     });
     child.stdout.pipe(out);
     exited.catch((error: Error) => out.destroy(error));
+    // A failed upload drops the stream early: stop `docker compose exec` too, or it would wait
+    // forever on a full pipe (one stuck process per failed upload).
+    out.once("close", () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    });
     return out;
   }
 
@@ -143,17 +148,24 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
       [
         "sh",
         "-c",
-        'set -e; umask 077; d=$(mktemp -d /dev/shm/casa-prumo-restore.XXXXXX); cat > "$d/key"; age-keygen -y "$d/key"; echo "$d"',
+        // If anything fails before the folder is handed back, the key is removed here: a mistyped
+        // key passes our pattern check but not age-keygen's checksum, and must not stay behind.
+        'set -e; umask 077; d=$(mktemp -d /dev/shm/casa-prumo-restore.XXXXXX); trap \'rm -rf "$d"\' EXIT; cat > "$d/key"; age-keygen -y "$d/key"; echo "$d"; trap - EXIT',
       ],
       `${identity}\n`,
       signal,
-    );
+    ).catch((error: unknown) => {
+      // age-keygen's message names the problem, never the key.
+      throw new Error(
+        `The key file is not a valid age private key (${error instanceof Error ? error.message : String(error)})`,
+      );
+    });
     const [publicKey, folder] = out.trim().split(/\r?\n/);
-    if (
-      !AGE_RECIPIENT.test(publicKey ?? "") ||
-      !/^\/dev\/shm\/casa-prumo-restore\.[A-Za-z0-9]+$/.test(folder ?? "")
-    )
+    const folderOk = /^\/dev\/shm\/casa-prumo-restore\.[A-Za-z0-9]+$/.test(folder ?? "");
+    if (!AGE_RECIPIENT.test(publicKey ?? "") || !folderOk) {
+      if (folderOk) await this.exec(["rm", "-rf", folder]).catch(() => undefined);
       throw new Error("Could not prepare the key for the restore");
+    }
     const keyFile = `${folder}/key`;
     return {
       publicKey,

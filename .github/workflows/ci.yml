@@ -111,6 +111,13 @@ jobs:
           docker compose exec -T postgres age-keygen > "$RUNNER_TEMP/other.key" 2> /dev/null
           if npm run backup -- offsite-restore --key "$RUNNER_TEMP/other.key" --to offsite-wrong-key > wrong.txt 2>&1; then echo "a wrong key must fail"; exit 1; fi
           grep -q 'does not open the offsite backups' wrong.txt
+          # A mistyped key (bad checksum) is refused too, and no key is left in the container's memory.
+          sed 's/^\(AGE-SECRET-KEY-1.*\).$/\1Q/' "$RUNNER_TEMP/other.key" > "$RUNNER_TEMP/typo.key"
+          if grep -qx "$(grep AGE-SECRET "$RUNNER_TEMP/other.key")" "$RUNNER_TEMP/typo.key"; then sed -i 's/^\(AGE-SECRET-KEY-1.*\).$/\1P/' "$RUNNER_TEMP/typo.key"; fi
+          if npm run backup -- offsite-restore --key "$RUNNER_TEMP/typo.key" --to offsite-typo > typo.txt 2>&1; then echo "a mistyped key must fail"; exit 1; fi
+          grep -q 'no valid age private key' typo.txt
+          if grep -q "$(grep AGE-SECRET "$RUNNER_TEMP/other.key" | cut -c17-40)" typo.txt wrong.txt; then echo "the key leaked into the output"; exit 1; fi
+          test -z "$(docker compose exec -T postgres sh -c 'ls -A /dev/shm | grep casa-prumo-restore || true')" || { echo "a key was left in /dev/shm"; exit 1; }
       - name: Data survives db:down and db:up
         run: |
           node scripts/db.mts down

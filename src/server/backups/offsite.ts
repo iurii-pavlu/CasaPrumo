@@ -354,6 +354,16 @@ export async function restoreFromOffsite(options: OffsiteRestoreOptions): Promis
   const session = await driver.openRestore(options.identity, signal);
   try {
     const existing = new Map((await driver.listFiles(root, signal)).map((f) => [f.path, f.size]));
+    // A folder that already holds backup files this copy does not have (another database, or an
+    // older restore) would mix two backups that WAL-G cannot tell apart: refuse, never delete.
+    const expected = new Set(remote.map((f) => f.path));
+    const foreign = [...existing.keys()].filter(
+      (path) => isBackupFilePath(path) && !path.endsWith(".part") && !expected.has(path),
+    );
+    if (foreign.length > 0)
+      throw new Error(
+        `${root} already holds ${foreign.length} backup file(s) that are not in this offsite copy (e.g. ${foreign.sort()[0]}): restore into an empty folder with --to <new folder>`,
+      );
     let restored = 0;
     let skipped = 0;
     let bytes = 0;
