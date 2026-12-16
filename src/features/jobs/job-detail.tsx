@@ -32,19 +32,56 @@ function Row({ label, children, testId }: { label: string; children: React.React
   );
 }
 
-function Photos({ kind, count }: { kind: "before" | "after"; count: number }) {
+/**
+ * One kind of photo on the job card. With the database the stored photos show
+ * as thumbnails that open the full picture (B-21b); a count with no file
+ * behind it (the demo, or counted before uploads existed) stays a camera tile.
+ */
+function Photos({
+  jobId,
+  kind,
+  count,
+  ids = [],
+}: {
+  jobId: string;
+  kind: "before" | "after";
+  count: number;
+  ids?: readonly string[];
+}) {
   const t = useTranslations("jobs.detail");
+  const placeholders = Math.max(0, count - ids.length);
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground" data-testid={`photos-${kind}`}>
         {kind === "before" ? t("photosBefore", { count }) : t("photosAfter", { count })}
       </span>
       <div className="flex flex-wrap gap-1.5">
-        {Array.from({ length: count }, (_, i) => (
+        {ids.map((id, i) => {
+          const src = `/api/jobs/${jobId}/photos/${id}`;
+          return (
+            <a
+              key={id}
+              href={src}
+              target="_blank"
+              rel="noopener"
+              className="block size-14 overflow-hidden rounded-md bg-surface"
+              data-testid={`job-photo-${kind}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- a private photo from our own route, not a static asset */}
+              <img
+                src={`${src}?size=thumb`}
+                alt={t("photoStored", { kind: t(kind), index: i + 1 })}
+                loading="lazy"
+                className="size-full object-cover"
+              />
+            </a>
+          );
+        })}
+        {Array.from({ length: placeholders }, (_, i) => (
           <span
-            key={i}
+            key={`placeholder-${i}`}
             role="img"
-            aria-label={t("photoAlt", { kind: t(kind), index: i + 1 })}
+            aria-label={t("photoAlt", { kind: t(kind), index: ids.length + i + 1 })}
             className="flex size-14 items-center justify-center rounded-md bg-surface text-muted-foreground"
           >
             <Camera className="size-4" aria-hidden="true" />
@@ -187,8 +224,8 @@ export function JobDetail({ id }: { id: string }) {
                 <p className="text-sm text-muted-foreground">{t("noPhotos")}</p>
               ) : (
                 <>
-                  <Photos kind="before" count={job.photos.before} />
-                  <Photos kind="after" count={job.photos.after} />
+                  <Photos jobId={job.id} kind="before" count={job.photos.before} ids={job.photoIds?.before} />
+                  <Photos jobId={job.id} kind="after" count={job.photos.after} ids={job.photoIds?.after} />
                 </>
               )}
             </Card>

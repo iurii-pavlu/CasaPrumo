@@ -11,6 +11,10 @@ import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
 import type { AuditContext, DbExecutor } from "@/server/audit";
 import { JobFlowError } from "@/server/installer/errors";
+import type { PhotoKind } from "@/features/installer/job-flow";
+import { MemoryFileStorage } from "@/server/files";
+import type { PreparedImage } from "@/server/files/images";
+import { addJobPhoto } from "@/server/installer/photos";
 import { runJobCommand, type JobCommand } from "@/server/installer/service";
 import type { PixProvider } from "@/server/payments/types";
 import { databaseUrl } from "../db/helpers";
@@ -55,13 +59,43 @@ export const run = (
   return runJobCommand(tx, context, { role: "installer", personId }, jobId, command, now, pix);
 };
 
-/** A job made ready to finish: started, the whole checklist and two photos. */
+/** The S3 storage of these tests: in memory. */
+export const photoStorage = new MemoryFileStorage();
+
+/** A picture as `prepareImage` hands it over (the service never decodes it). */
+export const preparedPhoto: PreparedImage = {
+  bytes: Uint8Array.of(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4),
+  mime: "image/webp",
+  width: 4,
+  height: 3,
+};
+
+/** Uploads one photo of the job as the installer (B-21b). */
+export const photo = (
+  tx: DbExecutor,
+  personId: string,
+  jobId: string,
+  kind: PhotoKind = "after",
+  now?: Date,
+) =>
+  addJobPhoto(
+    tx,
+    photoStorage,
+    { actorType: "user", actorId: personId, actorRole: "installer", channel: "phone" },
+    { personId },
+    jobId,
+    kind,
+    preparedPhoto,
+    now,
+  );
+
+/** A job made ready to finish: started, the whole checklist and two photos after the work. */
 export async function readyToFinish(tx: DbExecutor, personId: string, jobId: string) {
   await run(tx, personId, jobId, { type: "start" });
   for (const item of ["vacuum", "floorProtection", "photos"] as const)
     await run(tx, personId, jobId, { type: "check", item, checked: true });
-  await run(tx, personId, jobId, { type: "photo" });
-  await run(tx, personId, jobId, { type: "photo" });
+  await photo(tx, personId, jobId);
+  await photo(tx, personId, jobId);
 }
 
 export async function codeOf(promise: Promise<unknown>): Promise<string | null> {

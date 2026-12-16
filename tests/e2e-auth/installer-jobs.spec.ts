@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { Client } from "pg";
+import sharp from "sharp";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
 import { passSecondFactor } from "./two-factor";
 
 /**
- * B-21a: the installer's phone app on the real database (the second server of
+ * B-21a, B-21b: the installer's phone app on the real database (the second server of
  * playwright.auth.config.ts, `CP_DATA_SOURCE=db`). An installer sees only
  * their own jobs (B-11, checked here on screen), then runs one from Start to
  * Finish at 390 px; the server stores every step and the order then waits
@@ -16,6 +17,7 @@ import { passSecondFactor } from "./two-factor";
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const MESTRE = "mestre@casaprumo.example";
 const OTHER = "outro.mestre@casaprumo.example";
+const OWNER = "iurii@casaprumo.example";
 /** Every order this spec makes carries this title start, so a rerun can remove them. */
 const MARK = "E2E B-21a";
 
@@ -37,6 +39,9 @@ async function prepareJobs(): Promise<{ orderId: string }> {
     await db.query("begin");
     const marked = `select id from orders where title like '${MARK}%'`;
     await db.query(`delete from pix_charges where order_id in (${marked})`);
+    await db.query(
+      `delete from files where entity_type = 'job' and entity_id in (select id from jobs where order_id in (${marked}))`,
+    );
     await db.query(`delete from jobs where order_id in (${marked})`);
     await db.query(`delete from order_installers where order_id in (${marked})`);
     await db.query(`delete from orders where title like '${MARK}%'`);
@@ -99,6 +104,16 @@ async function prepareJobs(): Promise<{ orderId: string }> {
   }
 }
 
+async function jobOf(orderId: string): Promise<string> {
+  const db = ownerDb();
+  await db.connect();
+  try {
+    return (await db.query<{ id: string }>("select id from jobs where order_id = $1", [orderId])).rows[0].id;
+  } finally {
+    await db.end();
+  }
+}
+
 async function orderState(orderId: string) {
   const db = ownerDb();
   await db.connect();
@@ -120,6 +135,25 @@ async function orderState(orderId: string) {
   } finally {
     await db.end();
   }
+}
+
+/** A camera-like JPEG of 2400 × 1600 px with EXIF and GPS of an invented spot (B-21b). */
+async function cameraPhoto(name: string) {
+  const buffer = await sharp({
+    create: { width: 2400, height: 1600, channels: 3, background: { r: 180, g: 150, b: 120 } },
+  })
+    .jpeg({ quality: 80 })
+    .withExif({
+      IFD0: { Make: "PhoneCo" },
+      IFD3: {
+        GPSLatitudeRef: "S",
+        GPSLatitude: "26/1 55/1 0/1",
+        GPSLongitudeRef: "W",
+        GPSLongitude: "49/1 4/1 0/1",
+      },
+    })
+    .toBuffer();
+  return { name, mimeType: "image/jpeg", buffer };
 }
 
 async function signIn(page: Page) {
@@ -163,6 +197,10 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
 
   await page.goto("/m");
   await expect(job).toHaveAttribute("data-status", "ready");
+  // B-21b: a photo before the work, taken before Start; the server stores it as WebP without EXIF.
+  await job.getByTestId("photo-input-before").setInputFiles(await cameraPhoto("antes.jpg"));
+  await expect(job.getByTestId("photos-before")).toContainText("1");
+  await expect(job.getByTestId("job-photo-thumb")).toHaveCount(1);
   await job.getByRole("button", { name: "Начать работу" }).click();
   await expect(job).toHaveAttribute("data-status", "running");
   const finish = job.getByRole("button", { name: "Завершить работу" });
@@ -172,11 +210,30 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
     await job.getByLabel(label).click();
     await expect(job.getByLabel(label)).toBeChecked();
   }
-  await job.getByRole("button", { name: "Отметить фото" }).click();
-  await expect(job.getByTestId("photos-after")).toContainText("1 из 2");
-  await job.getByRole("button", { name: "Отметить фото" }).click();
+  // Two photos after the work chosen at once: they go up one after another.
+  await job
+    .getByTestId("photo-input-after")
+    .setInputFiles([await cameraPhoto("depois-1.jpg"), await cameraPhoto("depois-2.jpg")]);
+  await expect(job.getByTestId("photos-after")).toContainText("2 из 2");
+  await expect(job.getByTestId("job-photo-thumb")).toHaveCount(3);
+  // A file that is not a picture is refused with a message and counts nothing.
+  await job.getByTestId("photo-input-after").setInputFiles({
+    name: "nota.txt",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("not a photo"),
+  });
+  await expect(page.getByText("«nota.txt» не похож на фото")).toBeVisible();
   await expect(job.getByTestId("photos-after")).toContainText("2 из 2");
   await shoot(page, "running");
+
+  // The stored photo opens for its installer: WebP, no EXIF, no GPS.
+  const thumb = await job.getByTestId("job-photo-thumb").first().getAttribute("src");
+  const full = await page.request.get(thumb!.replace("?size=thumb", ""));
+  expect(full.status()).toBe(200);
+  expect(full.headers()["content-type"]).toBe("image/webp");
+  const stored = await sharp(await full.body()).metadata();
+  expect(stored.exif).toBeUndefined();
+  expect(Math.max(stored.width ?? 0, stored.height ?? 0)).toBeLessThanOrEqual(2000);
 
   await expect(finish).toBeEnabled();
   await finish.click();
@@ -197,6 +254,7 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   expect(state.charges).toEqual([{ status: "active", amount_cents: 45000, provider: "mock" }]);
   await expect(page.getByTestId("pix-qr")).toBeVisible();
   expect(state.actions).toEqual([
+    "photo_recorded",
     "job_start",
     "update",
     "update",
@@ -212,6 +270,21 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
 
   // Leave no session behind: sign-in.spec.ts counts this person's sessions after its own sign-out.
   await page.goto("/m/perfil");
+  await page.getByTestId("sign-out").filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/login$/);
+
+  // B-21b: the owner sees the same photos on the job card in the panel, at 1440 px.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByLabel("E-mail").fill(OWNER);
+  await page.getByLabel("Пароль").fill(E2E_PASSWORD);
+  await page.getByRole("button", { name: "Войти" }).click();
+  await passSecondFactor(page, OWNER);
+  await page.goto(`/jobs/${await jobOf(orderId)}`);
+  await expect(page.getByTestId("job-photo-before")).toHaveCount(1);
+  await expect(page.getByTestId("job-photo-after")).toHaveCount(2);
+  await expect(page.getByTestId("job-photo-after").first().locator("img")).toHaveJSProperty("complete", true);
+  await shoot(page, "office-job");
+  expect(errors).toEqual([]);
   await page.getByTestId("sign-out").filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/login$/);
 });

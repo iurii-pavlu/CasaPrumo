@@ -19,6 +19,7 @@ import { orderPixViews } from "@/server/payments/charges";
 import { appDb, dataSource } from "@/server/repositories";
 import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
 import { monthBounds } from "@/server/repositories/db/team";
+import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 import { progressOf } from "./service";
 
@@ -81,6 +82,12 @@ export async function loadInstallerDay(
     for (const row of sums) if (row.orderId) confirmed.set(row.orderId, Number(row.cents));
   }
 
+  // The photos of the jobs on Today (B-21b): the strip under each job.
+  const photosByJob = await jobPhotosOf(
+    db,
+    rows.map((r) => r.job.id),
+  );
+
   // The Pix charge of each order that waits for money (B-23): the QR on the phone.
   const pixByOrder = await orderPixViews(
     db,
@@ -120,7 +127,7 @@ export async function loadInstallerDay(
             ? (order.finalAmountCents ?? 0)
             : Math.max(0, (order.finalAmountCents ?? 0) - (confirmed.get(order.id) ?? 0)),
       });
-      const jobProgress = progressOf(job, order);
+      const jobProgress = { ...progressOf(job, order), photos: photosByJob.get(job.id) ?? [] };
       const pix = jobProgress.status === "awaitingPayment" ? pixByOrder.get(order.id) : undefined;
       progress[job.id] = pix ? { ...jobProgress, pix } : jobProgress;
     } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {
