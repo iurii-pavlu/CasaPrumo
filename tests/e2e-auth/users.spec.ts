@@ -58,8 +58,8 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await expect(list).toBeVisible();
   await expect(list.getByText(OWNER)).toBeVisible();
   await expect(list.getByText("Это вы")).toBeVisible();
-  // Real data: the demo's invented devices are not shown.
-  await expect(page.getByTestId("users-devices")).toHaveCount(0);
+  // Real data: the devices card lists staff sign-ins, not the demo's invented devices.
+  await expect(page.getByTestId("users-devices")).toContainText("Где сейчас вошли сотрудники");
   await shoot(page, "users");
 
   // Invite.
