@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ interface Props {
 /** Footer shortcuts (docs/03_screens.md §4.1). Each label is also a button. */
 export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView, onClose }: Props) {
   const t = useTranslations("shell");
+  const tAccount = useTranslations("account");
   const [rolesOpen, setRolesOpen] = useState(false);
   // The demo picker is for the prototype only (B-10).
   const demo = useSignedInViewer() === null;
@@ -55,6 +57,9 @@ export function OwnerFooter({ plainView, onHelp, onToggleChat, onTogglePlainView
         <button type="button" className={item} onClick={onClose}>
           {t("footerClose")}
         </button>
+        <Link href="/account" className={item} data-testid="account-link">
+          {tAccount("link")}
+        </Link>
         <SignOutButton className={item} />
       </span>
       {demo && rolesOpen && (

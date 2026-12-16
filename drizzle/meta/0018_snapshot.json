@@ -1,5 +1,5 @@
 {
-  "id": "fa613f3c-3b32-4aa5-83c5-1451e3d58738",
+  "id": "e7bde31f-7566-4e63-8aa8-707f20f387ef",
   "prevId": "9f2da87a-da24-4d32-9add-632612abe8e5",
   "version": "7",
   "dialect": "postgresql",
@@ -421,6 +421,109 @@
         "auth_backup_codes_user_id_users_id_fk": {
           "name": "auth_backup_codes_user_id_users_id_fk",
           "tableFrom": "auth_backup_codes",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.auth_devices": {
+      "name": "auth_devices",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuid_generate_v7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "auth_devices_user_token_key": {
+          "name": "auth_devices_user_token_key",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_devices_token_hash_idx": {
+          "name": "auth_devices_token_hash_idx",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "auth_devices_user_id_users_id_fk": {
+          "name": "auth_devices_user_id_users_id_fk",
+          "tableFrom": "auth_devices",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
@@ -8115,8 +8218,7 @@
         "wal",
         "files",
         "verify",
-        "restore_test",
-        "offsite"
+        "restore_test"
       ]
     },
     "public.case_status": {

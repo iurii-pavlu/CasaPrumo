@@ -11,6 +11,7 @@ import {
   saveOpeningCash,
   type OpeningCashRequest,
 } from "@/server/finance";
+import type { OpeningCashValue } from "@/features/finance/opening-cash";
 import { loadFinanceData } from "@/server/repositories/db/finance";
 import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
 import { databaseUrl } from "../db/helpers";
@@ -85,11 +86,19 @@ const set = (amount: string, on: string): OpeningCashRequest => ({
   mode: "set",
   draft: { amount, on, reason: "" },
   confirmed: true,
+  expected: null,
 });
-const correct = (amount: string, on: string, reason: string, confirmed = true): OpeningCashRequest => ({
+const correct = (
+  expected: OpeningCashValue | null,
+  amount: string,
+  on: string,
+  reason: string,
+  confirmed = true,
+): OpeningCashRequest => ({
   mode: "correct",
   draft: { amount, on, reason },
   confirmed,
+  expected,
 });
 
 describe("opening cash", () => {
@@ -129,7 +138,12 @@ describe("opening cash", () => {
       const old = await loadOpeningCash(tx, earlier);
       expect(old).not.toBeNull();
 
-      const saved = await save(tx, owner, correct("-250", "2026-12-01", "  Сверка с выпиской банка  "), at);
+      const saved = await save(
+        tx,
+        owner,
+        correct(old, "-250", "2026-12-01", "  Сверка с выпиской банка  "),
+        at,
+      );
       expect(saved).toEqual({ before: old, after: { cents: -25_000, on: "2026-12-01" } });
       expect(await loadOpeningCash(tx, at)).toEqual({ cents: -25_000, on: "2026-12-01" });
       expect(await loadOpeningCash(tx, earlier)).toEqual(old);
@@ -149,34 +163,62 @@ describe("opening cash", () => {
       const amount = String(current.cents / 100);
       const before = (await entries(tx)).length;
 
-      expect(await code(save(tx, other, correct("10", "2026-12-01", "Сверка с банком"), at))).toBe(
+      expect(await code(save(tx, other, correct(current, "10", "2026-12-01", "Сверка с банком"), at))).toBe(
         "FORBIDDEN",
       );
-      expect(await code(save(tx, "not-a-uuid", correct("10", "2026-12-01", "Сверка с банком"), at))).toBe(
-        "FORBIDDEN",
-      );
-      expect(await code(save(tx, owner, correct("10", "2026-12-01", "Сверка с банком", false), at))).toBe(
-        "NOT_CONFIRMED",
-      );
-      expect(await code(save(tx, owner, correct("10", "2026-12-01", "ок"), at))).toBe("INVALID");
-      expect(await code(save(tx, owner, correct("10", "2026-12-09", "Сверка с банком"), at))).toBe("INVALID");
-      expect(await code(save(tx, owner, correct("10", "2026-02-30", "Сверка с банком"), at))).toBe("INVALID");
-      expect(await code(save(tx, owner, correct("10,005", "2026-12-01", "Сверка с банком"), at))).toBe(
+      expect(
+        await code(save(tx, "not-a-uuid", correct(current, "10", "2026-12-01", "Сверка с банком"), at)),
+      ).toBe("FORBIDDEN");
+      expect(
+        await code(save(tx, owner, correct(current, "10", "2026-12-01", "Сверка с банком", false), at)),
+      ).toBe("NOT_CONFIRMED");
+      expect(await code(save(tx, owner, correct(current, "10", "2026-12-01", "ок"), at))).toBe("INVALID");
+      expect(await code(save(tx, owner, correct(current, "10", "2026-12-09", "Сверка с банком"), at))).toBe(
         "INVALID",
       );
-      expect(await code(save(tx, owner, correct("20000000", "2026-12-01", "Сверка с банком"), at))).toBe(
+      expect(await code(save(tx, owner, correct(current, "10", "2026-02-30", "Сверка с банком"), at))).toBe(
         "INVALID",
       );
-      expect(await code(save(tx, owner, correct(amount, current.on, "Сверка с банком"), at))).toBe(
+      expect(
+        await code(save(tx, owner, correct(current, "10,005", "2026-12-01", "Сверка с банком"), at)),
+      ).toBe("INVALID");
+      expect(
+        await code(save(tx, owner, correct(current, "20000000", "2026-12-01", "Сверка с банком"), at)),
+      ).toBe("INVALID");
+      expect(await code(save(tx, owner, correct(current, amount, current.on, "Сверка с банком"), at))).toBe(
         "UNCHANGED",
       );
 
       await tx.delete(schema.settings).where(eq(schema.settings.key, OPENING_CASH_KEY));
-      expect(await code(save(tx, owner, correct("10", "2026-12-01", "Сверка с банком"), at))).toBe("NOT_SET");
+      expect(await code(save(tx, owner, correct(current, "10", "2026-12-01", "Сверка с банком"), at))).toBe(
+        "NOT_SET",
+      );
 
       expect(
         await tx.select().from(schema.settings).where(eq(schema.settings.key, OPENING_CASH_KEY)),
       ).toHaveLength(0);
       expect(await entries(tx)).toHaveLength(before);
+    }));
+
+  it("refuse a correction reviewed against a value that changed meanwhile (another device)", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const shown = (await loadOpeningCash(tx, at))!;
+      // The first device saves its correction; the second still shows the old «Было».
+      await save(tx, owner, correct(shown, "1.000,00", "2026-12-01", "Сверка с банком"), at);
+      const before = (await entries(tx)).length;
+      expect(
+        await code(save(tx, owner, correct(shown, "2.000,00", "2026-12-01", "Сверка с кассой"), at)),
+      ).toBe("STALE");
+      expect(await loadOpeningCash(tx, at)).toEqual({ cents: 100_000, on: "2026-12-01" });
+      expect(await entries(tx)).toHaveLength(before);
+      // Reviewed against the value in force, the same correction goes through.
+      const saved = await save(
+        tx,
+        owner,
+        correct({ cents: 100_000, on: "2026-12-01" }, "2.000,00", "2026-12-01", "Сверка с кассой"),
+        at,
+      );
+      expect(saved.before).toEqual({ cents: 100_000, on: "2026-12-01" });
     }));
 });

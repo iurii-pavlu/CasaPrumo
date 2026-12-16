@@ -131,8 +131,15 @@
     {
       "idx": 18,
       "version": "7",
-      "when": 1797387344795,
-      "tag": "0018_backup_offsite",
+      "when": 1797386792142,
+      "tag": "0018_new_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797388687630,
+      "tag": "0019_backup_offsite",
       "breakpoints": true
     }
   ]

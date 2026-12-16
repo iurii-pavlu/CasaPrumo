@@ -10,6 +10,7 @@
  * the browser whose password was just checked and that must scan it.
  */
 import { cookies, headers } from "next/headers";
+import { after } from "next/server";
 import type { Role } from "@/demo/types";
 import {
   authDeps,
@@ -23,7 +24,9 @@ import {
   submitSecondFactor,
   type CookieToSet,
   type SecondFactorState,
+  notifyNewDevice,
 } from "@/server/auth";
+import { resolveTelegramClient } from "@/server/telegram";
 
 async function applyCookies(list: CookieToSet[]): Promise<void> {
   const jar = await cookies();
@@ -75,8 +78,20 @@ export async function submitSecondFactorAction(input: { code: string }): Promise
   if (!deps) return { status: "demo" };
   try {
     const result = await submitSecondFactor(deps, input, await headers());
-    if (result.status === "ok") return { status: "ok", role: result.role, backupCodes: result.backupCodes };
-    return result;
+    if (result.status !== "ok") return result;
+    await applyCookies(result.cookies);
+    const newDevice = result.newDevice;
+    // B-09b: the owner hears of a sign-in from a new browser, after the answer has gone out.
+    if (newDevice)
+      after(async () => {
+        try {
+          const { client } = await resolveTelegramClient(deps.db);
+          await notifyNewDevice(deps.db, client, newDevice);
+        } catch (error) {
+          console.error("[auth] new-device message failed:", errorLabel(error));
+        }
+      });
+    return { status: "ok", role: result.role, backupCodes: result.backupCodes };
   } catch (error) {
     console.error("[auth] 2FA check failed:", errorLabel(error));
     return { status: "error" };

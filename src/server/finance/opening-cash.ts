@@ -27,7 +27,14 @@ import { OPENING_CASH_KEY, openingCashValue } from "@/server/repositories/db/fin
 import { localDate } from "@/server/repositories/db/shared";
 
 export type OpeningCashErrorCode =
-  "FORBIDDEN" | "INVALID" | "NOT_CONFIRMED" | "ALREADY_SET" | "NOT_SET" | "UNCHANGED" | "STORED_INVALID";
+  | "FORBIDDEN"
+  | "INVALID"
+  | "NOT_CONFIRMED"
+  | "ALREADY_SET"
+  | "NOT_SET"
+  | "STALE"
+  | "UNCHANGED"
+  | "STORED_INVALID";
 
 export class OpeningCashError extends Error {
   constructor(
@@ -47,6 +54,13 @@ export interface OpeningCashRequest {
   draft: OpeningCashDraft;
   /** The owner pressed «Подтвердить» on the summary of the change. */
   confirmed: boolean;
+  /**
+   * The value the review step showed as «Было» (null when none was shown). A
+   * correction is refused as STALE when the value in force is no longer that
+   * one (saved meanwhile on another device or tab), so the owner never
+   * confirms a change against a value they did not see.
+   */
+  expected: OpeningCashValue | null;
 }
 
 export interface SavedOpeningCash {
@@ -86,14 +100,17 @@ function day(iso: string): string {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
+const sameValue = (a: OpeningCashValue | null, b: OpeningCashValue | null) =>
+  a === null || b === null ? a === b : a.cents === b.cents && a.on === b.on;
+
 const describe = (v: OpeningCashValue) => `${money(v.cents)} на ${day(v.on)}`;
 
 /**
  * Sets or corrects the opening cash in force from `at`, inside the caller's
  * `withAudit` transaction. Refuses a person who is not the active owner, an
  * unconfirmed save, a value outside the limits, a second «set», a correction
- * without a reason or before anything was set, and a correction that changes
- * nothing (the transaction then rolls back with no row and no entry).
+ * without a reason or before anything was set, a correction reviewed against
+ * a value that is no longer in force, and a correction that changes nothing (the transaction then rolls back with no row and no entry).
  */
 export async function saveOpeningCash(
   tx: DbExecutor,
@@ -119,6 +136,8 @@ export async function saveOpeningCash(
     throw new OpeningCashError("ALREADY_SET", "The opening cash is already set; correct it instead");
   if (request.mode === "correct" && before === null)
     throw new OpeningCashError("NOT_SET", "Nothing to correct yet");
+  if (request.mode === "correct" && !sameValue(before, request.expected))
+    throw new OpeningCashError("STALE", "The opening cash changed since the owner reviewed it");
   if (before !== null && before.cents === after.cents && before.on === after.on)
     throw new OpeningCashError("UNCHANGED", "Nothing changed");
 
