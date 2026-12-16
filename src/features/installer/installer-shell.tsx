@@ -9,6 +9,7 @@ import { MapBackground } from "@/components/common/map-background";
 import { useSwitchLocale } from "@/components/common/locale-switch";
 import type { InstallerData } from "./data";
 import { InstallerChat } from "./installer-chat";
+import { PixTestModeBadge } from "./pix-charge";
 import { WorkdayProvider } from "./workday-context";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,10 @@ export function InstallerShell({ data, children }: { data: InstallerData; childr
                 <Wrench className="size-[18px]" aria-hidden="true" />
               </span>
               <div className="flex flex-col">
-                <span className="text-[17px] font-bold">{t("appTitle")}</span>
+                <span className="flex items-center gap-2 text-[17px] font-bold">
+                  {t("appTitle")}
+                  {data.source === "db" && data.pixTestMode && <PixTestModeBadge />}
+                </span>
                 <span className="text-xs text-shell-muted">
                   {cityId
                     ? t("headerSubtitle", { weekday, date, city: tCities(cityId) })

@@ -23,6 +23,30 @@
     "start": "Iniciar serviço",
     "startHint": "Registra o horário de início no seu cartão",
     "running": "Em andamento · início {time}",
+    "photosBefore": "Fotos antes: {count}",
+    "photos": {
+      "addBefore": "Foto do antes",
+      "addAfter": "Foto do depois",
+      "sending": "Enviando {n} de {total}…",
+      "saved": "{count, plural, one {Foto salva} other {# fotos salvas}}",
+      "before": "antes",
+      "after": "depois",
+      "alt": "Foto {kind} do serviço, {index}",
+      "errors": {
+        "TOO_LARGE": "\"{name}\" passa de 15 MB ou tem pixels demais",
+        "UNSUPPORTED_IMAGE": "\"{name}\": formato não aceito. Use JPEG, PNG ou WebP.",
+        "NOT_AN_IMAGE": "\"{name}\" não parece uma foto",
+        "EMPTY": "\"{name}\" está vazio",
+        "FILE_STORAGE_OFF": "O armazenamento de arquivos não está configurado. Avise o Iurii.",
+        "TOO_MANY_PHOTOS": "Fotos demais neste serviço",
+        "NOT_STARTED": "Fotos do depois só depois de iniciar o serviço",
+        "ALREADY_FINISHED": "O serviço já foi finalizado, não dá para adicionar fotos",
+        "JOB_NOT_FOUND": "Este serviço não é seu ou foi removido",
+        "ORDER_NOT_READY": "O pedido ainda não foi confirmado para instalação",
+        "ORDER_CLOSED": "O pedido foi encerrado",
+        "failed": "A foto não foi salva. Tente de novo."
+      }
+    },
     "photosAfter": "Fotos depois: {count} de {min}",
     "addPhoto": "Adicionar foto (demo)",
     "finish": "Finalizar serviço",
@@ -109,9 +133,6 @@
     "monthlyDone": "Feitos neste mês",
     "monthlyDoneValue": "{done, plural, one {# serviço pago} other {# serviços pagos}}",
     "openJob": "Abrir",
-    "addPhotoCount": "Registrar foto",
-    "photoUploadLater": "O envio de fotos chega depois: por enquanto só a quantidade é registrada.",
-    "pixNotConnected": "O QR Pix aparece quando o banco for conectado. O Iurii vê que o pedido aguarda pagamento.",
     "errors": {
       "INVALID_INPUT": "Não deu certo: os dados não passaram na verificação. Atualize a página.",
       "FORBIDDEN": "Sem acesso a esta ação",
@@ -123,6 +144,7 @@
       "ALREADY_FINISHED": "O trabalho já foi finalizado",
       "CHECKLIST_INCOMPLETE": "Marque todo o checklist",
       "PHOTOS_MISSING": "Faltam fotos do depois",
+      "TOO_MANY_PHOTOS": "Fotos demais neste serviço",
       "ORDER_CLOSED": "O pedido foi encerrado, não há trabalho nele",
       "ORDER_NOT_READY": "O pedido ainda não foi confirmado para a instalação",
       "AMOUNT_MISSING": "O pedido não tem valor a cobrar. Avise o Iurii.",
@@ -131,6 +153,26 @@
       "forbidden": "Sem acesso a esta ação",
       "failed": "Não foi possível salvar. Tente de novo.",
       "offline": "Sem conexão. Tente de novo quando tiver sinal."
+    },
+    "pix": {
+      "testMode": "Pix: teste",
+      "testModeHint": "Pix em modo de teste: o banco ainda não está conectado, este QR não pode ser pago. O pedido fica aguardando pagamento com o Iurii.",
+      "qrLabel": "QR Pix para pagamento",
+      "validUntil": "QR válido até {time}",
+      "copy": "Copiar código Pix",
+      "copied": "Código Pix copiado",
+      "copyFailed": "Não foi possível copiar",
+      "expired": "O QR expirou antes do pagamento.",
+      "newQr": "Novo QR",
+      "createQr": "Gerar QR",
+      "missing": "O QR ainda não foi gerado.",
+      "confirming": "O banco recebeu o pagamento, aguardando confirmação…",
+      "afterAllVisits": "O QR aparece quando todos os serviços deste pedido estiverem concluídos.",
+      "errors": {
+        "PIX_UNAVAILABLE": "O banco não respondeu, o QR não foi gerado. Tente de novo.",
+        "CHARGE_STALE": "O valor a pagar mudou. Avise o Iurii.",
+        "FAILED": "Não foi possível gerar o QR. Tente de novo."
+      }
     }
   },
   "installerChat": {

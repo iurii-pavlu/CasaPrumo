@@ -14,9 +14,12 @@ import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { requestAccess } from "@/server/access/session";
 import type { DbExecutor } from "@/server/audit/types";
+import { pixTestMode } from "@/server/payments/app-provider";
+import { orderPixViews } from "@/server/payments/charges";
 import { appDb, dataSource } from "@/server/repositories";
 import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
 import { monthBounds } from "@/server/repositories/db/team";
+import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 import { progressOf } from "./service";
 
@@ -79,6 +82,19 @@ export async function loadInstallerDay(
     for (const row of sums) if (row.orderId) confirmed.set(row.orderId, Number(row.cents));
   }
 
+  // The photos of the jobs on Today (B-21b): the strip under each job.
+  const photosByJob = await jobPhotosOf(
+    db,
+    rows.map((r) => r.job.id),
+  );
+
+  // The Pix charge of each order that waits for money (B-23): the QR on the phone.
+  const pixByOrder = await orderPixViews(
+    db,
+    rows.filter((r) => r.job.finishedAt).map((r) => r.order),
+    now,
+  );
+
   const jobs: InstallerJob[] = [];
   const progress: Record<string, JobProgress> = {};
   const agenda: InstallerAgendaJob[] = [];
@@ -111,7 +127,9 @@ export async function loadInstallerDay(
             ? (order.finalAmountCents ?? 0)
             : Math.max(0, (order.finalAmountCents ?? 0) - (confirmed.get(order.id) ?? 0)),
       });
-      progress[job.id] = progressOf(job, order);
+      const jobProgress = { ...progressOf(job, order), photos: photosByJob.get(job.id) ?? [] };
+      const pix = jobProgress.status === "awaitingPayment" ? pixByOrder.get(order.id) : undefined;
+      progress[job.id] = pix ? { ...jobProgress, pix } : jobProgress;
     } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {
       agenda.push({
         id: job.id,
@@ -179,6 +197,7 @@ export async function loadInstallerDay(
     agenda,
     doneThisMonth: Number(done?.n ?? 0),
     minPhotosAfter: rules.minPhotosAfter,
+    pixTestMode: pixTestMode(),
     profile: {
       name: person.name,
       // Grade, target and skills have no columns yet (as on Team, team.ts).

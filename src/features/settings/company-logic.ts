@@ -8,13 +8,15 @@
  * edits it; the quote calculator, its PDF and Metrics read it, so a change
  * here changes the quote at once. Money is integer centavos, percentages
  * basis points (BACKEND §1). Every write checks `canEditSettings` (owner
- * only) itself, not only the UI.
+ * only) itself, not only the UI. The same record carries the installer's
+ * minimum after-photos before Finish (`jobs.rules`, BACKEND §4.4, B-21b).
  */
 import { parseAmountInput } from "@/features/finance/logic";
 import { deepFreeze } from "@/demo/freeze";
 import { pricingSettings, type PricingSettings } from "@/demo/pricing";
 import { travelByCity } from "@/demo/quotes";
 import type { CityId, Role } from "@/demo/types";
+import { MIN_PHOTOS_AFTER } from "@/features/installer/job-flow";
 import { canEditSettings } from "@/lib/permissions";
 
 export interface TravelSetting {
@@ -31,6 +33,8 @@ export interface CompanySettings {
   urgentBp: number;
   validityDays: number;
   travel: Partial<Record<CityId, TravelSetting>>;
+  /** Photos after the work the installer needs before Finish (`jobs.rules`). */
+  minPhotosAfter: number;
 }
 
 /** Cities with a route day, in seed order: the launched cities. */
@@ -49,6 +53,7 @@ export const defaultCompanySettings: CompanySettings = deepFreeze({
       return [city, { feeCents: t.feeCents, costCents: t.costCents }];
     }),
   ),
+  minPhotosAfter: MIN_PHOTOS_AFTER,
 });
 
 /** Allowed ranges. Money in centavos, percentages in bp, both inclusive. */
@@ -58,6 +63,7 @@ export const limits = {
   porcelainPerPointCents: { min: 0, max: 100_000 },
   validityDays: { min: 1, max: 30 },
   travelCents: { min: 0, max: 100_000 },
+  minPhotosAfter: { min: 0, max: 20 },
 } as const;
 
 /** Pricing settings for the quote calculator: demo defaults with the owner's values on top. */
@@ -112,6 +118,7 @@ export interface CompanyDraft {
   urgent: string;
   validityDays: string;
   travel: Partial<Record<CityId, { fee: string; cost: string }>>;
+  minPhotosAfter: string;
 }
 
 export function draftFrom(settings: CompanySettings): CompanyDraft {
@@ -127,13 +134,14 @@ export function draftFrom(settings: CompanySettings): CompanyDraft {
         return [city, { fee: moneyField(t.feeCents), cost: moneyField(t.costCents) }];
       }),
     ),
+    minPhotosAfter: String(settings.minPhotosAfter),
   };
 }
 
 /** i18n key under `companySettings.errors`. */
-export type FieldError = "amount" | "percent" | "days" | "range";
+export type FieldError = "amount" | "percent" | "days" | "count" | "range";
 
-/** Field ids: target, highCeiling, porcelain, urgent, validityDays, travel.<city>.fee|cost. */
+/** Field ids: target, highCeiling, porcelain, urgent, validityDays, minPhotosAfter, travel.<city>.fee|cost. */
 export type CompanyErrors = Record<string, FieldError>;
 
 type Range = { min: number; max: number };
@@ -152,7 +160,8 @@ export function parseCompanyDraft(draft: CompanyDraft): ParseResult {
     errors[field] = result;
     return 0;
   };
-  const days = /^\s*\d{1,3}\s*$/.test(draft.validityDays) ? Number(draft.validityDays) : null;
+  const whole = (input: string) => (/^\s*\d{1,3}\s*$/.test(input) ? Number(input) : null);
+  const days = whole(draft.validityDays);
   const value: CompanySettings = {
     targetTicketCents: take(
       "target",
@@ -186,14 +195,26 @@ export function parseCompanyDraft(draft: CompanyDraft): ParseResult {
         ];
       }),
     ),
+    minPhotosAfter: take(
+      "minPhotosAfter",
+      checked(whole(draft.minPhotosAfter), limits.minPhotosAfter, "count"),
+    ),
   };
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
 }
 
 /** One changed value, for the toast now and the journal diff in Phase B (BACKEND §8.1). */
 export interface SettingChange {
-  field: "target" | "highCeiling" | "porcelain" | "urgent" | "validityDays" | "travelFee" | "travelCost";
-  kind: "money" | "percent" | "days";
+  field:
+    | "target"
+    | "highCeiling"
+    | "porcelain"
+    | "urgent"
+    | "validityDays"
+    | "travelFee"
+    | "travelCost"
+    | "minPhotosAfter";
+  kind: "money" | "percent" | "days" | "count";
   city?: CityId;
   from: number;
   to: number;
@@ -221,6 +242,7 @@ export function diffCompanySettings(before: CompanySettings, after: CompanySetti
     add("travelFee", "money", b.feeCents, a.feeCents, city);
     add("travelCost", "money", b.costCents, a.costCents, city);
   }
+  add("minPhotosAfter", "count", before.minPhotosAfter, after.minPhotosAfter);
   return changes;
 }
 
@@ -289,5 +311,6 @@ export function readStoredSettings(raw: unknown): CompanySettings {
         ];
       }),
     ),
+    minPhotosAfter: intIn(o.minPhotosAfter, limits.minPhotosAfter, d.minPhotosAfter),
   };
 }

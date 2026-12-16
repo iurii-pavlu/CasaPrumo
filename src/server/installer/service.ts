@@ -1,6 +1,7 @@
 /**
  * The installer's job actions on the phone (B-21a, docs/BACKEND.md §4.4):
- * Start, the checklist, a photo after the work and Finish. ADR 0011: an
+ * Start, the checklist and Finish; the photos are uploaded by `addJobPhoto`
+ * (B-21b, ./photos.ts) through the same person check and job lock. ADR 0011: an
  * installer writes no table directly; these services check the person (active,
  * installer or owner, the job's own installer), take the times from the server
  * clock, then write as `system` with the journal entry in the same transaction
@@ -8,28 +9,32 @@
  *
  * Finish is the only place an order leaves `job_scheduled` because work was
  * done: to `awaiting_payment`, or `partially_paid` / `paid` when the owner
- * recorded an advance. It never touches money: no charge, payment or payout is
- * written here. B-23 creates the Pix charge for the `billing` that Finish returns, in
- * the same transaction (one active charge per order, txid from the order id):
- * that is the hook, and there is no other.
+ * recorded an advance. Then, in a second transaction of the same step, it asks
+ * for the order's Pix charge (B-23, `ensureOrderCharge`): the only path that
+ * bills an order. The job's end is stored first, so a bank that does not answer
+ * never loses the finished work; a repeated Finish asks for the charge again
+ * (the same QR, or a new one when it ran out). No payment or payout is written
+ * here: those come with the bank's confirmation (B-24).
  */
 import { and, eq, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { ChecklistItemId } from "@/demo/types";
-import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
+import { JOB_CHECKLIST, type JobProgress, type PixView } from "@/features/installer/job-flow";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { appPixProvider } from "@/server/payments/app-provider";
+import { ChargeError, ensureOrderCharge, orderPixViews } from "@/server/payments/charges";
+import { PixError } from "@/server/payments/errors";
+import type { PixProvider } from "@/server/payments/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
+import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 
 export type JobCommand =
-  | { type: "start" }
-  | { type: "finish" }
-  | { type: "check"; item: ChecklistItemId; checked: boolean }
-  | { type: "photo" };
+  { type: "start" } | { type: "finish" } | { type: "check"; item: ChecklistItemId; checked: boolean };
 
 /** What Finish did to the order: it now waits for this amount (B-23 charges it). */
 export interface Billing {
@@ -42,6 +47,7 @@ export interface Billing {
 }
 
 export interface JobActionResult {
+  /** The job as stored; after Finish it carries the order's Pix charge (`job.pix`, B-23). */
   job: JobProgress & { id: string };
   /**
    * Set only by the Finish that moved the order out of `job_scheduled` with money
@@ -52,7 +58,7 @@ export interface JobActionResult {
   repeated: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Order statuses in which the work itself may be done (a second visit of a paid order too). */
 const WORKABLE: ReadonlySet<string> = new Set([
@@ -62,8 +68,8 @@ const WORKABLE: ReadonlySet<string> = new Set([
   "paid",
 ]);
 
-/** Most photos counted on one job: a stuck button must not count forever. */
-const MAX_PHOTOS = 50;
+/** Most photos of one kind (before or after) on one job: a stuck button must not upload forever. */
+export const MAX_PHOTOS = 50;
 
 export const jobCommandInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start") }).strict(),
@@ -75,13 +81,12 @@ export const jobCommandInput = z.discriminatedUnion("type", [
       checked: z.boolean(),
     })
     .strict(),
-  z.object({ type: z.literal("photo") }).strict(),
 ]);
 
 type JobRow = typeof schema.jobs.$inferSelect;
 type OrderRow = typeof schema.orders.$inferSelect;
 
-interface Locked {
+export interface Locked {
   actorName: string;
   job: JobRow;
   order: OrderRow;
@@ -92,7 +97,7 @@ const checkedOf = (job: JobRow): ChecklistItemId[] =>
 
 /** The phone's view of a job (BACKEND §4.4): ready → running → waits for the Pix → paid. */
 export function progressOf(
-  job: Pick<JobRow, "id" | "startedAt" | "finishedAt" | "checklist" | "photosAfter">,
+  job: Pick<JobRow, "id" | "startedAt" | "finishedAt" | "checklist" | "photosAfter" | "photosBefore">,
   order: Pick<OrderRow, "status" | "paidAt">,
 ): JobProgress & { id: string } {
   const status: JobProgress["status"] = job.finishedAt
@@ -108,6 +113,7 @@ export function progressOf(
     required: [...JOB_CHECKLIST],
     checked: checkedOf(job as JobRow),
     photosAfter: job.photosAfter,
+    photosBefore: job.photosBefore,
     ...(job.startedAt && { startedAt: job.startedAt.toISOString() }),
     ...(job.finishedAt && { finishedAt: job.finishedAt.toISOString() }),
     ...(status === "paid" && order.paidAt && { paidAt: order.paidAt.toISOString() }),
@@ -119,7 +125,7 @@ export function progressOf(
  * transaction, which from here on writes as `system` (ADR 0011). Another
  * person's job answers JOB_NOT_FOUND, as a job that does not exist.
  */
-async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promise<Locked> {
+export async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promise<Locked> {
   if (!UUID.test(actorId)) throw new JobFlowError("FORBIDDEN", "Unknown person");
   if (!UUID.test(jobId)) throw new JobFlowError("JOB_NOT_FOUND", "No such job");
   const [actor] = await tx
@@ -148,7 +154,7 @@ async function lockOwnJob(tx: DbExecutor, actorId: string, jobId: string): Promi
   return { actorName: actor.name, job, order };
 }
 
-function assertWorkable(order: OrderRow): void {
+export function assertWorkable(order: OrderRow): void {
   if (!WORKABLE.has(order.status))
     throw new JobFlowError("ORDER_NOT_READY", "The order is not scheduled for the job yet", {
       status: order.status,
@@ -222,27 +228,6 @@ async function check(
     entityId: job.id,
     summaryRu: `${actorName} ${checked ? "отметил(а)" : "снял(а) отметку"} «${item}» в чек-листе заказа ${orderNumber(order.number)}`,
     diff: { before: { checklist: before }, after: { checklist: after } },
-  });
-  return updated;
-}
-
-async function photo(tx: DbExecutor, audit: AuditRecorder, { actorName, job, order }: Locked) {
-  if (!job.startedAt) throw new JobFlowError("NOT_STARTED", "Photos after the work come after Start");
-  if (job.finishedAt) throw new JobFlowError("ALREADY_FINISHED", "The job is finished");
-  if (job.photosAfter >= MAX_PHOTOS)
-    throw new JobFlowError("INVALID_INPUT", "Too many photos on one job", { max: MAX_PHOTOS });
-  const [updated] = await tx
-    .update(schema.jobs)
-    .set({ photosAfter: job.photosAfter + 1 })
-    .where(eq(schema.jobs.id, job.id))
-    .returning();
-  audit.record({
-    section: "jobs",
-    action: "photo_recorded",
-    entityType: "job",
-    entityId: job.id,
-    summaryRu: `${actorName} добавил(а) фото после работы по заказу ${orderNumber(order.number)} (${updated.photosAfter})`,
-    diff: { before: { photosAfter: job.photosAfter }, after: { photosAfter: updated.photosAfter } },
   });
   return updated;
 }
@@ -357,7 +342,6 @@ const REPEATS: Record<JobCommand["type"], string> = {
   start: "ALREADY_STARTED",
   finish: "ALREADY_FINISHED",
   check: "UNCHANGED",
-  photo: "",
 };
 
 /** The job as its installer sees it now, read with their own rows only (RLS). */
@@ -365,6 +349,7 @@ export async function readJobProgress(
   db: DbExecutor,
   actor: { role: "installer" | "owner"; personId: string },
   jobId: string,
+  now: Date = new Date(),
 ): Promise<(JobProgress & { id: string }) | null> {
   if (!UUID.test(jobId)) return null;
   return withRowScope(db, rowScopeOf(actor), async (tx) => {
@@ -379,16 +364,73 @@ export async function readJobProgress(
           isNull(schema.jobs.deletedAt),
         ),
       );
-    return row ? progressOf(row.job, row.order) : null;
+    if (!row) return null;
+    const photos = (await jobPhotosOf(tx, [row.job.id])).get(row.job.id) ?? [];
+    const progress = { ...progressOf(row.job, row.order), photos };
+    if (progress.status !== "awaitingPayment" || !row.job.finishedAt) return progress;
+    const pix = (await orderPixViews(tx, [row.order], now)).get(row.order.id);
+    return pix ? { ...progress, pix } : progress;
   });
+}
+
+/** A charge step that wrote nothing: its transaction is rolled back and the view returned. */
+class NothingWritten extends Error {
+  readonly view: PixView | null;
+  constructor(view: PixView | null) {
+    super("nothing written");
+    this.name = "NothingWritten";
+    this.view = view;
+  }
+}
+
+/**
+ * The Pix charge step of Finish (B-23): with the person checked again and the
+ * job and its order locked, the order's charge for what is still due (the
+ * active one, or a new one). Never throws: the job is finished already, so a
+ * failure becomes an error the phone shows with a button to try again (that
+ * button sends Finish again).
+ */
+async function chargeStep(
+  db: DbExecutor,
+  context: AuditContext,
+  actor: { personId: string },
+  jobId: string,
+  now: Date,
+  pix: PixProvider | undefined,
+): Promise<PixView | null> {
+  try {
+    return await withAudit(db, context, async (tx, audit) => {
+      const { job, order } = await lockOwnJob(tx, actor.personId, jobId);
+      if (!job.finishedAt) throw new NothingWritten(null);
+      const { view, wrote } = await ensureOrderCharge(tx, audit, pix ?? appPixProvider(), order, now);
+      if (!wrote) throw new NothingWritten(view);
+      return view;
+    });
+  } catch (error) {
+    if (error instanceof NothingWritten) return error.view;
+    if (error instanceof ChargeError && error.code === "CHARGE_STALE")
+      return { state: "error", code: "CHARGE_STALE" };
+    const unavailable = error instanceof PixError && error.code.startsWith("PROVIDER_");
+    console.error("[installer] Pix charge failed:", errorLabelOf(error));
+    return { state: "error", code: unavailable ? "PIX_UNAVAILABLE" : "FAILED" };
+  }
+}
+
+/** A log label without the error's details (they may hold the bank's answer). */
+function errorLabelOf(error: unknown): string {
+  if (error instanceof PixError || error instanceof ChargeError || error instanceof JobFlowError)
+    return `${error.name} ${error.code}`;
+  return error instanceof Error ? error.name : "unknown error";
 }
 
 /**
  * Runs one command of the phone on the person's job. A repeated Start or
  * Finish (a double tap, a retry after a lost answer) writes nothing and
- * returns the job as it is, so the action is idempotent. Throws JobFlowError.
- * Call it as the top-level transaction: it acts as `system` (ADR 0011) and that
- * scope lasts until the end of the transaction, not only this call.
+ * returns the job as it is, so the action is idempotent; a repeated Finish
+ * still asks for the order's Pix charge (the same one, or a new QR when it ran
+ * out). Throws JobFlowError. Call it as the top-level transaction: it acts as
+ * `system` (ADR 0011) and that scope lasts until the end of the transaction,
+ * not only this call. `pix` replaces the process's Pix provider (tests).
  */
 export async function runJobCommand(
   db: DbExecutor,
@@ -397,40 +439,44 @@ export async function runJobCommand(
   jobId: string,
   command: JobCommand,
   now: Date = new Date(),
+  pix?: PixProvider,
 ): Promise<JobActionResult> {
+  let result: JobActionResult;
   try {
-    return await withAudit(db, context, async (tx, audit) => {
+    result = await withAudit(db, context, async (tx, audit) => {
       const locked = await lockOwnJob(tx, actor.personId, jobId);
+      let done: { job: JobRow; order: OrderRow; billing: Billing | null };
       switch (command.type) {
         case "start":
-          return {
-            job: progressOf(await start(tx, audit, locked, now), locked.order),
-            billing: null,
-            repeated: false,
-          };
+          done = { job: await start(tx, audit, locked, now), order: locked.order, billing: null };
+          break;
         case "check":
-          return {
-            job: progressOf(await check(tx, audit, locked, command.item, command.checked), locked.order),
+          done = {
+            job: await check(tx, audit, locked, command.item, command.checked),
+            order: locked.order,
             billing: null,
-            repeated: false,
           };
-        case "photo":
-          return {
-            job: progressOf(await photo(tx, audit, locked), locked.order),
-            billing: null,
-            repeated: false,
-          };
-        case "finish": {
-          const done = await finish(tx, audit, locked, now);
-          return { job: progressOf(done.job, done.order), billing: done.billing, repeated: false };
-        }
+          break;
+        case "finish":
+          done = await finish(tx, audit, locked, now);
+          break;
       }
+      const photos = (await jobPhotosOf(tx, [jobId])).get(jobId) ?? [];
+      return { job: { ...progressOf(done.job, done.order), photos }, billing: done.billing, repeated: false };
     });
   } catch (error) {
-    if (error instanceof JobFlowError && error.code === REPEATS[command.type]) {
-      const job = await readJobProgress(db, actor, jobId);
-      if (job) return { job, billing: null, repeated: true };
-    }
-    throw error;
+    if (!(error instanceof JobFlowError && error.code === REPEATS[command.type])) throw error;
+    const job = await readJobProgress(db, actor, jobId, now);
+    if (!job) throw error;
+    result = { job, billing: null, repeated: true };
   }
+  if (command.type !== "finish" || result.job.status !== "awaitingPayment") return result;
+
+  const view = await chargeStep(db, context, actor, jobId, now, pix);
+  if (view === null) {
+    // Paid in the meantime, or the order does not wait for this job's money: read it as it is.
+    const fresh = await readJobProgress(db, actor, jobId, now);
+    return fresh ? { ...result, job: fresh } : result;
+  }
+  return { ...result, job: { ...result.job, pix: view } };
 }

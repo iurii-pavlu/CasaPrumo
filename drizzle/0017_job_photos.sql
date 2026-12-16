@@ -1,0 +1,2 @@
+ALTER TABLE "files" ADD COLUMN "kind" text;--> statement-breakpoint
+ALTER TABLE "files" ADD CONSTRAINT "files_job_photo_kind" CHECK ("files"."kind" is null or ("files"."entity_type" = 'job' and "files"."kind" in ('before', 'after')));

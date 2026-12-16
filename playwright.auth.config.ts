@@ -1,7 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.AUTH_E2E_PORT ?? 3101);
-/** The same build again, reading PostgreSQL (`CP_DATA_SOURCE=db`): the installer's real jobs (B-21a). */
+/**
+ * The same build again, reading PostgreSQL (`CP_DATA_SOURCE=db`): the installer's real jobs (B-21a),
+ * the quote sent by WhatsApp (B-17b; also needs S3_* for the PDF).
+ */
 export const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 
 /**

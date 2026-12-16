@@ -15,7 +15,7 @@ import { useWorkday } from "./workday-context";
 export function TodayView() {
   const t = useTranslations("installer");
   const pixError = useSearchParams().get("pix") === "error";
-  const { data, state, dispatch, pending } = useWorkday();
+  const { data, state, dispatch, pending, uploadPhotos, uploading } = useWorkday();
   const jobs = data.jobs;
   const current = jobs.find((j) => j.id === state.currentId);
   const later = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id]?.status !== "paid");
@@ -57,6 +57,9 @@ export function TodayView() {
           minPhotosAfter={state.minPhotosAfter}
           source={data.source}
           pixError={pixError}
+          pixTestMode={data.pixTestMode}
+          uploading={uploading}
+          onPhotos={uploadPhotos}
         />
       ) : (
         <div

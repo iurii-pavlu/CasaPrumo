@@ -112,6 +112,10 @@ export const quotes = pgTable(
     respondedAt: instant("responded_at"),
     refusalReason: refusalReason("refusal_reason"),
     pdfFileId: uuid("pdf_file_id").references(() => files.id, { onDelete: "restrict" }),
+    /** The client message as the owner edited it (PT-BR); null sends the text made from the items (B-17). */
+    clientMessage: text("client_message"),
+    /** Plan the +24 h / +72 h follow-ups when the quote is sent (B-18). */
+    followUp: boolean("follow_up").notNull().default(true),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -129,6 +133,10 @@ export const quotes = pgTable(
       sql`${t.totalCents} = ${t.subtotalCents} + ${t.modifiersCents} + ${t.travelFeeCents}`,
     ),
     check("quotes_modifiers_object", sql`jsonb_typeof(${t.modifiers}) = 'object'`),
+    check(
+      "quotes_client_message",
+      sql`${t.clientMessage} is null or length(trim(${t.clientMessage})) between 1 and 1000`,
+    ),
     // A sent quote has a validity (7 days by default); a draft has neither.
     check("quotes_sent_valid", sql`(${t.sentAt} is null) = (${t.validUntil} is null)`),
     check("quotes_valid_after_sent", sql`${t.validUntil} is null or ${t.validUntil} > ${t.sentAt}`),

@@ -38,6 +38,7 @@ const draftInput = z
     porcelain: field,
     urgent: field,
     validityDays: field,
+    minPhotosAfter: field,
     travel: z.record(z.string().max(40), z.object({ fee: field, cost: field }).strict()),
   })
   .strict();

@@ -16,4 +16,28 @@ export interface QuoteSource {
   saved: QuoteSeed | null;
   /** Next route day and travel cost of the order's city; null when the city has none. */
   travel: Omit<QuoteTravel, "cityId"> | null;
+  /**
+   * Set when the draft is kept in the database (B-17a); absent in the demo,
+   * where the draft stays on the device. `draft` describes the saved draft,
+   * `sent` the newest quote when it was sent (then `saved` shows it).
+   */
+  server?: { draft: ServerDraftState | null; sent: ServerSentState | null };
+}
+
+/** The order's newest quote when it was sent (B-17b): the screen shows it and its chat. */
+export interface ServerSentState {
+  /** ISO instants. */
+  sentAt: string;
+  validUntil: string;
+  totalCents: number;
+  /** The wa.me chat prepared when it was sent; null if the log has none. */
+  waLink: string | null;
+}
+
+export interface ServerDraftState {
+  /** The client message as the owner edited it; null uses the text made from the items. */
+  message: string | null;
+  followUp: boolean;
+  /** The draft's price step is no longer in force: the screen moves it to the week's step. */
+  stepEnded: boolean;
 }

@@ -48,6 +48,7 @@ test("Settings opens on «Компания» with the target, travel, stages and
   await expect(form.getByLabel("Срочно")).toHaveValue("25");
   await expect(form.getByLabel("Керамогранит, за узел")).toHaveValue("80");
   await expect(form.getByLabel("Наш расход на выезд, Балнеариу-Камбориу")).toHaveValue("35");
+  await expect(form.getByLabel("Мин. фото после работы")).toHaveValue("2");
 
   await expect(page.getByTestId("company-stages")).toContainText("Этап 2 · Итажаи, Итапема");
   await expect(page.getByTestId("company-stages")).toContainText("средний OKR спринта от 0,7");
@@ -57,6 +58,24 @@ test("Settings opens on «Компания» with the target, travel, stages and
   await expect(page.getByTestId("company-hours")).toContainText("08:00–12:00");
   await expect(page.getByTestId("company-legal")).toContainText("XX.XXX.XXX/0001-XX");
   await shoot(page, "company");
+  expect(errors).toEqual([]);
+});
+
+test("the minimum after-photos takes 0–20 and is saved", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openCompany(page);
+  const form = page.getByTestId("company-quote-settings");
+  const minPhotos = form.getByLabel("Мин. фото после работы");
+  await minPhotos.fill("21");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form.getByText("Значение вне допустимых границ")).toBeVisible();
+  await minPhotos.fill("3");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByText("Мин. фото после работы: 2 → 3")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("company-quote-settings").getByLabel("Мин. фото после работы")).toHaveValue(
+    "3",
+  );
   expect(errors).toEqual([]);
 });
 

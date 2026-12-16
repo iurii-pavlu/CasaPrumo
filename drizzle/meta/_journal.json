@@ -106,6 +106,27 @@
       "when": 1797377148271,
       "tag": "0014_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797379527417,
+      "tag": "0015_quote_draft_message",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797381835112,
+      "tag": "0016_message_quote",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797384444844,
+      "tag": "0017_job_photos",
+      "breakpoints": true
     }
   ]
 }
