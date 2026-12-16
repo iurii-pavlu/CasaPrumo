@@ -179,6 +179,7 @@ describe("database repositories", () => {
       expect((await loadFinanceData(tx, now)).calendar.openingCash).toEqual({
         cents: 100_000,
         on: "2026-12-01",
+        stored: true,
       });
       expect((await loadFinanceData(tx, new Date("2026-12-07T11:00:00Z"))).calendar.openingCash.cents).toBe(
         demoFinanceCalendar.openingCash.cents,

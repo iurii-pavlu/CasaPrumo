@@ -33,7 +33,9 @@
       "income": "Entradas",
       "expense": "Despesas",
       "investment": "Investimentos",
-      "now": "Agora"
+      "now": "Agora",
+      "labelSince": "Caixa desde {date}",
+      "openingOn": "Caixa inicial, {date}"
     },
     "receipts": {
       "label": "Comprovantes",
@@ -292,6 +294,48 @@
       "confirmIssues": "O contador vai perguntar sobre:",
       "approve": "Aprovar e enviar",
       "approved": "Pacote aprovado (demo, o e-mail não é enviado)"
+    },
+    "openingCash": {
+      "notSet": "O caixa inicial não foi definido: o saldo começa do zero.",
+      "setButton": "Definir caixa inicial",
+      "correctButton": "Corrigir caixa inicial",
+      "setTitle": "Caixa inicial",
+      "setDescription": "Quanto havia no caixa e nas contas no início do dia escolhido. Define-se uma vez; a partir desse dia o Financeiro calcula o saldo pelas operações.",
+      "correctTitle": "Corrigir caixa inicial",
+      "correctDescription": "A correção fica no registro com o valor anterior e o motivo. O saldo é recalculado a partir da nova data.",
+      "amount": "Valor, R$",
+      "amountPlaceholder": "3.440,00",
+      "on": "No início do dia",
+      "onHint": "As operações deste dia em diante mudam o saldo.",
+      "reason": "Motivo da correção",
+      "next": "Revisar",
+      "cancel": "Cancelar",
+      "back": "Voltar",
+      "confirm": "Confirmar",
+      "reviewTitle": "Revise antes de salvar",
+      "reviewBefore": "Antes: {value}",
+      "reviewAfter": "Depois: {value}",
+      "reviewReason": "Motivo: {reason}",
+      "reviewNote": "A alteração fica no registro de atividades com o seu nome.",
+      "value": "{amount} em {date}",
+      "saved": "Caixa inicial salvo",
+      "savedDemo": "Caixa inicial alterado só nesta página (demo)",
+      "errors": {
+        "amount": "Digite o valor, por exemplo 3.440,00 ou -500,00.",
+        "range": "Valor acima de R$ 10.000.000. Confira se não sobrou um zero.",
+        "date": "Escolha uma data a partir de 01/01/2020.",
+        "future": "A data não pode ser depois de hoje.",
+        "reason": "Escreva o motivo: de 5 a 300 caracteres."
+      },
+      "status": {
+        "unchanged": "O valor não mudou.",
+        "already_set": "O caixa inicial já foi definido. Atualize a página e corrija-o.",
+        "not_set": "O caixa inicial ainda não foi definido. Atualize a página.",
+        "not_confirmed": "O salvamento não foi confirmado.",
+        "signed_out": "A sessão expirou. Entre novamente.",
+        "forbidden": "Só o dono altera o caixa inicial.",
+        "error": "Não foi possível salvar. Tente novamente."
+      }
     }
   }
 }
