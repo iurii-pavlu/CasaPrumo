@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.AUTH_E2E_PORT ?? 3101);
+/** The same build again, reading PostgreSQL (`CP_DATA_SOURCE=db`): the installer's real jobs (B-21a). */
+export const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 
 /**
  * The real sign-in end to end (B-08): needs PostgreSQL with migrations and the
@@ -38,15 +40,30 @@ export default defineConfig({
       metadata: { email: "iurii@casaprumo.example", home: "/goals" },
     },
   ],
-  webServer: {
-    command: `npm run build && npm run start -- --port ${PORT}`,
-    url: `http://localhost:${PORT}/login`,
-    reuseExistingServer: !process.env.CI,
-    env: {
-      APP_BASE_URL: `http://localhost:${PORT}`,
-      MAIL_MOCK_DIR: "test-results/mail-outbox",
-      CP_AUTH_MODE: "real",
+  // Started one after the other: the second server reuses the first one's build.
+  webServer: [
+    {
+      command: `npm run build && npm run start -- --port ${PORT}`,
+      url: `http://localhost:${PORT}/login`,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        APP_BASE_URL: `http://localhost:${PORT}`,
+        MAIL_MOCK_DIR: "test-results/mail-outbox",
+        CP_AUTH_MODE: "real",
+      },
+      timeout: 240_000,
     },
-    timeout: 240_000,
-  },
+    {
+      command: `npm run start -- --port ${DB_PORT}`,
+      url: `http://localhost:${DB_PORT}/login`,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        APP_BASE_URL: `http://localhost:${DB_PORT}`,
+        MAIL_MOCK_DIR: "test-results/mail-outbox",
+        CP_AUTH_MODE: "real",
+        CP_DATA_SOURCE: "db",
+      },
+      timeout: 60_000,
+    },
+  ],
 });

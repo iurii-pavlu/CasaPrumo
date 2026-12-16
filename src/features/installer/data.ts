@@ -1,0 +1,67 @@
+/**
+ * What the installer phone app (`/m`) reads (B-21a): today's jobs with their
+ * progress, the next 7 days, the month and the payout. One shape for both
+ * sources: the Phase A demo set below, or PostgreSQL through
+ * `src/server/installer/day.ts` (the person's own jobs only, B-11).
+ */
+import { company } from "@/demo/company";
+import { installerAgenda, installerJobsToday, installerProfile } from "@/demo/installer";
+import type { InstallerAgendaJob, InstallerJob, InstallerSkillId } from "@/demo/types";
+import { createWorkday, MIN_PHOTOS_AFTER, type JobProgress } from "./job-flow";
+
+export interface InstallerProfileView {
+  /** The signed-in person's name; null in the demo ("Мастер 1"). */
+  name: string | null;
+  /** Null with the database: grade, target and skills have no columns yet (team.ts). */
+  grade: "junior" | "pleno" | "senior" | null;
+  monthlyTarget: number | null;
+  skills: { id: InstallerSkillId; confirmed: boolean }[];
+  month: {
+    /** Jobs finished this month (the "on time" line counts out of these). */
+    jobsWorked: number;
+    minutesWorked: number;
+    onTimeJobs: number;
+    /** Null when the reader may not see reviews (an installer reads no review rows, B-11). */
+    fiveStarReviews: number | null;
+  };
+  /** The next payout that is due; null when none is open. */
+  payout: { accruedCents: number; nextPayoutDate: string } | null;
+}
+
+export interface InstallerData {
+  source: "demo" | "db";
+  /** São Paulo date "2026-12-07". */
+  today: string;
+  /** Today's jobs in route order (a job started earlier and not finished comes too). */
+  jobs: InstallerJob[];
+  progress: Record<string, JobProgress>;
+  /** The next 7 days after today. */
+  agenda: InstallerAgendaJob[];
+  /** Paid orders this month the person worked on. */
+  doneThisMonth: number;
+  /** Setting `jobs.rules` (BACKEND §4.4). */
+  minPhotosAfter: number;
+  profile: InstallerProfileView;
+}
+
+/** The Phase A prototype: three jobs in BC, two checklist items already ticked (mockup state). */
+export const demoInstallerData: InstallerData = {
+  source: "demo",
+  today: company.today,
+  jobs: [...installerJobsToday],
+  progress: createWorkday(installerJobsToday, installerProfile.monthlyTarget.done, [
+    "vacuum",
+    "floorProtection",
+  ]).jobs,
+  agenda: [...installerAgenda],
+  doneThisMonth: installerProfile.monthlyTarget.done,
+  minPhotosAfter: MIN_PHOTOS_AFTER,
+  profile: {
+    name: null,
+    grade: installerProfile.grade,
+    monthlyTarget: installerProfile.monthlyTarget.target,
+    skills: installerProfile.skills,
+    month: { ...installerProfile.month, jobsWorked: installerProfile.monthlyTarget.done },
+    payout: installerProfile.payout,
+  },
+};
