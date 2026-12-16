@@ -60,6 +60,12 @@ export interface LedgerEntry {
   /** `people[].id` from company.ts: who did the work or spent the money. */
   personId?: string;
   service?: ServiceKind;
+  /** Booked by a payment (a Pix) or a payout: changed with that record, never by hand (B-27). */
+  linked?: "payment" | "payout";
+  /** `updated_at` of the stored row (B-27): an edit names the version it was made on. */
+  version?: string;
+  /** The owner's own words on a stored row ("" when the row only names its category), for an edit. */
+  note?: string;
 }
 
 /** Periods of the Finance screen. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Paperclip } from "lucide-react";
+import { Paperclip, Pencil } from "lucide-react";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip } from "@/components/blocks/status-chip";
 import type { CityFilter } from "@/components/shell/city-filter";
@@ -30,11 +30,18 @@ interface Props {
   onAdd?: () => void;
   /**
    * Owner and accountant: downloads the rows of the current filters as CSV,
-   * built and journalled on the server (rows added in this session are not
-   * saved yet, so they are not in the file).
+   * built and journalled on the server (in the demo, rows added on this page
+   * are not in the file).
    */
   onExport?: () => void;
   onOpenOrder: (orderNumber: string) => void;
+  /**
+   * Owner: opens the row to change or delete it (B-27). Absent for read-only
+   * roles; rows booked by a payment or a payout get no button.
+   */
+  onEdit?: (entry: LedgerEntry) => void;
+  /** True for a row that follows a payment or a payout. */
+  isLocked?: (entry: LedgerEntry) => boolean;
 }
 
 /** Операции: the ledger with type filter, receipts and order links. */
@@ -49,6 +56,8 @@ export function LedgerTab({
   onAdd,
   onExport,
   onOpenOrder,
+  onEdit,
+  isLocked,
 }: Props) {
   const t = useTranslations("finance");
   const locale = useLocale();
@@ -69,12 +78,25 @@ export function LedgerTab({
       header: t("ledger.description"),
       cell: (e) => (
         <div className="flex min-w-48 flex-col">
-          <span className="font-medium">
-            {e.description[locale]}
-            {addedIds.has(e.id) && (
-              <span className="ml-2">
-                <StatusChip tone="green">{t("ledger.newBadge")}</StatusChip>
-              </span>
+          <span className="flex items-start gap-1 font-medium">
+            <span>
+              {e.description[locale]}
+              {addedIds.has(e.id) && (
+                <span className="ml-2">
+                  <StatusChip tone="green">{t("ledger.newBadge")}</StatusChip>
+                </span>
+              )}
+            </span>
+            {onEdit && !isLocked?.(e) && (
+              <button
+                type="button"
+                onClick={() => onEdit(e)}
+                aria-label={t("ledger.edit", { name: e.description[locale] })}
+                className="-my-2 ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface"
+                data-testid="ledger-edit"
+              >
+                <Pencil className="size-4" aria-hidden />
+              </button>
             )}
           </span>
           <span className="text-xs text-muted-foreground">
