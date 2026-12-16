@@ -102,6 +102,8 @@ Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and
 
 Decided 15/12/2026: recommendations accepted. Playwright LCP check; Team not split by city; demo data left to B-06; VPS Hostinger KVM 2 (bought at B-38b, re-check price); domain: none yet, a new `.com.br` or a subdomain chosen before B-38b; Backblaze B2; Brevo; Inter API requested once the company has an Inter PJ account; dependency list approved; B-42…B-44 added.
 
+Decided 16/12/2026 (B-17): only today's prices reach the client. A draft whose price step has ended, or whose prices or settings changed, is not sent or turned into a PDF until it is saved again, which reprices it; a sent quote is never repriced. Sending makes a new PDF unless the draft's PDF was made the same day, so the client gets the full 7-day validity.
+
 Sizing from BACKEND §1, §9, §18, §19: one Next.js app + one worker + PostgreSQL + S3 file storage (SeaweedFS) + Caddy + updater agent in Docker. Images are built in CI (GHCR), so the server does not compile. Minimum 2 vCPU / 4 GB RAM / 80 GB SSD; 8 GB RAM gives room for Postgres cache and backups. Region: Brazil (São Paulo is ~600 km from Blumenau).
 
 ### 4.1 Production VPS (bought at B-38b, near the end of Phase B)
