@@ -3,8 +3,10 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import {
+  assertDraftCurrent,
   priceQuote,
   QuoteError,
+  saveOrderQuoteDraft,
   QUOTE_RULES_KEY,
   saveQuoteDraft,
   TRAVEL_KEY,
@@ -553,5 +555,158 @@ describe("quote engine on the server (B-15)", () => {
         AT,
       );
       expect(changed.totalCents).toBe(20_000);
+    }));
+});
+
+describe("quote drafts saved from the screen (B-17a)", () => {
+  const numberOf = async (client: pg.PoolClient, orderId: string) =>
+    (await client.query("select number from orders where id = $1", [orderId])).rows[0].number as number;
+  const outdatedOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof QuoteError) return { code: error.code, ...error.details };
+      throw error;
+    }
+    return null;
+  };
+
+  it("keeps one draft per order with its message and follow-up choice; an unchanged save writes nothing", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const orderNumber = await numberOf(client, f.orderB2C);
+      const input = {
+        orderNumber,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1, note: "sala" }],
+        modifiers: none,
+        clientMessage: "Olá! Segue o orçamento: R$ 430,00.",
+        followUp: false,
+      };
+      const first = recorder();
+      const created = await saveOrderQuoteDraft(f.db, first, f.owner, input, AT);
+      expect(created).toMatchObject({ created: true, changed: true, totalCents: 43_000 });
+      expect(first.events[0].diff).toMatchObject({ after: { messageEdited: true, followUp: false } });
+
+      await client.query("update quotes set pdf_file_id = null where id = $1", [created.quoteId]);
+      const again = recorder();
+      const same = await saveOrderQuoteDraft(f.db, again, f.manager, input, AT);
+      expect(same).toMatchObject({
+        quoteId: created.quoteId,
+        created: false,
+        changed: false,
+        totalCents: 43_000,
+      });
+      expect(again.events).toHaveLength(0);
+
+      const edit = recorder();
+      const changed = await saveOrderQuoteDraft(
+        f.db,
+        edit,
+        f.owner,
+        { ...input, items: [{ serviceId: f.tv, qty: 2, note: "sala" }], clientMessage: null },
+        AT,
+      );
+      expect(changed).toMatchObject({ quoteId: created.quoteId, created: false, changed: true });
+      expect(edit.events[0].diff).toMatchObject({
+        before: { messageEdited: true, followUp: false },
+        after: { messageEdited: false, followUp: false },
+      });
+      const { rows } = await client.query(
+        "select count(*)::int as n, max(client_message) as message, bool_and(follow_up) as follow_up from quotes",
+      );
+      expect(rows[0]).toEqual({ n: 1, message: null, follow_up: false });
+    }));
+
+  it("starts a new draft after a sent quote and refuses unknown orders and people who may not quote", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const orderNumber = await numberOf(client, f.orderB2C);
+      const input = {
+        orderNumber,
+        priceStep: "base" as const,
+        items: [{ serviceId: f.tv, qty: 1 }],
+        modifiers: none,
+      };
+      const sent = await saveOrderQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      await client.query("update quotes set sent_at = $1, valid_until = $2 where id = $3", [
+        AT,
+        new Date(AT.getTime() + 7 * DAY),
+        sent.quoteId,
+      ]);
+      const next = await saveOrderQuoteDraft(f.db, recorder(), f.owner, input, AT);
+      expect(next.created).toBe(true);
+      expect(next.quoteId).not.toBe(sent.quoteId);
+      expect(
+        await codeOf(saveOrderQuoteDraft(f.db, recorder(), f.owner, { ...input, orderNumber: 999_999 }, AT)),
+      ).toBe("ORDER_NOT_FOUND");
+      expect(await codeOf(saveOrderQuoteDraft(f.db, recorder(), f.installer, input, AT))).toBe("FORBIDDEN");
+      expect(
+        await codeOf(
+          saveOrderQuoteDraft(f.db, recorder(), f.owner, { ...input, clientMessage: "x".repeat(1001) }, AT),
+        ),
+      ).toBe("INVALID_INPUT");
+    }));
+
+  it("lets a draft reach the client only at today's prices", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const orderNumber = await numberOf(client, f.orderB2C);
+      const draft = await saveOrderQuoteDraft(
+        f.db,
+        recorder(),
+        f.owner,
+        {
+          orderNumber,
+          priceStep: "plus20",
+          items: [
+            { serviceId: f.tv, qty: 1 },
+            { serviceId: f.blind, qty: 2 },
+          ],
+          modifiers: { ...none, highCeiling: true },
+        },
+        AT,
+      );
+      await expect(assertDraftCurrent(f.db, draft.quoteId, AT)).resolves.toBeUndefined();
+
+      // A price changes: the draft would cost something else today.
+      await client.query("update services set base_price_cents = 40_000 where code = 'tv-test'");
+      expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
+        code: "QUOTE_OUTDATED",
+        reason: "prices_changed",
+        totalCents: draft.totalCents,
+        currentTotalCents: draft.totalCents + 2_400 + 720,
+      });
+      await client.query("update services set base_price_cents = 38_000 where code = 'tv-test'");
+
+      // The travel fee of the city changes.
+      await client.query("update settings set value = $2 where key = $1", [
+        TRAVEL_KEY,
+        JSON.stringify({ "test-city": { feeCents: 6_000, costCents: 3_500 } }),
+      ]);
+      expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
+        reason: "prices_changed",
+        currentTotalCents: draft.totalCents + 1_000,
+      });
+      await client.query("update settings set value = $2 where key = $1", [
+        TRAVEL_KEY,
+        JSON.stringify({ "test-city": { feeCents: 5_000, costCents: 3_500 } }),
+      ]);
+
+      // The +20 test arm ended.
+      await client.query("update price_steps set active_to = $1 where code = 'plus20'", [
+        new Date(AT.getTime() - 1000),
+      ]);
+      expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
+        reason: "price_step_ended",
+        priceStep: "plus20",
+      });
+      await client.query("update price_steps set active_to = null where code = 'plus20'");
+
+      // A service is no longer offered.
+      await client.query("update services set active = false where code = 'blind-test'");
+      expect(await outdatedOf(assertDraftCurrent(f.db, draft.quoteId, AT))).toMatchObject({
+        reason: "service_not_offered",
+      });
     }));
 });

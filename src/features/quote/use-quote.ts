@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import type { QuoteSource } from "./data";
@@ -18,6 +19,10 @@ import {
 import { usePriceList } from "./price-list-context";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
+import { saveQuoteDraftAction, type QuoteSaveActionResult } from "./actions";
+
+/** What saving answered: the database's answer, or "device" when the draft stays on this device (demo). */
+export type QuoteSaveResult = QuoteSaveActionResult | { status: "device" };
 
 /** Weekday of an ISO date in São Paulo, e.g. "понедельник", "segunda-feira". */
 export function weekdayName(isoDate: string, locale: Locale): string {
@@ -36,17 +41,42 @@ export function inputFor(ctx: QuoteContext, draft: QuoteDraft): QuoteInput {
   };
 }
 
-/** Quote state for one order: seed → saved draft → unsaved edits, priced with the company settings. */
+/**
+ * Quote state for one order: seed → saved draft → unsaved edits, priced with
+ * the company settings. With the database (`source.server`, B-17a) the saved
+ * draft is the one in `quotes` and saving goes to the server, which prices it
+ * again from the database; in the demo it stays on this device.
+ */
 export function useQuote(source: QuoteSource) {
   const { id } = source;
+  const router = useRouter();
   const [weekStep] = useActivePriceStep();
   const list = usePriceList();
   const [company] = useCompanySettings();
-  const ctx = withCompanyTravel(getQuoteContext(source, weekStep), company);
+  const server = source.server;
+  const base = getQuoteContext(source, weekStep);
+  // A draft whose price-test step ended is priced at the week's step; saving moves it there.
+  const stepMoved =
+    server?.draft?.stepEnded && base.client.channel !== "B2B" && base.seed.priceStep !== weekStep
+      ? { from: base.seed.priceStep, to: weekStep }
+      : null;
+  const ctx = withCompanyTravel(
+    stepMoved ? { ...base, seed: { ...base.seed, priceStep: weekStep } } : base,
+    company,
+  );
   const settings = toPricingSettings(company);
   const locale = useLocale() as Locale;
-  const [saved, save] = useSavedDraft(id);
-  const [edited, setEdited] = useState<QuoteDraft | null>(null);
+  const [deviceDraft, saveOnDevice] = useSavedDraft(id);
+  // Edits belong to the source they were made on: once a save reloads it from the server, they are in it.
+  const [edit, setEdit] = useState<{ on: QuoteSource; draft: QuoteDraft } | null>(null);
+  const edited = edit?.on === source ? edit.draft : null;
+  const saved: QuoteDraft | null = server
+    ? source.saved && {
+        ...initialDraft(ctx.seed),
+        followUp: server.draft?.followUp ?? true,
+        message: server.draft?.message ?? null,
+      }
+    : deviceDraft;
   const draft = edited ?? saved ?? initialDraft(ctx.seed);
 
   const input = inputFor(ctx, draft);
@@ -65,7 +95,29 @@ export function useQuote(source: QuoteSource) {
   );
   const message = draft.message ?? generatedMessage;
 
-  const update = (patch: Partial<QuoteDraft>) => setEdited({ ...draft, ...patch });
+  const update = (patch: Partial<QuoteDraft>) => setEdit({ on: source, draft: { ...draft, ...patch } });
+
+  const save = async (): Promise<QuoteSaveResult> => {
+    if (!server) {
+      saveOnDevice(draft);
+      return { status: "device" };
+    }
+    const result = await saveQuoteDraftAction(id, {
+      priceStep: ctx.seed.priceStep,
+      items: draft.items.map((i) => ({
+        serviceId: i.serviceId,
+        qty: i.qty,
+        note: i.note?.["pt-BR"] ?? null,
+        ptPhrase: i.ptPhrase ?? null,
+      })),
+      modifiers: draft.modifiers,
+      followUp: draft.followUp,
+      message: draft.message,
+    });
+    // The screen shows the saved draft again, as the database has it now.
+    if (result.status === "ok") router.refresh();
+    return result;
+  };
 
   return {
     ctx,
@@ -78,6 +130,9 @@ export function useQuote(source: QuoteSource) {
     upsells,
     message,
     update,
-    save: () => save(draft),
+    save,
+    /** True when the draft is kept in the database (B-17a). */
+    onServer: Boolean(server),
+    stepMoved,
   };
 }

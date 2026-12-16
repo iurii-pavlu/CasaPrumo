@@ -17,7 +17,8 @@ export type QuoteErrorCode =
   | "QUOTE_EMPTY"
   | "QUOTE_TOTALS_MISMATCH"
   | "FILE_STORAGE_OFF"
-  | "PDF_FILE_MISSING";
+  | "PDF_FILE_MISSING"
+  | "QUOTE_OUTDATED";
 
 /** HTTP status of each code, for the route handlers (BACKEND §6 error shape). */
 const statusOf: Record<QuoteErrorCode, number> = {
@@ -47,6 +48,8 @@ const statusOf: Record<QuoteErrorCode, number> = {
   QUOTE_TOTALS_MISMATCH: 500,
   FILE_STORAGE_OFF: 503,
   PDF_FILE_MISSING: 500,
+  // B-17a: the draft must be saved again at today's prices before it reaches the client.
+  QUOTE_OUTDATED: 409,
 };
 
 export class QuoteError extends Error {
