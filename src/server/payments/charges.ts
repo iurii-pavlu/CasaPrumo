@@ -62,7 +62,8 @@ const SKIP_LIMIT = 5;
 /** A charge that ends within this time is checked with the bank before it is shown again. */
 const RENEW_MARGIN_MS = 2 * 60_000;
 
-export type ChargeErrorCode = "AMOUNT_MISSING" | "CHARGE_STALE" | "TXID_EXHAUSTED" | "SETTINGS_INVALID";
+export type ChargeErrorCode =
+  "AMOUNT_MISSING" | "CHARGE_STALE" | "CHARGE_UNKNOWN" | "TXID_EXHAUSTED" | "SETTINGS_INVALID";
 
 /** A charge that cannot be made; the order stays as it is (the phone shows why, the owner sees it). */
 export class ChargeError extends Error {
@@ -85,6 +86,14 @@ export function txidFor(orderId: string, attempt: number): string {
   if (!Number.isInteger(attempt) || attempt < 1 || attempt > MAX_ATTEMPTS)
     throw new ChargeError("TXID_EXHAUSTED", "No attempt number left for this order", { attempt });
   return `${orderId.replaceAll("-", "").toLowerCase()}${String(attempt).padStart(3, "0")}`;
+}
+
+/** The attempt number of a txid made by `txidFor` for this order, else 0. */
+export function attemptOf(orderId: string, txid: string): number {
+  const prefix = orderId.replaceAll("-", "").toLowerCase();
+  if (txid.length !== prefix.length + 3 || !txid.startsWith(prefix)) return 0;
+  const n = Number(txid.slice(prefix.length));
+  return Number.isInteger(n) ? n : 0;
 }
 
 /** The rules in force at `at`; a stored value that does not parse stops the charge. */
@@ -197,6 +206,16 @@ export async function ensureOrderCharge(
         });
       return { view: pixViewOf(active, now), wrote: false };
     }
+    // The real bank does not know a charge of ours that has not run out yet: never put a second
+    // payable QR next to it on a guess; the owner checks (the stand-in bank forgets on a restart).
+    if (bank === null && active.provider !== "mock" && active.expiresAt.getTime() > now.getTime())
+      throw new ChargeError(
+        "CHARGE_UNKNOWN",
+        "The bank does not know an active charge that has not run out",
+        {
+          orderNumber: label,
+        },
+      );
     // Run out or cancelled at the bank (or unknown to it: nobody can pay it): close ours, then a new one.
     const closedAs = bank?.state ?? "cancelled";
     await tx
@@ -208,16 +227,23 @@ export async function ensureOrderCharge(
       action: "update",
       entityType: "pix_charge",
       entityId: active.id,
-      summaryRu: `Счёт Pix по заказу ${label} ${closedAs === "expired" ? "истёк" : "отменён в банке"}`,
+      summaryRu: `Счёт Pix по заказу ${label} ${
+        closedAs === "expired" ? "истёк" : bank ? "отменён в банке" : "закрыт: банк его не знает"
+      }`,
       diff: { before: { status: "active" }, after: { status: closedAs, txid: active.txid } },
     });
     // No `wrote` result here: a close without the new charge is rolled back with it (an error below).
   }
 
   const { chargeExpiresMinutes } = await loadPixRules(tx, now);
-  const first = rows.length + 1;
+  // After the highest attempt stored, never a txid already used: a skipped txid has no row,
+  // so counting rows would fall behind (and the stand-in bank forgets its charges on a restart).
+  const used = new Set(rows.map((r) => r.txid));
+  const first = Math.max(0, ...rows.map((r) => attemptOf(order.id, r.txid))) + 1;
   for (let attempt = first; attempt < first + SKIP_LIMIT; attempt += 1) {
+    if (attempt > MAX_ATTEMPTS) break;
     const txid = txidFor(order.id, attempt);
+    if (used.has(txid)) continue;
     let charge: PixCharge;
     try {
       charge = await provider.createCharge({
@@ -233,7 +259,8 @@ export async function ensureOrderCharge(
     }
     // A txid the bank already closed, or an answer that is not the charge asked for: take the next one.
     if (charge.txid !== txid || charge.state !== "active" || charge.amountCents !== dueCents) continue;
-    if (charge.expiresAt.getTime() <= now.getTime()) continue;
+    // One handed back for a retried txid may be near its end: the client needs time to pay.
+    if (charge.expiresAt.getTime() - now.getTime() <= RENEW_MARGIN_MS) continue;
 
     const [row] = await tx
       .insert(schema.pixCharges)

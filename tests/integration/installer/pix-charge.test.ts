@@ -233,6 +233,56 @@ describe("Pix charge on Finish (B-23)", () => {
     });
   });
 
+  it("never reuses a txid: after a skipped one and a bank that forgot its charges, the next attempt is new", async () => {
+    await inWorld(async (tx, w) => {
+      const first = bank();
+      // 001 is held at the bank for another amount (a rolled-back call), so the QR gets 002.
+      await first.pix.createCharge({
+        txid: `${hex(w.orderA)}001`,
+        amountCents: 50_000,
+        expiresInSeconds: 3600,
+      });
+      await readyToFinish(tx, w.installerA, w.jobA);
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, first.clock.now, first.pix);
+      // The stand-in bank restarts with an empty store, and the QR is near its end.
+      const restarted = bank(first.later(59));
+      const renewed = await run(
+        tx,
+        w.installerA,
+        w.jobA,
+        { type: "finish" },
+        restarted.clock.now,
+        restarted.pix,
+      );
+      expect(renewed.job.pix).toMatchObject({ state: "active", amountCents: 45_000 });
+      expect((await chargesOf(tx, w.orderA)).map((c) => [c.txid.slice(-3), c.status])).toEqual([
+        ["002", "cancelled"],
+        ["003", "active"],
+      ]);
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("puts no second QR next to a live charge the real bank says it does not know", async () => {
+    await inWorld(async (tx, w) => {
+      const { pix, clock, later } = bank();
+      const real: PixProvider = {
+        name: "inter",
+        createCharge: (input) => pix.createCharge(input),
+        getCharge: () => Promise.reject(new PixError("CHARGE_NOT_FOUND", "no such Pix charge")),
+        getReceivedPix: (e2eId) => pix.getReceivedPix(e2eId),
+        listReceivedPix: (from, to, page) => pix.listReceivedPix(from, to, page),
+        parseWebhook: (delivery) => pix.parseWebhook(delivery),
+      };
+      await readyToFinish(tx, w.installerA, w.jobA);
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, clock.now, real);
+      clock.now = later(59);
+      const again = await run(tx, w.installerA, w.jobA, { type: "finish" }, clock.now, real);
+      expect(again.job.pix).toEqual({ state: "error", code: "FAILED" });
+      expect((await chargesOf(tx, w.orderA)).map((c) => c.status)).toEqual(["active"]);
+    });
+  });
+
   it("reads the QR lifetime from the setting pix.rules", async () => {
     await inWorld(async (tx, w) => {
       const { pix } = bank();

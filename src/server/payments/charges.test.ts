@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { ChargeError, pixRulesValue, pixViewOf, txidFor } from "./charges";
+import { attemptOf, ChargeError, pixRulesValue, pixViewOf, txidFor } from "./charges";
 import { TXID_PATTERN } from "./format";
 
 const ORDER = "01938a5e-7c2d-7b11-8f00-0123456789ab";
+
+describe("attemptOf (B-23)", () => {
+  it("reads back the attempt of this order's txid only", () => {
+    expect(attemptOf(ORDER, txidFor(ORDER, 7))).toBe(7);
+    expect(attemptOf(ORDER, txidFor("01938a5e-7c2d-7b11-8f00-0123456789ac", 7))).toBe(0);
+    expect(attemptOf(ORDER, "x".repeat(35))).toBe(0);
+  });
+});
 
 describe("txidFor (B-23, invariant 3)", () => {
   it("is the order id without dashes and a 3-digit attempt, in the bank format", () => {
