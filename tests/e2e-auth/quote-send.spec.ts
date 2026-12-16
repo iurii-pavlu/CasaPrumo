@@ -186,7 +186,7 @@ test("owner: quote → PDF → wa.me link, the quote is marked sent and logged",
                 q.valid_until > q.sent_at as valid,
                 (select count(*) from message_queue m where m.order_id = o.id) as messages,
                 (select m.wa_link from message_queue m where m.order_id = o.id and m.kind = 'service' and m.status = 'prepared') as wa,
-                (select count(*) from audit_events a where a.entity_id = q.id and a.action = 'send_prepared') as journal
+                (select count(*) from audit_events a where a.entity_id = q.id::text and a.action = 'send_prepared') as journal
            from orders o join quotes q on q.order_id = o.id
           where o.title = $1`,
         [MARK],
