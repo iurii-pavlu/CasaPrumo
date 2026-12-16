@@ -20,6 +20,8 @@ export interface BaseBackup {
   compressedSize: number;
   /** Bytes of the database files it covers. */
   uncompressedSize: number;
+  /** WAL position where the backup ended (`finish_lsn`), when WAL-G lists it. */
+  finishLsn?: number;
   /** What we attached with `--add-user-data` (see `BackupUserData`), or null. */
   userData: BackupUserData | null;
 }

@@ -25,6 +25,7 @@ const listSchema = z.array(
     finish_time: z.string(),
     compressed_size: z.number().int().nonnegative(),
     uncompressed_size: z.number().int().nonnegative(),
+    finish_lsn: z.number().int().nonnegative().optional(),
     user_data: z.unknown().optional(),
   }),
 );
@@ -58,6 +59,7 @@ export function parseBackupList(stdout: string): BaseBackup[] {
         finishTime: date(row.finish_time, "finish_time"),
         compressedSize: row.compressed_size,
         uncompressedSize: row.uncompressed_size,
+        ...(row.finish_lsn === undefined ? {} : { finishLsn: row.finish_lsn }),
         userData: userData.success ? userData.data : null,
       };
     })
@@ -105,3 +107,58 @@ export function isBackupFilePath(path: string): boolean {
 
 /** WAL-G writes `<name>.tmp.<UTC time>-<random>` first and renames it when complete. */
 export const WALG_TEMP_FILE = /\.tmp\.\d{8}T\d{6}Z-[0-9a-f]+$/;
+
+/** A WAL file name: timeline, log and segment, 8 hex digits each. */
+export const WAL_SEGMENT = /^[0-9A-F]{24}$/;
+
+/**
+ * The WAL file that holds `lsn` on `timeline` (8 hex digits), with PostgreSQL's default
+ * 16 MB segments (the image does not change `wal_segment_size`).
+ */
+export function walSegmentAt(timeline: string, lsn: number): string {
+  if (!/^[0-9A-F]{8}$/.test(timeline)) throw new Error(`"${timeline}" is not a WAL timeline`);
+  if (!Number.isSafeInteger(lsn) || lsn < 0) throw new Error(`${lsn} is not a WAL position`);
+  const log = Math.floor(lsn / 2 ** 32);
+  const segment = Math.floor((lsn % 2 ** 32) / 2 ** 24);
+  const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+  return `${timeline}${hex(log)}${hex(segment)}`;
+}
+
+/**
+ * WAL files a base backup needs to be restored on its own: from its first WAL file (in its name)
+ * to the one holding its finish position. Without the finish position only the first is known.
+ */
+export function backupWalRange(backup: Pick<BaseBackup, "name" | "finishLsn">): {
+  first: string;
+  last: string;
+} {
+  const first = backup.name.slice("base_".length, "base_".length + 24);
+  const last = backup.finishLsn === undefined ? first : walSegmentAt(first.slice(0, 8), backup.finishLsn);
+  if (last < first) throw new Error(`${backup.name}: finish position before its start`);
+  return { first, last };
+}
+
+/** The WAL file a path under `wal_005/` belongs to (`<24 hex>.lz4`, `<24 hex>.<off>.backup.lz4`), or null. */
+export function walSegmentOfPath(path: string): string | null {
+  const match = /^wal_005\/([0-9A-F]{24})(\.[0-9A-F]{8}\.backup)?\.[a-z0-9]+$/.exec(path);
+  return match ? match[1] : null;
+}
+
+/**
+ * Every WAL file name from `first` to `last` on one timeline (16 MB segments: 256 per log), so a
+ * gap in the archive is found even when no file of it is listed.
+ */
+export function walSegmentsBetween(first: string, last: string, limit = 4096): string[] {
+  if (!WAL_SEGMENT.test(first) || !WAL_SEGMENT.test(last)) throw new Error("not WAL file names");
+  const timeline = first.slice(0, 8);
+  if (last.slice(0, 8) !== timeline) throw new Error(`${first} and ${last} are on different timelines`);
+  const index = (name: string) => parseInt(name.slice(8, 16), 16) * 256 + parseInt(name.slice(16, 24), 16);
+  const from = index(first);
+  const to = index(last);
+  if (to < from) throw new Error(`${last} comes before ${first}`);
+  if (to - from >= limit) throw new Error(`${first}…${last}: more than ${limit} WAL files`);
+  const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+  const names: string[] = [];
+  for (let i = from; i <= to; i += 1) names.push(`${timeline}${hex(Math.floor(i / 256))}${hex(i % 256)}`);
+  return names;
+}

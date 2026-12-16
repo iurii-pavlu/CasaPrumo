@@ -2,7 +2,7 @@
  * Backups (docs/BACKEND.md §9): WAL-G base backups and continuous WAL archiving on this machine,
  * `backup_runs`, Telegram alerts (B-36a, docs/adr/0009-backups-local.md); the age-encrypted
  * offsite copy and its restore (B-36b, docs/adr/0013-backups-offsite.md). Retention and
- * `backup_verify` follow in B-36b part 2; the restore rehearsal with B-37.
+ * `backup_verify` is B-36b part 2 (verify.ts); retention follows; the restore rehearsal is B-37.
  */
 export { AGE_IDENTITY, AGE_RECIPIENT, encryptedSize, identityLine, keyFileText, plainSize } from "./age";
 export { alertText, notifyOwner, type AlertResult, type BackupAlert } from "./alerts";
@@ -45,13 +45,30 @@ export {
   type WalCheckOptions,
   type WalCheckResult,
 } from "./service";
+export {
+  filesOfBackup,
+  freshCheck,
+  MAX_BACKUP_AGE_MS,
+  MIN_SIZE_RATIO,
+  missingOffsite,
+  runBackupVerify,
+  sizeCheck,
+  type VerifyCheck,
+  type VerifyCheckName,
+  type VerifyOptions,
+  type VerifyResult,
+} from "./verify";
 export { ARCHIVE_TIMEOUT_MS, evaluateWal, readArchiverStatus, WAL_LAG_LIMIT_MS, type WalHealth } from "./wal";
 export {
   BASE_BACKUP_FOLDER,
   BASE_BACKUP_NAME,
+  backupWalRange,
   isBackupFilePath,
   manifestChecksum,
   parseBackupList,
   WAL_FOLDER,
+  WAL_SEGMENT,
+  walSegmentAt,
+  walSegmentOfPath,
 } from "./walg";
 export type * from "./types";

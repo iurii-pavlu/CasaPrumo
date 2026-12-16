@@ -3,6 +3,7 @@ import {
   checkWalArchiving,
   DockerComposeDriver,
   runBaseBackup,
+  runBackupVerify,
   runOffsiteCopy,
   type BackupDriver,
   type ClientProvider,
@@ -124,7 +125,33 @@ export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
   };
 }
 
+/**
+ * BACKEND §5 `backup_verify` at 03:40 (B-36b part 2): checks the newest base backup (fresh,
+ * checksum, size, offsite copy complete); a failed check alerts the owner.
+ */
+export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
+  return {
+    name: "backup_verify",
+    description:
+      "At 03:40 checks the newest base backup: recent, unchanged files, plausible size, complete offsite copy",
+    schedule: "40 3 * * *",
+    // A failed check, or one that could not run, is recorded and alerted once; tomorrow's run checks again.
+    retryLimit: 0,
+    timeoutSeconds: 3600,
+    async run({ db, signal }) {
+      await runBackupVerify(db, {
+        driver: deps.driver ?? new DockerComposeDriver(),
+        client: deps.client ?? telegramClient,
+        store: deps.store,
+        env: deps.env,
+        signal,
+      });
+    },
+  };
+}
+
 export const backupNightly = backupNightlyJob();
 export const backupWalCheck = backupWalCheckJob();
 export const backupOverdueCheck = backupOverdueCheckJob();
 export const backupOffsite = backupOffsiteJob();
+export const backupVerify = backupVerifyJob();
