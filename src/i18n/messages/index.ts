@@ -25,6 +25,7 @@ import ptUsersSettings from "./pt-BR/usersSettings.json";
 import ptIntegrationSettings from "./pt-BR/integrationSettings.json";
 import ptAuth from "./pt-BR/auth.json";
 import ptPwa from "./pt-BR/pwa.json";
+import ptAccount from "./pt-BR/account.json";
 import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
@@ -52,6 +53,7 @@ import ruUsersSettings from "./ru/usersSettings.json";
 import ruIntegrationSettings from "./ru/integrationSettings.json";
 import ruAuth from "./ru/auth.json";
 import ruPwa from "./ru/pwa.json";
+import ruAccount from "./ru/account.json";
 
 /**
  * Message catalogs, one file per namespace and locale so that parallel screen
@@ -89,6 +91,7 @@ export const messages = {
     ...ruContractorPanel,
     ...ruAuth,
     ...ruPwa,
+    ...ruAccount,
   },
   "pt-BR": {
     ...ptCommon,
@@ -118,6 +121,7 @@ export const messages = {
     ...ptContractorPanel,
     ...ptAuth,
     ...ptPwa,
+    ...ptAccount,
   },
 };
 

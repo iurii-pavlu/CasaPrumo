@@ -46,8 +46,10 @@ export async function guardPage(rule: PageRule, currentPath?: string): Promise<S
  */
 export async function authorize(module: ShellPage, action: Action): Promise<SignedInViewer | null>;
 export async function authorize(rule: { installerApp: true }): Promise<SignedInViewer | null>;
+/** `{ signedIn: true }`: anyone signed in, for their own account (B-09b: devices, password). */
+export async function authorize(rule: { signedIn: true }): Promise<SignedInViewer | null>;
 export async function authorize(
-  target: ShellPage | { installerApp: true },
+  target: ShellPage | { installerApp: true } | { signedIn: true },
   action?: Action,
 ): Promise<SignedInViewer | null> {
   const access = await requestAccess();

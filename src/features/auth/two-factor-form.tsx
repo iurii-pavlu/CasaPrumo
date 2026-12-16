@@ -83,17 +83,7 @@ function DemoTwoFactorForm() {
   return (
     <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-4">
       <p className="text-sm text-ink-soft">{t("subtitle")}</p>
-      <div
-        role="note"
-        className="flex gap-3 rounded-xl bg-warning-soft p-3 text-sm"
-        data-testid="new-device-notice"
-      >
-        <ShieldAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-        <div className="flex flex-col gap-0.5">
-          <span className="font-semibold">{t("newDeviceTitle")}</span>
-          <span>{t("newDeviceBody")}</span>
-        </div>
-      </div>
+      <NewDeviceNotice />
       <CodeField
         value={code}
         error={error ? t("invalid") : null}
@@ -162,6 +152,24 @@ function CodeField({
   );
 }
 
+/** «Новое устройство» (S-29): a browser the person has not signed in from before (B-09b). */
+function NewDeviceNotice() {
+  const t = useTranslations("auth.twoFactor");
+  return (
+    <div
+      role="note"
+      className="flex gap-3 rounded-xl bg-warning-soft p-3 text-sm"
+      data-testid="new-device-notice"
+    >
+      <ShieldAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+      <div className="flex flex-col gap-0.5">
+        <span className="font-semibold">{t("newDeviceTitle")}</span>
+        <span>{t("newDeviceBody")}</span>
+      </div>
+    </div>
+  );
+}
+
 function RealTwoFactor() {
   const t = useTranslations("auth.twoFactor");
   const router = useRouter();
@@ -200,6 +208,7 @@ function RealTwoFactor() {
   return (
     <RealCodeForm
       enrol={state.status === "enrol" ? state : null}
+      newDevice={"newDevice" in state && state.newDevice}
       onDone={(result) => {
         const home = homeFor(result.role);
         if (result.backupCodes) setBackupCodes({ codes: result.backupCodes, home });
@@ -211,9 +220,11 @@ function RealTwoFactor() {
 
 function RealCodeForm({
   enrol,
+  newDevice,
   onDone,
 }: {
   enrol: { secret: string; uri: string; account: string } | null;
+  newDevice: boolean;
   onDone: (result: Extract<SecondFactorActionResult, { status: "ok" }>) => void;
 }) {
   const t = useTranslations("auth.twoFactor");
@@ -255,6 +266,7 @@ function RealCodeForm({
 
   return (
     <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-4">
+      {newDevice && <NewDeviceNotice />}
       {enrol ? (
         <div className="flex flex-col gap-3 text-sm" data-testid="totp-enrol">
           <p className="font-semibold">{t("enrolTitle")}</p>

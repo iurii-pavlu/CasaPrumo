@@ -331,6 +331,7 @@
         "unchanged": "O valor não mudou.",
         "already_set": "O caixa inicial já foi definido. Atualize a página e corrija-o.",
         "not_set": "O caixa inicial ainda não foi definido. Atualize a página.",
+        "stale": "O caixa inicial foi alterado em outro aparelho. Atualize a página e confira o valor.",
         "not_confirmed": "O salvamento não foi confirmado.",
         "signed_out": "A sessão expirou. Entre novamente.",
         "forbidden": "Só o dono altera o caixa inicial.",

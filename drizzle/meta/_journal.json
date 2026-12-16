@@ -127,6 +127,13 @@
       "when": 1797384444844,
       "tag": "0017_job_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797386792142,
+      "tag": "0018_new_devices",
+      "breakpoints": true
     }
   ]
 }
