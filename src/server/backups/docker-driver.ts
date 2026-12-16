@@ -155,10 +155,12 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver {
       `${identity}\n`,
       signal,
     ).catch((error: unknown) => {
-      // age-keygen's message names the problem, never the key.
-      throw new Error(
-        `The key file is not a valid age private key (${error instanceof Error ? error.message : String(error)})`,
-      );
+      // age-keygen's own message is not passed on: a parse error could quote part of the key.
+      if (error instanceof Error && error.message.startsWith("sh failed:"))
+        throw new Error(
+          "The key file holds no valid age private key: copy the whole AGE-SECRET-KEY-1… line again",
+        );
+      throw error;
     });
     const [publicKey, folder] = out.trim().split(/\r?\n/);
     const folderOk = /^\/dev\/shm\/casa-prumo-restore\.[A-Za-z0-9]+$/.test(folder ?? "");
