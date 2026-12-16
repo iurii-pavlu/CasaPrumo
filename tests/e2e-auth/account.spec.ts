@@ -39,7 +39,7 @@ test("own devices: a second browser is a new device, signed out from the first; 
   const { email, home } = info.project.metadata as { email: string; home: string };
   const mobile = info.project.name === "mobile-390";
   // Own client addresses, so these sign-ins never share another spec's rate-limit window.
-  await context.setExtraHTTPHeaders({ "x-forwarded-for": mobile ? "203.0.113.12" : "203.0.113.22" });
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": mobile ? "203.0.113.61" : "203.0.113.63" });
   const securityPath = home === "/m" ? "/m/seguranca" : "/account";
 
   // First browser.
@@ -50,7 +50,7 @@ test("own devices: a second browser is a new device, signed out from the first; 
   // Second browser: no device cookie, so the code screen warns before the code.
   const other = await browser.newContext({
     ...info.project.use,
-    extraHTTPHeaders: { "x-forwarded-for": mobile ? "203.0.113.13" : "203.0.113.23" },
+    extraHTTPHeaders: { "x-forwarded-for": mobile ? "203.0.113.62" : "203.0.113.64" },
   });
   const second = await other.newPage();
   await typeCredentials(second, email, E2E_PASSWORD);
