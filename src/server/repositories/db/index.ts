@@ -43,7 +43,8 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
     quotes: {
       ids: () => read("quotes", (tx) => quoteIds(tx)),
-      load: (id) => read("quotes", (tx) => loadQuoteSource(tx, id)),
+      // The margin is owner-only (BACKEND §4.5): only the owner's page carries what it is made of.
+      load: (id) => read("quotes", (tx) => loadQuoteSource(tx, id, { withMargin: scope.role === "owner" })),
     },
     finance: { load: () => read("finance", (tx) => loadFinanceData(tx)) },
     goals: { load: () => read("goals", (tx) => loadGoalsData(tx, scope)) },
