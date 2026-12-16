@@ -1,15 +1,22 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { KpiTile } from "@/components/blocks/kpi-tile";
+import { useDemoRole } from "@/components/shell/demo-role";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { LedgerType } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyChange, formatMoneyWhole } from "@/lib/format";
+import { canEditFinance } from "@/lib/permissions";
 import { useFinanceData } from "./finance-context";
 import { byCategory, cashBalance, cashChangeOn, missingReceipts, pnlTotals, shortRange } from "./logic";
+import type { OpeningCashValue } from "./opening-cash";
+import { OpeningCashDrawer } from "./opening-cash-drawer";
 
 function Line({
   label,
@@ -42,7 +49,14 @@ export function SummaryTab({
 }) {
   const t = useTranslations("finance");
   const { ledger: ledgerEntries, payouts, calendar } = useFinanceData();
-  const { periods: financePeriods, openingCash, today: day, taxRule } = calendar;
+  const { periods: financePeriods, today: day, taxRule } = calendar;
+  const tCash = useTranslations("finance.openingCash");
+  const [role] = useDemoRole();
+  const router = useRouter();
+  // A value the owner just saved; the page's data catches up on refresh (or, in the demo, never).
+  const [savedOpening, setSavedOpening] = useState<OpeningCashValue | null>(null);
+  const [editing, setEditing] = useState(false);
+  const openingCash = savedOpening ? { ...savedOpening, stored: true } : calendar.openingCash;
   const sinceOpening = ledgerEntries.filter((e) => e.date >= openingCash.on);
   // The next payout still due (the installer app shows the same figure).
   const nextPayout = payouts.find((p) => p.status === "due") ?? payouts[0];
@@ -50,7 +64,9 @@ export function SummaryTab({
   const locale = useLocale();
   const month = pnlTotals(ledgerEntries, financePeriods.month);
   const week = pnlTotals(ledgerEntries, financePeriods.week);
-  const sprint = pnlTotals(ledgerEntries, financePeriods.sprint);
+  // The flow card adds up to «Сейчас»: everything from the opening cash's day to today.
+  const flow = pnlTotals(ledgerEntries, { from: openingCash.on, to: day });
+  const fromSprintStart = openingCash.on === financePeriods.sprint.from;
   const cash = cashBalance(openingCash.cents, sinceOpening, day);
   const today = cashChangeOn(ledgerEntries, day);
   const monthRange = shortRange(financePeriods.month);
@@ -121,18 +137,58 @@ export function SummaryTab({
         </Card>
 
         <Card className="gap-3 p-4 text-sm" data-testid="finance-cash-flow">
-          <CardLabel>{t("cashFlow.label")}</CardLabel>
+          <CardLabel>
+            {fromSprintStart
+              ? t("cashFlow.label")
+              : t("cashFlow.labelSince", { date: formatDate(openingCash.on) })}
+          </CardLabel>
           <dl className="flex flex-col gap-1.5">
             <Line
-              label={t("cashFlow.opening", { date: formatDate(openingCash.on) })}
+              label={
+                fromSprintStart
+                  ? t("cashFlow.opening", { date: formatDate(openingCash.on) })
+                  : t("cashFlow.openingOn", { date: formatDate(openingCash.on) })
+              }
               value={formatMoneyWhole(openingCash.cents)}
+              testId="finance-opening-cash"
             />
-            <Line label={t("cashFlow.income")} value={formatMoneyChange(sprint.incomeCents)} />
-            <Line label={t("cashFlow.expense")} value={formatMoneyChange(-sprint.expenseCents)} />
-            <Line label={t("cashFlow.investment")} value={formatMoneyChange(-sprint.investmentCents)} />
+            <Line label={t("cashFlow.income")} value={formatMoneyChange(flow.incomeCents)} />
+            <Line label={t("cashFlow.expense")} value={formatMoneyChange(-flow.expenseCents)} />
+            <Line label={t("cashFlow.investment")} value={formatMoneyChange(-flow.investmentCents)} />
             <div className="border-t border-border" />
             <Line label={t("cashFlow.now")} value={formatMoneyWhole(cash)} strong testId="finance-cash-now" />
           </dl>
+          {!openingCash.stored && <p className="text-xs text-muted-foreground">{tCash("notSet")}</p>}
+          {canEditFinance(role) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => setEditing(true)}
+              data-testid="opening-cash-edit"
+            >
+              {tCash(openingCash.stored ? "correctButton" : "setButton")}
+            </Button>
+          )}
+          {editing && (
+            <OpeningCashDrawer
+              open
+              onOpenChange={setEditing}
+              mode={openingCash.stored ? "correct" : "set"}
+              current={openingCash.stored ? { cents: openingCash.cents, on: openingCash.on } : null}
+              today={day}
+              onSaved={(value, onServer) => {
+                setSavedOpening(value);
+                toast.success(tCash(onServer ? "saved" : "savedDemo"), {
+                  description: tCash("value", {
+                    amount: formatMoney(value.cents),
+                    date: formatDate(value.on),
+                  }),
+                });
+                if (onServer) router.refresh();
+              }}
+            />
+          )}
         </Card>
 
         {missing.length > 0 && (

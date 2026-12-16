@@ -29,7 +29,8 @@ export interface FinanceCalendar {
   /** Summary and P&L periods: the last full week, the month and the sprint up to today. */
   periods: Readonly<Record<FinancePeriodId, { from: string; to: string }>>;
   /** Cash on the morning of `on`; the balance adds the ledger from that day. */
-  openingCash: { cents: number; on: string };
+  /** The balance on a day; `stored` is false while the owner has not set it (the balance then starts at zero). */
+  openingCash: { cents: number; on: string; stored: boolean };
   /** MEI rule; estimates to confirm with the accountant (`tax_rules` comes in Phase D). */
   taxRule: TaxRule;
 }
@@ -39,7 +40,7 @@ export const demoFinanceCalendar: FinanceCalendar = {
   now: company.now,
   today: company.today,
   periods: financePeriods,
-  openingCash: { cents: openingCashCents, on: financePeriods.sprint.from },
+  openingCash: { cents: openingCashCents, on: financePeriods.sprint.from, stored: true },
   taxRule,
 };
 
