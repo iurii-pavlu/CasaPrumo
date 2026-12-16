@@ -26,3 +26,9 @@ B-36b is split into three PRs: (1) this one, encryption, the offsite copy of the
 - The private key is the only way back: losing it makes every offsite backup unreadable. The install runbook (B-45) has the owner make the key on their own PC with `age-keygen` and keep two copies.
 - Tested in CI against SeaweedFS: a real base backup is copied, the bucket holds only age ciphertext, and the restore decrypts it with a matching checksum and a backup list WAL-G can read.
 - Open for later: retention and `backup_verify` (part 2), file storage copy (part 3), restore of the database and `restore_test` (B-37), the server driver (B-38a).
+
+## Part 2a — daily check (`backup_verify`)
+
+9. **What is checked.** Only the newest base backup, every day at 03:40 (40 minutes after the 03:00 backup, so its offsite copy has had several 5-minute runs): finished less than 26 hours ago (the server alert threshold in BACKEND.md), the checksum of its files recomputed and equal to the one recorded when it was made, its compressed size not empty and at least half of the backup before it, and, with the offsite copy on, every file it needs (its folder, its sentinel, and the WAL files from its first segment to the one holding WAL-G's `finish_lsn`, 16 MB segments) in the bucket with the size age gives it. Checking presence and size needs no key on the server; decrypting is what the restore does (B-37 `restore_test` restores monthly).
+10. **Records.** One `verify` row per run with the checked backup's location and checksum; failed checks go to `error`, the journal (`BACKUP_VERIFY_FAILED`) and one Telegram message per failed run. No retry: a failed check is a finding, and the next run is tomorrow.
+11. **Retention after the check.** Part 2b deletes old backups (7 daily, 4 weekly, 12 monthly) locally and offsite only after a successful `verify` of the same day, so a broken newest backup never costs the older ones.

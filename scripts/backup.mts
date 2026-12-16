@@ -27,6 +27,7 @@ import {
   readOffsiteSettings,
   restoreFromOffsite,
   RESTORE_ROOT,
+  runBackupVerify,
   runBaseBackup,
   runOffsiteCopy,
   S3OffsiteStore,
@@ -82,6 +83,14 @@ try {
     } else console.log(OFF_HINT);
   } else if (command === "offsite") {
     console.log(offsiteLine(await runOffsiteCopy(db, { driver, client: telegramClient, context: manual })));
+  } else if (command === "verify") {
+    const result = await runBackupVerify(db, { driver, client: telegramClient, context: manual });
+    console.log(`Verify ${result.backup ?? "(no base backup)"}: ${result.ok ? "OK" : "FAILED"}`);
+    for (const check of result.checks)
+      console.log(
+        `  ${check.name}: ${check.skipped ? "skipped" : check.ok ? "ok" : "FAILED"}${check.detail ? ` (${check.detail})` : ""}`,
+      );
+    if (!result.ok) process.exitCode = 1;
   } else if (command === "offsite-restore") {
     const { values } = parseArgs({
       args: process.argv.slice(3),
@@ -159,7 +168,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>]]",
+      "Usage: npm run backup [-- list | status | verify | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>]]",
     );
     process.exitCode = 1;
   }

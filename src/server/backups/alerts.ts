@@ -24,7 +24,17 @@ export type BackupAlert =
   /** The encrypted offsite copy failed (B-36b): backups are only on this machine. */
   | { kind: "offsite_failing"; detail: string }
   /** The offsite copy works again after `offsite_failing`. */
-  | { kind: "offsite_recovered" };
+  | { kind: "offsite_recovered" }
+  /**
+   * The daily check of the newest base backup (B-36b `backup_verify`) found a problem, or could
+   * not run (`failed` empty). `failed` names the checks: fresh, checksum, size, offsite.
+   */
+  | {
+      kind: "verify_failed";
+      backup: string | null;
+      failed: ("fresh" | "checksum" | "size" | "offsite")[];
+      detail: string;
+    };
 
 export interface AlertResult {
   recipients: number;
@@ -47,6 +57,13 @@ function when(at: Date | null, locale: BotLocale): string {
     minute: "2-digit",
   }).format(at);
 }
+
+const VERIFY_LABELS = {
+  fresh: ["последний бэкап старше 26 часов", "o último backup tem mais de 26 horas"],
+  checksum: ["файлы бэкапа изменились", "os arquivos do backup mudaram"],
+  size: ["подозрительный размер", "tamanho suspeito"],
+  offsite: ["неполная копия во внешнем хранилище", "cópia externa incompleta"],
+} as const;
 
 /** The message text in the owner's language. Plain text (B-30: no parse mode). */
 export function alertText(alert: BackupAlert, locale: BotLocale): string {
@@ -76,6 +93,17 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? "Casa Prumo: копирование бэкапов во внешнее хранилище снова работает."
         : "Casa Prumo: a cópia dos backups para o armazenamento externo voltou a funcionar.";
+    case "verify_failed": {
+      const labels = alert.failed.map((check) => VERIFY_LABELS[check][ru ? 0 : 1]).join(", ");
+      const name = alert.backup ?? (ru ? "(нет бэкапа)" : "(nenhum backup)");
+      if (alert.failed.length === 0)
+        return ru
+          ? `Casa Prumo: ежедневная проверка бэкапа ${name} не выполнилась. Причина: ${cut(alert.detail)}`
+          : `Casa Prumo: a verificação diária do backup ${name} não rodou. Motivo: ${cut(alert.detail)}`;
+      return ru
+        ? `Casa Prumo: бэкап ${name} не прошёл ежедневную проверку: ${labels}. Подробности: ${cut(alert.detail)}`
+        : `Casa Prumo: o backup ${name} não passou na verificação diária: ${labels}. Detalhes: ${cut(alert.detail)}`;
+    }
   }
 }
 

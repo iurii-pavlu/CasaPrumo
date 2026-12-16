@@ -21,7 +21,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
 | `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
-| `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- offsite`, `-- offsite-restore --key <file>`); needs `db:up` |
+| `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- verify`, `-- offsite`, `-- offsite-restore --key <file>`); needs `db:up` |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
@@ -82,7 +82,7 @@ The database backs itself up on this PC (B-36a, BACKEND.md §9): every change go
 
 1. `npm run db:up`. The first time after this change it builds the database image with WAL-G (a few minutes, needs internet, once); your data stays.
 2. `npm run backup` makes a full backup now and prints its name, size and checksum. `npm run backup -- list` lists the backups, `npm run backup -- status` says whether the WAL archive works (exit code 1 if not).
-3. With `npm run worker` running, the backup runs at 03:00, the WAL archive is checked every 5 minutes, and at 04:00 the worker checks that today's backup exists. A failure or a missing backup goes to the owner's Telegram (once it is linked, B-30/B-31) and to the activity journal; every run is a row in `backup_runs`.
+3. With `npm run worker` running, the backup runs at 03:00, the WAL archive is checked every 5 minutes, at 03:40 the newest backup is checked (recent, files unchanged, plausible size, complete offsite copy; `npm run backup -- verify` does it now), and at 04:00 the worker checks that today's backup exists. A failure or a missing backup goes to the owner's Telegram (once it is linked, B-30/B-31) and to the activity journal; every run is a row in `backup_runs`.
 
 If `docker compose down --volumes` is run, the backups are deleted together with the database.
 

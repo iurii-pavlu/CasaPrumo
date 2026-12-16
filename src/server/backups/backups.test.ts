@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { backupNightly, backupOffsite, backupOverdueCheck, backupWalCheck } from "@/server/jobs/backups";
+import {
+  backupNightly,
+  backupOffsite,
+  backupOverdueCheck,
+  backupVerify,
+  backupWalCheck,
+} from "@/server/jobs/backups";
 import { jobs } from "@/server/jobs/registry";
 import { alertText, type BackupAlert } from "./alerts";
 import { localDay } from "./config";
@@ -215,5 +221,9 @@ describe("backup jobs (BACKEND §5, §9)", () => {
     expect(backupOffsite.name).toBe("backup_offsite");
     expect(backupOffsite.schedule).toBe("*/5 * * * *");
     expect(backupOffsite.retryLimit).toBe(0);
+    expect(jobs).toContain(backupVerify);
+    expect(backupVerify.name).toBe("backup_verify");
+    expect(backupVerify.schedule).toBe("40 3 * * *");
+    expect(backupVerify.retryLimit).toBe(0);
   });
 });
