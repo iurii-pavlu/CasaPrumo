@@ -96,6 +96,14 @@ function describe(row: JournalRow): string {
 /** The version string of a row: its `updated_at` to the millisecond. */
 export const versionOf = (row: Pick<Row, "updatedAt">) => row.updatedAt.toISOString();
 
+/**
+ * The `updated_at` of a change: `at`, but always at least a millisecond after
+ * the version the owner opened, so a change saved in the same millisecond (or
+ * with the clock behind) still makes that version STALE.
+ */
+const nextVersion = (row: Pick<Row, "updatedAt">, at: Date) =>
+  at.getTime() > row.updatedAt.getTime() ? at : new Date(row.updatedAt.getTime() + 1);
+
 async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
   if (!UUID.test(actorId)) throw new LedgerError("FORBIDDEN", "Unknown person");
   const [actor] = await tx
@@ -108,9 +116,15 @@ async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
   await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
 }
 
-function parse(draft: LedgerDraft, at: Date): LedgerValue {
+/**
+ * Parses the form. «transfer» is kept only on a row that already has it (the
+ * form offers it nowhere else), so a new row or another row never takes it.
+ */
+function parse(draft: LedgerDraft, at: Date, stored: Row["method"] = null): LedgerValue {
   const parsed = parseLedgerDraft(draft, localDate(at));
   if (!parsed.ok) throw new LedgerError("INVALID", "The ledger row is not valid", parsed.errors);
+  if (parsed.value.method === "transfer" && stored !== "transfer")
+    throw new LedgerError("INVALID", "A new row is not booked as a transfer", { method: "method" });
   return parsed.value;
 }
 
@@ -119,7 +133,7 @@ async function orderOf(tx: DbExecutor, number: string | null) {
   if (number === null) return null;
   const n = Number(number.slice(1));
   const [order] = await tx
-    .select({ id: orders.id, cityId: orders.cityId })
+    .select({ id: orders.id, cityId: orders.cityId, number: orders.number })
     .from(orders)
     .where(and(eq(orders.number, n), isNull(orders.deletedAt)));
   if (!order) throw new LedgerError("ORDER_NOT_FOUND", `Order ${number} does not exist`, { order: "order" });
@@ -262,10 +276,11 @@ export async function updateLedgerEntry(
   at: Date = new Date(),
 ): Promise<SavedLedgerEntry> {
   await assertOwner(tx, actorId);
-  const value = parse(request.draft, at);
+  parse(request.draft, at, "transfer");
   const reason = parseReason(request.reason);
   if (reason === null) throw new LedgerError("INVALID", "An edit needs a reason", { reason: "reason" });
   const row = await lockedRow(tx, request.id, request.version);
+  const value = parse(request.draft, at, row.method);
   const order = await orderOf(tx, value.orderNumber);
 
   const before = await journalRow(tx, row);
@@ -287,14 +302,15 @@ export async function updateLedgerEntry(
     amountCents: next.amountCents,
     date: next.date,
     method: value.method,
-    order: value.orderNumber,
+    // The order as the system writes it («#142» typed → «#0142»).
+    order: order ? orderNumber(order.number) : null,
     description: next.description,
   };
   if (JSON.stringify(before) === JSON.stringify(after)) throw new LedgerError("UNCHANGED", "Nothing changed");
 
   const [saved] = await tx
     .update(ledgerEntries)
-    .set({ ...next, updatedAt: at })
+    .set({ ...next, updatedAt: nextVersion(row, at) })
     .where(eq(ledgerEntries.id, row.id))
     .returning();
   audit.record({
@@ -327,7 +343,10 @@ export async function deleteLedgerEntry(
   if (reason === null) throw new LedgerError("INVALID", "A delete needs a reason", { reason: "reason" });
   const row = await lockedRow(tx, request.id, request.version);
   const before = await journalRow(tx, row);
-  await tx.update(ledgerEntries).set({ deletedAt: at, updatedAt: at }).where(eq(ledgerEntries.id, row.id));
+  await tx
+    .update(ledgerEntries)
+    .set({ deletedAt: at, updatedAt: nextVersion(row, at) })
+    .where(eq(ledgerEntries.id, row.id));
   audit.record({
     section: "finance",
     action: "delete",
