@@ -143,3 +143,22 @@ export function walSegmentOfPath(path: string): string | null {
   const match = /^wal_005\/([0-9A-F]{24})(\.[0-9A-F]{8}\.backup)?\.[a-z0-9]+$/.exec(path);
   return match ? match[1] : null;
 }
+
+/**
+ * Every WAL file name from `first` to `last` on one timeline (16 MB segments: 256 per log), so a
+ * gap in the archive is found even when no file of it is listed.
+ */
+export function walSegmentsBetween(first: string, last: string, limit = 4096): string[] {
+  if (!WAL_SEGMENT.test(first) || !WAL_SEGMENT.test(last)) throw new Error("not WAL file names");
+  const timeline = first.slice(0, 8);
+  if (last.slice(0, 8) !== timeline) throw new Error(`${first} and ${last} are on different timelines`);
+  const index = (name: string) => parseInt(name.slice(8, 16), 16) * 256 + parseInt(name.slice(16, 24), 16);
+  const from = index(first);
+  const to = index(last);
+  if (to < from) throw new Error(`${last} comes before ${first}`);
+  if (to - from >= limit) throw new Error(`${first}…${last}: more than ${limit} WAL files`);
+  const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+  const names: string[] = [];
+  for (let i = from; i <= to; i += 1) names.push(`${timeline}${hex(Math.floor(i / 256))}${hex(i % 256)}`);
+  return names;
+}

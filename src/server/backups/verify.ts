@@ -16,7 +16,14 @@ import { offsiteKey, OFFSITE_PG } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 import { sendAlert, type ClientProvider } from "./service";
 import type { BackupDb, BackupDriver, BaseBackup, LocalFile, OffsiteDriver } from "./types";
-import { BASE_BACKUP_FOLDER, backupWalRange, manifestChecksum, walSegmentOfPath } from "./walg";
+import {
+  BASE_BACKUP_FOLDER,
+  backupWalRange,
+  manifestChecksum,
+  walSegmentOfPath,
+  walSegmentsBetween,
+  WAL_FOLDER,
+} from "./walg";
 
 /** BACKEND.md server alerts: "backup older than 26 h". */
 export const MAX_BACKUP_AGE_MS = 26 * 60 * 60 * 1000;
@@ -74,6 +81,24 @@ export function filesOfBackup(
 }
 
 /**
+ * WAL files of the backup's range that are not in the local archive at all: without them the
+ * backup cannot be restored, and `filesOfBackup` (which lists only what exists) would not notice.
+ */
+export function walGaps(
+  backup: Pick<BaseBackup, "name" | "finishLsn">,
+  local: readonly LocalFile[],
+): string[] {
+  const { first, last } = backupWalRange(backup);
+  const present = new Set(
+    local
+      .filter((file) => !file.path.includes(".backup."))
+      .map((file) => walSegmentOfPath(file.path))
+      .filter((segment): segment is string => segment !== null),
+  );
+  return walSegmentsBetween(first, last).filter((segment) => !present.has(segment));
+}
+
+/**
  * `offsite`: every file of `needed` is in the bucket (keys of `remote`) with the size age gives
  * it. Returns the paths that are missing or of another size.
  */
@@ -124,14 +149,33 @@ async function recordedChecksum(db: BackupDb, location: string): Promise<string 
   return row?.checksum ?? null;
 }
 
-async function offsiteCheck(options: VerifyOptions, backup: BaseBackup): Promise<VerifyCheck> {
+async function offsiteCheck(
+  options: VerifyOptions & { db: BackupDb },
+  backup: BaseBackup,
+): Promise<VerifyCheck> {
   let settings: OffsiteSettings | null;
   try {
     settings = readOffsiteSettings(options.env);
   } catch (error) {
     return { name: "offsite", ok: false, detail: errorText(error) };
   }
-  if (!settings) return { name: "offsite", ok: true, skipped: true, detail: "offsite copy is off" };
+  if (!settings) {
+    // Off is normal on a PC that never had it. Off after it once worked means the BACKUP_*
+    // variables were lost (an edited or replaced .env): backups silently stay on this machine.
+    const [copied] = await options.db
+      .select({ at: backupRuns.finishedAt })
+      .from(backupRuns)
+      .where(and(eq(backupRuns.kind, "offsite"), eq(backupRuns.status, "ok")))
+      .orderBy(desc(backupRuns.finishedAt))
+      .limit(1);
+    return copied
+      ? {
+          name: "offsite",
+          ok: false,
+          detail: `the offsite copy is off (BACKUP_* variables empty), but it worked before (last copy ${copied.at?.toISOString() ?? "unknown"})`,
+        }
+      : { name: "offsite", ok: true, skipped: true, detail: "offsite copy is off" };
+  }
   const { driver, signal } = options;
   const store = (options.store ?? ((s) => new S3OffsiteStore(s)))(settings);
   const systemId = await driver.systemIdentifier(signal);
@@ -140,7 +184,10 @@ async function offsiteCheck(options: VerifyOptions, backup: BaseBackup): Promise
     store.list(`${OFFSITE_PG}/${systemId}/`, signal),
   ]);
   const needed = filesOfBackup(backup, local);
-  const missing = missingOffsite(needed, remote, systemId);
+  const missing = [
+    ...walGaps(backup, local).map((segment) => `${WAL_FOLDER}/${segment} (not archived)`),
+    ...missingOffsite(needed, remote, systemId),
+  ];
   if (missing.length === 0)
     return { name: "offsite", ok: true, detail: `${needed.length} file(s) in ${store.label}` };
   return {
@@ -189,7 +236,7 @@ export async function runBackupVerify(db: BackupDb, options: VerifyOptions): Pro
               },
       );
       checks.push(sizeCheck(backup, list.at(-2) ?? null));
-      checks.push(await offsiteCheck(options, backup));
+      checks.push(await offsiteCheck({ ...options, db }, backup));
     }
   } catch (error) {
     const message = errorText(error);
