@@ -36,6 +36,23 @@ describe("server role matrix (B-10)", () => {
     // Edit or export without view is no access (the table's own check refuses such a row too).
     expect(allows(widened, "manager", "finance", "edit")).toBe(false);
   });
+
+  it("never gives a role more than the §4 defaults, whatever the rows say (B-12c review)", () => {
+    // Rows widened by hand in the database: the gate keeps to the ceiling the owner's edits keep to.
+    const widened = matrixFromRows(
+      roles.flatMap((role) =>
+        shellPages.map((module) => ({ role, module, canView: true, canEdit: true, canExport: true })),
+      ),
+    );
+    for (const row of rolePermissionRows())
+      for (const action of ["view", "edit", "export"] as const)
+        expect(allows(widened, row.role, row.module, action)).toBe(
+          row.role === "owner" || allows(defaults, row.role, row.module, action),
+        );
+    expect(allows(widened, "manager", "finance", "view")).toBe(false);
+    expect(allows(widened, "accountant", "finance", "edit")).toBe(false);
+    expect(allows(widened, "installer", "orders", "view")).toBe(false);
+  });
 });
 
 describe("page gate (B-10)", () => {

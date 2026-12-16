@@ -68,6 +68,8 @@ export type ChangeRoleActionResult =
   | { status: "open_jobs" }
   | Refusal;
 export type PermissionsActionResult =
+  { status: "ok" | "conflict"; permissions: RolePermissionRow[]; changed: number } | Refusal;
+export type RestorePermissionsActionResult =
   { status: "ok"; permissions: RolePermissionRow[]; changed: number } | Refusal;
 
 interface Owner {
@@ -222,27 +224,45 @@ export async function changeRoleAction(id: string, draft: RoleDraft): Promise<Ch
   });
 }
 
+const cellShape = z.object({ view: z.boolean(), edit: z.boolean(), export: z.boolean() }).strict();
 const cellInput = z
   .object({
     role: z.string().max(20),
     module: z.string().max(20),
-    cell: z.object({ view: z.boolean(), edit: z.boolean(), export: z.boolean() }).strict(),
+    from: cellShape,
+    cell: cellShape,
   })
   .strict();
+
+type CellValue = { view: boolean; edit: boolean; export: boolean };
 
 export async function setPermissionAction(change: {
   role: Role;
   module: ShellPage;
-  cell: { view: boolean; edit: boolean; export: boolean };
+  /** The cell the screen showed before the click. */
+  from: CellValue;
+  cell: CellValue;
 }): Promise<PermissionsActionResult> {
   return run("permission change", async (o, context) => {
     const input = cellInput.safeParse(change);
     if (!input.success) return { status: "not_allowed" } as const;
-    const { changed } = await setPermission(o.deps.db, context, actor(o), {
-      role: input.data.role as Role,
-      module: input.data.module as ShellPage,
-      cell: input.data.cell,
-    });
+    let changed: boolean;
+    try {
+      ({ changed } = await setPermission(o.deps.db, context, actor(o), {
+        role: input.data.role as Role,
+        module: input.data.module as ShellPage,
+        from: input.data.from,
+        cell: input.data.cell,
+      }));
+    } catch (error) {
+      if (error instanceof UsersError && error.code === "CONFLICT")
+        return {
+          status: "conflict",
+          permissions: await listPermissions(o.deps.db, actor(o)),
+          changed: 0,
+        } as const;
+      throw error;
+    }
     return {
       status: "ok",
       permissions: await listPermissions(o.deps.db, actor(o)),
@@ -251,7 +271,7 @@ export async function setPermissionAction(change: {
   });
 }
 
-export async function restorePermissionsAction(): Promise<PermissionsActionResult> {
+export async function restorePermissionsAction(): Promise<RestorePermissionsActionResult> {
   return run("permissions restore", async (o, context) => {
     const { restored } = await restoreDefaultPermissions(o.deps.db, context, actor(o));
     return {

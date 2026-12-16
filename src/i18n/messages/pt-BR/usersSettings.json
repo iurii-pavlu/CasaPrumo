@@ -100,6 +100,7 @@
       "restore": "Restaurar padrão",
       "narrowed": "alterado",
       "saved": "Permissões salvas: {role} · {module}",
+      "conflict": "As permissões já mudaram em outra aba ou outro aparelho. Mostramos as atuais; toque de novo.",
       "restored": "{count, plural, =0 {As permissões já estão no padrão} one {# célula restaurada} other {# células restauradas}}",
       "confirmRestore": {
         "title": "Restaurar as permissões padrão?",

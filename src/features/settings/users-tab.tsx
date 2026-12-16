@@ -300,8 +300,13 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
                   rows: permissions,
                   onFlip: (r, page, action) =>
                     startTransition(async () => {
-                      const cell = flipCell(r, page, cellOf(permissions, r, page), action);
-                      const result = await setPermissionAction({ role: r, module: page, cell });
+                      const from = cellOf(permissions, r, page);
+                      const cell = flipCell(r, page, from, action);
+                      const result = await setPermissionAction({ role: r, module: page, from, cell });
+                      if (result.status === "conflict") {
+                        setPermissions(result.permissions);
+                        return void toast.error(t("matrix.conflict"));
+                      }
                       if (result.status !== "ok") return void refused(result.status);
                       setPermissions(result.permissions);
                       toast(t("matrix.saved", { role: tRoles(r), module: tSections(page) }));

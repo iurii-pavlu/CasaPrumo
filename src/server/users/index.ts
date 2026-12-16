@@ -68,7 +68,8 @@ export interface UserRow {
 
 export class UsersError extends Error {
   constructor(
-    readonly code: "FORBIDDEN" | "NOT_FOUND" | "EMAIL_TAKEN" | "NOT_ALLOWED" | "INVALID" | "OPEN_JOBS",
+    readonly code:
+      "FORBIDDEN" | "NOT_FOUND" | "EMAIL_TAKEN" | "NOT_ALLOWED" | "INVALID" | "OPEN_JOBS" | "CONFLICT",
     message: string = code,
   ) {
     super(message);

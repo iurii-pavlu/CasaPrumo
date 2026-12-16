@@ -135,6 +135,14 @@ async function lastEntry(action: string) {
   return entry;
 }
 
+async function journalCount(action: string) {
+  const rows = await ownerDb
+    .select({ seq: schema.auditEvents.seq })
+    .from(schema.auditEvents)
+    .where(eq(schema.auditEvents.action, action));
+  return rows.length;
+}
+
 async function userRow(id: string) {
   const [row] = await ownerDb.select().from(schema.users).where(eq(schema.users.id, id));
   return row;
@@ -700,6 +708,7 @@ describe("the role matrix (B-12c)", () => {
       await setPermission(deps.db, context(), owner, {
         role: "manager",
         module: "mailing",
+        from: { view: true, edit: true, export: false },
         cell: { view: false, edit: false, export: false },
       }),
     ).toEqual({ changed: true });
@@ -718,6 +727,7 @@ describe("the role matrix (B-12c)", () => {
       await setPermission(deps.db, context(), owner, {
         role: "manager",
         module: "mailing",
+        from: { view: false, edit: false, export: false },
         cell: { view: false, edit: false, export: false },
       }),
     ).toEqual({ changed: false });
@@ -725,6 +735,7 @@ describe("the role matrix (B-12c)", () => {
       await setPermission(deps.db, context(), owner, {
         role: "manager",
         module: "mailing",
+        from: { view: false, edit: false, export: false },
         cell: { view: true, edit: true, export: false },
       }),
     ).toEqual({ changed: true });
@@ -732,9 +743,12 @@ describe("the role matrix (B-12c)", () => {
   });
 
   it("never gives more than PLANNER_DEV §4, never touches the owner or Settings, owner only", async () => {
-    const attempt = async (change: Parameters<typeof setPermission>[3], actor: UsersActor = owner) => {
+    const attempt = async (
+      change: Omit<Parameters<typeof setPermission>[3], "from">,
+      actor: UsersActor = owner,
+    ) => {
       try {
-        await setPermission(deps.db, context(), actor, change);
+        await setPermission(deps.db, context(), actor, { ...change, from: change.cell });
         return null;
       } catch (error) {
         return error instanceof UsersError ? error.code : String(error);
@@ -765,11 +779,13 @@ describe("the role matrix (B-12c)", () => {
     await setPermission(deps.db, context(), owner, {
       role: "accountant",
       module: "finance",
+      from: { view: true, edit: false, export: true },
       cell: { view: true, edit: false, export: false },
     });
     await setPermission(deps.db, context(), owner, {
       role: "contractor",
       module: "goals",
+      from: { view: true, edit: true, export: false },
       cell: { view: false, edit: false, export: false },
     });
     expect(await restoreDefaultPermissions(deps.db, context(), owner)).toEqual({ restored: 2 });
@@ -783,6 +799,32 @@ describe("the role matrix (B-12c)", () => {
         export: d.canExport,
       });
     expect(await restoreDefaultPermissions(deps.db, context(), owner)).toEqual({ restored: 0 });
+  });
+
+  it("refuses a click made on a stale screen instead of giving a right back (review)", async () => {
+    const on = { view: true, edit: true, export: false };
+    const readOnly = { view: true, edit: false, export: false };
+    // Tab A takes edit away from the manager's Mailing.
+    await setPermission(deps.db, context(), owner, {
+      role: "manager",
+      module: "mailing",
+      from: on,
+      cell: readOnly,
+    });
+    const entries = await journalCount("permissions_changed");
+    // Tab B still shows edit on; its click on view-only edit would store edit again.
+    await expect(
+      setPermission(deps.db, context(), owner, {
+        role: "manager",
+        module: "mailing",
+        from: on,
+        cell: { view: true, edit: true, export: false },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const rows = await listPermissions(deps.db, owner);
+    expect(cellOfRows(rows, "manager", "mailing")).toEqual(readOnly);
+    expect(await journalCount("permissions_changed")).toBe(entries);
+    await restoreDefaultPermissions(deps.db, context(), owner);
   });
 });
 

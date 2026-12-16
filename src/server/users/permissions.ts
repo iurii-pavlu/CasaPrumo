@@ -52,6 +52,12 @@ function rightsRu(cell: ModuleAccess): string {
   return said.length > 0 ? said.join(", ") : "нет доступа";
 }
 
+const toCell = (cell: ModuleAccess): ModuleAccess => ({
+  view: cell.view === true,
+  edit: cell.edit === true,
+  export: cell.export === true,
+});
+
 const rowCell = (row: RolePermissionRow | undefined): ModuleAccess =>
   row
     ? { view: row.canView, edit: row.canEdit, export: row.canExport }
@@ -78,6 +84,8 @@ export async function listPermissions(db: DbExecutor, actor: UsersActor): Promis
 export interface PermissionChange {
   role: Role;
   module: ShellPage;
+  /** The cell as the owner's screen showed it: a cell changed since (another tab) is `CONFLICT`. */
+  from: ModuleAccess;
   cell: ModuleAccess;
 }
 
@@ -85,6 +93,9 @@ export interface PermissionChange {
  * Stores one cell. Refuses the owner's cells, Settings, an unknown role or
  * module (`INVALID`) and any right over the role's ceiling (`NOT_ALLOWED`),
  * rather than storing less than was asked. The same cell again writes nothing.
+ * A cell that is no longer what the screen showed (`from`, changed in another
+ * tab or by «Вернуть по умолчанию») is `CONFLICT`: the screen reloads the
+ * rows instead of silently giving back a right taken away meanwhile.
  */
 export async function setPermission(
   db: DbExecutor,
@@ -93,14 +104,10 @@ export async function setPermission(
   change: PermissionChange,
 ): Promise<{ changed: boolean }> {
   assertOwner(actor);
-  const { role, module, cell } = change;
+  const { role, module, cell, from } = change;
   if (!isRole(role) || !shellPages.includes(module)) throw new UsersError("INVALID", "cell");
   if (role === "owner" || module === "settings") throw new UsersError("NOT_ALLOWED");
-  const wanted: ModuleAccess = {
-    view: cell.view === true,
-    edit: cell.edit === true,
-    export: cell.export === true,
-  };
+  const wanted = toCell(cell);
   if (!sameCell(clampCell(role, module, wanted), wanted)) throw new UsersError("NOT_ALLOWED");
   const where = and(eq(rolePermissions.role, role), eq(rolePermissions.module, module));
   const [current] = await db
@@ -123,6 +130,7 @@ export async function setPermission(
       .where(where)
       .for("update");
     const before = rowCell(locked && { role, module, ...locked });
+    if (!sameCell(before, toCell(from))) throw new UsersError("CONFLICT");
     await tx
       .insert(rolePermissions)
       .values({ role, module, canView: wanted.view, canEdit: wanted.edit, canExport: wanted.export })
