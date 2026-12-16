@@ -2,11 +2,46 @@
  * What the Finance screen reads (B-06b): one bundle the server loads from a
  * repository (`src/server/repositories`), the demo set or the database, and
  * hands to the screen. The shapes are the Phase A view models, so the tabs
- * did not change when the data moved to PostgreSQL. Settings (tax rule,
- * opening cash, periods) stay where they are until B-06c moves Settings.
+ * did not change when the data moved to PostgreSQL. `calendar` (B-06c) holds
+ * today, the summary periods, the opening cash and the tax rule.
  */
-import type { AccountantPackage, LedgerEntry, PayModel, Payout, UnmatchedPix } from "@/demo/finance";
+import { company } from "@/demo/company";
+import {
+  financePeriods,
+  openingCashCents,
+  taxRule,
+  type AccountantPackage,
+  type FinancePeriodId,
+  type LedgerEntry,
+  type PayModel,
+  type Payout,
+  type TaxRule,
+  type UnmatchedPix,
+} from "@/demo/finance";
 import type { Client, Order, Person } from "@/demo/types";
+
+/** Dates and settings the Finance tabs count with. */
+export interface FinanceCalendar {
+  /** The local moment, ISO with the São Paulo offset (a Pix matched now). */
+  now: string;
+  /** The local day: cash balance, «сегодня», the latest date a row or a payout may take. */
+  today: string;
+  /** Summary and P&L periods: the last full week, the month and the sprint up to today. */
+  periods: Readonly<Record<FinancePeriodId, { from: string; to: string }>>;
+  /** Cash on the morning of `on`; the balance adds the ledger from that day. */
+  openingCash: { cents: number; on: string };
+  /** MEI rule; estimates to confirm with the accountant (`tax_rules` comes in Phase D). */
+  taxRule: TaxRule;
+}
+
+/** The demo set's calendar (Phase A figures). */
+export const demoFinanceCalendar: FinanceCalendar = {
+  now: company.now,
+  today: company.today,
+  periods: financePeriods,
+  openingCash: { cents: openingCashCents, on: financePeriods.sprint.from },
+  taxRule,
+};
 
 export interface FinanceData {
   /** The ledger (`ledger_entries`), newest last as the demo lists it. */
@@ -24,4 +59,5 @@ export interface FinanceData {
   clients: readonly Client[];
   /** People named on the screen (payouts, P&L by person). */
   people: readonly Person[];
+  calendar: FinanceCalendar;
 }

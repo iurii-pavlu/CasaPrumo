@@ -9,7 +9,6 @@ import { KpiTile } from "@/components/blocks/kpi-tile";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
 import {
   accountantPackageBuildDay,
   type AccountantPackage,
@@ -45,21 +44,15 @@ function monthLabel(month: string): string {
 export function AccountantTab({ packages, ledger, pix, onDownload, onApprove }: Props) {
   const t = useTranslations("finance");
   const locale = useLocale();
-  const { nfseByOrder } = useFinanceData();
+  const { nfseByOrder, calendar } = useFinanceData();
+  const { today } = calendar;
   const [month, setMonth] = useState(packages[0]?.month ?? "");
   const [confirming, setConfirming] = useState(false);
   const pkg = packages.find((p) => p.month === month);
   if (!pkg) return null;
 
-  const content = packageContent(
-    pkg.month,
-    ledger,
-    nfseByOrder,
-    pix,
-    company.today,
-    accountantPackageBuildDay,
-  );
-  const built = company.today >= content.buildDate;
+  const content = packageContent(pkg.month, ledger, nfseByOrder, pix, today, accountantPackageBuildDay);
+  const built = today >= content.buildDate;
   const issues = (Object.entries(content.issues) as [keyof typeof content.issues, number][]).filter(
     ([, n]) => n > 0,
   );
@@ -166,7 +159,7 @@ export function AccountantTab({ packages, ledger, pix, onDownload, onApprove }: 
           </span>
           {pkg.status === "approved" ? (
             <StatusChip tone="green">
-              {t("package.approvedOn", { date: formatDate(pkg.approvedOn ?? company.today) })}
+              {t("package.approvedOn", { date: formatDate(pkg.approvedOn ?? today) })}
             </StatusChip>
           ) : built ? (
             <StatusChip tone="amber">{t("package.draft")}</StatusChip>

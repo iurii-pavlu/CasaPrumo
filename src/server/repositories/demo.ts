@@ -53,8 +53,9 @@ import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { quotes, travelByCity } from "@/demo/quotes";
 import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
-import type { FinanceData } from "@/features/finance/data";
+import { demoFinanceCalendar, type FinanceData } from "@/features/finance/data";
 import { demoGoalsOverview, type GoalsData } from "@/features/goals/data";
+import { demoOrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
 import type { MarketingData } from "@/features/marketing/data";
@@ -101,6 +102,7 @@ const financeData: FinanceData = {
   orders,
   clients,
   people,
+  calendar: demoFinanceCalendar,
 };
 
 const goalsData: GoalsData = {
@@ -196,7 +198,7 @@ export function demoQuoteSource(id: string): QuoteSource | null {
 
 export const demoRepositories: Repositories = {
   source: "demo",
-  orders: { load: async () => ordersData },
+  orders: { load: async () => ordersData, kpi: async () => demoOrdersKpi },
   jobs: { load: async () => jobsData },
   quotes: {
     ids: async () => orders.map((o) => o.number.replace("#", "")),
