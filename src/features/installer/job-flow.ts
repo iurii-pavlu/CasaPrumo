@@ -43,12 +43,25 @@ export type PixView =
 /** Why the phone has no QR: the bank was unreachable, the charge no longer matches, or another failure. */
 export type PixErrorCode = "PIX_UNAVAILABLE" | "CHARGE_STALE" | "FAILED";
 
+/** A photo of the job before or after the work (B-21b). */
+export type PhotoKind = "before" | "after";
+
+/** A stored photo of the job: shown from `/api/jobs/<job>/photos/<id>` (B-21b). */
+export interface JobPhoto {
+  id: string;
+  kind: PhotoKind;
+}
+
 export interface JobProgress {
   status: JobStatus;
   /** Items that must be ticked before Finish. */
   required: ChecklistItemId[];
   checked: ChecklistItemId[];
   photosAfter: number;
+  /** With the database: photos before the work (optional, never needed for Finish). */
+  photosBefore?: number;
+  /** With the database: the stored photos, oldest first (B-21b). */
+  photos?: JobPhoto[];
   startedAt?: string;
   finishedAt?: string;
   paidAt?: string;

@@ -67,6 +67,8 @@ export const files = pgTable(
     entityType: text("entity_type"),
     entityId: uuid("entity_id"),
     exifStripped: boolean("exif_stripped").notNull().default(false),
+    /** A job's photo (B-21b): `before` or `after` the work; null for every other file. */
+    kind: text("kind"),
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
     deletedAt: instant("deleted_at"),
@@ -76,6 +78,10 @@ export const files = pgTable(
     index("files_entity_idx").on(t.entityType, t.entityId),
     // 15 MB upload limit (BACKEND §10); generated files (PDFs, journal) stay well under 1 GB.
     check("files_size_range", sql`${t.sizeBytes} >= 0 and ${t.sizeBytes} < 1073741824`),
+    check(
+      "files_job_photo_kind",
+      sql`${t.kind} is null or (${t.entityType} = 'job' and ${t.kind} in ('before', 'after'))`,
+    ),
   ],
 );
 

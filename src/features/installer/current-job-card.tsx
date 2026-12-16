@@ -9,9 +9,17 @@ import type { InstallerJob } from "@/demo/types";
 import { formatClock } from "@/lib/dates";
 import { formatMoney, minutesBetween, splitMinutes } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
-import { canFinish, missingChecklist, type JobProgress, type WorkdayAction } from "./job-flow";
+import {
+  canFinish,
+  missingChecklist,
+  type JobProgress,
+  type PhotoKind,
+  type WorkdayAction,
+} from "./job-flow";
+import { JobPhotos } from "./job-photos";
 import { PixChargePanel } from "./pix-charge";
 import { PixQrPlaceholder } from "./pix-qr-placeholder";
+import type { PhotoUpload } from "./workday-context";
 
 interface Props {
   job: InstallerJob;
@@ -29,6 +37,10 @@ interface Props {
   pixError?: boolean;
   /** Pix runs on the bank mock: "Pix test mode" (B-23). */
   pixTestMode?: boolean;
+  /** Database: photos on their way to the server (B-21b). */
+  uploading?: PhotoUpload | null;
+  /** Database: uploads the chosen pictures (B-21b). */
+  onPhotos?: (kind: PhotoKind, files: File[]) => void;
 }
 
 /** Current job: details, checklist and Iniciar → Finalizar → Pix → Pago (S-26, BACKEND.md 4.4). */
@@ -43,6 +55,8 @@ export function CurrentJobCard({
   source = "demo",
   pixError = false,
   pixTestMode = false,
+  uploading = null,
+  onPhotos = () => {},
 }: Props) {
   const t = useTranslations("installer");
   const tCities = useTranslations("cities");
@@ -52,6 +66,19 @@ export function CurrentJobCard({
   // Demo: the paid job is locked. Database: the checklist is stored with Finish, so it locks then.
   const locked = demo ? progress.status === "paid" : pending || Boolean(progress.finishedAt);
   const ready = canFinish(progress, minPhotosAfter);
+  const busy = pending || uploading !== null;
+  const photos = progress.photos ?? [];
+  const beforePhotos = !demo && (
+    <JobPhotos
+      jobId={job.id}
+      kind="before"
+      photos={photos}
+      label={t("photosBefore", { count: progress.photosBefore ?? 0 })}
+      disabled={pending}
+      uploading={uploading}
+      onFiles={onPhotos}
+    />
+  );
   const missing = missingChecklist(progress);
   const [pixRetried, setPixRetried] = useState(false);
 
@@ -103,10 +130,12 @@ export function CurrentJobCard({
 
       {progress.status === "ready" && (
         <>
+          {!demo && <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>}
+          {beforePhotos}
           <Button
             size="touch"
             className="min-h-[52px]"
-            disabled={pending}
+            disabled={busy}
             onClick={() => dispatch({ type: "start", at: now() })}
           >
             {t("start")}
@@ -121,27 +150,43 @@ export function CurrentJobCard({
             <Clock className="size-[18px] text-primary" aria-hidden="true" />
             {t("running", { time: formatClock(progress.startedAt ?? now()) })}
           </div>
-          <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>
-          <div className="flex items-center justify-between gap-2">
-            <span data-testid="photos-after">
-              {t("photosAfter", { count: progress.photosAfter, min: minPhotosAfter })}
-            </span>
-            <Button
-              variant="outline"
-              className="min-h-12"
-              disabled={pending}
-              onClick={() => dispatch({ type: "addPhoto" })}
-            >
-              <Camera className="size-4" aria-hidden="true" />
-              {demo ? t("addPhoto") : t("addPhotoCount")}
-            </Button>
-          </div>
-          {!demo && <span className="text-xs text-muted-foreground">{t("photoUploadLater")}</span>}
+          {demo ? (
+            <>
+              <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span data-testid="photos-after">
+                  {t("photosAfter", { count: progress.photosAfter, min: minPhotosAfter })}
+                </span>
+                <Button
+                  variant="outline"
+                  className="min-h-12"
+                  disabled={pending}
+                  onClick={() => dispatch({ type: "addPhoto" })}
+                >
+                  <Camera className="size-4" aria-hidden="true" />
+                  {t("addPhoto")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              {beforePhotos}
+              <JobPhotos
+                jobId={job.id}
+                kind="after"
+                photos={photos}
+                label={t("photosAfter", { count: progress.photosAfter, min: minPhotosAfter })}
+                disabled={pending}
+                uploading={uploading}
+                onFiles={onPhotos}
+              />
+            </>
+          )}
           <Button
             size="touch"
             variant="success"
             className="min-h-[52px]"
-            disabled={!ready || pending}
+            disabled={!ready || busy}
             onClick={() => dispatch({ type: "finish", at: now() })}
           >
             {t("finish")}
