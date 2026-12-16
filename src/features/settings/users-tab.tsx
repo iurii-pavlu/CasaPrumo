@@ -146,7 +146,7 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
   );
   /** A real change's answer: the people and staff devices as the server has them now. */
   const apply = (result: { users: UserRow[]; devices: StaffDeviceRow[] }) => {
-    apply(result);
+    setUsers(result.users.map(fromRow));
     setRealDevices(toDevices(result.devices));
   };
   const [shown, setShown] = useState<ShownLink | null>(null);
