@@ -13,6 +13,7 @@ import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import type { Role } from "@/demo/types";
 import {
+  acceptInvitation,
   authDeps,
   clearSessionCookie,
   errorLabel,
@@ -137,6 +138,23 @@ export async function resetPasswordAction(input: {
     return await resetPassword(deps, input, await headers());
   } catch (error) {
     console.error("[auth] password reset failed:", errorLabel(error));
+    return { status: "error" };
+  }
+}
+
+export type AcceptInvitationActionResult = ResetPasswordActionResult;
+
+/** The invited person's first password from the owner's link (B-12); signed out by design. */
+export async function acceptInvitationAction(input: {
+  token: string;
+  password: string;
+}): Promise<AcceptInvitationActionResult> {
+  const deps = await authDeps();
+  if (!deps) return { status: "demo" };
+  try {
+    return await acceptInvitation(deps, input, await headers());
+  } catch (error) {
+    console.error("[auth] invitation failed:", errorLabel(error));
     return { status: "error" };
   }
 }
