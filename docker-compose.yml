@@ -14,7 +14,7 @@ services:
   postgres:
     build: docker/postgres
     # Change this tag whenever docker/postgres/Dockerfile changes, so every PC builds the new image.
-    image: casa-prumo-postgres:17-walg-3.0.11
+    image: casa-prumo-postgres:17-walg-3.0.11-age-1.3.2
     restart: unless-stopped
     command:
       - postgres
@@ -29,7 +29,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run npm run db:up once to create .env}
       POSTGRES_DB: ${POSTGRES_DB:?run npm run db:up once to create .env}
       # WAL-G: where backups go (the backup-data volume) and how it reaches PostgreSQL (the local
-      # socket, no password). B-36b adds encryption and the offsite copy.
+      # socket, no password). The image also has age, which encrypts the offsite copy (B-36b).
       WALG_FILE_PREFIX: /backups/pg
       PGHOST: /var/run/postgresql
       PGUSER: ${POSTGRES_USER:?run npm run db:up once to create .env}
@@ -72,5 +72,5 @@ volumes:
   postgres-data:
   storage-data:
   # Base backups and archived WAL (B-36a). Same PC as the database: protects against mistakes and a
-  # broken database, not against losing the disk; the encrypted offsite copy is B-36b.
+  # broken database, not against losing the disk; the worker copies them encrypted offsite (B-36b).
   backup-data:

@@ -1,11 +1,12 @@
 # PostgreSQL 17 with WAL-G for nightly base backups and continuous WAL archiving (B-36a,
-# docs/BACKEND.md §9, docs/adr/0009-backups-local.md).
+# docs/BACKEND.md §9, docs/adr/0009-backups-local.md), and age to encrypt every backup file before
+# it leaves the machine for the offsite copy (B-36b, docs/adr/0013-backups-offsite.md).
 #
 # WAL-G is built from its source, so the image works on Intel/AMD and ARM PCs alike and on the
 # Alpine (musl) base of the official image. The source comes from the Go module proxy, pinned to
 # the commit of release v3.0.11 and checked against the Go checksum database (the `h1:` sum below),
-# so a changed download stops the build. The build needs internet once; later starts reuse
-# Docker's cache.
+# so a changed download stops the build. age is built the same way from its release v1.3.2. The
+# build needs internet once; later starts reuse Docker's cache.
 
 ARG PG_IMAGE=postgres:17-alpine
 ARG GO_IMAGE=golang:1.27-alpine
@@ -28,8 +29,22 @@ RUN cd "$(sed -n 's/^\t"Dir": "\(.*\)",$/\1/p' /tmp/walg.json)" \
       -o /out/wal-g ./main/pg \
  && /out/wal-g --version
 
+# age (https://age-encryption.org): `age` encrypts each backup file to the owner's public key before
+# the offsite upload; `age-keygen -y` checks the owner's key file on a restore. Release v1.3.2 is a
+# real Go module version, so the module proxy serves it under its tag; its dependencies are checked
+# against age's own go.sum.
+ARG AGE_MODULE=filippo.io/age@v1.3.2
+ARG AGE_SUM=h1:r6RSZLFSMm6rzKepZ7ZAYkKCu14f3/Me8c7uKYh7C8c=
+RUN go mod download -json "${AGE_MODULE}" > /tmp/age.json \
+ && grep -q "\"Sum\": \"${AGE_SUM}\"" /tmp/age.json \
+ || { cat /tmp/age.json >&2; echo "age source does not match ${AGE_SUM}: refusing to build" >&2; exit 1; }
+RUN cd "$(sed -n 's/^\t"Dir": "\(.*\)",$/\1/p' /tmp/age.json)" \
+ && CGO_ENABLED=0 go build -trimpath -modcacherw -ldflags "-s -w -X main.Version=v1.3.2" \
+      -o /out/ ./cmd/age ./cmd/age-keygen \
+ && /out/age --version
+
 FROM ${PG_IMAGE}
-COPY --from=walg /out/wal-g /usr/local/bin/wal-g
+COPY --from=walg /out/wal-g /out/age /out/age-keygen /usr/local/bin/
 # Backups land here (a Docker volume in docker-compose.yml). A new named volume takes this
 # folder's owner, so only the postgres user can read and write it.
 RUN mkdir -p /backups/pg && chown -R postgres:postgres /backups && chmod -R 700 /backups

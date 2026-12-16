@@ -1,20 +1,56 @@
 /**
- * Backups by hand (B-36a, docs/adr/0009-backups-local.md). Plain Node with scripts/ts-paths.mts,
- * works on Windows; needs Docker Desktop running and `npm run db:up` done.
- *   npm run backup              make a base backup now and record it (same code as the 03:00 job)
+ * Backups by hand (B-36a, B-36b; docs/adr/0009-backups-local.md, docs/adr/0013-backups-offsite.md).
+ * Plain Node with scripts/ts-paths.mts, works on Windows; needs Docker Desktop running and
+ * `npm run db:up` done.
+ *   npm run backup              make a base backup now and record it (same code as the 03:00 job),
+ *                               then copy it offsite, encrypted, when the BACKUP_* variables are set
  *   npm run backup -- list      the base backups on this machine, newest last
- *   npm run backup -- status    is WAL archiving keeping up (the ~5 minute promise)
- * Reads DATABASE_URL from the environment, else from .env.
+ *   npm run backup -- status    is WAL archiving keeping up (the ~5 minute promise), is the offsite copy on
+ *   npm run backup -- offsite   copy new backup files offsite now (same code as the 5-minute job)
+ *   npm run backup -- verify    check the newest base backup now (same code as the 03:40 job)
+ *   npm run backup -- retention [--dry-run]
+ *                               delete backups beyond 7 daily / 4 weekly / 12 monthly here and
+ *                               offsite (same code as the 03:52 job; only after today's check passed);
+ *                               --dry-run only shows what would go
+ *   npm run backup -- offsite-restore --key <age key file> [--to <folder>] [--database <id>]
+ *                               download and decrypt the offsite copy into the backup volume
+ *                               (folder /backups/offsite-restore by default), then check it
+ *   npm run backup -- files     copy new files of the storage (photos, PDFs) offsite, encrypted,
+ *                               now (same code as the 03:20 job)
+ *   npm run backup -- files-restore --key <age key file> [--to-bucket <bucket>] [--from <bucket>]
+ *                               decrypt the offsite copy of the files into the storage (S3_BUCKET,
+ *                               or another bucket of the same storage); only files missing there
+ * Reads DATABASE_URL, the BACKUP_* and S3_* variables from the environment, else from .env.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { createDb } from "@/db/client";
+import { systemContext } from "@/server/audit";
 import {
+  checkRestoredBackups,
   DockerComposeDriver,
   evaluateWal,
+  identityLine,
+  keyFileText,
+  offsiteSystems,
   readArchiverStatus,
+  readOffsiteSettings,
+  restoreFilesFromOffsite,
+  restoreFromOffsite,
+  RESTORE_ROOT,
+  runFilesCopy,
+  runBackupRetention,
+  runBackupVerify,
   runBaseBackup,
+  runOffsiteCopy,
+  S3OffsiteStore,
+  OFFSITE_FILES,
+  storageBucket,
   type BaseBackup,
+  type OffsiteCopyResult,
+  type StoreOutcome,
 } from "@/server/backups";
+import { s3SettingsFromEnv } from "@/server/files/storage";
 import { telegramClient } from "@/server/jobs/backups";
 
 if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
@@ -27,8 +63,22 @@ if (!url) {
 const command = process.argv[2] ?? "now";
 const driver = new DockerComposeDriver();
 const size = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const manual = systemContext("system");
 const describe = (b: BaseBackup) =>
   `${b.name}  ${b.finishTime.toISOString()}  ${size(b.compressedSize)} (database ${size(b.uncompressedSize)})${b.userData ? `  ${b.userData.source}` : ""}`;
+
+const OFF_HINT =
+  "Offsite copy: OFF. Backups exist only on this machine. To turn it on, fill in BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY and BACKUP_AGE_RECIPIENT in .env (see .env.example).";
+
+function offsiteLine(result: OffsiteCopyResult): string {
+  if (result.state === "off") return OFF_HINT;
+  const parts = [
+    `Offsite copy OK (${result.location}): ${result.uploaded} file(s) sent now, ${size(result.bytes)} encrypted; ${result.present} already there.`,
+  ];
+  if (result.completed.length > 0) parts.push(`Complete offsite now: ${result.completed.join(", ")}.`);
+  if (result.waiting.length > 0) parts.push(`Still being made, copied later: ${result.waiting.join(", ")}.`);
+  return parts.join(" ");
+}
 
 const db = createDb(url, 1);
 try {
@@ -44,10 +94,142 @@ try {
     console.log(
       `Done: ${describe(result.backup)}\nchecksum ${result.checksum}\nrecorded in backup_runs (${result.runId}).`,
     );
-    if (result.offsite.state === "waiting_for_encryption")
+    if (result.offsite.state === "on") {
+      console.log(`Copying offsite, encrypted (${result.offsite.host})…`);
+      console.log(offsiteLine(await runOffsiteCopy(db, { driver, client: telegramClient, context: manual })));
+    } else console.log(OFF_HINT);
+  } else if (command === "offsite") {
+    console.log(offsiteLine(await runOffsiteCopy(db, { driver, client: telegramClient, context: manual })));
+  } else if (command === "verify") {
+    const result = await runBackupVerify(db, { driver, client: telegramClient, context: manual });
+    console.log(`Verify ${result.backup ?? "(no base backup)"}: ${result.ok ? "OK" : "FAILED"}`);
+    for (const check of result.checks)
       console.log(
-        "Offsite variables are set; the encrypted offsite copy starts with B-36b. Nothing was sent.",
+        `  ${check.name}: ${check.skipped ? "skipped" : check.ok ? "ok" : "FAILED"}${check.detail ? ` (${check.detail})` : ""}`,
       );
+    if (!result.ok) process.exitCode = 1;
+  } else if (command === "retention") {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { "dry-run": { type: "boolean" } },
+    });
+    const dryRun = values["dry-run"] === true;
+    const result = await runBackupRetention(db, { driver, client: telegramClient, context: manual, dryRun });
+    const line = (o: StoreOutcome) =>
+      `${o.label}: keep ${o.keep.length} backup(s), ${dryRun ? "would delete" : "deleted"} ${o.drop.length} backup(s) and ${o.walFiles} WAL file(s), ${o.files} file(s) in all${o.walSkipped ? ` (${o.walSkipped})` : ""}${o.drop.length > 0 ? `\n  ${dryRun ? "would delete" : "deleted"}: ${o.drop.join(", ")}` : ""}`;
+    if (result.state === "skipped") {
+      console.log(
+        `Retention skipped: ${result.reason}. It deletes only after a passed check today (npm run backup -- verify).`,
+      );
+      if (!dryRun) process.exitCode = 1;
+    } else {
+      console.log(
+        `Retention${dryRun ? " (dry run, nothing deleted)" : ""}, ${result.verified} passed today's check:`,
+      );
+      console.log(`  ${line(result.local)}`);
+      console.log(result.offsite ? `  ${line(result.offsite)}` : "  offsite copy is off");
+    }
+  } else if (command === "offsite-restore") {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { key: { type: "string" }, to: { type: "string" }, database: { type: "string" } },
+    });
+    if (!values.key)
+      throw new Error("Give your private age key file: npm run backup -- offsite-restore --key <file>");
+    const settings = readOffsiteSettings(process.env, { forRestore: true });
+    if (!settings)
+      throw new Error("Fill in the BACKUP_S3_* variables in .env first: they say where the offsite copy is");
+    const identity = identityLine(keyFileText(readFileSync(values.key)));
+    const root = values.to ? `/backups/${values.to}` : RESTORE_ROOT;
+    const store = new S3OffsiteStore(settings);
+    console.log(
+      `Offsite ${store.label}: databases ${(await offsiteSystems(store)).join(", ") || "none"}. Restoring into ${root} (Docker volume backup-data)…`,
+    );
+    let shown = 0;
+    const result = await restoreFromOffsite({
+      driver,
+      store,
+      identity,
+      root,
+      systemId: values.database,
+      onFile: (_path, index, total) => {
+        const percent = Math.floor((index / total) * 10);
+        if (percent > shown || index === total) {
+          shown = percent;
+          console.log(`  ${index}/${total} files`);
+        }
+      },
+    });
+    if (settings.recipient !== "" && settings.recipient !== result.publicKey)
+      console.log(
+        `Note: this key's public key is ${result.publicKey}, BACKUP_AGE_RECIPIENT is ${settings.recipient}.`,
+      );
+    console.log(
+      `Done: database ${result.systemId}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there. Base backups: ${result.backups.join(", ") || "none"}.`,
+    );
+    for (const check of await checkRestoredBackups(db, driver, root, result.backups)) {
+      if (check.recorded === null)
+        console.log(
+          `  ${check.name}: checksum ${check.checksum} (nothing recorded to compare: new database)`,
+        );
+      else if (check.recorded === check.checksum)
+        console.log(`  ${check.name}: same files as when it was made (checksum matches)`);
+      else {
+        console.log(`  ${check.name}: CHECKSUM DIFFERS from the one recorded when it was made`);
+        process.exitCode = 1;
+      }
+    }
+  } else if (command === "files") {
+    const result = await runFilesCopy(db, { driver, client: telegramClient, context: manual });
+    if (result.state === "off")
+      console.log(
+        result.reason === "offsite"
+          ? OFF_HINT
+          : "File copy: nothing to copy, the file storage (S3_* variables) is not set up.",
+      );
+    else
+      console.log(
+        `File copy OK (${result.location}): ${result.uploaded} file(s) sent now, ${size(result.bytes)} encrypted; ${result.present} already there.`,
+      );
+  } else if (command === "files-restore") {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: { key: { type: "string" }, "to-bucket": { type: "string" }, from: { type: "string" } },
+    });
+    if (!values.key)
+      throw new Error("Give your private age key file: npm run backup -- files-restore --key <file>");
+    const settings = readOffsiteSettings(process.env, { forRestore: true });
+    if (!settings)
+      throw new Error("Fill in the BACKUP_S3_* variables in .env first: they say where the offsite copy is");
+    const storage = s3SettingsFromEnv();
+    if (!storage)
+      throw new Error("Fill in the S3_* variables in .env first: they say where to restore the files");
+    const identity = identityLine(keyFileText(readFileSync(values.key)));
+    const store = new S3OffsiteStore(settings);
+    const target = storageBucket(storage, values["to-bucket"] ?? storage.bucket);
+    console.log(`Restoring files from ${store.label} into ${target.label} (only files missing there)…`);
+    let shown = 0;
+    const result = await restoreFilesFromOffsite({
+      driver,
+      store,
+      target,
+      identity,
+      from: values.from,
+      onFile: (_key, index, total) => {
+        const percent = Math.floor((index / total) * 10);
+        if (percent > shown || index === total) {
+          shown = percent;
+          console.log(`  ${index}/${total} files`);
+        }
+      },
+    });
+    if (settings.recipient !== "" && settings.recipient !== result.publicKey)
+      console.log(
+        `Note: this key's public key is ${result.publicKey}, BACKUP_AGE_RECIPIENT is ${settings.recipient}.`,
+      );
+    console.log(
+      `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there.`,
+    );
   } else if (command === "list") {
     const list = await driver.listBase();
     console.log(
@@ -62,8 +244,28 @@ try {
         : `WAL archiving NOT OK: ${health.message}`,
     );
     if (!health.ok) process.exitCode = 1;
+    const settings = readOffsiteSettings();
+    if (!settings) console.log(OFF_HINT);
+    else {
+      const store = new S3OffsiteStore(settings);
+      const systemId = await driver.systemIdentifier();
+      const remote = await store.list(`pg/${systemId}/`);
+      const backups = [...remote.keys()].filter((k) => k.endsWith("_backup_stop_sentinel.json.age")).length;
+      console.log(
+        `Offsite copy ON: ${store.label}, database ${systemId}: ${remote.size} encrypted file(s), ${backups} complete base backup(s).`,
+      );
+      const storage = s3SettingsFromEnv();
+      if (storage) {
+        const files = await store.list(`${OFFSITE_FILES}/${storage.bucket}/`);
+        console.log(
+          `File copy: ${files.size} file(s) of storage bucket ${storage.bucket} offsite (copied every night at 03:20).`,
+        );
+      }
+    }
   } else {
-    console.error("Usage: npm run backup [-- list | status]");
+    console.error(
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>]]",
+    );
     process.exitCode = 1;
   }
 } catch (error) {

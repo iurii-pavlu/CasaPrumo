@@ -20,7 +20,28 @@ export type BackupAlert =
   /** WAL files are not being archived: the ~5 minute promise is broken. */
   | { kind: "wal_failing"; detail: string }
   /** Archiving works again after `wal_failing`. */
-  | { kind: "wal_recovered" };
+  | { kind: "wal_recovered" }
+  /** The encrypted offsite copy failed (B-36b): backups are only on this machine. */
+  | { kind: "offsite_failing"; detail: string }
+  /** The offsite copy works again after `offsite_failing`. */
+  | { kind: "offsite_recovered" }
+  /**
+   * The daily check of the newest base backup (B-36b `backup_verify`) found a problem, or could
+   * not run (`failed` empty). `failed` names the checks: fresh, checksum, size, offsite.
+   */
+  | {
+      kind: "verify_failed";
+      backup: string | null;
+      failed: ("fresh" | "checksum" | "size" | "offsite")[];
+      detail: string;
+    }
+  /** Old backups could not be deleted (B-36b retention): the disk or the bucket keeps filling. */
+  | { kind: "retention_failed"; detail: string }
+  /**
+   * The nightly encrypted copy of the file storage (photos, PDFs) failed (B-36b part 3): files
+   * added since the last good copy exist only on this server.
+   */
+  | { kind: "files_failed"; detail: string; lastOkAt: Date | null };
 
 export interface AlertResult {
   recipients: number;
@@ -44,6 +65,13 @@ function when(at: Date | null, locale: BotLocale): string {
   }).format(at);
 }
 
+const VERIFY_LABELS = {
+  fresh: ["последний бэкап старше 26 часов", "o último backup tem mais de 26 horas"],
+  checksum: ["файлы бэкапа изменились", "os arquivos do backup mudaram"],
+  size: ["подозрительный размер", "tamanho suspeito"],
+  offsite: ["неполная копия во внешнем хранилище", "cópia externa incompleta"],
+} as const;
+
 /** The message text in the owner's language. Plain text (B-30: no parse mode). */
 export function alertText(alert: BackupAlert, locale: BotLocale): string {
   const ru = locale === "ru";
@@ -64,6 +92,33 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? "Casa Prumo: копирование журнала изменений базы (WAL) в бэкап снова работает."
         : "Casa Prumo: a cópia do registro de alterações do banco (WAL) para o backup voltou a funcionar.";
+    case "offsite_failing":
+      return ru
+        ? `Casa Prumo: бэкапы не копируются во внешнее хранилище, они есть только на этом сервере. Причина: ${cut(alert.detail)}\nПроверьте ключи BACKUP_S3_* в .env и доступ к хранилищу.`
+        : `Casa Prumo: os backups não estão sendo copiados para o armazenamento externo; existem só neste servidor. Motivo: ${cut(alert.detail)}\nVerifique as chaves BACKUP_S3_* no .env e o acesso ao armazenamento.`;
+    case "offsite_recovered":
+      return ru
+        ? "Casa Prumo: копирование бэкапов во внешнее хранилище снова работает."
+        : "Casa Prumo: a cópia dos backups para o armazenamento externo voltou a funcionar.";
+    case "verify_failed": {
+      const labels = alert.failed.map((check) => VERIFY_LABELS[check][ru ? 0 : 1]).join(", ");
+      const name = alert.backup ?? (ru ? "(нет бэкапа)" : "(nenhum backup)");
+      if (alert.failed.length === 0)
+        return ru
+          ? `Casa Prumo: ежедневная проверка бэкапа ${name} не выполнилась. Причина: ${cut(alert.detail)}`
+          : `Casa Prumo: a verificação diária do backup ${name} não rodou. Motivo: ${cut(alert.detail)}`;
+      return ru
+        ? `Casa Prumo: бэкап ${name} не прошёл ежедневную проверку: ${labels}. Подробности: ${cut(alert.detail)}`
+        : `Casa Prumo: o backup ${name} não passou na verificação diária: ${labels}. Detalhes: ${cut(alert.detail)}`;
+    }
+    case "retention_failed":
+      return ru
+        ? `Casa Prumo: не удалось удалить старые бэкапы. Причина: ${cut(alert.detail)}\nНовые бэкапы продолжают делаться, но место на диске или в хранилище будет заканчиваться.`
+        : `Casa Prumo: não foi possível apagar os backups antigos. Motivo: ${cut(alert.detail)}\nOs novos backups continuam, mas o espaço no disco ou no armazenamento vai acabar.`;
+    case "files_failed":
+      return ru
+        ? `Casa Prumo: копия файлов (фото, PDF) во внешнее хранилище не удалась. Причина: ${cut(alert.detail)}\nФайлы, добавленные после последней удачной копии (${when(alert.lastOkAt, locale)}), есть только на сервере. Повтор будет следующей ночью.`
+        : `Casa Prumo: a cópia dos arquivos (fotos, PDF) para o armazenamento externo falhou. Motivo: ${cut(alert.detail)}\nOs arquivos adicionados desde a última cópia boa (${when(alert.lastOkAt, locale)}) estão só no servidor. Nova tentativa na próxima noite.`;
   }
 }
 

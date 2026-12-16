@@ -1,5 +1,13 @@
 import { auditChainCheck } from "./audit-chain-check";
-import { backupNightly, backupOverdueCheck, backupWalCheck } from "./backups";
+import {
+  backupFiles,
+  backupNightly,
+  backupOffsite,
+  backupOverdueCheck,
+  backupRetention,
+  backupVerify,
+  backupWalCheck,
+} from "./backups";
 import { sampleNoop } from "./sample-noop";
 import type { JobDefinition } from "./types";
 
@@ -10,6 +18,10 @@ export const jobs: readonly JobDefinition[] = [
   backupNightly,
   backupWalCheck,
   backupOverdueCheck,
+  backupOffsite,
+  backupFiles,
+  backupVerify,
+  backupRetention,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;
