@@ -111,7 +111,6 @@
     "openJob": "Abrir",
     "addPhotoCount": "Registrar foto",
     "photoUploadLater": "O envio de fotos chega depois: por enquanto só a quantidade é registrada.",
-    "pixNotConnected": "O QR Pix aparece quando o banco for conectado. O Iurii vê que o pedido aguarda pagamento.",
     "errors": {
       "INVALID_INPUT": "Não deu certo: os dados não passaram na verificação. Atualize a página.",
       "FORBIDDEN": "Sem acesso a esta ação",
@@ -131,6 +130,26 @@
       "forbidden": "Sem acesso a esta ação",
       "failed": "Não foi possível salvar. Tente de novo.",
       "offline": "Sem conexão. Tente de novo quando tiver sinal."
+    },
+    "pix": {
+      "testMode": "Pix: teste",
+      "testModeHint": "Pix em modo de teste: o banco ainda não está conectado, este QR não pode ser pago. O pedido fica aguardando pagamento com o Iurii.",
+      "qrLabel": "QR Pix para pagamento",
+      "validUntil": "QR válido até {time}",
+      "copy": "Copiar código Pix",
+      "copied": "Código Pix copiado",
+      "copyFailed": "Não foi possível copiar",
+      "expired": "O QR expirou antes do pagamento.",
+      "newQr": "Novo QR",
+      "createQr": "Gerar QR",
+      "missing": "O QR ainda não foi gerado.",
+      "confirming": "O banco recebeu o pagamento, aguardando confirmação…",
+      "afterAllVisits": "O QR aparece quando todos os serviços deste pedido estiverem concluídos.",
+      "errors": {
+        "PIX_UNAVAILABLE": "O banco não respondeu, o QR não foi gerado. Tente de novo.",
+        "CHARGE_STALE": "O valor a pagar mudou. Avise o Iurii.",
+        "FAILED": "Não foi possível gerar o QR. Tente de novo."
+      }
     }
   },
   "installerChat": {

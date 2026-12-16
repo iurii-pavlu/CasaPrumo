@@ -41,6 +41,8 @@ export interface InstallerData {
   doneThisMonth: number;
   /** Setting `jobs.rules` (BACKEND §4.4). */
   minPhotosAfter: number;
+  /** Pix runs on the bank mock (no Banco Inter account yet): the app shows "Pix test mode" (B-23). */
+  pixTestMode: boolean;
   profile: InstallerProfileView;
 }
 
@@ -56,6 +58,8 @@ export const demoInstallerData: InstallerData = {
   agenda: [...installerAgenda],
   doneThisMonth: installerProfile.monthlyTarget.done,
   minPhotosAfter: MIN_PHOTOS_AFTER,
+  // The demo makes no charge at all: its QR is a drawing and its payment a button.
+  pixTestMode: false,
   profile: {
     name: null,
     grade: installerProfile.grade,

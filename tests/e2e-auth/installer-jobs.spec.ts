@@ -36,6 +36,7 @@ async function prepareJobs(): Promise<{ orderId: string }> {
   try {
     await db.query("begin");
     const marked = `select id from orders where title like '${MARK}%'`;
+    await db.query(`delete from pix_charges where order_id in (${marked})`);
     await db.query(`delete from jobs where order_id in (${marked})`);
     await db.query(`delete from order_installers where order_id in (${marked})`);
     await db.query(`delete from orders where title like '${MARK}%'`);
@@ -107,7 +108,15 @@ async function orderState(orderId: string) {
       `select action from audit_events where entity_id in (select id::text from jobs where order_id = $1) order by seq`,
       [orderId],
     );
-    return { status: order.rows[0].status, actions: journal.rows.map((r) => r.action) };
+    const charges = await db.query<{ status: string; amount_cents: number; provider: string }>(
+      "select status, amount_cents::int as amount_cents, provider from pix_charges where order_id = $1",
+      [orderId],
+    );
+    return {
+      status: order.rows[0].status,
+      actions: journal.rows.map((r) => r.action),
+      charges: charges.rows,
+    };
   } finally {
     await db.end();
   }
@@ -174,6 +183,10 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(job).toHaveAttribute("data-status", "awaitingPayment");
   await expect(job.getByTestId("awaiting-pix")).toContainText("Ожидаем оплату…");
   await expect(job.getByTestId("awaiting-pix")).toContainText(/R\$\s?450/);
+  // B-23: Finish made the Pix charge; the mock bank is plainly marked as a test.
+  await expect(job.getByTestId("awaiting-pix")).toHaveAttribute("data-pix-state", "active");
+  await expect(job.getByTestId("pix-qr")).toBeVisible();
+  await expect(page.getByTestId("pix-test-mode").first()).toBeVisible();
   await shoot(page, "finished");
 
   // Stored on the server: a reload shows the same, the order waits for its amount, every step journalled.
@@ -181,6 +194,8 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(page.getByTestId("current-job")).toHaveAttribute("data-status", "awaitingPayment");
   const state = await orderState(orderId);
   expect(state.status).toBe("awaiting_payment");
+  expect(state.charges).toEqual([{ status: "active", amount_cents: 45000, provider: "mock" }]);
+  await expect(page.getByTestId("pix-qr")).toBeVisible();
   expect(state.actions).toEqual([
     "job_start",
     "update",
