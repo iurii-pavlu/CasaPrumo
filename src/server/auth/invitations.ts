@@ -133,7 +133,9 @@ export async function acceptInvitation(
       const [link] = await tx
         .select({ userId: authVerifications.value })
         .from(authVerifications)
-        .where(and(eq(authVerifications.identifier, identifier), sql`${authVerifications.expiresAt} > now()`));
+        .where(
+          and(eq(authVerifications.identifier, identifier), sql`${authVerifications.expiresAt} > now()`),
+        );
       if (!link) throw new InvalidInvitation();
       // The person's row first, then the link: the same lock order as deactivation and a new link,
       // so an acceptance racing either waits for it instead of deadlocking.
