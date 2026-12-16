@@ -382,6 +382,10 @@ const modifiersKey = (m: unknown) => {
  * not sent. Prices come from the database, never from the caller. Run it in
  * one transaction with its journal entry:
  * `withAudit(db, context, (tx, audit) => saveQuoteDraft(tx, audit, actorId, input))`.
+ * `sentQuoteId` (B-17b): the order's newest quote, already sent and still
+ * valid; a save that would store exactly that quote again (same lines at
+ * today's prices, extras, message, follow-up) writes nothing and returns it,
+ * so tapping «Отправить» again repeats the same send instead of a new quote.
  */
 export async function saveQuoteDraft(
   tx: QuoteDb,
@@ -389,6 +393,7 @@ export async function saveQuoteDraft(
   actorId: string,
   input: QuoteInput,
   at: Date = new Date(),
+  sentQuoteId?: string,
 ): Promise<SavedQuote> {
   const data = parseInput(input);
   // Inside the caller's transaction (withAudit): the rest of it reads and writes as this person.
@@ -416,9 +421,23 @@ export async function saveQuoteDraft(
     followUp,
   };
 
+  // The quote this save is compared with: the draft it changes, or the sent quote it may repeat.
+  const stored =
+    before ??
+    (sentQuoteId
+      ? ((
+          await tx
+            .select()
+            .from(quotes)
+            .where(
+              and(eq(quotes.id, sentQuoteId), eq(quotes.orderId, data.orderId), isNull(quotes.deletedAt)),
+            )
+        )[0] ?? null)
+      : null);
+
   let quoteId: string;
   let beforeSnapshot: QuoteSnapshot | null = null;
-  if (before) {
+  if (stored) {
     const oldItems = await tx
       .select({
         serviceId: quoteItems.serviceId,
@@ -430,24 +449,31 @@ export async function saveQuoteDraft(
       })
       .from(quoteItems)
       .innerJoin(services, eq(services.id, quoteItems.serviceId))
-      .where(eq(quoteItems.quoteId, before.id))
+      .where(eq(quoteItems.quoteId, stored.id))
       .orderBy(asc(quoteItems.position));
 
     // Saving what the draft already holds writes nothing: its PDF and client link stay valid.
     const same =
-      before.priceStepId === step.id &&
-      modifiersKey(before.modifiers) === modifiersKey(modifiers) &&
-      before.subtotalCents === values.subtotalCents &&
-      before.modifiersCents === values.modifiersCents &&
-      before.travelFeeCents === values.travelFeeCents &&
-      before.totalCents === values.totalCents &&
-      before.targetOk === values.targetOk &&
-      before.clientMessage === clientMessage &&
-      before.followUp === followUp &&
+      stored.priceStepId === step.id &&
+      modifiersKey(stored.modifiers) === modifiersKey(modifiers) &&
+      stored.subtotalCents === values.subtotalCents &&
+      stored.modifiersCents === values.modifiersCents &&
+      stored.travelFeeCents === values.travelFeeCents &&
+      stored.totalCents === values.totalCents &&
+      stored.targetOk === values.targetOk &&
+      stored.clientMessage === clientMessage &&
+      stored.followUp === followUp &&
       oldItems.length === view.lines.length &&
       oldItems.every((l, i) => lineKey(l) === lineKey(view.lines[i]));
-    if (same) return { ...view, quoteId: before.id, created: false, changed: false };
-
+    if (same) return { ...view, quoteId: stored.id, created: false, changed: false };
+  }
+  if (before) {
+    const oldItems = await tx
+      .select({ serviceCode: services.code, qty: quoteItems.qty, unitPriceCents: quoteItems.unitPriceCents })
+      .from(quoteItems)
+      .innerJoin(services, eq(services.id, quoteItems.serviceId))
+      .where(eq(quoteItems.quoteId, before.id))
+      .orderBy(asc(quoteItems.position));
     const [oldStep] = await tx
       .select({ code: priceSteps.code })
       .from(priceSteps)
@@ -578,13 +604,15 @@ export async function saveOrderQuoteDraft(
   // The order's quote is its newest one (as the PDF and the screen read it): a draft is
   // updated, after a sent quote a new draft starts. An older unsent draft is left alone.
   const [newest] = await tx
-    .select({ id: quotes.id, sentAt: quotes.sentAt })
+    .select({ id: quotes.id, sentAt: quotes.sentAt, validUntil: quotes.validUntil })
     .from(quotes)
     .where(and(eq(quotes.orderId, order.id), isNull(quotes.deletedAt)))
     .orderBy(desc(quotes.createdAt), desc(quotes.id))
     .limit(1);
   const quoteId = newest && !newest.sentAt ? newest.id : undefined;
-  return saveQuoteDraft(tx, audit, actorId, { ...rest, orderId: order.id, quoteId }, at);
+  // A sent quote still valid may be repeated as it is (B-17b); an expired one only gets a new draft.
+  const sentQuoteId = newest?.sentAt && newest.validUntil && newest.validUntil > at ? newest.id : undefined;
+  return saveQuoteDraft(tx, audit, actorId, { ...rest, orderId: order.id, quoteId }, at, sentQuoteId);
 }
 
 /** Carries an unchanged save out of `withAudit`, which commits nothing without a journal entry. */

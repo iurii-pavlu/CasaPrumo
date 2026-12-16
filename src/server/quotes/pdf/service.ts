@@ -27,7 +27,7 @@ import { allows, loadPermissionMatrix } from "@/server/access/matrix";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { formatMoney } from "@/lib/format";
 import { withAudit } from "@/server/audit/journal";
-import type { AuditContext, DbExecutor } from "@/server/audit/types";
+import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
 import type { FileStorage } from "@/server/files";
 import { localDate } from "@/server/repositories/db/shared";
 import { QuoteError } from "../errors";
@@ -83,7 +83,7 @@ export async function draftPdfValidUntil(db: QuoteDb, madeAt: Date): Promise<Dat
   return endOfLocalDay(addDays(localDate(madeAt), validityDays));
 }
 
-async function assertCanIssue(db: QuoteDb, actorId: string): Promise<{ role: string }> {
+export async function assertCanIssue(db: QuoteDb, actorId: string): Promise<{ role: string }> {
   const [actor] = await db
     .select({ role: users.role, status: users.status })
     .from(users)
@@ -132,72 +132,96 @@ export async function issueQuotePdf(
     await assertCanIssue(tx, actorId);
     const source = await loadQuotePdfSource(tx, orderNumber, now);
     if (!source) throw new QuoteError("QUOTE_NOT_FOUND", "This order has no quote", { orderNumber });
-    const { quote } = source;
-    const label = orderLabel(orderNumber);
-    const fileName = quotePdfFileName(label);
-    const sent = quote.sentAt !== null;
-    // A draft goes to the client only at today's prices (B-17a): an ended price step or a
-    // changed price list stops it until the draft is saved again (QUOTE_OUTDATED).
-    if (!sent) await assertDraftCurrent(tx, quote.id, now);
-
-    let fileId: string;
-    let bytes: Uint8Array;
-    let validUntil: Date;
-    let reused = false;
-    const current = quote.pdfFileId ? await storedPdf(tx, deps.storage, quote.pdfFileId) : null;
-
-    if (sent && current && quote.validUntil) {
-      // The client got this file: it is never made again, even after its validity.
-      ({ id: fileId, bytes } = current);
-      validUntil = quote.validUntil;
-      reused = true;
-    } else if (sent && quote.pdfFileId) {
-      // Making another would show the client different dates.
-      throw new QuoteError("PDF_FILE_MISSING", "The sent quote's PDF is missing from storage", {
-        quoteId: quote.id,
-      });
-    } else {
-      const currentUntil = current && !sent ? await draftPdfValidUntil(tx, current.createdAt) : null;
-      if (current && currentUntil && currentUntil.getTime() > now.getTime()) {
-        ({ id: fileId, bytes } = current);
-        validUntil = currentUntil;
-        reused = true;
-      } else {
-        ({ fileId, bytes, validUntil } = await makePdf(tx, deps.storage, source, actorId, now));
-      }
-    }
-
-    audit.record({
-      section: "orders",
-      action: "export",
-      entityType: "quote_pdf",
-      entityId: fileName,
-      summaryRu: `Экспорт PDF «${fileName}»: смета заказа ${label}, ${formatMoney(quote.totalCents)}, действует до ${formatDate(localDate(validUntil))}${reused ? "" : " (новый файл)"}`,
-      diff: {
-        after: {
-          format: "pdf",
-          rows: 1,
-          quoteId: quote.id,
-          fileId,
-          totalCents: quote.totalCents,
-          validUntil: validUntil.toISOString(),
-          reused,
-        },
-      },
-    });
-
-    const token = signQuotePdfToken(deps.linkKey, fileId, validUntil);
-    return {
-      quoteId: quote.id,
-      fileId,
-      fileName,
-      bytes,
-      totalCents: quote.totalCents,
-      validUntil,
-      clientLink: quotePdfLink(deps.baseUrl, token),
-      reused,
-    };
+    return issuePdfFor(tx, audit, deps, source, actorId, now);
   });
+}
+
+/**
+ * `issueQuotePdf` inside a transaction the caller holds (sending a quote,
+ * B-17b): the person is checked (`assertCanIssue`) and the quote row locked
+ * (`loadQuotePdfSource`) by the caller.
+ */
+export async function issuePdfFor(
+  tx: QuoteDb,
+  audit: AuditRecorder,
+  deps: Pick<QuotePdfDeps, "storage" | "linkKey" | "baseUrl">,
+  source: QuotePdfSource,
+  actorId: string,
+  now: Date,
+  options: { madeToday?: boolean } = {},
+): Promise<IssuedQuotePdf> {
+  const { quote } = source;
+  const label = orderLabel(source.orderNumber);
+  const fileName = quotePdfFileName(label);
+  const sent = quote.sentAt !== null;
+  // A draft goes to the client only at today's prices (B-17a): an ended price step or a
+  // changed price list stops it until the draft is saved again (QUOTE_OUTDATED).
+  if (!sent) await assertDraftCurrent(tx, quote.id, now);
+
+  let fileId: string;
+  let bytes: Uint8Array;
+  let validUntil: Date;
+  let reused = false;
+  const current = quote.pdfFileId ? await storedPdf(tx, deps.storage, quote.pdfFileId) : null;
+
+  if (sent && current && quote.validUntil) {
+    // The client got this file: it is never made again, even after its validity.
+    ({ id: fileId, bytes } = current);
+    validUntil = quote.validUntil;
+    reused = true;
+  } else if (sent && quote.pdfFileId) {
+    // Making another would show the client different dates.
+    throw new QuoteError("PDF_FILE_MISSING", "The sent quote's PDF is missing from storage", {
+      quoteId: quote.id,
+    });
+  } else {
+    const currentUntil = current && !sent ? await draftPdfValidUntil(tx, current.createdAt) : null;
+    // `madeToday` (sending, B-17b): only a PDF of today counts, so the client gets the whole validity.
+    const latest = options.madeToday ? (await draftPdfValidUntil(tx, now)).getTime() : now.getTime() + 1;
+    if (
+      current &&
+      currentUntil &&
+      currentUntil.getTime() > now.getTime() &&
+      currentUntil.getTime() >= latest
+    ) {
+      ({ id: fileId, bytes } = current);
+      validUntil = currentUntil;
+      reused = true;
+    } else {
+      ({ fileId, bytes, validUntil } = await makePdf(tx, deps.storage, source, actorId, now));
+    }
+  }
+
+  audit.record({
+    section: "orders",
+    action: "export",
+    entityType: "quote_pdf",
+    entityId: fileName,
+    summaryRu: `Экспорт PDF «${fileName}»: смета заказа ${label}, ${formatMoney(quote.totalCents)}, действует до ${formatDate(localDate(validUntil))}${reused ? "" : " (новый файл)"}`,
+    diff: {
+      after: {
+        format: "pdf",
+        rows: 1,
+        quoteId: quote.id,
+        fileId,
+        totalCents: quote.totalCents,
+        validUntil: validUntil.toISOString(),
+        reused,
+      },
+    },
+  });
+
+  const token = signQuotePdfToken(deps.linkKey, fileId, validUntil);
+  return {
+    quoteId: quote.id,
+    fileId,
+    fileName,
+    bytes,
+    totalCents: quote.totalCents,
+    validUntil,
+    clientLink: quotePdfLink(deps.baseUrl, token),
+    reused,
+  };
 }
 
 /**

@@ -29,3 +29,10 @@ export function formatDate(isoDate: string): string {
   const [y, m, d] = isoDate.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
+
+/** The São Paulo calendar day of an instant, as an ISO date ("2026-12-22"). */
+export function localDateOf(instant: Date | string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(
+    typeof instant === "string" ? new Date(instant) : instant,
+  );
+}

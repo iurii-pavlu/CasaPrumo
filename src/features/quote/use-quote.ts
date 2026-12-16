@@ -20,7 +20,12 @@ import {
 import { usePriceList } from "./price-list-context";
 import { useActivePriceStep } from "./use-active-price-step";
 import { useSavedDraft } from "./use-saved-draft";
-import { saveQuoteDraftAction, type QuoteSaveActionResult } from "./actions";
+import {
+  saveQuoteDraftAction,
+  sendQuoteAction,
+  type QuoteSaveActionResult,
+  type QuoteSendActionResult,
+} from "./actions";
 
 /** What saving answered: the database's answer, or "device" when the draft stays on this device (demo). */
 export type QuoteSaveResult = QuoteSaveActionResult | { status: "device" };
@@ -121,6 +126,18 @@ export function useQuote(source: QuoteSource) {
     return result;
   };
 
+  /** Sends the saved quote (B-17b): the server prepares the chat; null in the demo. */
+  const send = async (saved: {
+    quoteId: string;
+    totalCents: number;
+  }): Promise<QuoteSendActionResult | null> => {
+    if (!server) return null;
+    const result = await sendQuoteAction(id, saved);
+    // The screen then shows the quote as sent.
+    if (result.status === "ok") router.refresh();
+    return result;
+  };
+
   return {
     ctx,
     settings,
@@ -133,6 +150,9 @@ export function useQuote(source: QuoteSource) {
     message,
     update,
     save,
+    send,
+    /** The quote shown was sent (B-17b): when, until when and its chat. */
+    sent: server?.sent ?? null,
     /** True when the draft is kept in the database (B-17a). */
     onServer: Boolean(server),
     stepMoved,

@@ -113,6 +113,13 @@
       "when": 1797379527417,
       "tag": "0015_quote_draft_message",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797381835112,
+      "tag": "0016_message_quote",
+      "breakpoints": true
     }
   ]
 }

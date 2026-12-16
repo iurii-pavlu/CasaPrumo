@@ -10,7 +10,7 @@ import { noModifiers, type QuoteItem, type QuoteModifiers, type QuoteSeed } from
 import type { Client, Order } from "@/demo/types";
 import type { QuoteSource } from "./data";
 import type { CompanySettings } from "@/features/settings/company-logic";
-import { formatMoney } from "@/lib/format";
+import { quoteMessagePt } from "./message";
 
 export interface QuoteContext {
   /** Route id: the order number without "#", e.g. "0151". */
@@ -71,15 +71,9 @@ export function initialDraft(seed: QuoteSeed): QuoteDraft {
   return { items: seed.items, modifiers: seed.modifiers, followUp: true, message: null };
 }
 
-/** Joins phrases the Portuguese way: "a, b e c". */
-function joinPt(parts: string[]): string {
-  if (parts.length <= 1) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} e ${parts.at(-1)}`;
-}
-
 /**
- * Client message from the `orcamento` template (PT-BR, client-facing;
- * Phase B reads it from `message_templates`).
+ * Client message from the `orcamento` template (PT-BR, client-facing; the
+ * server sends the same text, `quoteMessagePt`).
  */
 export function clientMessage(
   firstName: string,
@@ -89,11 +83,7 @@ export function clientMessage(
   list: PriceList = demoPriceList,
 ) {
   const phrases = items.map((i) => i.ptPhrase ?? findServiceIn(list, i.serviceId)?.ptPhrase ?? "");
-  return (
-    `Olá, ${firstName}! Segue o orçamento da Casa Prumo para instalar ${joinPt(phrases)}: ` +
-    `${formatMoney(totalCents)}. O PDF com os detalhes está no link abaixo. ` +
-    `Posso reservar ${slotsPt} para você?`
-  );
+  return quoteMessagePt(firstName, phrases, totalCents, slotsPt);
 }
 
 /** wa.me link with the prefilled text; Phase A shows it instead of opening it. */

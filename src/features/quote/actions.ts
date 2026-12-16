@@ -21,10 +21,12 @@ import {
   serviceIdsByCode,
   type QuoteErrorCode,
 } from "@/server/quotes";
+import { quotePdfRuntime } from "@/server/quotes/pdf/runtime";
+import { sendQuote } from "@/server/quotes/send";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type QuoteSaveActionResult =
-  | { status: "ok"; changed: boolean; totalCents: number }
+  | { status: "ok"; changed: boolean; quoteId: string; totalCents: number }
   | { status: "refused"; code: QuoteErrorCode; details: Record<string, unknown> }
   | { status: "demo" | "signed_out" | "forbidden" | "error" };
 
@@ -102,13 +104,61 @@ export async function saveQuoteDraftAction(
       clientMessage: blankToNull(message),
       followUp,
     });
-    return { status: "ok", changed: saved.changed, totalCents: saved.totalCents };
+    return { status: "ok", changed: saved.changed, quoteId: saved.quoteId, totalCents: saved.totalCents };
   } catch (error) {
     if (error instanceof QuoteError) {
       if (error.code === "FORBIDDEN") return { status: "forbidden" };
       return { status: "refused", code: error.code, details: error.details };
     }
     console.error("[quote] draft save failed:", errorLabel(error));
+    return { status: "error" };
+  }
+}
+
+export type QuoteSendActionResult =
+  | { status: "ok"; waLink: string; totalCents: number; validUntil: string; alreadySent: boolean }
+  | { status: "refused"; code: QuoteErrorCode; details: Record<string, unknown> }
+  | { status: "demo" | "signed_out" | "forbidden" | "storage_off" | "error" };
+
+/**
+ * Sends the order's saved quote (B-17b): the server checks today's prices,
+ * takes the PDF, marks the quote sent and prepares the WhatsApp chat; the
+ * screen opens the wa.me link and the owner sends it in WhatsApp.
+ */
+// The quote the screen saved and the total it showed: the server sends exactly that, or refuses.
+const sendInput = z.object({ quoteId: z.uuid(), totalCents: z.number().int().nonnegative() }).strict();
+
+export async function sendQuoteAction(id: string, expected: unknown): Promise<QuoteSendActionResult> {
+  if (dataSource() !== "db") return { status: "demo" };
+  let viewer;
+  try {
+    viewer = await authorize("orders", "edit");
+  } catch (error) {
+    if (error instanceof AccessDenied) return { status: error.status === 401 ? "signed_out" : "forbidden" };
+    throw error;
+  }
+  if (!viewer) return { status: "signed_out" };
+  const shown = sendInput.safeParse(expected);
+  if (!/^\d{1,9}$/.test(id) || !shown.success) return { status: "error" };
+
+  try {
+    const deps = await quotePdfRuntime();
+    if (!deps) return { status: "storage_off" };
+    const context = auditContextFromRequest(await headers(), routeActor(viewer));
+    const sent = await sendQuote(deps, context, viewer.personId, Number(id), shown.data);
+    return {
+      status: "ok",
+      waLink: sent.waLink,
+      totalCents: sent.totalCents,
+      validUntil: sent.validUntil.toISOString(),
+      alreadySent: sent.alreadySent,
+    };
+  } catch (error) {
+    if (error instanceof QuoteError) {
+      if (error.code === "FORBIDDEN") return { status: "forbidden" };
+      return { status: "refused", code: error.code, details: error.details };
+    }
+    console.error("[quote] send failed:", errorLabel(error));
     return { status: "error" };
   }
 }

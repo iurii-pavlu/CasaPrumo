@@ -78,6 +78,8 @@ export const messageQueue = pgTable(
     templateId: uuid("template_id").references(() => messageTemplates.id, { onDelete: "restrict" }),
     /** The order a service message is about. */
     orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+    /** The quote this message sends to the client (B-17b): the chat a repeat send opens again. */
+    quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "restrict" }),
     kind: messageKind("kind").notNull(),
     renderedText: text("rendered_text").notNull(),
     waLink: text("wa_link").notNull(),
@@ -94,6 +96,7 @@ export const messageQueue = pgTable(
     index("message_queue_client_idx").on(t.clientId),
     index("message_queue_status_idx").on(t.status, t.createdAt),
     index("message_queue_campaign_idx").on(t.campaign),
+    index("message_queue_quote_idx").on(t.quoteId),
     check("message_queue_wa_link", sql`${t.waLink} like 'https://wa.me/%'`),
     check("message_queue_text", sql`length(trim(${t.renderedText})) > 0`),
     check(
