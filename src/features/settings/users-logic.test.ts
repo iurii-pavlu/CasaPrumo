@@ -76,10 +76,10 @@ describe("states", () => {
     expect(twoFactorState({ ...installer, role: "manager", totpEnabled: false })).toBe("required");
   });
 
-  it("calls an active user who never signed in invited", () => {
+  it("shows the stored status: a person who set a password is active before the first full sign-in", () => {
     const user = demoUsers[1];
     expect(userState(user)).toBe("active");
-    expect(userState({ ...user, lastLoginAt: null })).toBe("invited");
+    expect(userState({ ...user, lastLoginAt: null })).toBe("active");
     expect(userState({ ...user, status: "inactive" })).toBe("inactive");
   });
 
@@ -111,13 +111,13 @@ describe("invitations", () => {
     );
   });
 
-  it("adds the invited user active, never signed in, 2FA off", () => {
+  it("adds the user invited, never signed in, 2FA off", () => {
     const { users, user } = inviteUser("owner", demoUsers, invite, "user-new");
     expect(users).toHaveLength(demoUsers.length + 1);
     expect(user).toMatchObject({
       email: "gerente@casaprumo.example",
       role: "manager",
-      status: "active",
+      status: "invited",
       lastLoginAt: null,
       totpEnabled: false,
     });

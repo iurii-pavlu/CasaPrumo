@@ -50,8 +50,7 @@ export function devicesFor(role: Role, devices: readonly UserDevice[]): readonly
 export type UserState = "active" | "invited" | "inactive";
 
 export function userState(user: AppUser): UserState {
-  if (user.status === "inactive" || user.status === "invited") return user.status;
-  return user.lastLoginAt ? "active" : "invited";
+  return user.status;
 }
 
 /** 2FA column: on, required but not on yet, or optional (no role is optional since 13/12/2026). */
@@ -186,7 +185,7 @@ export function inviteUser(
     email: normalEmail(draft.email),
     role: draft.role,
     position: { ru: position, "pt-BR": position },
-    status: "active",
+    status: "invited",
     locale: draft.locale,
     totpEnabled: false,
     lastLoginAt: null,
@@ -253,7 +252,7 @@ export function reactivateUser(
   if (!target) throw new Error(`Unknown user ${userId}`);
   if (target.status === "active") return { users: [...users], audit: null };
   return {
-    users: users.map((u) => (u.id === userId ? { ...u, status: "active" } : u)),
+    users: users.map((u) => (u.id === userId ? { ...u, status: u.lastLoginAt ? "active" : "invited" } : u)),
     audit: {
       section: "settings",
       action: "update",
