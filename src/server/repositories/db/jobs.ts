@@ -6,9 +6,11 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { JobStatus, ScheduledJob } from "@/demo/jobs";
 import type { ChecklistItemId } from "@/demo/types";
+import type { JobPhoto } from "@/features/installer/job-flow";
 import type { JobsData } from "@/features/jobs/data";
 import { ownJobsOf, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
+import { jobPhotosOf } from "@/server/installer/photo-list";
 import { citySlugs, localDate, localTime, orderNumber, peopleOf, typed } from "./shared";
 
 const checklistIds: readonly ChecklistItemId[] = ["vacuum", "floorProtection", "photos"];
@@ -24,6 +26,14 @@ export function jobStatus(
   if (job.finishedAt) return "awaiting_pix";
   if (job.startedAt) return "in_progress";
   return "scheduled";
+}
+
+/** The stored photos split by kind, oldest first. */
+function photoIdsOf(photos: readonly JobPhoto[]): { before: string[]; after: string[] } {
+  return {
+    before: photos.filter((p) => p.kind === "before").map((p) => p.id),
+    after: photos.filter((p) => p.kind === "after").map((p) => p.id),
+  };
 }
 
 /** Planned length when the job has none: the two-hour slot of the week grid. */
@@ -66,6 +76,12 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
     .innerJoin(schema.inventoryItems, eq(schema.inventoryItems.id, schema.stockMovements.itemId))
     .where(eq(schema.stockMovements.reason, "job_use"));
 
+  // The stored photos of each job (B-21b): thumbnails on the job card.
+  const photosByJob = await jobPhotosOf(
+    db,
+    rows.map((r) => r.job.id),
+  );
+
   const orderNumbers = await db
     .select({ number: schema.orders.number })
     .from(schema.orders)
@@ -102,6 +118,7 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
         ...(job.startedAt && { startedAt: localTime(job.startedAt) }),
         ...(job.finishedAt && { finishedAt: localTime(job.finishedAt) }),
         photos: { before: job.photosBefore, after: job.photosAfter },
+        photoIds: photoIdsOf(photosByJob.get(job.id) ?? []),
         consumables,
         ...(status === "paid" && order.paidAt && { paidAt: localTime(order.paidAt) }),
         review: order.reviewStatus === "not_yet" ? "not_yet" : "sent",

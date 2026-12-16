@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { loadInstallerDay } from "@/server/installer/day";
 import { JobFlowError } from "@/server/installer/errors";
-import { asOwner, codeOf, inWorld, journalOf, orderStatusOf, readyToFinish, run } from "./world";
+import { asOwner, codeOf, inWorld, journalOf, orderStatusOf, photo, readyToFinish, run } from "./world";
 
 // B-21a on a real PostgreSQL, as the app role (casaprumo_app) with row-level
 // security (B-11): Start, the checklist, photos and Finish of the installer's
@@ -21,9 +21,9 @@ describe("installer job flow (B-21a)", () => {
       for (const item of ["vacuum", "floorProtection", "photos"] as const)
         await run(tx, w.installerA, w.jobA, { type: "check", item, checked: true });
       expect(await codeOf(run(tx, w.installerA, w.jobA, { type: "finish" }))).toBe("PHOTOS_MISSING");
-      await run(tx, w.installerA, w.jobA, { type: "photo" });
-      const photo = await run(tx, w.installerA, w.jobA, { type: "photo" });
-      expect(photo.job.photosAfter).toBe(2);
+      await photo(tx, w.installerA, w.jobA);
+      const second = await photo(tx, w.installerA, w.jobA);
+      expect(second.job.photosAfter).toBe(2);
 
       const finished = await run(tx, w.installerA, w.jobA, { type: "finish" });
       expect(finished.job.status).toBe("awaitingPayment");
@@ -108,7 +108,7 @@ describe("installer job flow (B-21a)", () => {
       const refused = await run(tx, w.installerA, w.jobA, { type: "finish" }).catch((e: JobFlowError) => e);
       expect(refused).toBeInstanceOf(JobFlowError);
       expect((refused as JobFlowError).details).toEqual({ have: 2, need: 3 });
-      await run(tx, w.installerA, w.jobA, { type: "photo" });
+      await photo(tx, w.installerA, w.jobA);
       expect((await run(tx, w.installerA, w.jobA, { type: "finish" })).job.status).toBe("awaitingPayment");
     });
   });

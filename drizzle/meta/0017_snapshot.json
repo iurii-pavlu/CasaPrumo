@@ -1,5 +1,5 @@
 {
-  "id": "ed2759f8-3769-4c38-bdb5-afdfd476f605",
+  "id": "9f2da87a-da24-4d32-9add-632612abe8e5",
   "prevId": "9cefada8-16b3-4d0d-8103-cded93008ce2",
   "version": "7",
   "dialect": "postgresql",
@@ -421,109 +421,6 @@
         "auth_backup_codes_user_id_users_id_fk": {
           "name": "auth_backup_codes_user_id_users_id_fk",
           "tableFrom": "auth_backup_codes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.auth_devices": {
-      "name": "auth_devices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_seen_at": {
-          "name": "first_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "auth_devices_user_token_key": {
-          "name": "auth_devices_user_token_key",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "auth_devices_token_hash_idx": {
-          "name": "auth_devices_token_hash_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "auth_devices_user_id_users_id_fk": {
-          "name": "auth_devices_user_id_users_id_fk",
-          "tableFrom": "auth_devices",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
@@ -1507,6 +1404,12 @@
           "notNull": true,
           "default": false
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "uploaded_by": {
           "name": "uploaded_by",
           "type": "uuid",
@@ -1587,6 +1490,10 @@
         "files_size_range": {
           "name": "files_size_range",
           "value": "\"files\".\"size_bytes\" >= 0 and \"files\".\"size_bytes\" < 1073741824"
+        },
+        "files_job_photo_kind": {
+          "name": "files_job_photo_kind",
+          "value": "\"files\".\"kind\" is null or (\"files\".\"entity_type\" = 'job' and \"files\".\"kind\" in ('before', 'after'))"
         }
       },
       "isRLSEnabled": false

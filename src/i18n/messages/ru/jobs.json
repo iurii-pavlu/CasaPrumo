@@ -63,6 +63,7 @@
       "photosAfter": "После · {count}",
       "noPhotos": "Фото появятся, когда мастер начнёт работу",
       "photoAlt": "Фото {kind} {index} (демо)",
+      "photoStored": "Фото {kind} {index}",
       "before": "до",
       "after": "после",
       "payment": "Оплата и отзыв",

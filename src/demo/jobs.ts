@@ -68,6 +68,8 @@ export interface ScheduledJob {
   finishedAt?: string;
   /** `jobs.photos_before`, `jobs.photos_after`. */
   photos: { before: number; after: number };
+  /** With the database: the stored photos' ids, shown from `/api/jobs/<id>/photos/<file>` (B-21b). */
+  photoIds?: { before: string[]; after: string[] };
   /** Materials written off from the installer's stock (ids of `installerStock`). */
   consumables: { itemId: string; qty: number }[];
   /** Local time the Pix was confirmed. */

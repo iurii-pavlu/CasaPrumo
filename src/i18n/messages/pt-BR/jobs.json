@@ -63,6 +63,7 @@
       "photosAfter": "Depois · {count}",
       "noPhotos": "As fotos aparecem quando o instalador começar o serviço",
       "photoAlt": "Foto {kind} {index} (demo)",
+      "photoStored": "Foto {kind} {index}",
       "before": "antes",
       "after": "depois",
       "payment": "Pagamento e avaliação",
