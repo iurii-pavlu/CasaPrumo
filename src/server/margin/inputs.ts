@@ -103,12 +103,27 @@ async function consumablesUsedCents(db: DbExecutor, orderId: string): Promise<nu
   return Math.max(0, Number(row.cents));
 }
 
+/**
+ * Only the owner and the server's own work (`system`, B-19b) read a margin. Row
+ * security hides pay models from a manager, so a margin read under the
+ * manager's scope would quietly fall back to the default share: refuse it
+ * instead. No scope at all is a direct connection as the tables' owner
+ * (scripts, tests), where row security does not apply.
+ */
+async function assertMarginReader(db: DbExecutor): Promise<void> {
+  const { rows } = await db.execute<{ role: string | null }>(sql`select app_scope_role() as role`);
+  const role = rows[0]?.role ?? null;
+  if (role !== null && role !== "owner" && role !== "system")
+    throw new MarginError("NOT_ALLOWED", "Only the owner reads a margin", { role });
+}
+
 /** The context of an order's margin at `at`; null when the order does not exist (or is not the reader's). */
 export async function loadOrderMarginContext(
   db: DbExecutor,
   orderId: string,
   at: Date,
 ): Promise<OrderMarginContext | null> {
+  await assertMarginReader(db);
   const [order] = await db
     .select({ id: schema.orders.id, citySlug: schema.cities.slug })
     .from(schema.orders)
@@ -169,6 +184,7 @@ export interface OrderMargin {
  * or does not exist.
  */
 export async function orderMargin(db: DbExecutor, orderId: string, at: Date): Promise<OrderMargin | null> {
+  await assertMarginReader(db);
   const [order] = await db
     .select({ finalAmountCents: schema.orders.finalAmountCents })
     .from(schema.orders)

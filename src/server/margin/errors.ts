@@ -1,5 +1,5 @@
 /** Errors of the margin engine on the server (B-19). */
-export type MarginErrorCode = "ORDER_NOT_FOUND" | "SETTINGS_INVALID" | "PAY_MODEL_INVALID";
+export type MarginErrorCode = "ORDER_NOT_FOUND" | "SETTINGS_INVALID" | "PAY_MODEL_INVALID" | "NOT_ALLOWED";
 
 export class MarginError extends Error {
   constructor(

@@ -178,6 +178,41 @@ describe("margin engine on the server (B-19)", () => {
       expect(await orderMargin(tx, f.order, AT)).toBeNull();
     }));
 
+  it("counts no travel cost for a city with no travel setting", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const other = (
+        await client.query(
+          "insert into cities (code, slug, name) values ('OTR', 'other-city', 'Other') returning id",
+        )
+      ).rows[0].id as string;
+      await client.query("update orders set city_id = $1 where id = $2", [other, f.order]);
+      const tx = drizzle({ client, schema });
+      const context = await loadOrderMarginContext(tx, f.order, AT);
+      // Same rule as the client's travel fee: R$ 0 for a city with no setting.
+      expect(context?.travelCostCents).toBe(0);
+    }));
+
+  it("refuses a margin read under any scope but the owner's or the server's", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const tx = drizzle({ client, schema });
+      const as = (role: string) =>
+        client.query("select set_config('casaprumo.scope_role', $1, true)", [role]);
+      for (const role of ["manager", "installer", "accountant", "contractor"]) {
+        await as(role);
+        for (const read of [loadOrderMarginContext, orderMargin]) {
+          const error = await read(tx, f.order, AT).catch((e: unknown) => e);
+          expect(error).toBeInstanceOf(MarginError);
+          expect((error as MarginError).code).toBe("NOT_ALLOWED");
+        }
+      }
+      for (const role of ["owner", "system"]) {
+        await as(role);
+        expect(await orderMargin(tx, f.order, AT)).not.toBeNull();
+      }
+    }));
+
   it("reads margin.rules in force and refuses one that does not parse", () =>
     rolledBack(pool, async (client) => {
       const f = await fixture(client);
@@ -228,9 +263,8 @@ describe("quote page data (B-19, owner only)", () => {
         .insert(schema.users)
         .values({ name: "Gerente Teste", email: "gerente@test.example", role: "manager" })
         .returning({ id: schema.users.id });
-      const asOwner = await dbRepositories(tx, rowScopeOf({ role: "owner", personId: owner.id })).quotes.load(
-        "0151",
-      );
+      const ownerRepos = dbRepositories(tx, rowScopeOf({ role: "owner", personId: owner.id }));
+      const asOwner = await ownerRepos.quotes.load("0151", { margin: true });
       expect(asOwner?.margin).toMatchObject({
         adCostCents: null,
         rules: { defaultInstallerShareBp: expect.any(Number), taxBp: expect.any(Number) },
@@ -238,10 +272,14 @@ describe("quote page data (B-19, owner only)", () => {
       const asManager = await dbRepositories(
         tx,
         rowScopeOf({ role: "manager", personId: manager.id }),
-      ).quotes.load("0151");
+      ).quotes.load("0151", { margin: true });
       expect(asManager?.client.firstName).toBe("Patrícia");
       expect(asManager?.margin).toBeNull();
       // Background work reads as the company, not as the owner: no margin on a page either.
-      expect((await dbRepositories(tx, systemScope).quotes.load("0151"))?.margin).toBeNull();
+      expect(
+        (await dbRepositories(tx, systemScope).quotes.load("0151", { margin: true }))?.margin,
+      ).toBeNull();
+      // A page that does not ask for it (the client PDF preview) gets none, the owner's included.
+      expect((await ownerRepos.quotes.load("0151"))?.margin).toBeNull();
     }));
 });
