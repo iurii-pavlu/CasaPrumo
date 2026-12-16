@@ -23,6 +23,7 @@ export type OpeningCashActionResult =
         | "unchanged"
         | "already_set"
         | "not_set"
+        | "stale"
         | "not_confirmed"
         | "demo"
         | "signed_out"
@@ -38,6 +39,11 @@ const requestInput = z
       .object({ amount: z.string().max(40), on: z.string().max(20), reason: z.string().max(600) })
       .strict(),
     confirmed: z.boolean(),
+    // The «Было» of the review step, checked against the value in force.
+    expected: z
+      .object({ cents: z.number().int().safe(), on: z.string().max(20) })
+      .strict()
+      .nullable(),
   })
   .strict();
 
@@ -45,6 +51,7 @@ const codeStatus = {
   UNCHANGED: "unchanged",
   ALREADY_SET: "already_set",
   NOT_SET: "not_set",
+  STALE: "stale",
   NOT_CONFIRMED: "not_confirmed",
   FORBIDDEN: "forbidden",
 } as const;
@@ -54,6 +61,7 @@ export async function saveOpeningCashAction(
   mode: OpeningCashMode,
   draft: OpeningCashDraft,
   confirmed: boolean,
+  expected: OpeningCashValue | null,
 ): Promise<OpeningCashActionResult> {
   if (dataSource() !== "db") return { status: "demo" };
   let viewer;
@@ -66,7 +74,7 @@ export async function saveOpeningCashAction(
   // Without the real sign-in nobody can be named in the journal, so nothing is saved.
   if (!viewer) return { status: "signed_out" };
 
-  const input = requestInput.safeParse({ mode, draft, confirmed });
+  const input = requestInput.safeParse({ mode, draft, confirmed, expected });
   if (!input.success) return { status: "error" };
 
   try {
