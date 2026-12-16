@@ -25,7 +25,15 @@ import { recordAuditEvent, withAudit, type AuditContext, type DbExecutor } from 
 import type { AuditRole } from "../audit/types";
 import { isRole } from "@/lib/permissions";
 import { SECOND_FACTOR_ATTEMPTS, SECOND_FACTOR_SECONDS } from "./config";
-import { accountFailures, requestContext, sessionFromCookie, type AuthDeps } from "./service";
+import { isNewDevice, recordDevice } from "./devices";
+import {
+  accountFailures,
+  requestContext,
+  sessionCookieName,
+  sessionFromCookie,
+  type AuthDeps,
+  type CookieToSet,
+} from "./service";
 import {
   backupCodeHash,
   base32Decode,
@@ -94,8 +102,8 @@ export async function getPendingSession(deps: AuthDeps, incoming: Headers): Prom
 
 /** Whether this browser is signed in, owes a code (and which kind of screen), or neither. */
 export type SecondFactorState =
-  | { status: "verify" }
-  | { status: "enrol"; secret: string; uri: string; account: string }
+  | { status: "verify"; newDevice: boolean }
+  | { status: "enrol"; secret: string; uri: string; account: string; newDevice: boolean }
   | { status: "none" };
 
 /**
@@ -108,8 +116,10 @@ export type SecondFactorState =
 export async function secondFactorState(deps: AuthDeps, incoming: Headers): Promise<SecondFactorState> {
   const pending = await getPendingSession(deps, incoming);
   if (!pending) return { status: "none" };
-  if (pending.stage === "verify") return { status: "verify" };
-  const { db, env } = deps;
+  const { db, env, auth } = deps;
+  // B-09b: the «Новое устройство» notice before the code.
+  const newDevice = await isNewDevice(db, pending.userId, incoming, (await sessionCookieName(auth)).secure);
+  if (pending.stage === "verify") return { status: "verify", newDevice };
   const row = await confirmedTwoFactor(db, pending.userId);
   let secret: string | null = null;
   if (row && !row.confirmedAt && row.enrolSessionId === pending.sessionId) {
@@ -132,13 +142,38 @@ export async function secondFactorState(deps: AuthDeps, incoming: Headers): Prom
         setWhere: isNull(authTwoFactor.confirmedAt),
       })
       .returning({ userId: authTwoFactor.userId });
-    if (!saved) return { status: "verify" };
+    if (!saved) return { status: "verify", newDevice };
   }
-  return { status: "enrol", secret, uri: otpauthUri(secret, pending.email), account: pending.email };
+  return {
+    status: "enrol",
+    secret,
+    uri: otpauthUri(secret, pending.email),
+    account: pending.email,
+    newDevice,
+  };
+}
+
+/** A completed sign-in from a browser the person had not used (B-09b): what the owner is told. */
+export interface NewDeviceSignIn {
+  userId: string;
+  name: string;
+  role: AuditRole;
+  /** "Chrome · Windows", or "" when the browser was not recognised. */
+  label: string;
+  ip: string | null;
+  at: Date;
 }
 
 export type SecondFactorResult =
-  | { status: "ok"; userId: string; role: AuditRole; backupCodes: string[] | null }
+  | {
+      status: "ok";
+      userId: string;
+      role: AuditRole;
+      backupCodes: string[] | null;
+      /** The device cookie (B-09b) for the action to set with the response. */
+      cookies: CookieToSet[];
+      newDevice: NewDeviceSignIn | null;
+    }
   | { status: "invalid"; attemptsLeft: number }
   | { status: "expired" | "too_many" | "rate_limited" };
 
@@ -221,6 +256,8 @@ export async function submitSecondFactor(
   if (totpStep === null && backupCodeId === null) return wrongCode(deps, pending, context, accountKey);
 
   const backupCodes = enrolling ? generateBackupCodes() : null;
+  const { secure } = await sessionCookieName(deps.auth);
+  let device: Awaited<ReturnType<typeof recordDevice>> | null = null;
   try {
     await withAudit(db, context, async (tx, audit) => {
       const [completed] = await tx
@@ -289,6 +326,15 @@ export async function submitSecondFactor(
       }
 
       await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, pending.userId));
+      device = await recordDevice(tx, pending.userId, incoming, context.userAgent, secure);
+      if (device.isNew)
+        audit.record({
+          section: "auth",
+          action: "new_device",
+          entityType: "user",
+          entityId: pending.userId,
+          summaryRu: `Вход с нового устройства: ${pending.name}; ${device.label || "браузер не распознан"}`,
+        });
       audit.record({
         section: "auth",
         action: "login",
@@ -305,7 +351,24 @@ export async function submitSecondFactor(
     if (error instanceof CodeRaced) return wrongCode(deps, pending, context, accountKey);
     throw error;
   }
-  return { status: "ok", userId: pending.userId, role: pending.role, backupCodes };
+  const seen = device as Awaited<ReturnType<typeof recordDevice>> | null;
+  return {
+    status: "ok",
+    userId: pending.userId,
+    role: pending.role,
+    backupCodes,
+    cookies: seen?.cookies ?? [],
+    newDevice: seen?.isNew
+      ? {
+          userId: pending.userId,
+          name: pending.name,
+          role: pending.role,
+          label: seen.label,
+          ip: context.ip ?? null,
+          at: new Date(),
+        }
+      : null,
+  };
 }
 
 /** A wrong code: journalled, counted for the account and the session; the fifth ends the session. */

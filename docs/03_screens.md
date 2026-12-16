@@ -330,6 +330,8 @@ Built in A-34a: the contractor lands on `/partner-panel` ("Моя панель" 
 ### S-29 Auth (static in Phase A) · GUESS
 Login (email, password), 2FA code from Google Authenticator (every user, owner decision 13/12/2026), password reset, "Новое устройство" notice. Real in Phase B.
 
+**Безопасность** (`/account`, every role; installers `/m/seguranca` from Perfil) `GUESS`, B-09b-1: «Ваши устройства» (current first; «Выйти» on another; «Выйти на всех других устройствах» with a confirm dialog) and «Смена пароля» (current, new, repeat; signs out every other device). Linked from the owner footer and the mobile «Ещё» sheet.
+
 ### S-30 Offline · GUESS
 "Нет сети. Последние данные от 17:42" + cached Hoje for installers (`LATER`: real offline in Phase B).
 

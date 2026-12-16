@@ -144,3 +144,29 @@ export const authBackupCodes = pgTable(
   },
   (t) => [uniqueIndex("auth_backup_codes_user_code_key").on(t.userId, t.codeHash)],
 );
+
+/**
+ * Browsers a person has completed a sign-in from (B-09b). The browser keeps a
+ * random value in a long-lived httpOnly cookie (`cp.device`); only its
+ * SHA-256 is stored. A sign-in from a browser without a known value, by a
+ * person who already has one, is a "new device": journalled and sent to the
+ * owner. Rows not seen for 400 days (the cookie's lifetime) are dropped.
+ */
+export const authDevices = pgTable(
+  "auth_devices",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    /** Browser and system as the user agent named them, e.g. "Chrome · Windows". */
+    label: text("label").notNull(),
+    firstSeenAt: instant("first_seen_at").notNull().defaultNow(),
+    lastSeenAt: instant("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("auth_devices_token_hash_key").on(t.tokenHash),
+    index("auth_devices_user_id_idx").on(t.userId),
+  ],
+);

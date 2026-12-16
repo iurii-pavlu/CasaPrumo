@@ -1,0 +1,46 @@
+{
+  "account": {
+    "title": "Segurança do acesso",
+    "lead": "Onde o seu painel está aberto e a sua senha. O código do Google Authenticator é pedido em todo login.",
+    "link": "Segurança do acesso",
+    "backToProfile": "Voltar ao perfil",
+    "lostPhone": "Trocou ou perdeu o celular com o Google Authenticator? Entre com um código de backup e peça ao proprietário para redefinir o 2FA: no próximo login você conecta o celular novo.",
+    "devices": {
+      "label": "Dispositivos",
+      "title": "Onde você entrou · {count}",
+      "lead": "Cada navegador com o seu painel aberto. Sair em um dispositivo encerra a sessão dele na hora.",
+      "unknown": "Navegador desconhecido",
+      "current": "Este dispositivo",
+      "when": "login {signedIn} · atividade {active}",
+      "signOut": "Sair",
+      "signOutOthers": "Sair de todos os outros dispositivos",
+      "signedOut": "{device}: sessão encerrada",
+      "allSignedOut": "Sessões encerradas em outros dispositivos: {count}",
+      "confirmTitle": "Sair de todos os outros dispositivos?",
+      "confirmBody": "As sessões nos outros dispositivos ({count}) serão encerradas. Este dispositivo continua no painel.",
+      "cancel": "Cancelar",
+      "failed": "Não deu certo. Tente de novo daqui a um minuto.",
+      "note": "A sessão termina após 12 horas sem uso e dura no máximo 30 dias. O proprietário recebe no Telegram o aviso de login de um novo dispositivo.",
+      "demo": "Demo: nenhuma sessão é encerrada.",
+      "demoNote": "Dados de demonstração: os dispositivos são inventados."
+    },
+    "password": {
+      "label": "Senha",
+      "title": "Trocar a senha",
+      "lead": "Nova senha com pelo menos {min} caracteres. Depois da troca, todos os outros dispositivos saem do painel; este continua.",
+      "current": "Senha atual",
+      "next": "Nova senha",
+      "repeat": "Repita a nova senha",
+      "submit": "Trocar a senha",
+      "length": "Nova senha: de {min} a {max} caracteres.",
+      "mismatch": "As novas senhas não são iguais.",
+      "wrongPassword": "A senha atual está errada.",
+      "samePassword": "A nova senha é igual à atual.",
+      "rateLimited": "Senhas erradas demais em 15 minutos. Aguarde e tente de novo.",
+      "failed": "Não foi possível trocar a senha. Tente de novo daqui a um minuto.",
+      "done": "Senha trocada. Outros dispositivos desconectados: {count}.",
+      "demo": "Demo: a senha não é trocada.",
+      "demoNote": "Na demonstração a senha não é trocada."
+    }
+  }
+}

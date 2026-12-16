@@ -86,7 +86,8 @@ export interface CurrentSession {
   expiresAt: Date;
 }
 
-const RESET_PREFIX = "cp-reset:";
+/** Identifier prefix of password-reset links in `auth_verifications`. */
+export const RESET_PREFIX = "cp-reset:";
 const EMAIL_MAX = 254;
 
 /** Lower-cased and trimmed, or null when it cannot be an address (no journal entry needed for those). */
@@ -160,7 +161,8 @@ async function findAccount(db: DbExecutor, email: string) {
   return account ?? null;
 }
 
-async function sessionCookieName(auth: Auth): Promise<{ name: string; secure: boolean }> {
+/** The session cookie's name and whether cookies are Secure (HTTPS). */
+export async function sessionCookieName(auth: Auth): Promise<{ name: string; secure: boolean }> {
   const context = await auth.$context;
   const cookie = context.authCookies.sessionToken;
   return { name: cookie.name, secure: Boolean(cookie.attributes.secure) };

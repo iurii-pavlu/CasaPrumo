@@ -9,7 +9,7 @@ Russian version: `RUNBOOK_2FA.ru.md`. Every person signs in with a password and 
 
 ## A staff member lost the phone and the codes
 
-The owner resets that person's 2FA. Until the button in Settings arrives (B-09b), use the server console (as for the owner, below). The person is signed out on every device; at the next sign-in, with the same password, the panel shows how to set up Google Authenticator again and gives 10 new backup codes. The reset is in the activity journal (`two_factor_reset`).
+The owner resets that person's 2FA. Until the button in Settings arrives (B-09b-2), use the server console (as for the owner, below). The person is signed out on every device; at the next sign-in, with the same password, the panel shows how to set up Google Authenticator again and gives 10 new backup codes. The reset is in the activity journal (`two_factor_reset`).
 
 ## The owner lost the phone and the backup codes
 

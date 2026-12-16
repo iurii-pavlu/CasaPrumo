@@ -21,6 +21,9 @@ import {
 } from "@/server/auth/service";
 import { base32Decode, totpCode, totpStep } from "@/server/auth/totp";
 import { resetTwoFactor, secondFactorState, submitSecondFactor } from "@/server/auth/two-factor";
+import { changeOwnPassword, endOtherSessions, endOwnSession, listOwnSessions } from "@/server/auth/account";
+import { notifyNewDevice } from "@/server/auth/new-device-alert";
+import { TelegramMockAdapter } from "@/server/telegram";
 import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
@@ -487,7 +490,7 @@ describe("second step (B-09)", () => {
     expect(await getCurrentSession(deps, request(cookies))).toMatchObject({ userId: user.id });
     // Once confirmed, the next sign-in asks for the code and shows no secret.
     const next = await passwordStep(user);
-    expect(await secondFactorState(deps, request(next))).toEqual({ status: "verify" });
+    expect(await secondFactorState(deps, request(next))).toMatchObject({ status: "verify" });
   });
 
   it("binds an unconfirmed secret to the session that was shown it", async () => {
@@ -667,5 +670,216 @@ describe("journal", () => {
   it("stays an unbroken chain after all of the above", async () => {
     const check = await verifyAuditChain(ownerDb);
     expect(check.ok).toBe(true);
+  });
+});
+
+/** The cookies a browser holds after a sign-in: the session and, since B-09b, the device. */
+function browser(...lists: CookieToSet[][]): CookieToSet[] {
+  const jar = new Map<string, CookieToSet>();
+  for (const list of lists) for (const c of list) jar.set(c.name, c);
+  return [...jar.values()];
+}
+
+/** A full sign-in from a browser that already holds `jar` (e.g. its device cookie). */
+async function signInFrom(user: { id: string; email: string }, jar: CookieToSet[] = []) {
+  const result = await signIn(deps, { email: user.email, password: PASSWORD }, request(jar));
+  if (result.status !== "second_factor") throw new Error(`sign-in failed: ${result.status}`);
+  const withSession = browser(jar, result.cookies);
+  const state = await secondFactorState(deps, request(withSession));
+  const done = await completeSecondFactor(user.id, withSession);
+  return { state, done, cookies: browser(withSession, done.cookies) };
+}
+
+async function entriesFor(userId: string, action: string) {
+  return ownerDb
+    .select()
+    .from(schema.auditEvents)
+    .where(and(eq(schema.auditEvents.action, action), eq(schema.auditEvents.entityId, userId)));
+}
+
+describe("new device (B-09b)", () => {
+  it("records the first browser quietly, knows it again, and flags another one", async () => {
+    const user = await person();
+    const first = await signInFrom(user);
+    expect(first.state).toMatchObject({ status: "enrol", newDevice: false });
+    expect(first.done.newDevice).toBeNull();
+    const device = first.cookies.find((c) => c.name === "__Secure-cp.device")!;
+    expect(device.options).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax" });
+    expect(device.options.maxAge).toBe(400 * 24 * 60 * 60);
+    const rows = await ownerDb
+      .select()
+      .from(schema.authDevices)
+      .where(eq(schema.authDevices.userId, user.id));
+    expect(rows).toHaveLength(1);
+    // Only the hash is stored.
+    expect(rows[0].tokenHash).not.toContain(device.value);
+
+    const again = await signInFrom(user, [device]);
+    expect(again.state).toMatchObject({ status: "verify", newDevice: false });
+    expect(again.done.newDevice).toBeNull();
+    expect(await entriesFor(user.id, "new_device")).toHaveLength(0);
+
+    const other = await signInFrom(user);
+    expect(other.state).toMatchObject({ status: "verify", newDevice: true });
+    expect(other.done.newDevice).toMatchObject({
+      userId: user.id,
+      name: user.name,
+      role: "manager",
+      label: "",
+    });
+    const [entry] = await entriesFor(user.id, "new_device");
+    expect(entry.summaryRu).toContain(user.name);
+    expect(
+      await ownerDb.select().from(schema.authDevices).where(eq(schema.authDevices.userId, user.id)),
+    ).toHaveLength(2);
+  });
+
+  it("tells every active owner with a linked Telegram chat", async () => {
+    const [owner] = await ownerDb
+      .insert(schema.users)
+      .values({
+        name: "Dono Teste",
+        email: `dono${++seq}@casaprumo.example`,
+        role: "owner",
+        locale: "pt-BR",
+        status: "active",
+      })
+      .returning();
+    const chatId = 900_000 + seq;
+    await ownerDb.insert(schema.telegramRecipients).values({ kind: "user", userId: owner.id, chatId });
+    const client = new TelegramMockAdapter({ log: () => {} });
+    const sent = await notifyNewDevice(deps.db, client, {
+      userId: owner.id,
+      name: "Pessoa Teste",
+      role: "installer",
+      label: "Chrome · Android",
+      ip: "203.0.113.5",
+      at: new Date(),
+    });
+    expect(sent).toBeGreaterThanOrEqual(1);
+    const message = client.sent.find((m) => m.chatId === chatId)!;
+    expect(message.text).toContain("Pessoa Teste (instalador)");
+    await ownerDb.delete(schema.telegramRecipients).where(eq(schema.telegramRecipients.chatId, chatId));
+  });
+});
+
+describe("own devices (B-09b)", () => {
+  it("lists the person's signed-in browsers, this one first, without half-open ones", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    const b = await signInFrom(user);
+    // Password typed, code still owed: not a device yet.
+    await signIn(deps, { email: user.email, password: PASSWORD }, request());
+    const list = (await listOwnSessions(deps, request(b.cookies)))!;
+    expect(list).toHaveLength(2);
+    expect(list[0].current).toBe(true);
+    expect(list.filter((s) => s.current)).toHaveLength(1);
+    expect(list.every((s) => s.ip?.startsWith("203.0.113."))).toBe(true);
+    expect(await listOwnSessions(deps, request())).toBeNull();
+    void a;
+  });
+
+  it("signs one other browser out, never someone else's", async () => {
+    const user = await person();
+    const stranger = await person();
+    const a = await signInFrom(user);
+    const b = await signInFrom(user);
+    const theirs = await signInFrom(stranger);
+    const [theirSession] = (await listOwnSessions(deps, request(theirs.cookies)))!;
+    expect(await endOwnSession(deps, request(a.cookies), theirSession.id)).toEqual({ status: "not_found" });
+    expect(await getCurrentSession(deps, request(theirs.cookies))).not.toBeNull();
+
+    const current = (await listOwnSessions(deps, request(a.cookies)))!;
+    const other = current.find((s) => !s.current)!;
+    expect(await endOwnSession(deps, request(a.cookies), current.find((s) => s.current)!.id)).toEqual({
+      status: "not_found",
+    });
+    expect(await endOwnSession(deps, request(a.cookies), other.id)).toEqual({ status: "ok", ended: 1 });
+    expect(await getCurrentSession(deps, request(b.cookies))).toBeNull();
+    expect(await getCurrentSession(deps, request(a.cookies))).not.toBeNull();
+    expect(await entriesFor(user.id, "session_ended")).toHaveLength(1);
+    expect(await endOwnSession(deps, request(), other.id)).toEqual({ status: "signed_out" });
+  });
+
+  it("signs every other browser out, half-open ones too, and keeps this one", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    const b = await signInFrom(user);
+    const c = await signInFrom(user);
+    const half = await signIn(deps, { email: user.email, password: PASSWORD }, request());
+    expect(half.status).toBe("second_factor");
+    expect(await endOtherSessions(deps, request(a.cookies))).toEqual({ status: "ok", ended: 3 });
+    for (const gone of [b, c]) expect(await getCurrentSession(deps, request(gone.cookies))).toBeNull();
+    expect(await getCurrentSession(deps, request(a.cookies))).not.toBeNull();
+    const [entry] = await entriesFor(user.id, "session_ended");
+    expect(entry.summaryRu).toContain("завершено сеансов: 3");
+  });
+});
+
+describe("password change in Settings (B-09b)", () => {
+  const NEW = "outra-senha-bem-forte";
+
+  it("refuses a wrong current password, journals it, and changes nothing", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    const b = await signInFrom(user);
+    expect(
+      await changeOwnPassword(deps, request(a.cookies), { current: "errada-errada", next: NEW }),
+    ).toEqual({
+      status: "wrong_password",
+    });
+    const [entry] = await entriesFor(user.id, "password_change_failed");
+    expect(entry.errorCode).toBe("INVALID_CREDENTIALS");
+    expect(JSON.stringify(entry)).not.toContain("errada-errada");
+    expect(await getCurrentSession(deps, request(b.cookies))).not.toBeNull();
+    expect(await changeOwnPassword(deps, request(a.cookies), { current: PASSWORD, next: "curta" })).toEqual({
+      status: "weak_password",
+    });
+    expect(await changeOwnPassword(deps, request(a.cookies), { current: PASSWORD, next: PASSWORD })).toEqual({
+      status: "same_password",
+    });
+    expect(await changeOwnPassword(deps, request(), { current: PASSWORD, next: NEW })).toEqual({
+      status: "signed_out",
+    });
+  });
+
+  it("stores the new password, signs every other browser out and keeps this one", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    const b = await signInFrom(user);
+    await requestPasswordReset(deps, { email: user.email }, request());
+    expect(await changeOwnPassword(deps, request(a.cookies), { current: PASSWORD, next: NEW })).toEqual({
+      status: "ok",
+      ended: 1,
+    });
+    expect(await getCurrentSession(deps, request(a.cookies))).not.toBeNull();
+    expect(await getCurrentSession(deps, request(b.cookies))).toBeNull();
+    // The reset link asked for before the change no longer works.
+    const links = await ownerDb
+      .select()
+      .from(schema.authVerifications)
+      .where(eq(schema.authVerifications.value, user.id));
+    expect(links).toHaveLength(0);
+    expect((await signIn(deps, { email: user.email, password: PASSWORD }, request())).status).toBe("invalid");
+    expect((await signIn(deps, { email: user.email, password: NEW }, request())).status).toBe(
+      "second_factor",
+    );
+    const [entry] = await entriesFor(user.id, "password_changed");
+    expect(entry.summaryRu).toContain("завершено сеансов на других устройствах: 1");
+    expect(JSON.stringify(entry)).not.toContain(NEW);
+  });
+
+  it("stops after 10 wrong current passwords in 15 minutes", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    for (let i = 0; i < 10; i += 1)
+      expect(
+        (await changeOwnPassword(deps, request(a.cookies), { current: `errada-${i}-xx`, next: NEW })).status,
+      ).toBe("wrong_password");
+    expect(await changeOwnPassword(deps, request(a.cookies), { current: PASSWORD, next: NEW })).toEqual({
+      status: "rate_limited",
+    });
+    const refused = await entriesFor(user.id, "password_change_failed");
+    expect(refused.filter((e) => e.errorCode === "ACCOUNT_RATE_LIMITED")).toHaveLength(1);
   });
 });

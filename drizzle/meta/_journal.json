@@ -120,6 +120,13 @@
       "when": 1797381835112,
       "tag": "0016_message_quote",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797383649486,
+      "tag": "0017_new_devices",
+      "breakpoints": true
     }
   ]
 }
