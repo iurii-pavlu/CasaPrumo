@@ -31,6 +31,7 @@ import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
 import { clientProfiles } from "@/demo/orders-board";
 import {
   ledgerEntries as demoLedger,
+  openingCashCents,
   payModels as demoPayModels,
   payouts as demoPayouts,
 } from "@/demo/finance";
@@ -48,7 +49,13 @@ import { demoUsers } from "@/demo/users";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
-import { ACTIVE_PARTNERS_METRIC, LEAD_TO_AGREED_QUOTE_METRIC } from "@/server/goals/metric-keys";
+import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
+import {
+  ACTIVE_PARTNERS_METRIC,
+  AVERAGE_TICKET_METRIC,
+  LEAD_TO_AGREED_QUOTE_METRIC,
+  PAID_ORDERS_METRIC,
+} from "@/server/goals/metric-keys";
 import * as schema from "../schema";
 
 export type SeedDb = Pick<NodePgDatabase<typeof schema>, "insert" | "select" | "execute">;
@@ -374,6 +381,13 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
           ]),
         ),
         effectiveFrom: local(priceTestStart, "00:00"),
+        createdBy: ownerId,
+      },
+      {
+        // Cash on the sprint's first morning (Finance → summary).
+        key: OPENING_CASH_KEY,
+        value: { cents: openingCashCents, on: company.sprint.startDate },
+        effectiveFrom: local(company.sprint.startDate, "00:00"),
         createdBy: ownerId,
       },
     ])
@@ -728,9 +742,17 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         targetValue: krValue(kr.unit, kr.target),
         currentValue: krValue(kr.unit, kr.current),
         // KR5 «Партнёры» is the count of active partners (the Partners screen shows its target);
-        // KR3 «Обращение → смета» is the sprint's OMTM (the funnel line goes under its objective).
+        // KR3 «Обращение → смета» is the sprint's OMTM (the funnel line goes under its objective);
+        // KR1 and KR2 give the Orders KPI targets.
         metricBinding:
-          kr.id === "kr5" ? ACTIVE_PARTNERS_METRIC : kr.id === "kr3" ? LEAD_TO_AGREED_QUOTE_METRIC : null,
+          (
+            {
+              kr1: PAID_ORDERS_METRIC,
+              kr2: AVERAGE_TICKET_METRIC,
+              kr3: LEAD_TO_AGREED_QUOTE_METRIC,
+              kr5: ACTIVE_PARTNERS_METRIC,
+            } as Record<string, string>
+          )[kr.id] ?? null,
       })),
     )
     .returning();

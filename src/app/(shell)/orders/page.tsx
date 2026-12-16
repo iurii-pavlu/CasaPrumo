@@ -9,7 +9,7 @@ export default async function OrdersPage() {
   const repos = await repositories();
   return (
     <PriceListProvider value={await repos.settings.priceList()}>
-      <OrdersScreen data={await repos.orders.load()} />
+      <OrdersScreen data={await repos.orders.load()} kpi={await repos.orders.kpi()} />
     </PriceListProvider>
   );
 }

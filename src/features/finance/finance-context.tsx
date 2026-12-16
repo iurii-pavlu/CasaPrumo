@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { FinanceData } from "./data";
+import { demoFinanceCalendar, type FinanceData } from "./data";
 
 const empty: FinanceData = {
   ledger: [],
@@ -13,6 +13,7 @@ const empty: FinanceData = {
   orders: [],
   clients: [],
   people: [],
+  calendar: demoFinanceCalendar,
 };
 
 const FinanceDataContext = createContext<FinanceData>(empty);

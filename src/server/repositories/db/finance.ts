@@ -19,6 +19,7 @@ import type {
 } from "@/demo/finance";
 import type { FinanceData } from "@/features/finance/data";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadFinanceCalendar } from "./finance-calendar";
 import { loadOrdersData } from "./orders";
 import { citySlugs, localDate, localInstant, orderNumber, typed } from "./shared";
 
@@ -73,7 +74,7 @@ export async function loadPayModels(db: DbExecutor): Promise<PayModel[]> {
   return rows.map((m) => ({ personId: m.userId, type: m.type, effectiveFrom: m.effectiveFrom }));
 }
 
-export async function loadFinanceData(db: DbExecutor): Promise<FinanceData> {
+export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): Promise<FinanceData> {
   // One query at a time: inside a transaction the queries share one connection.
   const ordersData = await loadOrdersData(db);
   const cities = await citySlugs(db);
@@ -189,5 +190,6 @@ export async function loadFinanceData(db: DbExecutor): Promise<FinanceData> {
     orders: ordersData.orders,
     clients: ordersData.clients,
     people: ordersData.people,
+    calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
   };
 }

@@ -5,8 +5,6 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { KpiTile } from "@/components/blocks/kpi-tile";
 import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
-import { taxRule } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { sumCents } from "@/lib/money";
@@ -28,11 +26,12 @@ function competenceLabel(competence: string): string {
 /** Налоги (S-14): MEI regime, DAS schedule, the yearly ceiling. Every figure is an estimate. */
 export function TaxesTab() {
   const t = useTranslations("finance");
-  const { ledger: ledgerEntries } = useFinanceData();
-  const rows = dasSchedule(taxRule, company.today, ledgerEntries);
+  const { ledger: ledgerEntries, calendar } = useFinanceData();
+  const { taxRule, today } = calendar;
+  const rows = dasSchedule(taxRule, today, ledgerEntries);
   const open = rows.filter((r) => r.status === "due" || r.status === "overdue");
   const next = open[0] ?? rows.find((r) => r.status === "accruing");
-  const limit = revenueLimitUsage(taxRule, ledgerEntries, company.today);
+  const limit = revenueLimitUsage(taxRule, ledgerEntries, today);
   const declaration = annualDeclarationDue(taxRule, limit.year);
 
   const columns: Column<DasRow>[] = [

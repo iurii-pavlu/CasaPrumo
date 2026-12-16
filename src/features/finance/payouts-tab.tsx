@@ -7,7 +7,6 @@ import { KpiTile } from "@/components/blocks/kpi-tile";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
 import type { Payout } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
@@ -24,7 +23,7 @@ interface Props {
 /** Выплаты (S-14): what each person is owed, when, and whether it was paid with proof. */
 export function PayoutsTab({ payouts, onMarkPaid }: Props) {
   const t = useTranslations("finance");
-  const { people, payModels } = useFinanceData();
+  const { people, payModels, calendar } = useFinanceData();
   const locale = useLocale();
   const totals = payoutTotals(payouts);
   const personName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;
@@ -73,7 +72,7 @@ export function PayoutsTab({ payouts, onMarkPaid }: Props) {
         p.status === "paid" ? (
           <div className="flex flex-col gap-1">
             <StatusChip tone="green">
-              {t("payouts.paidOn", { date: formatDate(p.paidOn ?? company.today).slice(0, 5) })}
+              {t("payouts.paidOn", { date: formatDate(p.paidOn ?? calendar.today).slice(0, 5) })}
             </StatusChip>
             {p.method && <span className="text-xs text-muted-foreground">{t(`methods.${p.method}`)}</span>}
           </div>
@@ -112,7 +111,7 @@ export function PayoutsTab({ payouts, onMarkPaid }: Props) {
             totals.nextDueDate
               ? t("payouts.kpiDueSub", {
                   date: formatDate(totals.nextDueDate),
-                  days: daysUntil(company.today, totals.nextDueDate),
+                  days: daysUntil(calendar.today, totals.nextDueDate),
                 })
               : t("payouts.kpiNothingDue")
           }

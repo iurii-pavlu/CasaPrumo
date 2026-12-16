@@ -10,6 +10,7 @@ import type { DbExecutor } from "@/server/audit/types";
 import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
+import { loadOrdersKpi } from "./orders-kpi";
 import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
@@ -35,7 +36,10 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
   };
   return {
     source: "db",
-    orders: { load: () => read("orders", (tx) => loadOrdersData(tx)) },
+    orders: {
+      load: () => read("orders", (tx) => loadOrdersData(tx)),
+      kpi: () => read("orders", (tx) => loadOrdersKpi(tx)),
+    },
     jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
     quotes: {
       ids: () => read("quotes", (tx) => quoteIds(tx)),
