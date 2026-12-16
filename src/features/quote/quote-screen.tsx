@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { QuoteItem } from "@/demo/quotes";
 import { formatBp } from "@/features/settings/company-logic";
+import { formatDate, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { canSeeMargin } from "@/lib/permissions";
 import { AddItemSheet } from "./add-item-sheet";
@@ -22,7 +23,7 @@ import { whatsappLink } from "./model";
 const chip =
   "inline-flex min-h-9 items-center rounded-lg border border-border-strong bg-card px-3 text-[13px] text-ink-soft hover:bg-surface aria-pressed:border-primary aria-pressed:bg-accent-soft aria-pressed:text-primary";
 
-/** Refusals of a draft save with their own words; any other shows its code (B-17a). */
+/** Refusals of a draft save or a send with their own words; any other shows its code (B-17a, B-17b). */
 const knownRefusals = [
   "ORDER_CLOSED",
   "ORDER_NOT_FOUND",
@@ -31,6 +32,9 @@ const knownRefusals = [
   "SERVICE_NOT_FOUND",
   "QUOTE_TOO_LARGE",
   "SETTINGS_INVALID",
+  "QUOTE_OUTDATED",
+  "QUOTE_MESSAGE_TOTAL",
+  "QUOTE_EMPTY",
 ] as const;
 const isKnownRefusal = (code: string): code is (typeof knownRefusals)[number] =>
   (knownRefusals as readonly string[]).includes(code);
@@ -66,8 +70,11 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const mods = draft.modifiers;
   const setMods = (patch: Partial<typeof mods>) => update({ modifiers: { ...mods, ...patch } });
 
-  /** Saves, tells what happened; true when the draft is saved (on the server or on this device). */
-  const runSave = async (quiet = false): Promise<boolean> => {
+  /**
+   * Saves and tells what happened: "saved", "repriced" when the server's total
+   * differs from the screen (its total is the one kept), or false.
+   */
+  const runSave = async (quiet = false): Promise<"saved" | "repriced" | false> => {
     setSaving(true);
     let result: QuoteSaveResult;
     try {
@@ -80,19 +87,17 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     switch (result.status) {
       case "device":
         if (!quiet) toast.success(t("draftSaved"));
-        return true;
+        return "saved";
       case "ok":
         // The server priced the draft from the database; when it differs from the screen, its total is the one kept.
-        if (result.totalCents !== totals.totalCents)
+        if (result.totalCents !== totals.totalCents) {
           toast.warning(t("pricesUpdated", { total: money(result.totalCents) }));
-        else if (!quiet) toast.success(result.changed ? t("draftSavedServer") : t("draftUnchanged"));
-        return true;
+          return "repriced";
+        }
+        if (!quiet) toast.success(result.changed ? t("draftSavedServer") : t("draftUnchanged"));
+        return "saved";
       case "refused":
-        toast.error(
-          isKnownRefusal(result.code)
-            ? t(`refused.${result.code}`)
-            : t("refusedOther", { code: result.code }),
-        );
+        refused(result.code);
         return false;
       case "forbidden":
         toast.error(t("saveForbidden"));
@@ -106,6 +111,9 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     }
   };
 
+  const refused = (code: string) =>
+    toast.error(isKnownRefusal(code) ? t(`refused.${code}`) : t("refusedOther", { code }));
+
   const saveDraft = () => void runSave();
 
   /** With the database: the draft is saved, then its PDF opens from the server (B-16) in a new tab. */
@@ -118,7 +126,47 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     } else tab?.close();
   };
 
+  /**
+   * With the database (B-17b): the draft is saved, then, if the client sees the
+   * total on the screen, the server marks it sent and the WhatsApp chat opens
+   * with the text and the PDF link; the owner sends it in WhatsApp.
+   */
+  const sendFromServer = async () => {
+    // Opened now, while the tap still counts, so the browser does not block it after the save.
+    const tab = window.open("about:blank", "_blank");
+    const saved = await runSave(true);
+    // A new total is shown first: nothing goes out until the owner has seen it.
+    if (saved !== "saved") {
+      tab?.close();
+      return;
+    }
+    setSaving(true);
+    let result;
+    try {
+      result = await q.send();
+    } catch {
+      result = null;
+    } finally {
+      setSaving(false);
+    }
+    if (result?.status === "ok") {
+      if (tab) tab.location.href = result.waLink;
+      else window.open(result.waLink, "_self");
+      toast.success(result.alreadySent ? t("sentBefore") : t("sentOpened"), {
+        description: t("sentValidUntil", { date: formatDate(localDateOf(result.validUntil)) }),
+      });
+      return;
+    }
+    tab?.close();
+    if (result?.status === "refused") refused(result.code);
+    else if (result?.status === "forbidden") toast.error(t("saveForbidden"));
+    else if (result?.status === "signed_out") toast.error(t("saveSignedOut"));
+    else if (result?.status === "storage_off") toast.error(t("sendStorageOff"));
+    else toast.error(t("sendFailed"));
+  };
+
   const sendWhatsApp = async () => {
+    if (q.onServer) return sendFromServer();
     if (!(await runSave(true))) return;
     toast(t("waReady"), {
       description: [
@@ -190,6 +238,32 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
               {isB2B ? t("b2bPrices") : t("priceStepChip", { step: t(`priceSteps.${seed.priceStep}`) })}
             </span>
           </div>
+
+          {q.sent && (
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-accent-soft px-4 py-3 text-[13px] text-ink"
+              role="status"
+              data-testid="quote-sent"
+            >
+              <span>
+                {t("sentState", {
+                  sent: formatDate(localDateOf(q.sent.sentAt)),
+                  until: formatDate(localDateOf(q.sent.validUntil)),
+                })}
+              </span>
+              {q.sent.waLink && (
+                <a
+                  href={q.sent.waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-primary underline-offset-2 hover:underline"
+                  data-testid="quote-sent-chat"
+                >
+                  {t("sentOpenChat")}
+                </a>
+              )}
+            </div>
+          )}
 
           {q.stepMoved && (
             <div

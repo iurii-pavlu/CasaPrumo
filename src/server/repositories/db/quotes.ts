@@ -2,16 +2,14 @@
  * The quote calculator's order, client and saved draft from PostgreSQL
  * (B-06a), in the shape the Phase A screen reads (`QuoteSource`).
  */
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
-import type { QuoteSource, ServerDraftState } from "@/features/quote/data";
+import type { QuoteSource, ServerDraftState, ServerSentState } from "@/features/quote/data";
+import { DEFAULT_SLOTS_PT } from "@/features/quote/message";
 import type { DbExecutor } from "@/server/audit/types";
 import { boardStatus } from "./orders";
 import { citySlugs, displayPhone, localDate, orderNumber, sourceLabel, typed } from "./shared";
-
-/** Slots offered at the end of the client message until the schedule offers free ones (B-17). */
-const DEFAULT_SLOTS_PT = "quarta às 9h ou quinta às 14h";
 
 /** `quotes.modifiers` as stored, read defensively: anything missing is off. */
 export function modifiersOf(value: unknown): QuoteModifiers {
@@ -64,12 +62,15 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
     .where(and(eq(schema.quotes.orderId, order.id), isNull(schema.quotes.deletedAt)))
     .orderBy(desc(schema.quotes.createdAt), desc(schema.quotes.id));
   const sent = quoteRows.find((q) => q.quote.sentAt !== null);
-  // The draft the owner saved: the order's newest quote, if it is not sent yet (as saving and the PDF read it).
-  const draft = quoteRows[0]?.quote.sentAt === null ? quoteRows[0] : undefined;
+  // The quote the screen shows is the order's newest (as saving, the PDF and sending read it):
+  // a draft the owner saved, or the quote last sent; editing a sent one starts a new draft.
+  const newest = quoteRows[0];
+  const draft = newest?.quote.sentAt === null ? newest : undefined;
 
   const travel = travelByCity[cityId] ?? null;
   let saved: QuoteSeed | null = null;
   let serverDraft: ServerDraftState | null = null;
+  let serverSent: ServerSentState | null = null;
   if (draft) {
     const now = Date.now();
     serverDraft = {
@@ -78,27 +79,50 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
       // A price-test step that ended (or has not started) no longer prices this draft (B-17a).
       stepEnded: draft.stepFrom.getTime() > now || (draft.stepTo !== null && draft.stepTo.getTime() <= now),
     };
+  } else if (newest?.quote.sentAt && newest.quote.validUntil) {
+    // The chat prepared when it was sent (B-17b): the newest service message of the order since then.
+    const [chat] = await db
+      .select({ waLink: schema.messageQueue.waLink })
+      .from(schema.messageQueue)
+      .where(
+        and(
+          eq(schema.messageQueue.orderId, order.id),
+          eq(schema.messageQueue.kind, "service"),
+          gte(schema.messageQueue.createdAt, newest.quote.sentAt),
+        ),
+      )
+      .orderBy(desc(schema.messageQueue.createdAt))
+      .limit(1);
+    serverSent = {
+      sentAt: newest.quote.sentAt.toISOString(),
+      validUntil: newest.quote.validUntil.toISOString(),
+      totalCents: newest.quote.totalCents,
+      waLink: chat?.waLink ?? null,
+    };
+  }
+  if (newest) {
+    const shown = newest;
     const items = await db
       .select({ item: schema.quoteItems, code: schema.services.code })
       .from(schema.quoteItems)
       .innerJoin(schema.services, eq(schema.services.id, schema.quoteItems.serviceId))
-      .where(eq(schema.quoteItems.quoteId, draft.quote.id))
+      .where(eq(schema.quoteItems.quoteId, shown.quote.id))
       .orderBy(asc(schema.quoteItems.position));
     saved = {
       orderNumber: orderNumber(order.number),
       title: typed(order.title),
-      priceStep: draft.step,
+      priceStep: shown.step,
       items: items.map(({ item, code }) => ({
         serviceId: code,
         qty: item.qty,
         ...(item.note && { note: typed(item.note) }),
         ...(item.ptPhrase && { ptPhrase: item.ptPhrase }),
       })),
-      modifiers: modifiersOf(draft.quote.modifiers),
+      modifiers: modifiersOf(shown.quote.modifiers),
       travel: {
         cityId,
-        date: travel?.date ?? localDate(draft.quote.createdAt),
-        feeCents: draft.quote.travelFeeCents,
+        date: travel?.date ?? localDate(shown.quote.createdAt),
+        feeCents: shown.quote.travelFeeCents,
         costCents: travel?.costCents ?? 0,
       },
       adCostCents: 0,
@@ -129,6 +153,6 @@ export async function loadQuoteSource(db: DbExecutor, id: string): Promise<Quote
     },
     saved,
     travel,
-    server: { draft: serverDraft },
+    server: { draft: serverDraft, sent: serverSent },
   };
 }

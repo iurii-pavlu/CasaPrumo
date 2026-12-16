@@ -62,7 +62,10 @@
       "SERVICE_INACTIVE": "Um dos serviços saiu da tabela de preços: tire-o do orçamento",
       "SERVICE_NOT_FOUND": "Um dos serviços não está na tabela de preços do banco: tire-o do orçamento",
       "QUOTE_TOO_LARGE": "O orçamento passa do limite permitido",
-      "SETTINGS_INVALID": "As configurações do orçamento estão com erro: confira «Configurações → Empresa»"
+      "SETTINGS_INVALID": "As configurações do orçamento estão com erro: confira «Configurações → Empresa»",
+      "QUOTE_OUTDATED": "Os preços mudaram: salve o rascunho de novo e confira o total",
+      "QUOTE_MESSAGE_TOTAL": "O texto editado para o cliente não traz o total do orçamento. Corrija o valor no texto ou volte ao texto padrão",
+      "QUOTE_EMPTY": "O orçamento não tem itens"
     },
     "waReady": "Link do WhatsApp pronto",
     "waPrototype": "No protótipo o WhatsApp não abre. Link: {link}",
@@ -92,6 +95,13 @@
     "pdfPrint": "Imprimir",
     "pdfBack": "Voltar ao orçamento",
     "discussTotal": "Total do orçamento {total}",
-    "discussMargin": "Margem do orçamento {amount} · {pct}%"
+    "discussMargin": "Margem do orçamento {amount} · {pct}%",
+    "sentOpened": "Conversa do WhatsApp aberta: envie a mensagem ao cliente por lá. O orçamento foi marcado como enviado.",
+    "sentBefore": "O orçamento já tinha sido enviado: a mesma conversa foi aberta.",
+    "sentValidUntil": "Orçamento válido até {date}",
+    "sentState": "Orçamento enviado em {sent}, válido até {until}. Alterações criam um novo rascunho.",
+    "sentOpenChat": "Abrir conversa no WhatsApp",
+    "sendStorageOff": "Não enviado: o armazenamento de arquivos do PDF não está configurado (S3_* no .env)",
+    "sendFailed": "Não enviado: o servidor não respondeu. Tente de novo"
   }
 }
