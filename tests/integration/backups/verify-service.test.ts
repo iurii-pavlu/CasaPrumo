@@ -233,6 +233,34 @@ describe("backup_verify", () => {
     });
   });
 
+  it("fails when the offsite copy is off after it worked before (BACKUP_* variables lost)", async () => {
+    await rolledBack(async (tx) => {
+      await owner(tx);
+      const driver = new FakeDriver();
+      await recordFull(tx, "base_000000010000000000000009", driver.manifestLines);
+      await tx.insert(backupRuns).values({
+        kind: "offsite",
+        startedAt: new Date("2026-12-15T06:05:00Z"),
+        finishedAt: new Date("2026-12-15T06:06:00Z"),
+        status: "ok",
+        location: "offsite:s3.us-west-004.backblazeb2.com/casa-prumo-backups",
+      });
+      const telegram = new TelegramMockAdapter({ log: quiet });
+      const result = await runBackupVerify(tx, {
+        driver,
+        client: async () => telegram,
+        env: {},
+        now: () => NOW,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.checks.find((c) => c.name === "offsite")).toMatchObject({
+        ok: false,
+        detail: expect.stringMatching(/off .*worked before/),
+      });
+      expect(telegram.sent).toHaveLength(1);
+    });
+  });
+
   it("with the offsite copy on, wants every file of the backup and its WAL in the bucket", async () => {
     await rolledBack(async (tx) => {
       const driver = new FakeDriver();

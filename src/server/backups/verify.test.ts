@@ -3,8 +3,8 @@ import { encryptedSize } from "./age";
 import { alertText } from "./alerts";
 import { offsiteKey } from "./offsite";
 import type { BaseBackup, LocalFile } from "./types";
-import { filesOfBackup, freshCheck, MAX_BACKUP_AGE_MS, missingOffsite, sizeCheck } from "./verify";
-import { backupWalRange, parseBackupList, walSegmentAt, walSegmentOfPath } from "./walg";
+import { filesOfBackup, freshCheck, MAX_BACKUP_AGE_MS, missingOffsite, sizeCheck, walGaps } from "./verify";
+import { backupWalRange, parseBackupList, walSegmentAt, walSegmentOfPath, walSegmentsBetween } from "./walg";
 
 const backup = (
   name: string,
@@ -111,6 +111,29 @@ describe("daily backup check", () => {
       "basebackups_005/base_000000010000000000000009/tar_partitions/part_1.tar.lz4",
       "basebackups_005/base_000000010000000000000009_backup_stop_sentinel.json",
     ]);
+  });
+
+  it("names every WAL file of a range, across a log boundary", () => {
+    expect(walSegmentsBetween("0000000100000000000000FE", "000000010000000100000001")).toEqual([
+      "0000000100000000000000FE",
+      "0000000100000000000000FF",
+      "000000010000000100000000",
+      "000000010000000100000001",
+    ]);
+    expect(() => walSegmentsBetween("00000001000000000000000B", "000000010000000000000009")).toThrow();
+    expect(() => walSegmentsBetween("000000010000000000000009", "00000002000000000000000A")).toThrow(
+      /timelines/,
+    );
+  });
+
+  it("finds a WAL file of the backup's range that was never archived", () => {
+    const backupB = { name: "base_000000010000000000000009", finishLsn: 0x0b000100 };
+    expect(walGaps(backupB, local)).toEqual([]);
+    const withoutA = local.filter((f) => f.path !== "wal_005/00000001000000000000000A.lz4");
+    expect(walGaps(backupB, withoutA)).toEqual(["00000001000000000000000A"]);
+    // The .backup label alone does not count as the WAL file.
+    const withoutNine = local.filter((f) => f.path !== "wal_005/000000010000000000000009.lz4");
+    expect(walGaps(backupB, withoutNine)).toEqual(["000000010000000000000009"]);
   });
 
   it("finds files missing offsite or of another size", () => {
