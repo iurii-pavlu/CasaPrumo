@@ -8,6 +8,7 @@ import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "
 import type { QuoteSource, ServerDraftState, ServerSentState } from "@/features/quote/data";
 import { DEFAULT_SLOTS_PT } from "@/features/quote/message";
 import type { DbExecutor } from "@/server/audit/types";
+import { MarginError } from "@/server/margin/errors";
 import { loadOrderMarginContext } from "@/server/margin/inputs";
 import { boardStatus } from "./orders";
 import { citySlugs, displayPhone, localDate, orderNumber, sourceLabel, typed } from "./shared";
@@ -35,6 +36,25 @@ export async function quoteIds(db: DbExecutor): Promise<string[]> {
     .where(isNull(schema.orders.deletedAt))
     .orderBy(asc(schema.orders.number));
   return rows.map((r) => orderNumber(r.number).slice(1));
+}
+
+/**
+ * The owner's margin context of the order. A setting or pay model that does
+ * not parse leaves the margin out (`marginUnavailable`) instead of failing
+ * the whole quote screen (B-19b): the quote is still priced and sent.
+ */
+async function marginOf(
+  db: DbExecutor,
+  orderId: string,
+  now: Date,
+): Promise<Pick<QuoteSource, "margin" | "marginUnavailable">> {
+  try {
+    return { margin: await loadOrderMarginContext(db, orderId, now) };
+  } catch (error) {
+    if (!(error instanceof MarginError) || error.code === "NOT_ALLOWED") throw error;
+    console.error("[margin] quote screen without margin:", `${error.name} ${error.code}`);
+    return { margin: null, marginUnavailable: true };
+  }
 }
 
 /**
@@ -158,6 +178,6 @@ export async function loadQuoteSource(
     saved,
     travel,
     server: { draft: serverDraft, sent: serverSent },
-    margin: withMargin ? await loadOrderMarginContext(db, order.id, now) : null,
+    ...(withMargin ? await marginOf(db, order.id, now) : { margin: null }),
   };
 }

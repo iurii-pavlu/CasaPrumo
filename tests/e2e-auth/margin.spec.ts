@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { Client } from "pg";
 import { expect, test, type Page } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
 import { passSecondFactor } from "./two-factor";
@@ -5,13 +7,34 @@ import { passSecondFactor } from "./two-factor";
 /**
  * B-19a (BACKEND §4.5): on the real database (`CP_DATA_SOURCE=db`) the owner's
  * quote shows the margin made from the database's pay models, settings and
- * stock, recomputed live; the ad cost is marked as not connected yet.
+ * stock, recomputed live; the ad cost is marked as not connected yet. B-19b:
+ * a `margin.rules` row that does not parse leaves the quote working and the
+ * margin card says the margin is not available.
  */
 
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const OWNER = "iurii@casaprumo.example";
 
 test.use({ baseURL: `http://localhost:${DB_PORT}` });
+
+/** A broken `margin.rules` row of this spec, removed again in `finally`. */
+const BAD_VERSION = 9_919;
+
+async function withOwnerDb(fn: (db: Client) => Promise<unknown>): Promise<void> {
+  if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  try {
+    await fn(db);
+  } finally {
+    await db.end();
+  }
+}
+
+const removeBadRules = () =>
+  withOwnerDb((db) =>
+    db.query("delete from settings where key = 'margin.rules' and version = $1", [BAD_VERSION]),
+  );
 
 async function shoot(page: Page, name: string) {
   const width = page.viewportSize()?.width ?? 0;
@@ -57,4 +80,27 @@ test("owner: the quote's margin comes from the database and follows the edits", 
     "Реклама: расходы ещё не подключены",
   );
   await shoot(page, "margin");
+
+  // B-19b: a broken margin setting no longer takes the whole quote screen down.
+  await removeBadRules();
+  await withOwnerDb((db) =>
+    db.query(
+      `insert into settings (key, value, version, effective_from) values ('margin.rules', '{"taxBp": -1}', $1, '2020-01-01')`,
+      [BAD_VERSION],
+    ),
+  );
+  try {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.reload();
+      await expect(page.getByTestId("margin-unavailable")).toContainText("Маржа не посчитана");
+      await expect(page.getByRole("button", { name: /^Срочно/ })).toBeVisible();
+      await page.screenshot({
+        path: `test-results/screens/b19b-margin-unavailable-${width}.png`,
+        fullPage: true,
+      });
+    }
+  } finally {
+    await removeBadRules();
+  }
 });

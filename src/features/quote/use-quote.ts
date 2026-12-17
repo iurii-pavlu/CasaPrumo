@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import type { QuoteSource } from "./data";
-import { calculateQuote, estimateMargin, suggestUpsells, type QuoteInput } from "./calc";
+import { calculateQuote, suggestUpsells, tryEstimateMargin, type QuoteInput } from "./calc";
 import { B2B_STEP } from "@/lib/quote-engine";
 import { toPricingSettings } from "@/features/settings/company-logic";
 import { useCompanySettings } from "@/features/settings/use-company-settings";
@@ -93,7 +93,7 @@ export function useQuote(source: QuoteSource) {
   const margin =
     marginContext === null
       ? null
-      : estimateMargin(
+      : tryEstimateMargin(
           {
             totals,
             travelCostCents: ctx.seed.travel.costCents,
@@ -158,6 +158,8 @@ export function useQuote(source: QuoteSource) {
     totals,
     margin,
     marginContext: marginContext ?? undefined,
+    /** The owner's margin could not be computed (a bad setting or input, B-19b): the card says so. */
+    marginUnavailable: Boolean(source.marginUnavailable) || (marginContext !== null && margin === null),
     upsells,
     message,
     update,

@@ -137,6 +137,23 @@ export function estimateMargin(input: MarginInput, settings: Settings = pricingS
   return { ...margin, marginPercent: wholePercent(margin.marginCents, margin.revenueCents) };
 }
 
+/**
+ * The margin, or null when the engine refuses its inputs (a total above the
+ * cap, a share out of range): the screen then says the margin is not
+ * available instead of failing (B-19b).
+ */
+export function tryEstimateMargin(
+  input: MarginInput,
+  settings: Settings = pricingSettings,
+): MarginEstimate | null {
+  try {
+    return estimateMargin(input, settings);
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
 export interface Upsell {
   service: Service;
   /** Items after picking the chip: the service added, or the combo instead of the items. */

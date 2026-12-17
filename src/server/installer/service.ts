@@ -22,6 +22,7 @@ import * as schema from "@/db/schema";
 import type { ChecklistItemId } from "@/demo/types";
 import { JOB_CHECKLIST, type JobProgress, type PixView } from "@/features/installer/job-flow";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
+import { snapshotOnClose } from "@/server/margin/snapshot";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { appPixProvider } from "@/server/payments/app-provider";
@@ -329,6 +330,9 @@ async function finish(
       after: { status: billed.status, finalAmountCents: totalCents, confirmedCents },
     },
   });
+  // Paid in full by advances: the order is closed here, so its margin snapshot is taken now
+  // (B-19b). The step never undoes the payment; a failure is taken by the nightly recompute.
+  if (billed.status === "paid") await snapshotOnClose(tx, audit, order.id, now);
   return {
     job: updated,
     order: billed,
