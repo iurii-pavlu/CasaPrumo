@@ -103,6 +103,7 @@ const financeData: FinanceData = {
   clients,
   people,
   calendar: demoFinanceCalendar,
+  onServer: false,
 };
 
 const goalsData: GoalsData = {

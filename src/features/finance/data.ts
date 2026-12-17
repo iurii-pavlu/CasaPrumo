@@ -61,4 +61,10 @@ export interface FinanceData {
   /** People named on the screen (payouts, P&L by person). */
   people: readonly Person[];
   calendar: FinanceCalendar;
+  /**
+   * True when the data comes from the database: a new, changed or deleted
+   * ledger row is saved there (B-27). False in the demo, where changes stay on
+   * this page.
+   */
+  onServer: boolean;
 }
