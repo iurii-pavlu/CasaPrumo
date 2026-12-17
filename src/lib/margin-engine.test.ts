@@ -24,7 +24,7 @@ describe("margin engine (docs/BACKEND.md §4.5)", () => {
       marginCents: 25_305,
       marginBp: 4_775,
       installerShareBp: 4_000,
-      sources: { installer: "default_share", consumables: "estimate", adCost: "cac" },
+      sources: { installer: "default_share", consumables: "estimate", adCost: "cac", travel: "city_tariff" },
     });
   });
 
@@ -74,6 +74,14 @@ describe("margin engine (docs/BACKEND.md §4.5)", () => {
     expect(m.adCostCents).toBe(0);
     expect(m.sources.adCost).toBe("none");
     expect(m.marginCents).toBe(25_305);
+  });
+
+  it("marks a city without a travel tariff and leaves the road out", () => {
+    const m = computeMargin({ ...base, adCostCents: null, travelCostCents: null });
+    expect(m.travelCostCents).toBe(0);
+    expect(m.sources.travel).toBe("missing");
+    expect(m.marginCents).toBe(25_305 + 3_500);
+    expect(computeMargin({ ...base, travelCostCents: 0 }).sources.travel).toBe("city_tariff");
   });
 
   it("subtracts a known ad cost", () => {

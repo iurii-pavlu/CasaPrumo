@@ -136,7 +136,8 @@ export async function loadOrderMarginContext(
   return {
     installers: await orderInstallers(db, order.id, at),
     consumablesActualCents: await consumablesUsedCents(db, order.id),
-    travelCostCents: travel[order.citySlug]?.costCents ?? 0,
+    // A city with no tariff is marked, not counted as a free road (B-19b).
+    travelCostCents: travel[order.citySlug]?.costCents ?? null,
     adCostCents: null,
     rules,
   };
