@@ -7,7 +7,7 @@ import { hasMarketingConsent } from "@/demo/clients";
 import type { Client, Order } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatMoneyWhole } from "@/lib/format";
-import { calculateQuote, estimateMargin, type MarginEstimate } from "./calc";
+import { calculateQuote, tryEstimateMargin, type MarginEstimate } from "./calc";
 import type { useQuote } from "./use-quote";
 import { inputFor } from "./use-quote";
 
@@ -30,7 +30,7 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
   const addOn = upsells.find((u) => !u.service.combo);
   const withAddOn =
     addOn &&
-    estimateMargin(
+    tryEstimateMargin(
       {
         totals: calculateQuote({ ...inputFor(ctx, draft), items: addOn.items }, settings, list),
         travelCostCents: ctx.seed.travel.costCents,
@@ -51,7 +51,11 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
         label={margin.sources.consumables === "actual" ? t("consumablesActual") : t("consumables")}
         value={minus(margin.consumablesCents)}
       />
-      <Row label={t("travelCost")} value={minus(margin.travelCostCents)} />
+      {margin.sources.travel === "missing" ? (
+        <Row label={t("travelCostMissing")} value="—" />
+      ) : (
+        <Row label={t("travelCost")} value={minus(margin.travelCostCents)} />
+      )}
       <Row
         label={
           margin.sources.adCost === "none"
@@ -96,7 +100,15 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
 /** Owner-only order margin (docs/BACKEND.md §4.5); collapsed on phones. */
 export function MarginCard({ quote }: { quote: Quote }) {
   const t = useTranslations("quote");
-  const { margin } = quote;
+  const { margin, marginUnavailable } = quote;
+  // Only the owner's page can say the margin failed (B-19b): the quote still works without it.
+  if (!margin && marginUnavailable)
+    return (
+      <Card className="gap-1.5 px-4 py-4" data-testid="margin-unavailable">
+        <CardLabel>{t("marginTitle")}</CardLabel>
+        <span className="text-[13px] text-ink-soft">{t("marginUnavailable")}</span>
+      </Card>
+    );
   // No margin context reached this page (B-19: the server sends it to the owner only).
   if (!margin) return null;
   return (

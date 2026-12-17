@@ -30,6 +30,11 @@ export interface QuoteSource {
    * it. Absent in the demo, where the margin uses the demo settings.
    */
   margin?: MarginContext | null;
+  /**
+   * The owner's margin could not be read (a setting or pay model that does not
+   * parse, B-19b): the screen says so instead of failing; `margin` is null.
+   */
+  marginUnavailable?: boolean;
 }
 
 /** The order's newest quote when it was sent (B-17b): the screen shows it and its chat. */

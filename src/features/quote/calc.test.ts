@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { noModifiers, quotes } from "@/demo/quotes";
-import { calculateQuote, estimateMargin, suggestUpsells, unitPriceCents, type QuoteInput } from "./calc";
+import {
+  calculateQuote,
+  estimateMargin,
+  suggestUpsells,
+  tryEstimateMargin,
+  unitPriceCents,
+  type QuoteInput,
+} from "./calc";
 import { findService } from "@/demo/pricing";
 
 const patricia = quotes[0];
@@ -31,6 +38,26 @@ describe("quote calculator (docs/mockups/Quote.dc.html)", () => {
     const m2 = estimateMargin({ totals: withShelves, travelCostCents: 3_500, adCostCents: 0 });
     expect(Math.round(m2.marginCents / 100)).toBe(391);
     expect(m2.marginPercent).toBe(50);
+  });
+
+  it("gives no margin, instead of failing the screen, when the engine refuses its inputs", () => {
+    const totals = calculateQuote(base);
+    const context = {
+      installers: [],
+      consumablesActualCents: null,
+      travelCostCents: 3_500,
+      adCostCents: null,
+      rules: { defaultInstallerShareBp: 4_000, taxBp: 20_000 },
+    };
+    expect(tryEstimateMargin({ totals, travelCostCents: 0, adCostCents: 0, context })).toBeNull();
+    expect(
+      tryEstimateMargin({
+        totals,
+        travelCostCents: 0,
+        adCostCents: 0,
+        context: { ...context, rules: { defaultInstallerShareBp: 4_000, taxBp: 150 } },
+      })?.marginPercent,
+    ).toBeGreaterThan(0);
   });
 
   it("suggests shelves (→ R$ 780) and the Apartamento Novo combo (R$ 1.190)", () => {

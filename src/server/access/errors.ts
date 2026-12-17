@@ -4,8 +4,13 @@
  * module, so the repositories can throw it without loading the request gates.
  */
 export class AccessDenied extends Error {
-  constructor(readonly status: 401 | 403) {
+  // A field, not a constructor parameter property: the worker loads this module with Node's
+  // type stripping (scripts/worker.mts), which refuses those.
+  readonly status: 401 | 403;
+
+  constructor(status: 401 | 403) {
     super(status === 401 ? "Not signed in" : "Not allowed");
     this.name = "AccessDenied";
+    this.status = status;
   }
 }

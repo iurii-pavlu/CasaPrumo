@@ -29,6 +29,7 @@ const RLS_TABLES = [
   "ledger_entries",
   "message_queue",
   "order_installers",
+  "order_margins",
   "orders",
   "partner_commissions",
   "partners",

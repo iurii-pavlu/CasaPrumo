@@ -58,7 +58,11 @@ export const orders = pgTable(
     nfseStatus: nfseStatus("nfse_status").notNull().default("not_issued"),
     reviewStatus: reviewStatus("review_status").notNull().default("not_yet"),
     lostReason: refusalReason("lost_reason"),
-    /** Owner-only margin breakdown, frozen when the order closes (§4.5, B-19). */
+    /**
+     * Not used: the manager reads `orders`, so the margin snapshot lives in the
+     * owner-only `order_margins` (B-19b). Kept empty until the owner agrees to
+     * drop it (a column drop is a destructive change, CLAUDE.md).
+     */
     marginSnapshot: jsonb("margin_snapshot"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
@@ -169,5 +173,42 @@ export const jobs = pgTable(
         else false
       end`,
     ),
+  ],
+);
+
+/**
+ * The margin of a paid order (docs/BACKEND.md §4.5, B-19b): taken when the
+ * order is paid and recomputed nightly while its month is open. In its own
+ * table because the manager reads `orders`: row security lets only the owner
+ * and the server (`system`) read or write it (migration 0020). `breakdown` is
+ * the engine's `MarginBreakdown` (`src/lib/margin-engine.ts`); the money
+ * columns repeat its totals for reports.
+ */
+export const orderMargins = pgTable(
+  "order_margins",
+  {
+    orderId: uuid("order_id")
+      .primaryKey()
+      .references(() => orders.id, { onDelete: "restrict" }),
+    revenueCents: bigint("revenue_cents", { mode: "number" }).notNull(),
+    marginCents: bigint("margin_cents", { mode: "number" }).notNull(),
+    marginBp: integer("margin_bp").notNull(),
+    /** Where the revenue came from: the order's final amount or its quote's total. */
+    revenueSource: text("revenue_source").notNull(),
+    breakdown: jsonb("breakdown").notNull(),
+    /** What wrote it last: `close` (the order was paid) or `nightly` (the recompute). */
+    reason: text("reason").notNull(),
+    /** The order's `paid_at` when computed: the day whose pay models and settings apply. */
+    paidAt: instant("paid_at").notNull(),
+    computedAt: instant("computed_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("order_margins_paid_idx").on(t.paidAt),
+    check("order_margins_revenue", sql`${t.revenueCents} >= 0`),
+    check("order_margins_revenue_source", sql`${t.revenueSource} in ('final_amount', 'quote')`),
+    check("order_margins_reason", sql`${t.reason} in ('close', 'nightly')`),
+    check("order_margins_breakdown_object", sql`jsonb_typeof(${t.breakdown}) = 'object'`),
   ],
 );
