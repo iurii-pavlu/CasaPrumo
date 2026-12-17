@@ -23,10 +23,11 @@ import { formatMoney } from "@/lib/format";
 import { canEditFinance, canExportFinance } from "@/lib/permissions";
 import { AccountantTab } from "./accountant-tab";
 import { approvePackage, packageFileName } from "./accountant-package";
-import { AddEntryDrawer } from "./add-entry-drawer";
+import { AddEntryDrawer, type LedgerChange } from "./add-entry-drawer";
 import type { FinanceData } from "./data";
 import { ledgerExportUrl, packageExportUrl } from "./export";
 import { FinanceDataProvider } from "./finance-context";
+import { lockOf } from "./ledger-entry";
 import { LedgerTab } from "./ledger-tab";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
 import { markPayoutPaid } from "./payouts";
@@ -45,9 +46,11 @@ type TabId = (typeof tabIds)[number];
  * Finance (S-14, docs/03_screens.md, no mockup): Сводка, Операции, P&L,
  * Выплаты, Налоги, Pix без заказа, Пакет бухгалтеру. The owner writes; the
  * accountant reads and exports (read-only mode). The data comes from a
- * repository (B-06b: the demo set or the database); changes still live in
- * screen state until the finance service (B-27) saves them. Downloads are
- * built and journalled on the server (export service).
+ * repository (B-06b: the demo set or the database). A hand-typed ledger row is
+ * added, changed and deleted on the server with the database (B-27); in the
+ * demo, and for the other tabs' changes until their services land, changes
+ * live in screen state. Downloads are built and journalled on the server
+ * (export service).
  */
 export function FinanceScreen({ data }: { data: FinanceData }) {
   return (
@@ -78,7 +81,10 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   };
 
   const [added, setAdded] = useState<LedgerEntry[]>([]);
-  const [adding, setAdding] = useState(false);
+  /** The entry drawer: "new" for «+ Операция», a row to change it, null when closed. */
+  const [editing, setEditing] = useState<LedgerEntry | "new" | null>(null);
+  /** Rows deleted on this page (demo). */
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [typeFilter, setTypeFilter] = useState<LedgerTypeFilter>("all");
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [period, setPeriod] = useState<FinancePeriodId>("week");
@@ -93,7 +99,32 @@ function FinanceTabs({ data }: { data: FinanceData }) {
 
   const canEdit = canEditFinance(role);
   const canExport = canExportFinance(role);
-  const entries = [...added, ...replaceEntries(data.ledger, updated)];
+  const entries = [...added, ...replaceEntries(data.ledger, updated)].filter((e) => !removed.has(e.id));
+  /** A Pix that matched no order already has its income row: it changes with the Pix, never by hand. */
+  const pixRows = new Set(data.unmatchedPix.map((p) => p.ledgerEntryId));
+  const isLocked = (e: LedgerEntry) => lockOf(e) !== null || pixRows.has(e.id);
+
+  const applyChange = (change: LedgerChange, onServer: boolean) => {
+    if (onServer) {
+      // The server has the row; read the ledger again.
+      router.refresh();
+    } else if (change.kind === "add") {
+      setAdded((prev) => [{ ...change.entry, id: `new-${prev.length + 1}` }, ...prev]);
+    } else if (change.kind === "edit") {
+      const { entry } = change;
+      if (added.some((e) => e.id === entry.id))
+        setAdded((prev) => prev.map((e) => (e.id === entry.id ? entry : e)));
+      else setUpdated((prev) => ({ ...prev, [entry.id]: entry }));
+    } else {
+      setRemoved((prev) => new Set(prev).add(change.id));
+    }
+    if (change.kind === "add") {
+      setTypeFilter("all");
+      setOnlyMissing(false);
+    }
+    const done = { add: "add.saved", edit: "add.savedEdit", delete: "add.deleted" } as const;
+    toast(t(done[change.kind]), onServer ? undefined : { description: t("add.savedDemo") });
+  };
   const openPix = pix.filter((p) => !p.resolvedAt).length;
   const addedIds = new Set(added.map((e) => e.id));
   const order = orders.find((o) => o.number === openOrder);
@@ -169,7 +200,9 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             onTypeChange={setTypeFilter}
             onlyMissing={onlyMissing}
             onOnlyMissingChange={setOnlyMissing}
-            onAdd={canEdit ? () => setAdding(true) : undefined}
+            onAdd={canEdit ? () => setEditing("new") : undefined}
+            onEdit={canEdit ? setEditing : undefined}
+            isLocked={isLocked}
             onExport={
               canExport
                 ? () =>
@@ -262,16 +295,13 @@ function FinanceTabs({ data }: { data: FinanceData }) {
         </TabsContent>
       </Tabs>
 
-      {canEdit && (
+      {canEdit && editing !== null && (
         <AddEntryDrawer
-          open={adding}
-          onOpenChange={setAdding}
-          onAdd={(entry) => {
-            setAdded((prev) => [{ ...entry, id: `new-${prev.length + 1}` }, ...prev]);
-            setTypeFilter("all");
-            setOnlyMissing(false);
-            toast(t("add.added"));
-          }}
+          key={editing === "new" ? "new" : editing.id}
+          open
+          onOpenChange={(next) => !next && setEditing(null)}
+          entry={editing === "new" ? null : editing}
+          onDone={applyChange}
         />
       )}
 

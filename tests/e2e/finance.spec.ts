@@ -79,10 +79,38 @@ test("ledger filters, opens an order and adds an entry", async ({ page }) => {
   await form.getByLabel("Описание").fill("Тестовый расход");
   await shoot(page, "add-entry");
   await form.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Операция добавлена (демо, не сохраняется)")).toBeVisible();
+  await expect(page.getByText("Операция сохранена")).toBeVisible();
+  await expect(page.getByText("Изменено только на этой странице (демо)").first()).toBeVisible();
   await expect(ledger).toContainText("Тестовый расход");
   await expect(ledger).toContainText("новая");
   await expect(ledger).toContainText("Итого, операций: 28");
+
+  // B-27: a hand-typed row is changed and deleted with a reason.
+  await ledger.getByRole("button", { name: "Изменить: Тестовый расход" }).click();
+  const edit = page.getByTestId("add-entry-form");
+  await expect(edit.getByLabel("Сумма, R$")).toHaveValue("180,00");
+  await edit.getByLabel("Сумма, R$").fill("200,00");
+  await edit.getByRole("button", { name: "Сохранить" }).click();
+  await expect(edit).toContainText("Напишите причину");
+  await edit.getByLabel("Причина исправления").fill("Ошибка в сумме по чеку");
+  await shoot(page, "edit-entry");
+  await edit.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByText("Исправление сохранено")).toBeVisible();
+  await expect(ledger).toContainText("R$ 200,00");
+
+  await ledger.getByRole("button", { name: "Изменить: Тестовый расход" }).click();
+  const again = page.getByTestId("add-entry-form");
+  await again.getByLabel("Причина исправления").fill("Добавлена по ошибке");
+  await again.getByRole("button", { name: "Удалить операцию" }).click();
+  const confirm = page.getByTestId("delete-entry-confirm");
+  await expect(confirm).toContainText("R$ 200,00");
+  await confirm.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(page.getByText("Операция удалена")).toBeVisible();
+  await expect(ledger).not.toContainText("Тестовый расход");
+  await expect(ledger).toContainText("Итого, операций: 27");
+
+  // Order income follows the order's payment: no edit button on it.
+  await expect(ledger.getByRole("button", { name: /Изменить: Оплата заказа/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

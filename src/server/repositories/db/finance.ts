@@ -18,6 +18,7 @@ import type {
   UnmatchedPix,
 } from "@/demo/finance";
 import type { FinanceData } from "@/features/finance/data";
+import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
 import { loadFinanceCalendar } from "./finance-calendar";
 import { loadOrdersData } from "./orders";
@@ -74,6 +75,18 @@ export async function loadPayModels(db: DbExecutor): Promise<PayModel[]> {
   return rows.map((m) => ({ personId: m.userId, type: m.type, effectiveFrom: m.effectiveFrom }));
 }
 
+/**
+ * A row's description and the owner's note. A row typed without a note keeps
+ * the category's Russian name (B-27, `description` is NOT NULL): it is shown
+ * as the category's name in each language, and its note is empty.
+ */
+function describe(description: string, category: string): Pick<LedgerEntry, "description" | "note"> {
+  const ru = (messages.ru.finance.categories as Record<string, string>)[category];
+  const pt = (messages["pt-BR"].finance.categories as Record<string, string>)[category];
+  if (ru && pt && description === ru) return { description: { ru, "pt-BR": pt }, note: "" };
+  return { description: typed(description), note: description };
+}
+
 export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): Promise<FinanceData> {
   // One query at a time: inside a transaction the queries share one connection.
   const ordersData = await loadOrdersData(db);
@@ -105,13 +118,19 @@ export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): P
       category: entry.category as LedgerEntry["category"],
       amountCents: entry.amountCents,
       method: ledgerMethod(entry.method),
-      description: typed(entry.description),
+      ...describe(entry.description, entry.category),
       ...(order && { orderNumber: order }),
       receipt: entry.attachmentId !== null,
       ...(cityId && { cityId }),
       ...(channel && { channel }),
       ...(entry.personId && { personId: entry.personId }),
       ...(service && { service }),
+      ...(entry.paymentId
+        ? { linked: "payment" as const }
+        : entry.payoutId
+          ? { linked: "payout" as const }
+          : {}),
+      version: entry.updatedAt.toISOString(),
     };
   });
 
@@ -191,5 +210,6 @@ export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): P
     clients: ordersData.clients,
     people: ordersData.people,
     calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
+    onServer: true,
   };
 }
