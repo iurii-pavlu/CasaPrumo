@@ -12,8 +12,14 @@
  * A missing row means no access: the matrix fails closed.
  */
 import { rolePermissions } from "@/db/schema";
-import type { Role } from "@/demo/types";
-import { shellPages, type ModuleAccess, type RolePermissionRow, type ShellPage } from "@/lib/permissions";
+import type { ContractorWork, Role } from "@/demo/types";
+import {
+  moduleAccess,
+  shellPages,
+  type ModuleAccess,
+  type RolePermissionRow,
+  type ShellPage,
+} from "@/lib/permissions";
 import type { DbExecutor } from "../audit/types";
 
 export type Action = keyof ModuleAccess;
@@ -32,18 +38,36 @@ export function matrixFromRows(rows: readonly RolePermissionRow[]): PermissionMa
   );
 }
 
-/** May `role` do `action` in `module`? Edit and export need view too, as the table's check constraint says. */
+/**
+ * May `role` do `action` in `module`? Edit and export need view too, as the
+ * table's check constraint says. A row never gives more than PLANNER_DEV §4
+ * gives the role (`moduleAccess`, the ceiling the owner's matrix edits keep
+ * to, B-12c): a row widened in the database by hand or by a bug still opens
+ * nothing the row rules of B-11 were not built for.
+ */
 export function allows(matrix: PermissionMatrix, role: Role, module: ShellPage, action: Action): boolean {
   if (role === "owner") return true;
   if (OWNER_ONLY_MODULES.has(module)) return false;
   const cell = matrix.get(key(role, module));
-  if (!cell?.view) return false;
-  return cell[action];
+  const ceiling = moduleAccess(role, module);
+  if (!cell?.view || !ceiling.view) return false;
+  return cell[action] && ceiling[action];
 }
 
 /** The modules `role` may open, in dock order (the owner's matrix order). */
 export function viewableModules(matrix: PermissionMatrix, role: Role): ShellPage[] {
   return shellPages.filter((module) => allows(matrix, role, module, "view"));
+}
+
+/**
+ * The modules one person may open: the role's viewable modules, and Social
+ * for a contractor only with content work (own posts, A-34b, B-11). The dock
+ * and the page gate agree on this.
+ */
+export function pagesOf(matrix: PermissionMatrix, role: Role, work: readonly ContractorWork[]): ShellPage[] {
+  return viewableModules(matrix, role).filter(
+    (module) => !(module === "social" && role === "contractor" && !work.includes("content")),
+  );
 }
 
 /** Reads `role_permissions`. Called per request: the table has 65 rows at most. */

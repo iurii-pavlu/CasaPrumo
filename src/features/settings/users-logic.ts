@@ -283,3 +283,65 @@ export function signOutDevice(
     },
   };
 }
+
+// ── Role, position and contractor work (B-12c) ─────────────────────────────
+
+/** The form of «Изменить роль»: a staff member's role, position and, for a contractor, their work. */
+export interface RoleDraft {
+  role: Role | "";
+  position: string;
+  work: ContractorWork[];
+}
+
+export type RoleErrors = Partial<Record<keyof RoleDraft, InviteError>>;
+
+/** The form as the person stands now. */
+export function roleDraftOf(user: AppUser, locale: Locale): RoleDraft {
+  return {
+    role: user.role,
+    position: user.position[locale] ?? "",
+    work: user.role === "contractor" ? [...(user.contractorWork ?? [])] : [],
+  };
+}
+
+/** The role can be changed on a staff member who still has access or an open invitation. */
+export function canChangeRole(user: AppUser): boolean {
+  return user.role !== "owner" && user.status !== "inactive";
+}
+
+/** The same rules as an invitation: never the owner role, work for a contractor, a position. */
+export function validateRoleDraft(draft: RoleDraft): RoleErrors {
+  const errors: RoleErrors = {};
+  if (!draft.role || !invitableRoles.includes(draft.role)) errors.role = "roleRequired";
+  else if (draft.role === "contractor" && !draft.work.some((w) => contractorWorks.includes(w)))
+    errors.work = "workRequired";
+  const position = draft.position.trim();
+  if (!position) errors.position = "positionRequired";
+  else if (position.length > POSITION_MAX) errors.position = "positionTooLong";
+  return errors;
+}
+
+/** A checked role change, ready for the users service. */
+export interface RoleInput {
+  role: Exclude<Role, "owner">;
+  position: string;
+  contractorWork: ContractorWork[];
+}
+
+/** The server's check of what the form sent; contractor work kept for contractors only, in a fixed order. */
+export function parseRoleDraft(
+  draft: RoleDraft,
+): { ok: true; value: RoleInput } | { ok: false; errors: RoleErrors } {
+  const errors = validateRoleDraft(draft);
+  if (Object.keys(errors).length > 0 || !draft.role || draft.role === "owner")
+    return { ok: false, errors: Object.keys(errors).length > 0 ? errors : { role: "roleRequired" } };
+  return {
+    ok: true,
+    value: {
+      role: draft.role,
+      position: draft.position.trim(),
+      contractorWork:
+        draft.role === "contractor" ? contractorWorks.filter((w) => draft.work.includes(w)) : [],
+    },
+  };
+}

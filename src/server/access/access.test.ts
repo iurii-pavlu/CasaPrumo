@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rolePermissionRows, roles, shellPages } from "@/lib/permissions";
 import { decidePage, homeOf } from "./decide";
-import { allows, matrixFromRows } from "./matrix";
+import { allows, matrixFromRows, pagesOf } from "./matrix";
 
 const defaults = matrixFromRows(rolePermissionRows());
 const none = matrixFromRows([]);
@@ -35,6 +35,23 @@ describe("server role matrix (B-10)", () => {
     expect(allows(widened, "manager", "settings", "view")).toBe(false);
     // Edit or export without view is no access (the table's own check refuses such a row too).
     expect(allows(widened, "manager", "finance", "edit")).toBe(false);
+  });
+
+  it("never gives a role more than the §4 defaults, whatever the rows say (B-12c review)", () => {
+    // Rows widened by hand in the database: the gate keeps to the ceiling the owner's edits keep to.
+    const widened = matrixFromRows(
+      roles.flatMap((role) =>
+        shellPages.map((module) => ({ role, module, canView: true, canEdit: true, canExport: true })),
+      ),
+    );
+    for (const row of rolePermissionRows())
+      for (const action of ["view", "edit", "export"] as const)
+        expect(allows(widened, row.role, row.module, action)).toBe(
+          row.role === "owner" || allows(defaults, row.role, row.module, action),
+        );
+    expect(allows(widened, "manager", "finance", "view")).toBe(false);
+    expect(allows(widened, "accountant", "finance", "edit")).toBe(false);
+    expect(allows(widened, "installer", "orders", "view")).toBe(false);
   });
 });
 
@@ -115,5 +132,25 @@ describe("route gate helpers (B-10)", () => {
     expect(isCrossSite(at("none"))).toBe(false);
     expect(isCrossSite(at("cross-site"))).toBe(true);
     expect(isCrossSite(at("same-site"))).toBe(true);
+  });
+});
+
+describe("a person's pages from the stored matrix (B-12c)", () => {
+  const defaults = matrixFromRows(rolePermissionRows());
+
+  it("are the role's viewable modules; Social for a content contractor only", () => {
+    expect(pagesOf(defaults, "contractor", ["content"])).toEqual(["goals", "social", "partner-panel"]);
+    expect(pagesOf(defaults, "contractor", ["ads"])).toEqual(["goals", "partner-panel"]);
+    expect(pagesOf(defaults, "owner", [])).toEqual([...shellPages]);
+  });
+
+  it("lose a module the owner took away", () => {
+    const narrowed = matrixFromRows(
+      rolePermissionRows().map((r) =>
+        r.role === "manager" && r.module === "mailing" ? { ...r, canView: false, canEdit: false } : r,
+      ),
+    );
+    expect(pagesOf(narrowed, "manager", [])).not.toContain("mailing");
+    expect(pagesOf(narrowed, "manager", [])).toContain("orders");
   });
 });

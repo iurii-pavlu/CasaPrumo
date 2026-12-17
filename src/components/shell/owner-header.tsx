@@ -19,7 +19,7 @@ export function OwnerHeader() {
   const locale = useLocale();
   const active = useActiveSection();
   const [role] = useDemoRole();
-  const { work } = useDemoViewer();
+  const { work, pages } = useDemoViewer();
   const clock = useClock();
   const { weekday, date } = formatDayParts(company.today, locale);
   const change = company.cashChangeTodayCents;
@@ -38,7 +38,7 @@ export function OwnerHeader() {
         aria-label={t("shell.sectionsNav")}
         className="hidden flex-1 justify-center gap-1 overflow-x-auto md:flex"
       >
-        {navItems(role, work).map((s) => {
+        {navItems(role, work, pages).map((s) => {
           const isActive = s.id === active;
           return (
             <Link

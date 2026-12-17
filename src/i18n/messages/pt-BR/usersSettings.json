@@ -94,7 +94,19 @@
       },
       "installerNote": "O instalador usa só o app no celular: os próprios serviços, o próprio estoque, os próprios repasses e a meta do mês.",
       "rowsNote": "As linhas também são limitadas: o instalador vê só os próprios pedidos, o terceirizado só os números das próprias campanhas, sem nomes e telefones de clientes.",
-      "note": "Por enquanto as permissões estão no código junto com as verificações. Alterar a matriz pela tela vem na fase B, com registro no histórico."
+      "note": "Por enquanto as permissões estão no código junto com as verificações. Alterar a matriz pela tela vem na fase B, com registro no histórico.",
+      "leadReal": "O servidor confere estas permissões a cada pedido. Toque no ícone para tirar uma permissão ou devolvê-la. Não é possível dar a uma função mais do que lhe cabe.",
+      "noteReal": "Cada mudança vai para o registro e vale na hora. A coluna do dono e a seção «Configurações» não mudam.",
+      "restore": "Restaurar padrão",
+      "narrowed": "alterado",
+      "saved": "Permissões salvas: {role} · {module}",
+      "conflict": "As permissões já mudaram em outra aba ou outro aparelho. Mostramos as atuais; toque de novo.",
+      "restored": "{count, plural, =0 {As permissões já estão no padrão} one {# célula restaurada} other {# células restauradas}}",
+      "confirmRestore": {
+        "title": "Restaurar as permissões padrão?",
+        "body": "Todas as funções voltam às permissões das regras da empresa. As mudanças vão para o registro.",
+        "cancel": "Cancelar"
+      }
     },
     "devices": {
       "title": "Dispositivos · {count}",
@@ -136,6 +148,15 @@
     "confirmReset": {
       "title": "Redefinir a 2FA de {name}?",
       "body": "O Google Authenticator e os códigos de backup dessa pessoa deixam de funcionar e ela sai de todos os aparelhos. No próximo login com a senha, configura o celular de novo. Faça isso se a pessoa perdeu o celular ou se o acesso não foi dela."
+    },
+    "role": {
+      "open": "Mudar função",
+      "title": "Função e cargo: {name}",
+      "submit": "Salvar",
+      "note": "As permissões mudam na hora: na próxima ação a pessoa verá as seções da nova função. Não é possível tornar alguém dono.",
+      "openJobs": "O montador tem visitas não concluídas. Conclua-as ou passe para outro montador e depois mude a função.",
+      "saved": "Função e cargo salvos: {name}",
+      "unchanged": "Nada mudou: {name}"
     }
   }
 }
