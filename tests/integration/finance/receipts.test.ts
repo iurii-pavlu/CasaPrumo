@@ -199,11 +199,12 @@ describe("ledger receipts (B-27b)", () => {
           audit,
           storage,
           owner,
-          { entryId: created.id, version: created.version, receipt: pdf },
+          // The version the screen shows after the payout was booked on the row.
+          { entryId: created.id, version: before.updatedAt.toISOString(), receipt: pdf },
           before.updatedAt,
         ),
       );
-      expect(attached.version).not.toBe(created.version);
+      expect(attached.version).not.toBe(before.updatedAt.toISOString());
       expect(new Date(attached.version).getTime()).toBe(before.updatedAt.getTime() + 1);
 
       const after = (
