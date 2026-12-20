@@ -101,7 +101,7 @@ describe("Notification queue and dispatch (B-32a)", () => {
 
       const telegram = new TelegramMockAdapter({ log: () => {} });
       const result = await dispatchNotifications(tx, telegram, { now, sleep: noWait, providerName: "mock" });
-      expect(result).toMatchObject({ busy: false, sent: 1, rowsSent: 1, skipped: 1 });
+      expect(result).toMatchObject({ sent: 1, rowsSent: 1, skipped: 1 });
       expect(telegram.sent.map((m) => [m.chatId, m.text])).toEqual([
         [1001, "Casa Prumo: получен Pix R$ 450,00."],
       ]);
@@ -295,6 +295,30 @@ describe("Notification queue and dispatch (B-32a)", () => {
       expect((await outbox(tx)).filter((r) => r.event_type === "auditChainBroken")).toEqual([
         expect.objectContaining({ user_id: owner, urgent: true, status: "pending" }),
       ]);
+    });
+  });
+
+  it("stops starting messages at the run's time budget; each message sent is kept as sent", async () => {
+    await inWorld(async (tx) => {
+      await clean(tx);
+      const owner = await ownerOf(tx);
+      await link(tx, owner, 1009);
+      const now = sp("2026-12-21T10:00:00");
+      for (const id of ["p-1", "p-2", "p-3"]) await queueNotification(tx, event({ entityId: id }), now);
+
+      // The clock passes the budget after the first message.
+      const ticks = [0, 0];
+      const clock = () => ticks.shift() ?? 60_000;
+      const telegram = new TelegramMockAdapter({ log: () => {} });
+      const first = await dispatchNotifications(tx, telegram, { now, sleep: noWait, clock });
+      expect(first).toMatchObject({ sent: 1, rowsSent: 1 });
+      expect((await outbox(tx)).map((r) => r.status).sort()).toEqual(["pending", "pending", "sent"]);
+
+      // The next run sends the rest, and never the one already sent.
+      const second = await dispatchNotifications(tx, telegram, { now, sleep: noWait });
+      expect(second).toMatchObject({ sent: 2, rowsSent: 2 });
+      expect(telegram.sent).toHaveLength(3);
+      expect((await outbox(tx)).every((r) => r.status === "sent")).toBe(true);
     });
   });
 });
