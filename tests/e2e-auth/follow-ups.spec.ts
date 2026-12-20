@@ -41,8 +41,10 @@ async function prepare(): Promise<{ orderNumber: number; followUpId: string }[]>
     for (let i = 0; i < 2; i += 1) {
       const order = (
         await db.query<{ id: string; number: number }>(
-          `insert into orders (number, client_id, city_id, title, status)
-           select (select max(number) + 1 from orders), client_id, city_id, $1, 'quote_sent'
+          // The number comes from the orders' own sequence: a number set by hand would leave the
+          // sequence behind and a later insert (another spec, the app) would take the same one.
+          `insert into orders (client_id, city_id, title, status)
+           select client_id, city_id, $1, 'quote_sent'
              from orders where number = 151
            returning id, number`,
           [MARK],
