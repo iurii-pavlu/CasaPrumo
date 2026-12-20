@@ -6,6 +6,7 @@ import { createMemoryPixStore, InterMockAdapter, PixError } from "@/server/payme
 import { bookPix } from "@/server/payments/booking";
 import { recordManualPayment, ManualPaymentError } from "@/server/payments/manual";
 import type { PixProvider } from "@/server/payments/types";
+import { loadOrdersData } from "@/server/repositories/db/orders";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 
@@ -135,10 +136,25 @@ describe("payments recorded by the owner (B-27c)", () => {
       });
       expect(income.description).toMatch(/^Оплата заказа #\d{4} · наличные$/);
 
+      // The order card offers «Оплата получена» with what is still due (B-27c-b).
+      const board = await loadOrdersData(tx);
+      expect(board.onServer).toBe(true);
+      expect(board.payments[advance.orderNumber]).toEqual({
+        orderId: w.orderA,
+        stage: "advance",
+        finalCents: 45_000,
+        confirmedCents: 10_000,
+        dueCents: 35_000,
+      });
+
       // Finish bills only the rest: a QR for R$ 350,00.
       const finished = await finishA(tx, w, pix);
       expect(finished.job.status).toBe("awaitingPayment");
       expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      expect((await loadOrdersData(tx)).payments[advance.orderNumber]).toMatchObject({
+        stage: "due",
+        dueCents: 35_000,
+      });
       const [qr] = await rows<{ txid: string; amount_cents: string }>(
         tx,
         sql`select txid, amount_cents from pix_charges where order_id = ${w.orderA} and status = 'active'`,
@@ -159,6 +175,7 @@ describe("payments recorded by the owner (B-27c)", () => {
         expect.objectContaining({ userId: w.installerA, amountCents: 18_000 }),
       ]);
       expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      expect((await loadOrdersData(tx)).payments[rest.orderNumber]).toBeUndefined();
       // Withdrawn at the bank and closed here: the client cannot pay the old QR any more.
       expect((await pix.getCharge(qr.txid)).state).toBe("cancelled");
       const [charge] = await rows<{ status: string }>(

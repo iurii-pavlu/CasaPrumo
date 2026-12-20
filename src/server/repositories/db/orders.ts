@@ -2,7 +2,7 @@
  * Orders, Clients, Cases, Price test and Follow-ups from PostgreSQL (B-06a),
  * in the shapes the Phase A screens read (`OrdersData`).
  */
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { ServiceCase } from "@/demo/cases";
 import type { ClientRecord, ClientTag, ServiceKind } from "@/demo/clients";
@@ -11,7 +11,7 @@ import type { FollowUp } from "@/demo/leads";
 import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import type { PriceStepId } from "@/demo/pricing";
 import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo/types";
-import type { OrdersData } from "@/features/orders/data";
+import type { OrderPaymentState, OrdersData } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import {
   citySlugs,
@@ -216,6 +216,35 @@ export async function loadOrdersData(db: DbExecutor): Promise<OrdersData> {
   });
 
   const firstOpen = orders.find((o) => o.status !== "paid" && o.status !== "lost" && o.status !== "new_lead");
+  // What each payable order took so far (B-27c): confirmed payments only (invariant 2).
+  const paidRows = await db
+    .select({
+      orderId: schema.payments.orderId,
+      cents: sql<string>`sum(${schema.payments.amountCents})`,
+    })
+    .from(schema.payments)
+    .where(and(eq(schema.payments.status, "confirmed"), isNotNull(schema.payments.orderId)))
+    .groupBy(schema.payments.orderId);
+  const paidBy = new Map(paidRows.map((r) => [r.orderId, Number(r.cents)]));
+  const payments: Record<string, OrderPaymentState> = {};
+  for (const { order } of orderRows) {
+    const stage =
+      order.status === "job_scheduled"
+        ? "advance"
+        : order.status === "awaiting_payment" || order.status === "partially_paid"
+          ? "due"
+          : null;
+    if (stage === null || order.finalAmountCents === null) continue;
+    const confirmedCents = paidBy.get(order.id) ?? 0;
+    payments[orderNumber(order.number)] = {
+      orderId: order.id,
+      stage,
+      finalCents: order.finalAmountCents,
+      confirmedCents,
+      dueCents: order.finalAmountCents - confirmedCents,
+    };
+  }
+
   return {
     clients,
     orders,
@@ -230,5 +259,7 @@ export async function loadOrdersData(db: DbExecutor): Promise<OrdersData> {
     // The «next step» lines are demo text; the database has no such field yet (B-14, B-18).
     cardLines: {},
     people,
+    onServer: true,
+    payments,
   };
 }

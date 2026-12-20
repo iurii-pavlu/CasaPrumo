@@ -83,6 +83,8 @@ const ordersData: OrdersData = {
   refusalReasons: seedRefusalReasons,
   cardLines,
   people,
+  onServer: false,
+  payments: {},
 };
 
 const jobsData: JobsData = {
