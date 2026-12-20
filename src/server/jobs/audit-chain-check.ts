@@ -1,16 +1,33 @@
-import { runAuditChainCheck, systemContext } from "@/server/audit";
+import { runAuditChainCheck, systemContext, type DbExecutor } from "@/server/audit";
+import { queueNotification } from "@/server/notifications/outbox";
 import type { JobDefinition } from "./types";
 
 /** What the job does when the chain is broken; BACKEND §5 sends it to the owner as urgent. */
-export type ChainBreakAlert = (brokenAt: { seq: number; id: string; reason: string }) => Promise<void> | void;
+export type ChainBreakAlert = (
+  brokenAt: { seq: number; id: string; reason: string },
+  db: DbExecutor,
+) => Promise<void> | void;
 
 /**
- * Until the Telegram adapter and notification rules exist (B-30, B-32) the alert goes to the
- * worker's log at error level.
- * TODO(B-32): send it to the owner as an urgent Telegram notification.
+ * The worker's log at error level, and an urgent Telegram message to every active owner through
+ * the notification queue (B-32a, event `auditChainBroken`, which cannot be switched off or delayed
+ * by quiet hours). The message names the entry where the chain breaks, never its content.
  */
-export const logChainBreak: ChainBreakAlert = (brokenAt) => {
+export const logChainBreak: ChainBreakAlert = async (brokenAt, db) => {
   console.error(JSON.stringify({ level: "error", msg: "audit journal hash chain is broken", ...brokenAt }));
+  try {
+    await queueNotification(db, {
+      event: "auditChainBroken",
+      entityType: "audit_events",
+      entityId: String(brokenAt.seq),
+      texts: {
+        ru: `Casa Prumo: СРОЧНО. Проверка журнала действий нашла нарушенную цепочку на записи №${brokenAt.seq}. Записи могли изменить в обход панели. Ничего не удаляйте и проверьте журнал и бэкапы.`,
+        "pt-BR": `Casa Prumo: URGENTE. A verificação do registro de atividades encontrou a cadeia quebrada no registro nº ${brokenAt.seq}. Os registros podem ter sido alterados fora do painel. Não apague nada e confira o registro e os backups.`,
+      },
+    });
+  } catch (error) {
+    console.error("[notify] chain-break alert not queued:", (error as Error).name);
+  }
 };
 
 /** Builds the nightly chain check with the given alert (tests pass their own). */
@@ -25,7 +42,7 @@ export function auditChainCheckJob(onBreak: ChainBreakAlert = logChainBreak): Jo
     async run({ db }) {
       const check = await runAuditChainCheck(db, systemContext("job"));
       // A broken chain is a finding, not a failed run: retrying would only add more entries.
-      if (!check.ok) await onBreak(check.brokenAt);
+      if (!check.ok) await onBreak(check.brokenAt, db);
     },
   };
 }
