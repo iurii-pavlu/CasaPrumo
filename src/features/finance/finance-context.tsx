@@ -14,6 +14,7 @@ const empty: FinanceData = {
   clients: [],
   people: [],
   calendar: demoFinanceCalendar,
+  payments: {},
   onServer: false,
 };
 

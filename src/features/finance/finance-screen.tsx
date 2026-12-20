@@ -39,6 +39,7 @@ import { PixTab } from "./pix-tab";
 import { PnlTab } from "./pnl-tab";
 import { SummaryTab } from "./summary-tab";
 import { TaxesTab } from "./taxes-tab";
+import { matchPixAction } from "./pix-actions";
 import { matchUnmatchedPix, replaceEntries } from "./unmatched";
 
 const tabIds = ["summary", "ledger", "pnl", "payouts", "taxes", "pix", "accountant"] as const;
@@ -98,7 +99,9 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   const [paying, setPaying] = useState<Payout | null>(null);
   /** Seed entries updated in place (a matched Pix), by id. */
   const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
-  const [pix, setPix] = useState<readonly UnmatchedPix[]>(data.unmatchedPix);
+  const [demoPix, setPix] = useState<readonly UnmatchedPix[]>(data.unmatchedPix);
+  /** With the database the inbox is the server's, read again after each match (B-25c). */
+  const pix = data.onServer ? data.unmatchedPix : demoPix;
   const [packages, setPackages] = useState<readonly AccountantPackage[]>(data.accountantPackages);
 
   const canEdit = canEditFinance(role);
@@ -243,7 +246,23 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             ledger={entries}
             onMatch={
               canEdit
-                ? (p, matchOrder) => {
+                ? async (p, candidate) => {
+                    const matchOrder = candidate.order;
+                    if (data.onServer) {
+                      // The server links the same payment and income row and moves the order (B-25c).
+                      const result = candidate.server
+                        ? await matchPixAction(p.id, candidate.server.orderId, candidate.server.dueCents)
+                        : ({ status: "not_payable" } as const);
+                      if (result.status === "ok") {
+                        toast(
+                          t(result.orderStatus === "paid" ? "pix.matchedPaid" : "pix.matchedSaved", {
+                            number: matchOrder.number,
+                          }),
+                        );
+                        router.refresh();
+                      } else if (result.status !== "demo") toast.error(t(`pix.status.${result.status}`));
+                      if (result.status !== "demo") return;
+                    }
                     const client = clients.find((c) => c.id === matchOrder.clientId)?.firstName ?? "";
                     const result = matchUnmatchedPix(
                       role,

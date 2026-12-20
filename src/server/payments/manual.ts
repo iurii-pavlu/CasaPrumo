@@ -104,12 +104,14 @@ const paidAtOf = (date: string, now: Date) =>
  * `PIX_PAID` when the bank says it was paid, `PIX_UNAVAILABLE` when the bank
  * cannot confirm it is no longer payable.
  */
-async function closeActiveCharge(
+export async function closeActiveCharge(
   tx: DbExecutor,
   audit: AuditRecorder,
   provider: PixProvider,
   order: { id: string; number: number },
   now: Date,
+  /** Why the QR is withdrawn, for the journal; the default fits a payment recorded by hand. */
+  reasonRu = "заказ оплачен другим способом",
 ): Promise<string | null> {
   const [charge] = await tx
     .select()
@@ -147,7 +149,7 @@ async function closeActiveCharge(
     action: "update",
     entityType: "pix_charge",
     entityId: charge.id,
-    summaryRu: `Pix QR заказа ${orderNumber(order.number)} на ${formatMoney(charge.amountCents)} снят: заказ оплачен другим способом`,
+    summaryRu: `Pix QR заказа ${orderNumber(order.number)} на ${formatMoney(charge.amountCents)} снят: ${reasonRu}`,
     diff: {
       before: { status: "active" },
       after: {
