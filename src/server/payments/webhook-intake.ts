@@ -4,8 +4,11 @@
  *
  * 1. The delivery is checked by the provider (`parseWebhook`: the shared
  *    secret from the URL path, the client certificate the proxy verified on
- *    the real bank, the BCB body). A refused delivery books nothing and is
- *    journalled once (`webhook_received`, result `error`).
+ *    the real bank, the BCB body). A refused delivery books nothing. A wrong
+ *    or missing secret is only logged (the route is public, so a stranger's
+ *    call must not write to the journal); a delivery with the right secret
+ *    but no verified certificate or a bad body is journalled once
+ *    (`webhook_received`, result `error`).
  * 2. Each entry is confirmed with the bank (`getReceivedPix`) and the bank's
  *    own record is booked (`bookPix`), never the delivered text: a forged or
  *    altered delivery cannot mark an order paid. An entry the bank does not
@@ -74,6 +77,21 @@ export async function receivePixWebhook(
     )
       throw error;
     const unauthorized = error.code === "WEBHOOK_UNAUTHORIZED";
+    const refused: WebhookIntakeResult = {
+      status: unauthorized ? 401 : 400,
+      code: error.code,
+      received: 0,
+      booked: [],
+      unconfirmed: [],
+      retry: [],
+    };
+    // The route is public: anyone can call it with a made-up secret. Such a call is only logged,
+    // never journalled, so nobody outside can fill the append-only journal. A delivery that knows
+    // the secret but fails the certificate or the body is journalled: the bank or a leaked secret.
+    if (unauthorized && error.details.check === "secret") {
+      console.warn("[pix] webhook refused: wrong or missing secret");
+      return refused;
+    }
     await recordAuditEvent(db, ctx, {
       section: "finance",
       action: "webhook_received",
@@ -85,14 +103,7 @@ export async function receivePixWebhook(
       result: "error",
       errorCode: error.code,
     });
-    return {
-      status: unauthorized ? 401 : 400,
-      code: error.code,
-      received: 0,
-      booked: [],
-      unconfirmed: [],
-      retry: [],
-    };
+    return refused;
   }
 
   const booked: BookedPix[] = [];

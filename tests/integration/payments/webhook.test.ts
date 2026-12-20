@@ -2,12 +2,13 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { DbExecutor } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter, PixError } from "@/server/payments";
-import type { PixProvider } from "@/server/payments/types";
+import type { PixProvider, PixWebhookDelivery } from "@/server/payments/types";
+import { checkWebhookDelivery } from "@/server/payments/webhook";
 import { receivePixWebhook } from "@/server/payments/webhook-intake";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 
 // B-24b on a real PostgreSQL: the webhook books only what the bank confirms,
-// refuses a wrong secret or body with one journal entry, answers a repeat
+// refuses a wrong secret (logged only) or a bad body or certificate (one journal entry), answers a repeat
 // delivery with 200 and books nothing, and asks the bank to retry (503) when
 // it could not confirm.
 
@@ -110,7 +111,7 @@ describe("Pix webhook (B-24b)", () => {
     });
   });
 
-  it("refuses a wrong secret and a malformed body, journalled, booking nothing", async () => {
+  it("refuses a wrong secret unjournalled, and a malformed body or missing certificate journalled, booking nothing", async () => {
     await inWorld(async (tx, w) => {
       const pix = bank();
       const txid = await finishB(tx, w, pix);
@@ -127,11 +128,19 @@ describe("Pix webhook (B-24b)", () => {
         status: 400,
         code: "WEBHOOK_INVALID",
       });
+      // The real bank's adapter also needs the certificate the proxy verified.
+      const real: PixProvider = Object.assign(Object.create(pix) as PixProvider, {
+        parseWebhook: (d: PixWebhookDelivery) => checkWebhookDelivery(SECRET, d, true),
+      });
+      expect(await receivePixWebhook(tx, real, delivery(webhookBody))).toMatchObject({
+        status: 401,
+        code: "WEBHOOK_UNAUTHORIZED",
+      });
       expect(await paymentsOf(tx)).toEqual([]);
+      // A stranger's guess at the secret writes nothing to the journal; the others are journalled.
       expect((await webhookJournal(tx)).map((j) => j.error_code)).toEqual([
-        "WEBHOOK_UNAUTHORIZED",
-        "WEBHOOK_UNAUTHORIZED",
         "WEBHOOK_INVALID",
+        "WEBHOOK_UNAUTHORIZED",
       ]);
     });
   });

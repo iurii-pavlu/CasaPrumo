@@ -176,9 +176,11 @@ export function checkWebhookDelivery(
   requireClientCert: boolean,
 ): PixWebhookBatch {
   if (!webhookSecretMatches(expectedSecret, delivery.providedSecret))
-    throw new PixError("WEBHOOK_UNAUTHORIZED", "webhook secret missing or wrong");
+    throw new PixError("WEBHOOK_UNAUTHORIZED", "webhook secret missing or wrong", { check: "secret" });
   if (requireClientCert && delivery.clientCertVerified !== true)
-    throw new PixError("WEBHOOK_UNAUTHORIZED", "bank client certificate not verified");
+    throw new PixError("WEBHOOK_UNAUTHORIZED", "bank client certificate not verified", {
+      check: "client_cert",
+    });
   return parseWebhookBody(delivery.body);
 }
 
