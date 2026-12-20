@@ -87,9 +87,13 @@ function describe(description: string, category: string): Pick<LedgerEntry, "des
   return { description: typed(description), note: description };
 }
 
-export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): Promise<FinanceData> {
+export async function loadFinanceData(
+  db: DbExecutor,
+  now: Date = new Date(),
+  options: { payments?: boolean } = {},
+): Promise<FinanceData> {
   // One query at a time: inside a transaction the queries share one connection.
-  const ordersData = await loadOrdersData(db);
+  const ordersData = await loadOrdersData(db, { payments: options.payments === true });
   const cities = await citySlugs(db);
 
   const ledgerRows = await db
@@ -182,8 +186,8 @@ export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): P
     ledgerEntryId: entryId,
     receivedAt: localInstant(paidAt),
     payerMasked: payer ?? "—",
-    // The screen tells apart «no txid» from the rest; a closed charge or another reason reads as unknown.
-    reason: unmatched.reason === "no_txid" ? "no_txid" : "unknown_txid",
+    // No booking writes «other» (the enum keeps it for later); it reads as an unknown txid.
+    reason: unmatched.reason === "other" ? "unknown_txid" : unmatched.reason,
     ...(unmatched.resolvedBy && { resolvedBy: unmatched.resolvedBy }),
     ...(unmatched.resolvedAt && { resolvedAt: localInstant(unmatched.resolvedAt) }),
   }));
@@ -210,6 +214,7 @@ export async function loadFinanceData(db: DbExecutor, now: Date = new Date()): P
     clients: ordersData.clients,
     people: ordersData.people,
     calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
+    payments: ordersData.payments,
     onServer: true,
   };
 }
