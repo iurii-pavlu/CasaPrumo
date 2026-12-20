@@ -1,0 +1,47 @@
+# Casa Prumo: the reverse proxy in front of the panel (B-38a, docs/BACKEND.md §10, §14).
+# Caddy gets and renews the HTTPS certificate for CP_DOMAIN by itself (Let's Encrypt) once the
+# domain's DNS points at this server and ports 80 and 443 are open; plain http is redirected.
+# For a test on a PC, CP_DOMAIN=localhost makes Caddy use its own local certificate instead.
+
+{$CP_DOMAIN} {
+	encode zstd gzip
+
+	# Request size: job photos and ledger receipts take up to 15 MB of file plus the form (the app
+	# itself refuses more: BACKEND §10), so the proxy lets 16 MB through on those two routes only.
+	# Everything else is small (server actions are capped at 1 MB by Next.js, the Pix webhook at 1 MB).
+	@upload path_regexp upload ^/api/(jobs/[^/]+/photos|finance/ledger/[^/]+/receipt)$
+	@other not path_regexp other ^/api/(jobs/[^/]+/photos|finance/ledger/[^/]+/receipt)$
+	request_body @upload {
+		max_size 16MB
+	}
+	request_body @other {
+		max_size 2MB
+	}
+
+	# The app trusts `x-client-verify: SUCCESS` as "the bank's client certificate was checked"
+	# (Pix webhook, BACKEND §4.4). Nobody outside may send it: it is removed from every request,
+	# and only the mTLS check for Banco Inter (B-25b) may set it.
+	request_header -X-Client-Verify
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Access log to the container's output (docker compose logs caddy). The Pix webhook's address
+	# holds its shared secret (INTER_WEBHOOK_SECRET), so that part of the address is masked.
+	# Caddy never logs cookies or the Authorization header.
+	log {
+		output stdout
+		format filter {
+			request>uri regexp ^/api/webhooks/inter/[^/?]+ /api/webhooks/inter/REDACTED
+		}
+	}
+
+	reverse_proxy app:3000 {
+		header_down -X-Powered-By
+	}
+}

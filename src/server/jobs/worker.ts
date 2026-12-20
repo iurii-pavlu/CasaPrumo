@@ -57,7 +57,18 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     instanceName: "worker",
   });
   boss.on("error", (error) => {
-    console.error(JSON.stringify({ level: "error", msg: "pg-boss error", error: String(error) }));
+    // pg-boss also emits plain objects (a lost connection while the database restarts): name them,
+    // since String() would log "[object Object]".
+    let text = String(error);
+    if (error instanceof Error) text = error.message;
+    else if (typeof error === "object" && error !== null) {
+      try {
+        text = JSON.stringify(error);
+      } catch {
+        // A circular object keeps String()'s answer.
+      }
+    }
+    console.error(JSON.stringify({ level: "error", msg: "pg-boss error", error: text }));
   });
   boss.on("warning", (warning) => {
     console.warn(JSON.stringify({ level: "warn", msg: "pg-boss warning", warning: warning.message }));

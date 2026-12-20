@@ -1,0 +1,5 @@
+casa-prumo-prod-caddy-1 0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp, 0.0.0.0:443->443/udp, 2019/tcp
+casa-prumo-prod-worker-1 3000/tcp
+casa-prumo-prod-app-1 3000/tcp
+casa-prumo-prod-storage-1 7333/tcp, 8080/tcp, 8333/tcp, 8888/tcp, 9333/tcp, 18080/tcp, 18888/tcp, 19333/tcp
+casa-prumo-prod-postgres-1 5432/tcp
