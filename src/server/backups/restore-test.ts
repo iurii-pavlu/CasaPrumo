@@ -16,8 +16,10 @@
  * Row counts of all tables are kept with the result. One `backup_runs` row (kind `restore_test`,
  * the duration and the copy's size), one journal entry, and a Telegram alert to the owner when
  * the test fails or cannot run. The live database is only read; the copy is deleted afterwards.
+ * The test waits for a running base backup, and refuses to start when the disk lacks room for
+ * the copy plus a reserve for the live database.
  */
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
@@ -52,6 +54,23 @@ export const KEY_TABLES = [
 
 /** The live WAL must reach the archive within this, or the test runs on what is archived. */
 export const ARCHIVE_WAIT_MS = 90_000;
+
+/** A nightly base backup still running is waited for this long, then the test is refused. */
+export const BACKUP_WAIT_MS = 90 * 60_000;
+const BACKUP_POLL_MS = 60_000;
+/** A `full` run started longer ago than this is a run that died without its row being closed. */
+const BACKUP_STALE_MS = 3 * 3600_000;
+
+/** Kept free beyond the copy: the live database must never run out of disk because of the test. */
+export const RESTORE_DISK_RESERVE_BYTES = 2 * 1024 ** 3;
+
+/**
+ * Free disk the scratch copy needs before it is fetched: the base backup and the WAL replayed
+ * into it can both reach the live database's size, plus a reserve for the live database.
+ */
+export function restoreFreeBytesNeeded(liveBytes: number): number {
+  return 2 * Math.max(0, liveBytes) + RESTORE_DISK_RESERVE_BYTES;
+}
 
 export type RestoreCheckName = "starts" | "journal" | "recent" | "tables";
 
@@ -214,6 +233,36 @@ async function archiveNow(db: BackupDb, sleep: (ms: number) => Promise<void>): P
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Waits while a base backup runs (the nightly one at 03:00 with its retries, or `npm run backup`),
+ * so the test never restores and backs up on one disk at once; throws when it is still running.
+ */
+async function waitForBaseBackup(
+  db: BackupDb,
+  now: () => Date,
+  sleep: (ms: number) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  for (let waited = 0; ; waited += BACKUP_POLL_MS) {
+    const [running] = await db
+      .select({ id: backupRuns.id })
+      .from(backupRuns)
+      .where(
+        and(
+          eq(backupRuns.kind, "full"),
+          eq(backupRuns.status, "running"),
+          gt(backupRuns.startedAt, new Date(now().getTime() - BACKUP_STALE_MS)),
+        ),
+      )
+      .limit(1);
+    if (!running) return;
+    if (waited >= BACKUP_WAIT_MS)
+      throw new Error("a base backup is still running; the restore test did not start");
+    if (signal?.aborted) throw new Error("Run stopped while waiting for the base backup");
+    await sleep(BACKUP_POLL_MS);
+  }
+}
+
+/**
  * Restores the newest base backup into a scratch database and compares it with the live one.
  * Never throws for a failed check (a finding, recorded and alerted); throws only when the test
  * could not run, after recording that too.
@@ -235,12 +284,15 @@ export async function runRestoreTest(db: BackupDb, options: RestoreTestOptions):
   let backup: string | null = null;
   let live: DatabaseSnapshot | null = null;
   try {
+    await waitForBaseBackup(db, now, sleep, signal);
     const list = await driver.listBaseAt(store, signal);
     backup = list.at(-1)?.name ?? null;
     if (!backup) throw new Error(`there is no base backup in ${store}`);
     live = await liveSnapshot(db);
     const archived = local ? await archiveNow(db, sleep) : true;
-    const { output, replayedWal } = await driver.restoreSnapshot(store, backup, SNAPSHOT_SQL, signal);
+    const { output, replayedWal } = await driver.restoreSnapshot(store, backup, SNAPSHOT_SQL, signal, {
+      minFreeBytes: restoreFreeBytesNeeded(live.bytes),
+    });
     const restored = parseSnapshot(output);
     const hashAt =
       restored.auditSeq === null

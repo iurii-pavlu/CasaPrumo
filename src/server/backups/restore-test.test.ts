@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareRestore, isFirstSunday, parseSnapshot } from "./restore-test";
+import { compareRestore, isFirstSunday, parseSnapshot, restoreFreeBytesNeeded } from "./restore-test";
 import type { DatabaseSnapshot } from "./types";
 
 const live: DatabaseSnapshot = {
@@ -73,5 +73,11 @@ describe("restore test (B-37a)", () => {
     expect(isFirstSunday("2026-11-01")).toBe(true);
     expect(isFirstSunday("2026-12-06")).toBe(true);
     expect(isFirstSunday("2026-12-07")).toBe(false);
+  });
+
+  it("asks for room for the copy and a reserve for the live database", () => {
+    const gib = 1024 ** 3;
+    expect(restoreFreeBytesNeeded(3 * gib)).toBe(8 * gib);
+    expect(restoreFreeBytesNeeded(0)).toBe(2 * gib);
   });
 });

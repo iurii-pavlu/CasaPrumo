@@ -71,6 +71,7 @@ export {
   isFirstSunday,
   KEY_TABLES,
   parseSnapshot,
+  restoreFreeBytesNeeded,
   runRestoreTest,
   SNAPSHOT_SQL,
   type RestoreCheck,

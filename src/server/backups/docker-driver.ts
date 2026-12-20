@@ -26,6 +26,7 @@ import type {
   LocalFile,
   OffsiteDriver,
   RestoreSession,
+  RestoreSnapshotOptions,
   RestoreTestDriver,
   RetentionDriver,
 } from "./types";
@@ -140,21 +141,41 @@ export class DockerComposeDriver
    * port 5499 and a socket in the folder (nothing listens on the network), WAL archiving off (the
    * copy never writes to the store), no hot standby, so it takes a connection only once every
    * archived WAL file is replayed and it is promoted. The snapshot query's single line of output is printed between markers;
-   * the trap stops the copy and deletes the folder whatever happens. The count of WAL files
-   * replayed comes from the copy's log.
+   * the trap stops the copy and deletes the folder whatever happens (also on a stop signal). The
+   * count of WAL files replayed comes from the copy's log.
+   *
+   * Before anything is fetched: a copy left by a run that was killed is stopped and deleted, a
+   * copy still running (another test) refuses this one, and the folder's disk must have
+   * `minFreeBytes` free, so the test never fills the disk the live database writes to.
    */
   async restoreSnapshot(
     store: string,
     backup: string,
     snapshotSql: string,
     signal?: AbortSignal,
+    options: RestoreSnapshotOptions = {},
   ): Promise<{ output: string; replayedWal: number }> {
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
+    const needKb = Math.ceil(Math.max(0, options.minFreeBytes ?? 0) / 1024);
+    if (!Number.isSafeInteger(needKb)) throw new Error("Bad free space figure");
     const script = [
       "set -eu",
-      'store="$1"; backup="$2"; sql="$3"',
+      'store="$1"; backup="$2"; sql="$3"; need_kb="$4"',
+      // A copy of an earlier run: one still running and younger than the job's 2-hour limit is
+      // another test; anything else was left by a run that was killed, and is stopped and deleted.
+      "for old in /var/lib/postgresql/casa-prumo-restore-test.*; do",
+      '  [ -d "$old" ] || continue',
+      '  if [ -f "$old/data/postmaster.pid" ] && pg_ctl -D "$old/data" status >/dev/null 2>&1; then',
+      '    if [ -z "$(find "$old" -maxdepth 0 -mmin +180)" ]; then echo "another restore test is running" >&2; exit 1; fi',
+      '    pg_ctl -D "$old/data" -m immediate stop >/dev/null 2>&1 || true',
+      "  fi",
+      '  rm -rf "$old"',
+      "done",
       "d=$(mktemp -d /var/lib/postgresql/casa-prumo-restore-test.XXXXXX)",
       `trap 'pg_ctl -D "$d/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$d"' EXIT`,
+      "trap 'exit 1' HUP INT TERM",
+      `free_kb=$(df -Pk "$d" | awk 'NR==2 {print $4}')`,
+      'if [ "$free_kb" -lt "$need_kb" ]; then echo "not enough disk space for the restore test: $((free_kb / 1024)) MB free, $((need_kb / 1024)) MB needed" >&2; exit 1; fi',
       'export WALG_FILE_PREFIX="$store"',
       'mkdir -m 700 "$d/data"',
       'wal-g backup-fetch "$d/data" "$backup" >"$d/fetch.log" 2>&1 || { tail -n 20 "$d/fetch.log" >&2; exit 1; }',
@@ -168,7 +189,7 @@ export class DockerComposeDriver
       'echo "@@replayed@@ $(grep -c "restored log file" "$d/pg.log" || true)"',
     ].join("\n");
     const stdout = await this.exec(
-      ["sh", "-c", script, "sh", checkedRoot(store), backup, snapshotSql],
+      ["sh", "-c", script, "sh", checkedRoot(store), backup, snapshotSql, String(needKb)],
       signal,
     );
     const output = /@@snapshot@@\n([^\n]*)\n/.exec(stdout)?.[1];

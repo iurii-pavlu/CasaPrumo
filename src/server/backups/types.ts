@@ -163,5 +163,14 @@ export interface RestoreTestDriver {
     backup: string,
     snapshotSql: string,
     signal?: AbortSignal,
+    options?: RestoreSnapshotOptions,
   ): Promise<{ output: string; replayedWal: number }>;
+}
+
+export interface RestoreSnapshotOptions {
+  /**
+   * Free space the scratch folder's disk must have before anything is fetched; less refuses the
+   * test, so the copy can never fill the disk the live database writes to.
+   */
+  minFreeBytes?: number;
 }
