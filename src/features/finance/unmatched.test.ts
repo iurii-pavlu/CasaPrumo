@@ -4,7 +4,13 @@ import { financePeriods, ledgerEntries, unmatchedPix } from "@/demo/finance";
 import { clients, orders } from "@/demo/orders";
 import type { Order } from "@/demo/types";
 import { breakdown, pnlTotals, UNALLOCATED } from "./logic";
-import { matchCandidates, matchUnmatchedPix, orderBalance, replaceEntries } from "./unmatched";
+import {
+  matchCandidates,
+  matchUnmatchedPix,
+  orderBalance,
+  replaceEntries,
+  serverMatchCandidates,
+} from "./unmatched";
 
 const order = (number: string): Order => orders.find((o) => o.number === number)!;
 const describeMatch = () => ({ ru: "Оплата заказа · Juliana", "pt-BR": "Pagamento do pedido · Juliana" });
@@ -38,6 +44,35 @@ describe("matchCandidates", () => {
     for (const o of orders.filter((o) => ["paid", "lost", "new_lead"].includes(o.status))) {
       expect(numbers).not.toContain(o.number);
     }
+  });
+});
+
+describe("serverMatchCandidates (B-25c)", () => {
+  const state = (orderId: string, finalCents: number, confirmedCents: number) => ({
+    orderId,
+    stage: "due" as const,
+    finalCents,
+    confirmedCents,
+    dueCents: finalCents - confirmedCents,
+  });
+
+  it("offers only the orders the server says may take money, where the Pix fits, with the server's figures", () => {
+    const payments = {
+      "#0142": state("id-42", 98_000, 0),
+      "#0143": state("id-43", 90_000, 70_000),
+      "#0145": state("id-45", 98_000, 60_000),
+    };
+    const list = serverMatchCandidates(35_000, js.payerMasked, orders, clients, payments);
+    // #0143 owes R$ 200,00 only; #0144 and #0146 are not payable on the server, whatever the ledger says.
+    expect(list.map((c) => c.order.number)).toEqual(["#0145", "#0142"]);
+    expect(list[0]).toMatchObject({
+      initialMatches: true,
+      paidCents: 60_000,
+      remainingCents: 38_000,
+      totalCents: 98_000,
+      server: { orderId: "id-45", dueCents: 38_000 },
+    });
+    expect(serverMatchCandidates(35_000, "X", orders, clients, {})).toEqual([]);
   });
 });
 

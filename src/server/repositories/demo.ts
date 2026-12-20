@@ -105,6 +105,7 @@ const financeData: FinanceData = {
   clients,
   people,
   calendar: demoFinanceCalendar,
+  payments: {},
   onServer: false,
 };
 

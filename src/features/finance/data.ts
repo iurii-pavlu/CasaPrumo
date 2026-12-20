@@ -19,6 +19,7 @@ import {
   type UnmatchedPix,
 } from "@/demo/finance";
 import type { Client, Order, Person } from "@/demo/types";
+import type { OrderPaymentState } from "@/features/orders/data";
 
 /** Dates and settings the Finance tabs count with. */
 export interface FinanceCalendar {
@@ -61,6 +62,12 @@ export interface FinanceData {
   /** People named on the screen (payouts, P&L by person). */
   people: readonly Person[];
   calendar: FinanceCalendar;
+  /**
+   * Orders that may take a Pix from the inbox, by number, with what each still
+   * owes (B-25c): the owner's alone, from the database; empty in the demo, where
+   * the Pix tab works from the ledger.
+   */
+  payments: Readonly<Record<string, OrderPaymentState>>;
   /**
    * True when the data comes from the database: a new, changed or deleted
    * ledger row is saved there (B-27). False in the demo, where changes stay on
