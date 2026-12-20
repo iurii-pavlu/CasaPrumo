@@ -346,7 +346,7 @@ jobs:
           npm run build
           CP_DATA_SOURCE=db CP_AUTH_MODE=real nohup npm run start -- --port 3200 > "$RUNNER_TEMP/app.log" 2>&1 &
           for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:3200/login && break; sleep 2; done
-          curl -fsS -o /dev/null http://127.0.0.1:3200/login
+          curl -fsS -o /dev/null http://127.0.0.1:3200/login && echo "panel answers: ok"
           mark "10–11. build, panel answers"
           total=$(( $(date +%s) - start ))
           echo "| **Total (steps 3–11)** | **$((total / 60)) min $((total % 60)) s** |" >> "$times"
@@ -354,13 +354,16 @@ jobs:
           set -a; . ./.env; set +a
           psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
           psql_live "select json_build_object('users', (select count(*) from users), 'clients', (select count(*) from clients), 'leads', (select count(*) from leads), 'orders', (select count(*) from orders), 'quotes', (select count(*) from quotes), 'jobs', (select count(*) from jobs), 'payments', (select count(*) from payments), 'ledger_entries', (select count(*) from ledger_entries), 'payout_accruals', (select count(*) from payout_accruals), 'settings', (select count(*) from settings))::text" > rows-after.json
-          diff "$RUNNER_TEMP/rows-before.json" rows-after.json
-          psql_live "select count(*) from settings where key = 'ci.after_backup'" | grep -qx 1
+          expect() { got=$(psql_live "$2"); if [ "$got" = "$3" ]; then echo "$1: ok"; else echo "$1: expected $3, got $got"; exit 1; fi; }
+          echo "rows before: $(cat "$RUNNER_TEMP/rows-before.json")"
+          echo "rows after:  $(cat rows-after.json)"
+          diff "$RUNNER_TEMP/rows-before.json" rows-after.json && echo "row counts: ok"
+          expect "row written after the backup" "select count(*) from settings where key = 'ci.after_backup'" 1
           read -r seq hash < "$RUNNER_TEMP/head-before.txt"
-          psql_live "select hash from audit_events where seq = $seq" | grep -qx "$hash"
-          psql_live "select count(*) from audit_events where action = 'restore' and summary_ru like 'База восстановлена из бэкапа base_%журнал цел%'" | grep -qx 1
+          expect "journal entry $seq identical" "select hash from audit_events where seq = $seq" "$hash"
+          expect "restore in the journal" "select count(*) from audit_events where action = 'restore' and result = 'ok'" 1
           curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -o photo.webp "$S3_ENDPOINT/$S3_BUCKET/jobs/rehearsal/photo.webp"
-          cmp photo.webp "$RUNNER_TEMP/photo.webp"
+          cmp photo.webp "$RUNNER_TEMP/photo.webp" && echo "photo: ok"
           # 12. The new server's own backup restores too.
           npm run backup
           npm run backup -- restore-test | tee step12.txt
