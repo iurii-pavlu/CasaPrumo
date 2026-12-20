@@ -57,6 +57,24 @@ test("Rafael's complaint is overdue, gets a WhatsApp answer and is closed", asyn
   expect(errors).toEqual([]);
 });
 
+test("«+ Кейс» opens a warranty case with a 72 h answer time (B-20)", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/orders?tab=cases");
+  const tab = page.getByTestId("cases-tab");
+  await expect(page.getByRole("tab", { name: "Кейсы · 1" })).toBeVisible();
+  await tab.getByTestId("new-case").click();
+  const form = page.getByTestId("new-case-form");
+  await form.getByLabel("Гарантия").check();
+  await form.getByRole("button", { name: "Открыть кейс" }).click();
+  await expect(form.getByText("Напишите хотя бы 3 символа.")).toBeVisible();
+  await form.getByLabel("Что случилось").fill("Ручка карниза отходит от стены");
+  await form.getByRole("button", { name: "Открыть кейс" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText(/^Открыт кейс по заказу #\d{4}$/)).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Кейсы · 2" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("price test: +20% has 4 of 6 accepted, every step is still small n", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/orders?tab=price-test");

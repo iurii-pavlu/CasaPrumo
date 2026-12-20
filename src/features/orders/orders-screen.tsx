@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Drawer } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ServiceCase } from "@/demo/cases";
+import { caseSlaHours, type ServiceCase } from "@/demo/cases";
 import type { FollowUp } from "@/demo/leads";
 import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import { priceTestRule, priceTestStart, priceTestSteps } from "@/demo/price-test";
@@ -25,7 +25,9 @@ import type { Client, Order, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
+import { answerCaseAction, resolveCaseAction } from "./case-actions";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
+import type { OpenedCase } from "./new-case-sheet";
 import { ClientPanel } from "./client-panel";
 import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
@@ -56,6 +58,9 @@ const NewLeadSheet = dynamic(() => import("./new-lead-sheet").then((mod) => mod.
   ssr: false,
 });
 const PaidOverrideDialog = dynamic(() => import("./move-dialogs").then((mod) => mod.PaidOverrideDialog), {
+  ssr: false,
+});
+const NewCaseSheet = dynamic(() => import("./new-case-sheet").then((mod) => mod.NewCaseSheet), {
   ssr: false,
 });
 const PaymentSheet = dynamic(() => import("./payment-sheet").then((mod) => mod.PaymentSheet), {
@@ -131,6 +136,7 @@ export function OrdersScreen({
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
   const [cases, setCases] = useState<ServiceCase[]>(() => [...data.cases]);
   const [caseId, setCaseId] = useState<string | null>(null);
+  const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [weekStep, setWeekStep] = useActivePriceStep();
 
   const lookups = useMemo(() => ({ cardLines: data.cardLines, people: data.people }), [data]);
@@ -213,19 +219,79 @@ export function OrdersScreen({
   const openCases = openCaseCount(cityCases);
   const activeCase = cases.find((c) => c.id === caseId) ?? null;
   const activeCaseClient = activeCase ? clientById.get(activeCase.clientId) : undefined;
-  const caseWhatsApp = () => {
+  /** Keeps the server's new version on the case, so the next change names it (B-20). */
+  const withVersion = (id: string, version: string | undefined) =>
+    version === undefined
+      ? undefined
+      : setCases((list) => list.map((c) => (c.id === id ? { ...c, version } : c)));
+  const caseWhatsApp = async () => {
     if (!activeCase || !activeCaseClient) return;
-    setCases((list) => markAnswered(list, activeCase.id, kpi.now));
+    const { id } = activeCase;
+    const result = await answerCaseAction(id, activeCase.version ?? "").catch(() => ({
+      status: "error" as const,
+    }));
+    if (result.status !== "ok" && result.status !== "demo") {
+      toast.error(t(`cases.errors.${result.status === "invalid" ? "error" : result.status}`));
+      return;
+    }
+    setCases((list) => markAnswered(list, id, kpi.now));
+    withVersion(id, result.status === "ok" ? result.saved.version : undefined);
     toast(
       t("cases.toast.sent", {
         link: `wa.me/${activeCaseClient.phoneMasked.replace(/[^\d·]/g, "")}`,
       }),
     );
   };
-  const caseResolve = (resolution: string) => {
+  const caseResolve = async (resolution: string) => {
     if (!activeCase) return;
-    setCases((list) => resolveCase(list, activeCase.id, resolution, kpi.now));
+    const { id } = activeCase;
+    const result = await resolveCaseAction(id, activeCase.version ?? "", resolution).catch(() => ({
+      status: "error" as const,
+    }));
+    if (result.status === "invalid") {
+      toast.error(t(`cases.errors.${result.errors.resolution ?? "short"}`));
+      return;
+    }
+    if (result.status !== "ok" && result.status !== "demo") {
+      toast.error(t(`cases.errors.${result.status}`));
+      return;
+    }
+    setCases((list) => resolveCase(list, id, resolution, kpi.now));
+    withVersion(id, result.status === "ok" ? result.saved.version : undefined);
     toast(t("cases.toast.resolved", { name: activeCaseClient?.firstName ?? "" }));
+  };
+  /** Orders whose work was done (or is scheduled, in the demo): «#0142 · Ana». */
+  const caseOrderOptions = board
+    .filter((o) => o.status === "paid" || o.status === "job_scheduled")
+    .map((o) => ({
+      number: o.number,
+      label: `${o.number} · ${clientById.get(o.clientId)?.firstName ?? ""}`,
+    }));
+  const caseOpened = (opened: OpenedCase) => {
+    setNewCaseOpen(false);
+    const order = board.find((o) => o.number === opened.orderNumber);
+    if (!order) return;
+    const hours = caseSlaHours[opened.type];
+    const slaDueAt =
+      opened.saved?.slaDueAt ?? new Date(Date.parse(kpi.now) + hours * 3_600_000).toISOString();
+    const text = { ru: opened.description, "pt-BR": opened.description };
+    const added: ServiceCase = {
+      id: opened.saved?.id ?? `new-case-${cases.length + 1}`,
+      orderNumber: order.number,
+      clientId: order.clientId,
+      cityId: order.cityId,
+      type: opened.type,
+      openedAt: kpi.now,
+      slaDueAt,
+      ownerId: opened.saved?.ownerId ?? "owner",
+      status: "open",
+      description: text,
+      photos: 0,
+      timeline: [],
+      ...(opened.saved && { version: opened.saved.version }),
+    };
+    setCases((list) => [added, ...list]);
+    toast(t("cases.toast.opened", { number: order.number }));
   };
   const openCaseOrder = () => {
     if (!activeCase) return;
@@ -593,6 +659,7 @@ export function OrdersScreen({
                 now={kpi.now}
                 table={desktop || plainView}
                 onOpen={setCaseId}
+                onNew={role === "owner" || role === "manager" ? () => setNewCaseOpen(true) : undefined}
               />
             </TabsContent>
             <TabsContent value="price-test" className="mt-2">
@@ -665,6 +732,13 @@ export function OrdersScreen({
           </Drawer>
         )}
         <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
+        {newCaseOpen && (
+          <NewCaseSheet
+            options={caseOrderOptions}
+            onClose={() => setNewCaseOpen(false)}
+            onOpened={caseOpened}
+          />
+        )}
         {paymentOrder && paymentState && (
           <PaymentSheet
             key={paymentOrder.number}

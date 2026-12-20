@@ -158,3 +158,8 @@ The owner asked for a complete guide, at the end of the work, to install the pan
 2. **Team by city.** One installer works both cities, so Team is not split by the city tabs. Recommendation: keep.
 3. **Demo data alignment.** Recommendation: leave it; B-06 makes every screen read one database, which removes the differences listed in `phase-a.md` §6.
 4. **Sign-off.** The roadmap gate is the owner's sign-off of `docs/acceptance/phase-a.md`. The owner reviewed the preview on 15/12/2026 and is satisfied so far; his "yes" to this plan is recorded as Phase A acceptance unless he lists fixes.
+
+## 7. Gaps found during Phase B work (no task yet)
+
+- **Case answer times have no Settings screen (B-20).** The 24 h / 72 h answer times live in the setting `cases.rules` (BACKEND §4.11); there is no field for them in Settings yet, so changing them means a new settings row. Fits a small Settings task next to the other rule editors.
+- **Client consent before a job photo goes on social media.** Not part of B-20: cases store no photos (the client sends them on WhatsApp), and no Phase B screen puts a job photo into a post. The consent flag (BACKEND §10) becomes a gate for the first feature that picks a job photo for a social post (social APIs, Phase C/D5); it needs a column and a check there, decided with that task.

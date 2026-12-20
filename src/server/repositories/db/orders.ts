@@ -13,6 +13,7 @@ import type { PriceStepId } from "@/demo/pricing";
 import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo/types";
 import type { OrderPaymentState, OrdersData } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
+import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
 import {
   citySlugs,
   displayPhone,
@@ -184,6 +185,25 @@ export async function loadOrdersData(
   for (const { order } of orderRows)
     if (order.lostReason) refusalReasons[orderNumber(order.number)] = order.lostReason as RefusalReason;
 
+  // The timeline of each case from its journal entries (B-20).
+  const journal = await caseJournal(
+    db,
+    caseRows.map((c) => c.id),
+  );
+  const typeLabel = { complaint: ["жалоба", "reclamação"], warranty: ["гарантия", "garantia"] } as const;
+  const eventText = (e: CaseJournalEvent, type: keyof typeof typeLabel) =>
+    e.kind === "opened"
+      ? {
+          ru: `Открыт кейс: ${typeLabel[type][0]}${e.hours ? `, ответить за ${e.hours} ч` : ""}`,
+          "pt-BR": `Caso aberto: ${typeLabel[type][1]}${e.hours ? `, responder em ${e.hours} h` : ""}`,
+        }
+      : e.kind === "answered"
+        ? {
+            ru: "Отправлено сообщение клиенту в WhatsApp",
+            "pt-BR": "Mensagem enviada ao cliente pelo WhatsApp",
+          }
+        : { ru: "Кейс закрыт", "pt-BR": "Caso encerrado" };
+
   const cases: ServiceCase[] = caseRows.flatMap((c) => {
     const row = orderRows.find(({ order }) => order.id === c.orderId);
     if (!row) return [];
@@ -199,9 +219,12 @@ export async function loadOrdersData(
         ownerId: c.ownerId ?? "",
         status: c.status,
         description: typed(c.description),
-        // Photos and the timeline come with cases (B-20) and files (B-21b).
+        // Photos the client sends are not stored yet (WhatsApp stays on the phone).
         photos: 0,
-        timeline: [],
+        timeline: journal
+          .filter((e) => e.caseId === c.id)
+          .map((e) => ({ at: localInstant(e.at), text: eventText(e, c.type) })),
+        version: c.updatedAt.toISOString(),
         ...(c.resolution && { resolution: typed(c.resolution) }),
         ...(c.resolvedAt && { resolvedAt: localInstant(c.resolvedAt) }),
       },
