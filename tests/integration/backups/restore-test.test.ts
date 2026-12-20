@@ -6,7 +6,12 @@ import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
-import { runRestoreTest, type BaseBackup, type RestoreTestDriver } from "@/server/backups";
+import {
+  restoreFreeBytesNeeded,
+  runRestoreTest,
+  type BaseBackup,
+  type RestoreTestDriver,
+} from "@/server/backups";
 import { databaseUrl } from "../db/helpers";
 import { queuedAlerts } from "./queued-alerts";
 
@@ -153,6 +158,47 @@ describe("restore test (B-37a)", () => {
       await expect(runRestoreTest(tx, { driver, sleep: noWait })).rejects.toThrow(
         "there is no base backup in /backups/pg",
       );
+    });
+  });
+
+  it("waits for a running base backup and asks the copy's disk for room first", async () => {
+    await rolledBack(async (tx) => {
+      const [nightly] = await tx
+        .insert(backupRuns)
+        .values({ kind: "full", startedAt: new Date() })
+        .returning({ id: backupRuns.id });
+      const { driver } = fakeDriver(tx);
+      let asked: number | undefined;
+      const restore = driver.restoreSnapshot;
+      driver.restoreSnapshot = async (store, name, snapshotSql, signal, options) => {
+        asked = options?.minFreeBytes;
+        return restore(store, name, snapshotSql, signal, options);
+      };
+      let waits = 0;
+      // The nightly backup finishes while the test waits for it.
+      const sleep = async () => {
+        waits += 1;
+        if (waits === 1)
+          await tx
+            .update(backupRuns)
+            .set({ status: "ok", finishedAt: new Date() })
+            .where(eq(backupRuns.id, nightly.id));
+      };
+      const result = await runRestoreTest(tx, { driver, sleep });
+      expect(result.ok).toBe(true);
+      expect(waits).toBeGreaterThanOrEqual(1);
+      expect(asked).toBe(restoreFreeBytesNeeded(result.live!.bytes));
+    });
+  });
+
+  it("refuses to start while a base backup keeps running", async () => {
+    await rolledBack(async (tx) => {
+      await tx.insert(backupRuns).values({ kind: "full", startedAt: new Date() });
+      const { driver, calls } = fakeDriver(tx);
+      await expect(runRestoreTest(tx, { driver, sleep: noWait })).rejects.toThrow(
+        "a base backup is still running",
+      );
+      expect(calls).toEqual([]);
     });
   });
 });
