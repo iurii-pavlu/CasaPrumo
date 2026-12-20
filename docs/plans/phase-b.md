@@ -61,7 +61,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 11 | B-30 | Telegram adapter + mock | grammY, write-only token setting, deep-link linking, test message |
 | 12 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
 | 12 | B-32a (split, 20/12/2026) | Notification queue + dispatch | `notification_rules` / `notification_outbox`, instant / hourly / daily / weekly, quiet hours, urgent, dedupe, retries, journal; Pix messages moved onto the queue; urgent alert to the owner when `audit_chain_check` reports a broken chain |
-| 12 | B-32b (split) | Notification settings on the database | Settings → Уведомления saves the rules and quiet hours (owner, journalled); backup and new-device alerts moved onto the queue |
+| 12 | B-32b (split, 20/12/2026) | Notification settings on the database | Settings → Уведомления saves the rules and quiet hours (owner, journalled); backup and new-device alerts moved onto the queue |
 | 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
 | 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
 | 13 | B-27c 🔍 (split) | Order paid outside Pix | The owner records cash or a bank transfer received for an order: a `payments` row, its ledger income, the order's paid state (and payout accrual and margin snapshot as on a Pix payment), and the order's open Pix charge closed so the old QR cannot be paid twice; audit. After B-27b; shares the payment path with B-24 |

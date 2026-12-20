@@ -27,7 +27,6 @@ import {
   type SecondFactorState,
   notifyNewDevice,
 } from "@/server/auth";
-import { resolveTelegramClient } from "@/server/telegram";
 
 async function applyCookies(list: CookieToSet[]): Promise<void> {
   const jar = await cookies();
@@ -82,15 +81,10 @@ export async function submitSecondFactorAction(input: { code: string }): Promise
     if (result.status !== "ok") return result;
     await applyCookies(result.cookies);
     const newDevice = result.newDevice;
-    // B-09b: the owner hears of a sign-in from a new browser, after the answer has gone out.
+    // B-09b: the owner hears of a sign-in from a new browser, queued after the answer has gone out (B-32b).
     if (newDevice)
       after(async () => {
-        try {
-          const { client } = await resolveTelegramClient(deps.db);
-          await notifyNewDevice(deps.db, client, newDevice);
-        } catch (error) {
-          console.error("[auth] new-device message failed:", errorLabel(error));
-        }
+        await notifyNewDevice(deps.db, newDevice);
       });
     return { status: "ok", role: result.role, backupCodes: result.backupCodes };
   } catch (error) {

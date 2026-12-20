@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import {
@@ -16,7 +17,6 @@ import {
   type OffsiteStore,
   type RestoreSession,
 } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { appDatabaseUrl } from "../db/helpers";
 
 // B-36b, docs/adr/0013-backups-offsite.md, on a real PostgreSQL as the app's own login. Every
@@ -27,7 +27,6 @@ const pool = new pg.Pool({ connectionString: appDatabaseUrl(), max: 2 });
 const appDb = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-const quiet = () => {};
 const SYSTEM = "7719720271917760547";
 const BASE = "base_000000010000000000000003";
 const ENV = {
@@ -131,7 +130,6 @@ describe("offsite copy", () => {
       const store = new MemoryOffsiteStore();
       const result = await runOffsiteCopy(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: {},
       });
@@ -145,8 +143,7 @@ describe("offsite copy", () => {
     await rolledBack(async (tx) => {
       const driver = new FakeOffsiteDriver();
       const store = new MemoryOffsiteStore();
-      const telegram = new TelegramMockAdapter({ log: quiet });
-      const options = { driver, client: async () => telegram, store: () => store, env: ENV };
+      const options = { driver, store: () => store, env: ENV };
       const since = await lastSeq(tx);
 
       const first = await runOffsiteCopy(tx, options);
@@ -171,7 +168,7 @@ describe("offsite copy", () => {
       expect(store.puts).toBe(4);
       // Nothing new to say: no row, no message.
       expect(await offsiteRows(tx)).toHaveLength(2);
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
       const entries = await journal(tx, since);
       expect(entries.map((e) => e.summary)).toEqual([
         expect.stringContaining("Копия бэкапов во внешнее хранилище работает"),
@@ -184,23 +181,22 @@ describe("offsite copy", () => {
     await rolledBack(async (tx) => {
       const chat = await owner(tx);
       const driver = new FakeOffsiteDriver();
-      const telegram = new TelegramMockAdapter({ log: quiet });
-      const failing = { driver, client: async () => telegram, store: () => new RefusingStore(), env: ENV };
+      const failing = { driver, store: () => new RefusingStore(), env: ENV };
       const since = await lastSeq(tx);
 
       await expect(runOffsiteCopy(tx, failing)).rejects.toThrow(/signature/);
       await expect(runOffsiteCopy(tx, failing)).rejects.toThrow(/signature/);
-      expect(telegram.sent).toHaveLength(1);
-      expect(telegram.sent[0].chatId).toBe(chat);
-      expect(telegram.sent[0].text).toContain("не копируются во внешнее хранилище");
+      expect(await queuedAlerts(tx)).toHaveLength(1);
+      expect((await queuedAlerts(tx))[0].chatId).toBe(chat);
+      expect((await queuedAlerts(tx))[0].text).toContain("не копируются во внешнее хранилище");
       let rows = await offsiteRows(tx);
       expect(rows.map((r) => r.status)).toEqual(["failed"]);
       expect(rows[0].error).toContain("Upload of wal_005/000000010000000000000003.lz4 failed");
 
       const store = new MemoryOffsiteStore();
       await runOffsiteCopy(tx, { ...failing, store: () => store });
-      expect(telegram.sent).toHaveLength(2);
-      expect(telegram.sent[1].text).toContain("снова работает");
+      expect(await queuedAlerts(tx)).toHaveLength(2);
+      expect((await queuedAlerts(tx))[1].text).toContain("снова работает");
       rows = await offsiteRows(tx);
       expect(rows.map((r) => r.status)).toEqual(["failed", "ok", "ok"]);
       const entries = await journal(tx, since);
@@ -212,11 +208,9 @@ describe("offsite copy", () => {
 
   it("refuses half-set variables and a private key in BACKUP_AGE_RECIPIENT as a failure", async () => {
     await rolledBack(async (tx) => {
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const store = new MemoryOffsiteStore();
       const base = {
         driver: new FakeOffsiteDriver(),
-        client: async () => telegram,
         store: () => store as OffsiteStore,
       };
       await expect(runOffsiteCopy(tx, { ...base, env: { BACKUP_S3_BUCKET: "x" } })).rejects.toThrow(
@@ -242,7 +236,6 @@ describe("offsite copy", () => {
       await expect(
         runOffsiteCopy(tx, {
           driver: new FakeOffsiteDriver(),
-          client: async () => new TelegramMockAdapter({ log: quiet }),
           store: () => store,
           env: ENV,
         }),

@@ -13,11 +13,10 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
-import { notifyOwner, type AlertResult } from "./alerts";
 import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
-import type { ClientProvider } from "./service";
+import { sendAlert } from "./service";
 import type { BackupDb, LocalFile, OffsiteDriver } from "./types";
 import { BASE_BACKUP_FOLDER, isBackupFilePath, manifestChecksum, WAL_FOLDER, WALG_TEMP_FILE } from "./walg";
 
@@ -146,7 +145,6 @@ export async function upload(
 
 export interface OffsiteCopyOptions {
   driver: OffsiteDriver;
-  client: ClientProvider;
   /** Tests pass an in-memory bucket; by default the bucket of the BACKUP_S3_* variables. */
   store?: (settings: OffsiteSettings) => OffsiteStore;
   env?: Record<string, string | undefined>;
@@ -232,7 +230,7 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
             : `Копия бэкапов во внешнее хранилище работает: ${store.label}, всё шифруется ключом владельца`,
         diff: { after: { kind: "offsite", location, uploaded: plan.upload.length, bytes } },
       });
-      if (last === "failed") await sendAlert(db, options.client, { kind: "offsite_recovered" });
+      if (last === "failed") await sendAlert(db, { kind: "offsite_recovered" });
     }
     for (const name of plan.completes) {
       const files = local.filter(
@@ -279,7 +277,7 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
       await db
         .insert(backupRuns)
         .values({ kind: "offsite", startedAt, finishedAt, status: "failed", location, error: message });
-      const alert = await sendAlert(db, options.client, { kind: "offsite_failing", detail: message });
+      const alert = await sendAlert(db, { kind: "offsite_failing", detail: message });
       await recordAuditEvent(db, context, {
         section: "reports",
         action: "backup",
@@ -304,17 +302,6 @@ async function lastOffsiteStatus(db: BackupDb): Promise<"ok" | "failed" | "runni
     .orderBy(desc(backupRuns.startedAt), desc(backupRuns.id))
     .limit(1);
   return row?.status ?? null;
-}
-
-async function sendAlert(db: BackupDb, client: ClientProvider, alert: Parameters<typeof notifyOwner>[2]) {
-  try {
-    return await notifyOwner(db, await client(db), alert);
-  } catch (error) {
-    console.error(
-      JSON.stringify({ level: "error", msg: "backup alert: no Telegram client", error: errorText(error) }),
-    );
-    return { recipients: 0, sent: 0, provider: "none" } satisfies AlertResult;
-  }
 }
 
 export interface OffsiteRestoreOptions {
