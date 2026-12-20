@@ -42,16 +42,18 @@ describe("role matrix in the database (B-10)", () => {
     }
   });
 
-  it("fails closed: a role without rows has no access, a widened row opens only that cell", () =>
+  it("fails closed: a role without rows has no access, a row opens only that cell and never above §4", () =>
     rolledBack(pool, async (client) => {
       const db = drizzle({ client, schema });
       expect(allows(await loadPermissionMatrix(db), "manager", "orders", "view")).toBe(false);
       await client.query(
-        "insert into role_permissions (role, module, can_view) values ('manager', 'finance', true)",
+        "insert into role_permissions (role, module, can_view) values ('manager', 'orders', true), ('manager', 'finance', true)",
       );
       const matrix = await loadPermissionMatrix(db);
-      expect(allows(matrix, "manager", "finance", "view")).toBe(true);
-      expect(allows(matrix, "manager", "finance", "export")).toBe(false);
-      expect(allows(matrix, "manager", "orders", "view")).toBe(false);
+      expect(allows(matrix, "manager", "orders", "view")).toBe(true);
+      expect(allows(matrix, "manager", "orders", "edit")).toBe(false);
+      expect(allows(matrix, "manager", "jobs", "view")).toBe(false);
+      // A row widened by hand (B-12c review): §4 gives the manager no Finance, so the gate keeps it shut.
+      expect(allows(matrix, "manager", "finance", "view")).toBe(false);
     }));
 });

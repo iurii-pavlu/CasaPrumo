@@ -25,9 +25,9 @@ export function MobileTabBar() {
   const t = useTranslations();
   const active = useActiveSection();
   const [role] = useDemoRole();
-  const { work } = useDemoViewer();
+  const { work, pages } = useDemoViewer();
   const [moreOpen, setMoreOpen] = useState(false);
-  const allowed = navItems(role, work);
+  const allowed = navItems(role, work, pages);
   // A contractor has at most three pages (panel, Social, Goals): all in the bar.
   const isBarItem = (id: string) =>
     role === "contractor" || (mobileBarSections as readonly string[]).includes(id);

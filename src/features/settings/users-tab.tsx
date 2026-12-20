@@ -11,6 +11,15 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { demoDevices, demoUsers, type AppUser, type UserDevice } from "@/demo/users";
 import { locales, type Locale } from "@/i18n/config";
 import { formatClock, formatDayParts } from "@/lib/dates";
+import type { Role } from "@/demo/types";
+import {
+  canEditCell,
+  cellOf,
+  flipCell,
+  isNarrowed,
+  matrixActions,
+  type MatrixAction,
+} from "@/lib/permission-edits";
 import {
   accessScope,
   canManageUsers,
@@ -18,12 +27,14 @@ import {
   requiresTwoFactor,
   roles,
   shellPages,
-  type ModuleAccess,
+  type RolePermissionRow,
+  type ShellPage,
 } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { StaffDeviceRow, UserRow } from "@/server/users";
 import { ConfirmDialog } from "./confirm-dialog";
 import {
+  changeRoleAction,
   deactivateUserAction,
   endAllStaffSessionsAction,
   endStaffSessionAction,
@@ -31,8 +42,11 @@ import {
   reactivateUserAction,
   renewInviteAction,
   resetTwoFactorAction,
+  restorePermissionsAction,
+  setPermissionAction,
 } from "./users-actions";
 import {
+  canChangeRole,
   canDeactivate,
   deactivateUser,
   devicesFor,
@@ -40,13 +54,17 @@ import {
   invitableRoles,
   inviteUser,
   reactivateUser,
+  roleDraftOf,
   signOutDevice,
   twoFactorState,
   userState,
   usersFor,
   validateInvite,
+  validateRoleDraft,
   type InviteDraft,
   type InviteErrors,
+  type RoleDraft,
+  type RoleErrors,
 } from "./users-logic";
 
 const fieldClass =
@@ -101,6 +119,8 @@ export interface UsersTabData {
   users: UserRow[];
   /** Staff devices (B-12b); owners' own devices are on «Безопасность». */
   devices: StaffDeviceRow[];
+  /** The stored role matrix (B-12c). */
+  permissions: RolePermissionRow[];
   viewerId: string;
 }
 
@@ -135,6 +155,8 @@ type Refused = "demo" | "signed_out" | "forbidden" | "not_allowed" | "error";
  */
 export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
   const t = useTranslations("usersSettings");
+  const tRoles = useTranslations("shell.roles");
+  const tSections = useTranslations("sectionTitles");
   const locale = useLocale() as Locale;
   const [role] = useDemoRole();
   const [users, setUsers] = useState<readonly AppUser[]>(() => (real ? real.users.map(fromRow) : demoUsers));
@@ -149,6 +171,7 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
     setUsers(result.users.map(fromRow));
     setRealDevices(toDevices(result.devices));
   };
+  const [permissions, setPermissions] = useState<readonly RolePermissionRow[]>(() => real?.permissions ?? []);
   const [shown, setShown] = useState<ShownLink | null>(null);
   const [, startTransition] = useTransition();
   // Real data comes only to the owner (the page and the service check it); the demo filters by role.
@@ -232,6 +255,18 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
               toast(t("resetDone", { name: user.name[locale], count: result.endedSessions }));
             })
           }
+          onChangeRole={async (user, draft) => {
+            const result = await changeRoleAction(user.id, draft);
+            if (result.status === "invalid") return result.errors;
+            if (result.status === "open_jobs") return "open_jobs";
+            if (result.status !== "ok") {
+              refused(result.status);
+              return {};
+            }
+            apply(result);
+            toast(t(result.changed ? "role.saved" : "role.unchanged", { name: user.name[locale] }));
+            return null;
+          }}
           onSignOutAll={(user) =>
             startTransition(async () => {
               const result = await endAllStaffSessionsAction(user.id);
@@ -258,7 +293,35 @@ export function UsersTab({ real = null }: { real?: UsersTabData | null }) {
             });
           }}
         />
-        <MatrixCard />
+        <MatrixCard
+          edits={
+            real
+              ? {
+                  rows: permissions,
+                  onFlip: (r, page, action) =>
+                    startTransition(async () => {
+                      const from = cellOf(permissions, r, page);
+                      const cell = flipCell(r, page, from, action);
+                      const result = await setPermissionAction({ role: r, module: page, from, cell });
+                      if (result.status === "conflict") {
+                        setPermissions(result.permissions);
+                        return void toast.error(t("matrix.conflict"));
+                      }
+                      if (result.status !== "ok") return void refused(result.status);
+                      setPermissions(result.permissions);
+                      toast(t("matrix.saved", { role: tRoles(r), module: tSections(page) }));
+                    }),
+                  onRestore: () =>
+                    startTransition(async () => {
+                      const result = await restorePermissionsAction();
+                      if (result.status !== "ok") return void refused(result.status);
+                      setPermissions(result.permissions);
+                      toast(t("matrix.restored", { count: result.changed }));
+                    }),
+                }
+              : null
+          }
+        />
         <DevicesCard
           real={real !== null}
           canEdit={canEdit}
@@ -298,6 +361,8 @@ interface UsersCardProps {
   devicesOf: (user: AppUser) => number;
   onResetTwoFactor: (user: AppUser) => void;
   onSignOutAll: (user: AppUser) => void;
+  /** Real data only (B-12c): errors to show, "open_jobs", or null when saved. */
+  onChangeRole: (user: AppUser, draft: RoleDraft) => Promise<RoleErrors | "open_jobs" | null>;
 }
 
 function UsersCard({
@@ -314,6 +379,7 @@ function UsersCard({
   devicesOf,
   onResetTwoFactor,
   onSignOutAll,
+  onChangeRole,
 }: UsersCardProps) {
   const t = useTranslations("usersSettings");
   const tRoles = useTranslations("shell.roles");
@@ -321,6 +387,7 @@ function UsersCard({
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<AppUser | null>(null);
   const [confirmReset, setConfirmReset] = useState<AppUser | null>(null);
+  const [editing, setEditing] = useState<AppUser | null>(null);
 
   return (
     <Card className="gap-3 p-4" data-testid="users-list">
@@ -347,6 +414,19 @@ function UsersCard({
             const errors = await onInvite(draft);
             if (!errors) setInviting(false);
             return errors;
+          }}
+        />
+      )}
+
+      {editing && (
+        <RoleForm
+          key={editing.id}
+          user={editing}
+          onCancel={() => setEditing(null)}
+          onSubmit={async (draft) => {
+            const answer = await onChangeRole(editing, draft);
+            if (answer === null) setEditing(null);
+            return answer;
           }}
         />
       )}
@@ -412,6 +492,11 @@ function UsersCard({
                 {canEdit && real && user.status === "invited" && (
                   <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => onRenew(user)}>
                     {t("renew")}
+                  </Button>
+                )}
+                {canEdit && real && !self && canChangeRole(user) && (
+                  <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => setEditing(user)}>
+                    {t("role.open")}
                   </Button>
                 )}
                 {canEdit && !self && canDeactivate(user) && (
@@ -688,6 +773,136 @@ function InviteForm({
   );
 }
 
+/**
+ * «Изменить роль» (B-12c): a staff member's role, position and, for a
+ * contractor, their work. The server refuses the owner role and an installer
+ * with unfinished visits; the change applies at the person's next click.
+ */
+function RoleForm({
+  user,
+  onSubmit,
+  onCancel,
+}: {
+  user: AppUser;
+  onSubmit: (draft: RoleDraft) => Promise<RoleErrors | "open_jobs" | null>;
+  onCancel: () => void;
+}) {
+  const t = useTranslations("usersSettings");
+  const tRoles = useTranslations("shell.roles");
+  const locale = useLocale() as Locale;
+  const [draft, setDraft] = useState<RoleDraft>(() => roleDraftOf(user, locale));
+  const [errors, setErrors] = useState<RoleErrors>({});
+  const [openJobs, setOpenJobs] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const set = <K extends keyof RoleDraft>(key: K, value: RoleDraft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setOpenJobs(false);
+    if (errors[key])
+      setErrors((e) => {
+        const next = { ...e };
+        delete next[key];
+        return next;
+      });
+  };
+  const props = (key: keyof RoleDraft) => ({
+    "aria-invalid": errors[key] ? true : undefined,
+    "aria-describedby": errors[key] ? `role-${key}-error` : undefined,
+  });
+  const error = (key: keyof RoleDraft) =>
+    errors[key] ? (
+      <span id={`role-${key}-error`} className="text-[12.5px] font-normal text-destructive">
+        {t(`invite.errors.${errors[key]}`)}
+      </span>
+    ) : null;
+
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3"
+      data-testid="role-form"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        const found = validateRoleDraft(draft);
+        if (Object.keys(found).length > 0) return void setErrors(found);
+        startTransition(async () => {
+          const answer = await onSubmit(draft);
+          if (answer === "open_jobs") setOpenJobs(true);
+          else if (answer) setErrors(answer);
+        });
+      }}
+    >
+      <h3 className="text-[14px] font-semibold">{t("role.title", { name: user.name[locale] })}</h3>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+        <label className={labelClass}>
+          {t("invite.role")}
+          <select
+            className={fieldClass}
+            value={draft.role}
+            onChange={(e) => set("role", e.target.value as RoleDraft["role"])}
+            {...props("role")}
+          >
+            {invitableRoles.map((r) => (
+              <option key={r} value={r}>
+                {tRoles(r)}
+              </option>
+            ))}
+          </select>
+          {error("role")}
+        </label>
+        <label className={labelClass}>
+          {t("invite.position")}
+          <input
+            className={fieldClass}
+            value={draft.position}
+            onChange={(e) => set("position", e.target.value)}
+            {...props("position")}
+          />
+          {error("position")}
+        </label>
+      </div>
+      {draft.role === "contractor" && (
+        <fieldset
+          className="flex flex-col gap-1.5"
+          aria-invalid={errors.work ? true : undefined}
+          aria-describedby={errors.work ? "role-work-error" : undefined}
+        >
+          <legend className="mb-1.5 text-[12.5px] font-semibold text-ink-soft">{t("invite.work")}</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {(["ads", "content"] as const).map((w) => (
+              <label key={w} className="flex min-h-11 items-center gap-2 text-[13.5px] md:min-h-9">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={draft.work.includes(w)}
+                  onChange={(e) =>
+                    set("work", e.target.checked ? [...draft.work, w] : draft.work.filter((x) => x !== w))
+                  }
+                />
+                {t(`invite.works.${w}`)}
+              </label>
+            ))}
+          </div>
+          {error("work")}
+        </fieldset>
+      )}
+      {openJobs && (
+        <p className="text-[13px] text-destructive" role="alert">
+          {t("role.openJobs")}
+        </p>
+      )}
+      <p className="text-[12.5px] text-muted-foreground">{t("role.note")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" className="min-h-11" disabled={pending}>
+          {t("role.submit")}
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>
+          {t("invite.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function Mark({ on, icon: Icon, label }: { on: boolean; icon: typeof Eye; label: string }) {
   return (
     <span
@@ -702,35 +917,95 @@ function Mark({ on, icon: Icon, label }: { on: boolean; icon: typeof Eye; label:
   );
 }
 
+/** The stored matrix and what the owner may do with it (B-12c); absent in the demo. */
+interface MatrixEdits {
+  rows: readonly RolePermissionRow[];
+  onFlip: (role: Role, module: ShellPage, action: MatrixAction) => void;
+  onRestore: () => void;
+}
+
 /**
- * Role × module × view/edit/export. Read from `moduleAccess` and
- * `accessScope` in `src/lib/permissions.ts`, the functions the screens and
- * rules already use; Phase B seeds `role_permissions` from the same rows.
+ * Role × module × view/edit/export. In the demo: §4's defaults
+ * (`moduleAccess` and `accessScope` in `src/lib/permissions.ts`). With real
+ * data: the stored `role_permissions` rows the server checks on every
+ * request; the owner switches a right off and on again, never beyond §4
+ * (`canEditCell`), and can put everything back to the defaults.
  */
-function MatrixCard() {
+function MatrixCard({ edits }: { edits: MatrixEdits | null }) {
   const t = useTranslations("usersSettings.matrix");
   const tRoles = useTranslations("shell.roles");
   const tSections = useTranslations("sectionTitles");
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const labels: Record<MatrixAction, string> = { view: t("view"), edit: t("edit"), export: t("export") };
+  const icons: Record<MatrixAction, typeof Eye> = { view: Eye, edit: Pencil, export: Download };
+  const anyNarrowed =
+    edits !== null && roles.some((r) => shellPages.some((page) => isNarrowed(edits.rows, r, page)));
 
-  const cell = (access: ModuleAccess) => {
-    const said = [access.view && t("view"), access.edit && t("edit"), access.export && t("export")].filter(
-      Boolean,
-    );
+  const cell = (r: Role, page: ShellPage) => {
+    const access = edits ? cellOf(edits.rows, r, page) : moduleAccess(r, page);
+    const said = matrixActions.filter((a) => access[a]).map((a) => labels[a]);
+    if (!edits)
+      return (
+        <span
+          className="inline-flex gap-0.5"
+          role="img"
+          aria-label={said.length ? said.join(", ") : t("none")}
+        >
+          {matrixActions.map((a) => (
+            <Mark key={a} on={access[a]} icon={icons[a]} label={labels[a]} />
+          ))}
+        </span>
+      );
     return (
-      <span className="inline-flex gap-0.5" role="img" aria-label={said.length ? said.join(", ") : t("none")}>
-        <Mark on={access.view} icon={Eye} label={t("view")} />
-        <Mark on={access.edit} icon={Pencil} label={t("edit")} />
-        <Mark on={access.export} icon={Download} label={t("export")} />
+      <span className="inline-flex gap-0.5" role="group" aria-label={`${tRoles(r)} · ${tSections(page)}`}>
+        {matrixActions.map((a) => {
+          if (!canEditCell(r, page, a))
+            return <Mark key={a} on={access[a]} icon={icons[a]} label={labels[a]} />;
+          const Icon = icons[a];
+          return (
+            <button
+              key={a}
+              type="button"
+              aria-pressed={access[a]}
+              aria-label={labels[a]}
+              data-testid={`matrix-${page}-${r}-${a}`}
+              onClick={() => edits.onFlip(r, page, a)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none md:min-h-7 md:min-w-7"
+            >
+              <span
+                className={cn(
+                  "inline-flex size-6 items-center justify-center rounded-md border",
+                  access[a]
+                    ? "border-transparent bg-accent-soft text-primary"
+                    : "border-dashed border-border-strong text-border-strong",
+                )}
+              >
+                {access[a] ? (
+                  <Icon className="size-3.5" aria-hidden />
+                ) : (
+                  <Minus className="size-3" aria-hidden />
+                )}
+              </span>
+            </button>
+          );
+        })}
       </span>
     );
   };
 
   return (
     <Card className="gap-3 p-4" data-testid="permission-matrix">
-      <div className="flex flex-col gap-1">
-        <CardLabel>{t("label")}</CardLabel>
-        <SectionTitle>{t("title")}</SectionTitle>
-        <p className="text-[13px] text-muted-foreground">{t("lead")}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <CardLabel>{t("label")}</CardLabel>
+          <SectionTitle>{t("title")}</SectionTitle>
+          <p className="text-[13px] text-muted-foreground">{t(edits ? "leadReal" : "lead")}</p>
+        </div>
+        {edits && anyNarrowed && (
+          <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => setConfirmRestore(true)}>
+            {t("restore")}
+          </Button>
+        )}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-ink-soft" aria-label={t("legend")}>
         <li className="inline-flex items-center gap-1.5">
@@ -768,12 +1043,18 @@ function MatrixCard() {
                 </th>
                 {roles.map((r) => {
                   const scope = accessScope(r, page);
+                  const narrowed = edits !== null && isNarrowed(edits.rows, r, page);
                   return (
                     <td key={r} className={td} data-testid={`matrix-${page}-${r}`}>
-                      {cell(moduleAccess(r, page))}
+                      {cell(r, page)}
                       {scope && (
                         <span className="mt-1 block text-[11.5px] text-muted-foreground">
                           {t(`scope.${scope}`)}
+                        </span>
+                      )}
+                      {narrowed && (
+                        <span className="mt-1 block text-[11.5px] font-semibold text-[#8A5200]">
+                          {t("narrowed")}
                         </span>
                       )}
                     </td>
@@ -787,8 +1068,20 @@ function MatrixCard() {
       <ul className="flex flex-col gap-1 text-[12.5px] text-muted-foreground">
         <li>{t("installerNote")}</li>
         <li>{t("rowsNote")}</li>
-        <li>{t("note")}</li>
+        <li>{t(edits ? "noteReal" : "note")}</li>
       </ul>
+      <ConfirmDialog
+        open={confirmRestore}
+        title={t("confirmRestore.title")}
+        body={t("confirmRestore.body")}
+        confirmLabel={t("restore")}
+        cancelLabel={t("confirmRestore.cancel")}
+        onCancel={() => setConfirmRestore(false)}
+        onConfirm={() => {
+          setConfirmRestore(false);
+          edits?.onRestore();
+        }}
+      />
     </Card>
   );
 }

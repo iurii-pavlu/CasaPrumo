@@ -25,6 +25,7 @@ import { secondFactorState, submitSecondFactor } from "@/server/auth/two-factor"
 import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
 import {
+  changeUserRole,
   deactivateUser,
   endAllStaffSessions,
   endStaffSession,
@@ -37,6 +38,9 @@ import {
   UsersError,
   type UsersActor,
 } from "@/server/users";
+import { listPermissions, restoreDefaultPermissions, setPermission } from "@/server/users/permissions";
+import { loadPermissionMatrix, pagesOf } from "@/server/access/matrix";
+import { rolePermissionRows } from "@/lib/permissions";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
 
 // B-12, docs/BACKEND.md §7: the owner's users service and invitation links on a real
@@ -129,6 +133,14 @@ async function lastEntry(action: string) {
     .orderBy(desc(schema.auditEvents.seq))
     .limit(1);
   return entry;
+}
+
+async function journalCount(action: string) {
+  const rows = await ownerDb
+    .select({ seq: schema.auditEvents.seq })
+    .from(schema.auditEvents)
+    .where(eq(schema.auditEvents.action, action));
+  return rows.length;
 }
 
 async function userRow(id: string) {
@@ -542,6 +554,277 @@ describe("the owner's 2FA reset and staff devices (B-12b)", () => {
       await ownerDb.select().from(schema.telegramLinks).where(eq(schema.telegramLinks.userId, user.id)),
     ).toHaveLength(0);
     expect((await lastEntry("user_deactivated")).summaryRu).toContain("Telegram отвязан");
+  });
+});
+
+describe("role, position and contractor work (B-12c)", () => {
+  /** An unfinished visit of `installerId`: a city, a client, an order with the installer, a job. */
+  async function openJob(installerId: string) {
+    const city = (
+      await ownerDb.execute<{ id: string }>(
+        sql`insert into cities (code, slug, name) values ('BLU', ${`cidade-${++seq}`}, 'Blumenau') on conflict (code) do update set name = excluded.name returning id`,
+      )
+    ).rows[0].id;
+    const client = (
+      await ownerDb.execute<{ id: string }>(
+        sql`insert into clients (name, phone_e164, city_id) values ('Cliente', '+5547999990000', ${city}) returning id`,
+      )
+    ).rows[0].id;
+    const order = (
+      await ownerDb.execute<{ id: string }>(
+        sql`insert into orders (client_id, city_id, title) values (${client}, ${city}, 'Cortina') returning id`,
+      )
+    ).rows[0].id;
+    await ownerDb.execute(
+      sql`insert into order_installers (order_id, user_id) values (${order}, ${installerId})`,
+    );
+    return (
+      await ownerDb.execute<{ id: string }>(
+        sql`insert into jobs (order_id, installer_id) values (${order}, ${installerId}) returning id`,
+      )
+    ).rows[0].id;
+  }
+
+  it("changes role, position and work in one journalled step; the next request sees the new role", async () => {
+    const { user, cookies } = await invitedAndSignedIn(
+      draft({ role: "contractor", contractorWork: ["ads"] }),
+    );
+    expect(
+      await changeUserRole(deps.db, context(), owner, user.id, {
+        role: "manager",
+        position: "Atendimento",
+        contractorWork: [],
+      }),
+    ).toEqual({ changed: true });
+    const row = await userRow(user.id);
+    expect(row).toMatchObject({ role: "manager", position: "Atendimento", contractorWork: [] });
+    const entry = await lastEntry("user_role_changed");
+    expect(entry.entityId).toBe(user.id);
+    expect(entry.summaryRu).toContain("роль Подрядчик → Менеджер");
+    expect(entry.diff).toMatchObject({ before: { role: "contractor" }, after: { role: "manager" } });
+    // Read from users on every request: the session stays and carries the new role.
+    expect((await getCurrentSession(deps, request(cookies)))?.role).toBe("manager");
+
+    const before = await ownerDb.select({ n: sql<number>`count(*)::int` }).from(schema.auditEvents);
+    expect(
+      await changeUserRole(deps.db, context(), owner, user.id, {
+        role: "manager",
+        position: "Atendimento",
+        contractorWork: [],
+      }),
+    ).toEqual({ changed: false });
+    const after = await ownerDb.select({ n: sql<number>`count(*)::int` }).from(schema.auditEvents);
+    expect(after[0].n).toBe(before[0].n);
+  });
+
+  it("gives a contractor their work and takes it away with the role", async () => {
+    const { user } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
+    await changeUserRole(deps.db, context(), owner, user.id, {
+      role: "contractor",
+      position: "Vídeos",
+      contractorWork: ["ads", "content"],
+    });
+    expect((await userRow(user.id)).contractorWork).toEqual(["ads", "content"]);
+    await changeUserRole(deps.db, context(), owner, user.id, {
+      role: "accountant",
+      position: "Contador",
+      contractorWork: [],
+    });
+    expect(await userRow(user.id)).toMatchObject({ role: "accountant", contractorWork: [] });
+  });
+
+  it("refuses the owner role, owners, the owner themselves, a deactivated person, bad work and non-owners", async () => {
+    const { user } = await inviteUser(deps.db, context(), owner, draft(), env.baseUrl);
+    const code = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return null;
+      } catch (error) {
+        return error instanceof UsersError ? error.code : String(error);
+      }
+    };
+    const manager = { role: "manager" as const, position: "Gerente", contractorWork: [] };
+    expect(
+      await code(changeUserRole(deps.db, context(), owner, user.id, { ...manager, role: "owner" as never })),
+    ).toBe("INVALID");
+    expect(
+      await code(changeUserRole(deps.db, context(), owner, user.id, { ...manager, role: "contractor" })),
+    ).toBe("INVALID");
+    expect(
+      await code(changeUserRole(deps.db, context(), owner, user.id, { ...manager, contractorWork: ["ads"] })),
+    ).toBe("INVALID");
+    expect(await code(changeUserRole(deps.db, context(), owner, owner.id, manager))).toBe("NOT_ALLOWED");
+    const [otherOwner] = await ownerDb
+      .insert(schema.users)
+      .values({ name: "Sócio", email: `socio${++seq}@casaprumo.example`, role: "owner", status: "active" })
+      .returning();
+    expect(await code(changeUserRole(deps.db, context(), owner, otherOwner.id, manager))).toBe("NOT_ALLOWED");
+    expect(
+      await code(changeUserRole(deps.db, context(), { id: user.id, role: "manager" }, user.id, manager)),
+    ).toBe("FORBIDDEN");
+    expect(await code(changeUserRole(deps.db, context(), owner, randomUuid(), manager))).toBe("NOT_FOUND");
+    await deactivateUser(deps.db, context(), owner, user.id);
+    expect(
+      await code(changeUserRole(deps.db, context(), owner, user.id, { ...manager, position: "Outra" })),
+    ).toBe("NOT_ALLOWED");
+  });
+
+  it("keeps an installer with an unfinished visit an installer until it is finished", async () => {
+    const { user } = await inviteUser(
+      deps.db,
+      context(),
+      owner,
+      draft({ role: "installer", position: "Montador" }),
+      env.baseUrl,
+    );
+    const job = await openJob(user.id);
+    const toManager = { role: "manager" as const, position: "Gerente", contractorWork: [] };
+    await expect(changeUserRole(deps.db, context(), owner, user.id, toManager)).rejects.toMatchObject({
+      code: "OPEN_JOBS",
+    });
+    // Another position as an installer is fine.
+    expect(
+      await changeUserRole(deps.db, context(), owner, user.id, {
+        role: "installer",
+        position: "Montador líder",
+        contractorWork: [],
+      }),
+    ).toEqual({ changed: true });
+    await ownerDb.execute(sql`update jobs set started_at = now(), finished_at = now() where id = ${job}`);
+    expect(await changeUserRole(deps.db, context(), owner, user.id, toManager)).toEqual({ changed: true });
+  });
+});
+
+describe("the role matrix (B-12c)", () => {
+  const defaults = rolePermissionRows();
+  const cellOfRows = (rows: Awaited<ReturnType<typeof listPermissions>>, role: string, module: string) => {
+    const r = rows.find((x) => x.role === role && x.module === module)!;
+    return { view: r.canView, edit: r.canEdit, export: r.canExport };
+  };
+
+  it("takes a right away and gives it back, journalled; the gates read it at once", async () => {
+    expect(await listPermissions(deps.db, owner)).toHaveLength(defaults.length);
+    expect(
+      await setPermission(deps.db, context(), owner, {
+        role: "manager",
+        module: "mailing",
+        from: { view: true, edit: true, export: false },
+        cell: { view: false, edit: false, export: false },
+      }),
+    ).toEqual({ changed: true });
+    const entry = await lastEntry("permissions_changed");
+    expect(entry.entityId).toBe("manager:mailing");
+    expect(entry.summaryRu).toBe("Права изменены: Менеджер · Рассылки: просмотр, изменение → нет доступа");
+    const matrix = await loadPermissionMatrix(deps.db);
+    expect(pagesOf(matrix, "manager", [])).not.toContain("mailing");
+    expect(cellOfRows(await listPermissions(deps.db, owner), "manager", "mailing")).toEqual({
+      view: false,
+      edit: false,
+      export: false,
+    });
+    // The same cell again: nothing written.
+    expect(
+      await setPermission(deps.db, context(), owner, {
+        role: "manager",
+        module: "mailing",
+        from: { view: false, edit: false, export: false },
+        cell: { view: false, edit: false, export: false },
+      }),
+    ).toEqual({ changed: false });
+    expect(
+      await setPermission(deps.db, context(), owner, {
+        role: "manager",
+        module: "mailing",
+        from: { view: false, edit: false, export: false },
+        cell: { view: true, edit: true, export: false },
+      }),
+    ).toEqual({ changed: true });
+    expect(pagesOf(await loadPermissionMatrix(deps.db), "manager", [])).toContain("mailing");
+  });
+
+  it("never gives more than PLANNER_DEV §4, never touches the owner or Settings, owner only", async () => {
+    const attempt = async (
+      change: Omit<Parameters<typeof setPermission>[3], "from">,
+      actor: UsersActor = owner,
+    ) => {
+      try {
+        await setPermission(deps.db, context(), actor, { ...change, from: change.cell });
+        return null;
+      } catch (error) {
+        return error instanceof UsersError ? error.code : String(error);
+      }
+    };
+    const all = { view: true, edit: true, export: true };
+    expect(
+      await attempt({ role: "manager", module: "finance", cell: { view: true, edit: false, export: false } }),
+    ).toBe("NOT_ALLOWED");
+    expect(await attempt({ role: "accountant", module: "finance", cell: all })).toBe("NOT_ALLOWED");
+    expect(
+      await attempt({ role: "owner", module: "goals", cell: { view: false, edit: false, export: false } }),
+    ).toBe("NOT_ALLOWED");
+    expect(await attempt({ role: "manager", module: "settings", cell: all })).toBe("NOT_ALLOWED");
+    expect(await attempt({ role: "manager", module: "nope" as never, cell: all })).toBe("INVALID");
+    expect(
+      await attempt(
+        { role: "manager", module: "orders", cell: { view: false, edit: false, export: false } },
+        { id: randomUuid(), role: "manager" },
+      ),
+    ).toBe("FORBIDDEN");
+    await expect(listPermissions(deps.db, { id: randomUuid(), role: "accountant" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+
+  it("puts every cell back to the defaults in one entry; nothing to restore writes nothing", async () => {
+    await setPermission(deps.db, context(), owner, {
+      role: "accountant",
+      module: "finance",
+      from: { view: true, edit: false, export: true },
+      cell: { view: true, edit: false, export: false },
+    });
+    await setPermission(deps.db, context(), owner, {
+      role: "contractor",
+      module: "goals",
+      from: { view: true, edit: true, export: false },
+      cell: { view: false, edit: false, export: false },
+    });
+    expect(await restoreDefaultPermissions(deps.db, context(), owner)).toEqual({ restored: 2 });
+    const entry = await lastEntry("permissions_restored");
+    expect(entry.summaryRu).toContain("изменено ячеек: 2");
+    const rows = await listPermissions(deps.db, owner);
+    for (const d of defaults)
+      expect(cellOfRows(rows, d.role, d.module)).toEqual({
+        view: d.canView,
+        edit: d.canEdit,
+        export: d.canExport,
+      });
+    expect(await restoreDefaultPermissions(deps.db, context(), owner)).toEqual({ restored: 0 });
+  });
+
+  it("refuses a click made on a stale screen instead of giving a right back (review)", async () => {
+    const on = { view: true, edit: true, export: false };
+    const readOnly = { view: true, edit: false, export: false };
+    // Tab A takes edit away from the manager's Mailing.
+    await setPermission(deps.db, context(), owner, {
+      role: "manager",
+      module: "mailing",
+      from: on,
+      cell: readOnly,
+    });
+    const entries = await journalCount("permissions_changed");
+    // Tab B still shows edit on; its click on view-only edit would store edit again.
+    await expect(
+      setPermission(deps.db, context(), owner, {
+        role: "manager",
+        module: "mailing",
+        from: on,
+        cell: { view: true, edit: true, export: false },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const rows = await listPermissions(deps.db, owner);
+    expect(cellOfRows(rows, "manager", "mailing")).toEqual(readOnly);
+    expect(await journalCount("permissions_changed")).toBe(entries);
+    await restoreDefaultPermissions(deps.db, context(), owner);
   });
 });
 

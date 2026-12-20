@@ -24,7 +24,7 @@ PLANNER_DEV §4: permissions are enforced on the server, per module (view / edit
 
 - Row-level access (an installer's own jobs, a contractor's own campaigns and posts, own tasks for the manager): repository filter and Postgres RLS, B-11. Contractor work (ads / content) has no column yet, so a signed-in contractor does not see Social until B-11/B-12 adds it.
 - Margin and other owner-only fields inside a module (B-19 uses `guardPage`'s person with `canSeeMargin`), partner terms (B-42).
-- Navigation still draws the dock from the default matrix in `src/lib/permissions.ts`; when B-12 lets the owner edit the matrix, the dock must follow the database rows too (the server already does).
+- B-12c: the owner edits the matrix in Settings → «Пользователи и права», but only to narrow a cell below the defaults of PLANNER_DEV §4 and to give it back (`setPermission`, `restoreDefaultPermissions`, journalled); never to widen it, because the row-level rules (B-11) are fixed per role. The owner's column and Settings stay fixed. The dock and the bottom bar follow the stored rows (`pagesOf` → `Viewer.pages`). Buttons inside a screen still hide by the role defaults; the server is the check for edit and export.
 - The 2FA code (B-09): until then a session exists right after the password; B-09 adds the pending-2FA state the gates must refuse.
 - No journal entry for a refused request yet (a flood would flood the journal); B-32 can alert on repeated 403s.
 

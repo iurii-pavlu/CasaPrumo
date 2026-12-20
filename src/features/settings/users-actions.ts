@@ -8,14 +8,20 @@
  * screen keeps the Phase A behaviour on the device. What comes back: a
  * status, the owner's list of people and staff devices and, for an
  * invitation, its link once. B-12b: the owner's «Сбросить 2FA» and signing a
- * staff member out on one or every device.
+ * staff member out on one or every device. B-12c: a staff member's role,
+ * position and contractor work; the role matrix (one cell, or back to the
+ * defaults), which answers with the stored rows.
  */
 import { headers } from "next/headers";
 import { z } from "zod";
 import { AccessDenied, authorize, routeActor, type SignedInViewer } from "@/server/access";
 import { auditContextFromRequest } from "@/server/audit";
 import { authDeps, errorLabel, type AuthDeps } from "@/server/auth";
+import { listPermissions, restoreDefaultPermissions, setPermission } from "@/server/users/permissions";
+import type { RolePermissionRow, ShellPage } from "@/lib/permissions";
+import type { Role } from "@/demo/types";
 import {
+  changeUserRole,
   deactivateUser,
   endAllStaffSessions,
   endStaffSession,
@@ -30,7 +36,14 @@ import {
   type UserRow,
   type UsersActor,
 } from "@/server/users";
-import { parseInvite, type InviteDraft, type InviteErrors } from "./users-logic";
+import {
+  parseInvite,
+  parseRoleDraft,
+  type InviteDraft,
+  type InviteErrors,
+  type RoleDraft,
+  type RoleErrors,
+} from "./users-logic";
 
 type Refusal = { status: "demo" | "signed_out" | "forbidden" | "not_allowed" | "error" };
 
@@ -49,6 +62,15 @@ export type DeactivateActionResult = ({ status: "ok"; endedSessions: number } & 
 export type ReactivateActionResult = ({ status: "ok"; state: "active" | "invited" } & Snapshot) | Refusal;
 export type ResetTwoFactorActionResult = ({ status: "ok"; endedSessions: number } & Snapshot) | Refusal;
 export type EndSessionsActionResult = ({ status: "ok"; ended: number } & Snapshot) | Refusal;
+export type ChangeRoleActionResult =
+  | ({ status: "ok"; changed: boolean } & Snapshot)
+  | { status: "invalid"; errors: RoleErrors }
+  | { status: "open_jobs" }
+  | Refusal;
+export type PermissionsActionResult =
+  { status: "ok" | "conflict"; permissions: RolePermissionRow[]; changed: number } | Refusal;
+export type RestorePermissionsActionResult =
+  { status: "ok"; permissions: RolePermissionRow[]; changed: number } | Refusal;
 
 interface Owner {
   deps: AuthDeps;
@@ -81,7 +103,8 @@ async function run<T>(
   } catch (error) {
     if (error instanceof UsersError) {
       if (error.code === "FORBIDDEN") return { status: "forbidden" };
-      if (error.code === "NOT_FOUND" || error.code === "NOT_ALLOWED") return { status: "not_allowed" };
+      if (error.code === "NOT_FOUND" || error.code === "NOT_ALLOWED" || error.code === "INVALID")
+        return { status: "not_allowed" };
     }
     console.error(`[users] ${what} failed:`, errorLabel(error));
     return { status: "error" };
@@ -99,7 +122,7 @@ async function snapshot(o: Owner): Promise<Snapshot> {
   return { users: people, devices };
 }
 
-// What the form sends: strings only, a bounded size, nothing else.
+// What the forms send: strings only, a bounded size, nothing else.
 const inviteInput = z
   .object({
     name: z.string().max(200),
@@ -173,5 +196,88 @@ export async function endAllStaffSessionsAction(id: string): Promise<EndSessions
     if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
     const { ended } = await endAllStaffSessions(o.deps.db, context, actor(o), id);
     return { status: "ok", ...(await snapshot(o)), ended } as const;
+  });
+}
+
+const roleInput = z
+  .object({
+    role: z.string().max(20),
+    position: z.string().max(200),
+    work: z.array(z.string().max(20)).max(4),
+  })
+  .strict();
+
+export async function changeRoleAction(id: string, draft: RoleDraft): Promise<ChangeRoleActionResult> {
+  return run("role change", async (o, context) => {
+    if (!userId.safeParse(id).success) return { status: "not_allowed" } as const;
+    const input = roleInput.safeParse(draft);
+    if (!input.success) return { status: "error" } as const;
+    const parsed = parseRoleDraft(input.data as RoleDraft);
+    if (!parsed.ok) return { status: "invalid", errors: parsed.errors } as const;
+    try {
+      const { changed } = await changeUserRole(o.deps.db, context, actor(o), id, parsed.value);
+      return { status: "ok", ...(await snapshot(o)), changed } as const;
+    } catch (error) {
+      if (error instanceof UsersError && error.code === "OPEN_JOBS") return { status: "open_jobs" } as const;
+      throw error;
+    }
+  });
+}
+
+const cellShape = z.object({ view: z.boolean(), edit: z.boolean(), export: z.boolean() }).strict();
+const cellInput = z
+  .object({
+    role: z.string().max(20),
+    module: z.string().max(20),
+    from: cellShape,
+    cell: cellShape,
+  })
+  .strict();
+
+type CellValue = { view: boolean; edit: boolean; export: boolean };
+
+export async function setPermissionAction(change: {
+  role: Role;
+  module: ShellPage;
+  /** The cell the screen showed before the click. */
+  from: CellValue;
+  cell: CellValue;
+}): Promise<PermissionsActionResult> {
+  return run("permission change", async (o, context) => {
+    const input = cellInput.safeParse(change);
+    if (!input.success) return { status: "not_allowed" } as const;
+    let changed: boolean;
+    try {
+      ({ changed } = await setPermission(o.deps.db, context, actor(o), {
+        role: input.data.role as Role,
+        module: input.data.module as ShellPage,
+        from: input.data.from,
+        cell: input.data.cell,
+      }));
+    } catch (error) {
+      if (error instanceof UsersError && error.code === "CONFLICT")
+        return {
+          status: "conflict",
+          permissions: await listPermissions(o.deps.db, actor(o)),
+          changed: 0,
+        } as const;
+      throw error;
+    }
+    return {
+      status: "ok",
+      permissions: await listPermissions(o.deps.db, actor(o)),
+      changed: changed ? 1 : 0,
+    } as const;
+  });
+}
+
+export async function restorePermissionsAction(): Promise<RestorePermissionsActionResult> {
+  return run("permissions restore", async (o, context) => {
+    const { restored } = await restoreDefaultPermissions(o.deps.db, context, actor(o));
+    return {
+      status: "ok",
+      permissions: await listPermissions(o.deps.db, actor(o)),
+      changed: restored,
+    } as const;
   });
 }
