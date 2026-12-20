@@ -2,18 +2,18 @@
 
 Russian version: `RUNBOOK_UPDATE.ru.md`. For the server set up with `deploy/compose.yml` (B-38a; the install itself is `RUNBOOK_INSTALL.md`, B-45). Later the update becomes one button in Settings → «Сервер и обновления» (B-43); until then it is these steps, about 10 minutes.
 
-Every command below runs on the server, in the folder where the panel is installed (the copy of the repository, e.g. `/opt/casa-prumo`). Each starts with `docker compose -f deploy/compose.yml`; to type less, run `export COMPOSE_FILE=deploy/compose.yml` once per session and drop the `-f deploy/compose.yml`.
+From your Windows PC, open PowerShell and connect to the server first: `ssh <user>@<server address>` (the same login as at the install, `RUNBOOK_INSTALL.md`). Every command below runs on the server, in the folder where the panel is installed (the copy of the repository, e.g. `/opt/casa-prumo`). Each starts with `docker compose -f deploy/compose.yml`; to type less, run `export COMPOSE_FILE=deploy/compose.yml` once per session and drop the `-f deploy/compose.yml`.
 
 ## What a version is
 
 Every release has a number (`0.2.0`) and a page on GitHub → Releases. The page lists what changed for the business, whether the database changes («migration»), any new settings for `deploy/.env`, and the two lines that select the version:
 
 ```
-CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0
-CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2
+CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0@sha256:<64 characters>
+CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2@sha256:<64 characters>
 ```
 
-The server never builds anything: these images were built and checked by GitHub when the release was made, and the server downloads them.
+The server never builds anything: these images were built and checked by GitHub when the release was made, and the server downloads them. The long `@sha256:…` part names exactly the image that was checked, so the server gets that one even if a name is published again later: copy each line whole.
 
 ## Before the update
 
@@ -67,5 +67,5 @@ The server never builds anything: these images were built and checked by GitHub 
 
 1. In a pull request: set the new version in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`), and in `CHANGELOG.md` rename `## [Unreleased]` to `## [0.2.0] - <date>`, with a new empty `## [Unreleased]` above it. Say in the section whether there is a migration and which `deploy/.env` lines are new.
 2. After the merge, tag the merge commit on main and push the tag: `git tag v0.2.0 <commit> && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section, the two lines for `deploy/.env` and the image digests. A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
+3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section and the two lines for `deploy/.env`, each pinned by its image digest. A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
 4. The first time only: make both packages public (above).
