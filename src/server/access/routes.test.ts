@@ -28,8 +28,11 @@ const PUBLIC_ACTION_FILES = new Set(["features/auth/actions.ts", "i18n/actions.t
 /**
  * Route handlers open without signing in. `q/[token]`: the quote PDF link a
  * client opens (B-16); the token is an HMAC-signed, expiring capability.
+ * `api/webhooks/inter/[secret]/pix`: Banco Inter's Pix notice (B-24b); the
+ * shared secret in the path, the proxy's mTLS check and the bank's own record
+ * of each Pix decide, never a session.
  */
-const PUBLIC_ROUTES = new Set(["q/[token]/route.ts"]);
+const PUBLIC_ROUTES = new Set(["q/[token]/route.ts", "api/webhooks/inter/[secret]/pix/route.ts"]);
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
