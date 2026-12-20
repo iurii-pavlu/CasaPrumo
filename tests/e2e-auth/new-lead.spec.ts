@@ -57,7 +57,7 @@ async function savedRows() {
       moves: string;
     }>(
       `select o.number, o.status, l.campaign_code, c.marketing_consent,
-              (select count(*) from audit_events a where a.entity_id = o.id and a.action = 'update') as moves
+              (select count(*) from audit_events a where a.entity_id = o.id::text and a.action = 'update') as moves
          from orders o join leads l on l.id = o.lead_id join clients c on c.id = o.client_id
         where o.title = $1`,
       [MARK],
