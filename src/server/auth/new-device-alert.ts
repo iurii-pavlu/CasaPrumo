@@ -2,8 +2,8 @@
  * Telegram message to the owner when someone completes a sign-in from a new
  * browser (B-09b, docs/03_screens.md S-29 «Новое устройство»). Since B-32b it
  * is queued as the `newDeviceLogin` event (`notification_outbox`) and the
- * `notification_dispatch` job sends it by its rule (on, instant, waits out
- * quiet hours unless the owner changes it in Settings).
+ * `notification_dispatch` job sends it by its rule (on and urgent by default:
+ * a security alert does not wait out the quiet hours).
  *
  * Queued after the sign-in has committed and never blocks or fails it.
  */

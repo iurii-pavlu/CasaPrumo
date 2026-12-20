@@ -806,7 +806,8 @@ describe("new device (B-09b)", () => {
         status: "active",
       })
       .returning();
-    const at = new Date();
+    // 23:30 in São Paulo: inside the default quiet hours (21:00–07:00).
+    const at = new Date("2026-12-21T23:30:00-03:00");
     const queued = await notifyNewDevice(deps.db, {
       userId: owner.id,
       name: "Pessoa Teste",
@@ -826,6 +827,9 @@ describe("new device (B-09b)", () => {
         ),
       );
     expect(row.entityId).toBe(`${owner.id}:${at.toISOString()}`);
+    // A security alert: urgent by default, so it goes at once even in quiet hours.
+    expect(row.urgent).toBe(true);
+    expect(row.dueAt.getTime()).toBe(at.getTime());
     expect((row.texts as Record<string, string>)["pt-BR"]).toContain("Pessoa Teste (instalador)");
     await ownerDb.delete(schema.notificationOutbox).where(eq(schema.notificationOutbox.userId, owner.id));
   });

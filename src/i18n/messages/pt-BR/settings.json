@@ -192,7 +192,8 @@
       "saved": "Salvo: {event}",
       "quietSaved": "Horas de silêncio: {from}–{to}",
       "failed": "Não foi possível salvar; a mudança foi desfeita. Tente de novo.",
-      "forbidden": "Só o proprietário muda as regras de notificação."
+      "forbidden": "Só o proprietário muda as regras de notificação.",
+      "confirmOff": "Desativar «{event}»? É um alerta de segurança: sem ele nenhuma mensagem chega pelo Telegram, o evento fica só nos registros."
     }
   }
 }

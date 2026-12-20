@@ -40,6 +40,9 @@ import { ServerTelegramCard, TelegramCard } from "./telegram-card";
 
 const selectClass = "min-h-11 rounded-md border border-input bg-card px-2.5 text-[13px] text-ink md:min-h-9";
 
+/** Alerts the owner is asked to confirm before switching off (B-32b). */
+const SAFETY_EVENTS: ReadonlySet<string> = new Set(["backupFailed", "newDeviceLogin"]);
+
 /** Id of a new connection in the demo; Phase B uses the database id. */
 function newConnectionId(): string {
   return `conn-${Date.now().toString(36)}`;
@@ -143,6 +146,13 @@ export function AiNotificationsTab({
   };
 
   const changeRule = (rule: NotificationRule, patch: RuleChange) => {
+    // Backup failures and new-device sign-ins are safety alerts: switching one off asks first.
+    if (
+      patch.enabled === false &&
+      SAFETY_EVENTS.has(rule.event) &&
+      !window.confirm(tr("confirmOff", { event: tr(`events.${rule.event}`) }))
+    )
+      return;
     const next = updateRule(notifications ? "owner" : role, rules, rule.event, patch);
     if (!notifications) return setRules(next);
     const saved = next.find((r) => r.event === rule.event)!;
