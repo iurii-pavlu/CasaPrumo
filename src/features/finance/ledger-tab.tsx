@@ -42,6 +42,10 @@ interface Props {
   onEdit?: (entry: LedgerEntry) => void;
   /** True for a row that follows a payment or a payout. */
   isLocked?: (entry: LedgerEntry) => boolean;
+  /** Owner: attaches or replaces the receipt of an expense or an investment (B-27b). */
+  onReceipt?: (entry: LedgerEntry) => void;
+  /** With the database: where a stored receipt opens (owner and accountant). */
+  receiptHref?: (entry: LedgerEntry) => string;
 }
 
 /** Операции: the ledger with type filter, receipts and order links. */
@@ -58,6 +62,8 @@ export function LedgerTab({
   onOpenOrder,
   onEdit,
   isLocked,
+  onReceipt,
+  receiptHref,
 }: Props) {
   const t = useTranslations("finance");
   const locale = useLocale();
@@ -145,14 +151,44 @@ export function LedgerTab({
     {
       id: "receipt",
       header: t("ledger.receipt"),
-      cell: (e) =>
-        e.receipt ? (
-          <Paperclip className="size-4 text-ink-soft" aria-label={t("ledger.receiptAttached")} role="img" />
-        ) : e.type === "income" ? (
-          <span className="text-muted-foreground">—</span>
+      cell: (e) => {
+        if (e.type === "income" && !e.receipt) return <span className="text-muted-foreground">—</span>;
+        const mark = e.receipt ? (
+          <Paperclip className="size-4 text-ink-soft" aria-hidden />
         ) : (
           <StatusChip tone="amber">{t("ledger.receiptMissing")}</StatusChip>
-        ),
+        );
+        const name = e.description[locale];
+        if (onReceipt && e.type !== "income")
+          return (
+            <button
+              type="button"
+              onClick={() => onReceipt(e)}
+              aria-label={t(e.receipt ? "ledger.receiptManage" : "ledger.receiptAdd", { name })}
+              className="-my-2 inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-surface"
+              data-testid="ledger-receipt"
+            >
+              {mark}
+            </button>
+          );
+        if (e.receipt && receiptHref)
+          return (
+            <a
+              href={receiptHref(e)}
+              target="_blank"
+              rel="noopener"
+              aria-label={t("ledger.receiptOpen", { name })}
+              className="-my-2 inline-flex size-9 items-center justify-center rounded-md hover:bg-surface"
+            >
+              {mark}
+            </a>
+          );
+        return e.receipt ? (
+          <Paperclip className="size-4 text-ink-soft" aria-label={t("ledger.receiptAttached")} role="img" />
+        ) : (
+          mark
+        );
+      },
     },
   ];
 

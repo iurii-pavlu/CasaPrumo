@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { ledgerCategories, type LedgerEntry, type LedgerType } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useFinanceData } from "./finance-context";
+import { uploadReceipt } from "./receipt-upload";
 import {
   createLedgerEntryAction,
   deleteLedgerEntryAction,
@@ -70,7 +72,7 @@ export function AddEntryDrawer({ open, onOpenChange, entry, onDone }: Props) {
   const note0 = entry ? (entry.note ?? entry.description[locale]) : "";
   const [draft, setDraft] = useState<LedgerDraft>(entry ? draftOf(entry, note0) : emptyDraft(today));
   const [reason, setReason] = useState("");
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<LedgerErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState(false);
@@ -100,7 +102,7 @@ export function AddEntryDrawer({ open, onOpenChange, entry, onDone }: Props) {
       note: value.note,
       orderNumber: order?.number,
       cityId: order?.cityId,
-      receipt: entry ? entry.receipt : fileName !== null,
+      receipt: entry ? entry.receipt : file !== null,
     };
   };
 
@@ -119,11 +121,24 @@ export function AddEntryDrawer({ open, onOpenChange, entry, onDone }: Props) {
     }
   };
 
+  /**
+   * The receipt of a new row goes up once the row is saved (B-27b). If it fails
+   * the row stays saved and the screen says so; the receipt can be added from
+   * the row later.
+   */
+  const sendReceipt = async (result: LedgerActionResult) => {
+    if (result.status !== "ok" || !file || entry || draft.type === "income") return;
+    const { status } = await uploadReceipt(result.entry.id, result.entry.version, file);
+    if (status !== "ok") toast.error(t("receipt.notSaved"), { description: t(`receipt.status.${status}`) });
+  };
+
   const send = async (work: () => Promise<LedgerActionResult>, done: LedgerChange) => {
     setBusy(true);
     setFailure(null);
     try {
-      answer(onServer ? await work() : { status: "demo" }, done);
+      const result: LedgerActionResult = onServer ? await work() : { status: "demo" };
+      await sendReceipt(result);
+      answer(result, done);
     } catch {
       setFailure(t("add.status.error"));
     } finally {
@@ -336,17 +351,19 @@ export function AddEntryDrawer({ open, onOpenChange, entry, onDone }: Props) {
             />
             {error("note")}
           </label>
-          {!onServer && !entry && (
+          {!entry && (draft.type !== "income" || !onServer) && (
             <label className="flex flex-col gap-1 text-sm">
               {t("add.receipt")}
               <input
                 type="file"
                 accept="image/*,application/pdf"
-                onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 className="text-sm"
               />
               <span className="text-xs text-muted-foreground">
-                {fileName ? t("add.receiptChosen", { name: fileName }) : t("add.receiptHint")}
+                {file
+                  ? t("add.receiptChosen", { name: file.name })
+                  : t(onServer ? "add.receiptHintServer" : "add.receiptHint")}
               </span>
             </label>
           )}
