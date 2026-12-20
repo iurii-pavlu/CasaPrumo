@@ -35,6 +35,26 @@ export function queueOptions(job: JobDefinition) {
 }
 
 /**
+ * What a pg-boss error says, for the log. pg-boss also emits plain objects (a lost connection
+ * while the database restarts): they are named, since String() would log "[object Object]". An
+ * object can carry its connection settings, so a database password never reaches the log.
+ */
+export function bossErrorText(error: unknown): string {
+  let text = String(error);
+  if (error instanceof Error) text = error.message;
+  else if (typeof error === "object" && error !== null) {
+    try {
+      text = JSON.stringify(error);
+    } catch {
+      // A circular object keeps String()'s answer.
+    }
+  }
+  return text
+    .replace(/(postgres(?:ql)?:\/\/[^:/@\s]+:)[^@\s]+@/gi, "$1***@")
+    .replace(/("password"\s*:\s*)"[^"]*"/gi, '$1"***"');
+}
+
+/**
  * Starts the background worker (BACKEND §1: one worker process next to the app). The pg-boss
  * tables must already exist: `npm run db:migrate` creates them, so the worker can run as the app
  * database role, which cannot create tables.
@@ -57,7 +77,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     instanceName: "worker",
   });
   boss.on("error", (error) => {
-    console.error(JSON.stringify({ level: "error", msg: "pg-boss error", error: String(error) }));
+    console.error(JSON.stringify({ level: "error", msg: "pg-boss error", error: bossErrorText(error) }));
   });
   boss.on("warning", (warning) => {
     console.warn(JSON.stringify({ level: "warn", msg: "pg-boss warning", warning: warning.message }));

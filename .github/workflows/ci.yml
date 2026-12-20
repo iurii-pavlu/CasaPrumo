@@ -240,6 +240,108 @@ jobs:
       - if: always()
         run: node scripts/db.mts down
 
+  production-stack:
+    # B-38a: the server's stack (deploy/compose.yml) from a clean checkout: the image builds without
+    # any secret in it, migrations run before the app, the panel answers through Caddy over HTTPS,
+    # request size limits, the masked webhook secret in the log, and only Caddy is reachable.
+    name: Production stack (Docker Compose, Caddy, health)
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: deploy/compose.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: CI-only settings for the stack, and a .env with a marker the image must never contain
+        run: |
+          echo "CI_IMAGE_MARKER=never-in-the-image-$(openssl rand -hex 8)" > .env
+          {
+            echo CP_DOMAIN=localhost
+            echo POSTGRES_USER=casaprumo
+            echo POSTGRES_DB=casaprumo
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo APP_DB_USER=casaprumo_web
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 24)"
+            echo "SECRETS_MASTER_KEY=$(openssl rand -hex 32)"
+            echo S3_BUCKET=casa-prumo-files
+            echo S3_ACCESS_KEY_ID=casaprumo
+            echo "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)"
+            echo "INTER_WEBHOOK_SECRET=ci-webhook-secret-$(openssl rand -hex 16)"
+          } > deploy/.env
+      - run: docker compose build
+      - name: The image holds no .env file and no secret, and runs as an unprivileged user
+        run: |
+          marker="$(cut -d= -f2 .env)"
+          docker run --rm --entrypoint sh casa-prumo-app:local -c \
+            'find /app -path /app/node_modules -prune -o -name ".env*" -print' > envfiles.txt
+          test ! -s envfiles.txt || { cat envfiles.txt; echo "an .env file is in the image"; exit 1; }
+          if docker run --rm --entrypoint sh casa-prumo-app:local -c "grep -rl '$marker' /app --exclude-dir=node_modules"; then
+            echo "the build saw the repository's .env"; exit 1
+          fi
+          docker image inspect casa-prumo-app:local --format '{{json .Config.Env}}' > imageenv.txt
+          cat imageenv.txt
+          while IFS='=' read -r name value; do
+            if [ "${#value}" -ge 16 ] && grep -qF "$value" imageenv.txt; then echo "$name is in the image"; exit 1; fi
+          done < deploy/.env
+          test "$(docker image inspect casa-prumo-app:local --format '{{.Config.User}}')" = node
+      - name: Start the stack (migrations first, then app and worker, then Caddy)
+        run: docker compose up -d --wait --wait-timeout 300
+      - name: Migrations ran once and exited cleanly; the worker runs
+        run: |
+          test "$(docker compose ps -a migrate --format '{{.State}} {{.ExitCode}}')" = "exited 0"
+          docker compose logs migrate
+          for i in $(seq 1 30); do docker compose logs worker | grep -q 'Worker started' && break; sleep 2; done
+          docker compose logs worker | grep -q 'Worker started'
+          test "$(docker compose ps worker --format '{{.State}}')" = running
+      - name: The panel answers through Caddy over HTTPS, plain http redirects
+        run: |
+          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/login)" = 308
+          curl -sk -D headers.txt -o /dev/null https://localhost/login
+          cat headers.txt
+          head -n 1 headers.txt | grep -q ' 200'
+          grep -qi '^strict-transport-security: max-age=31536000' headers.txt
+          grep -qi '^x-content-type-options: nosniff' headers.txt
+          if grep -qiE '^(x-powered-by|server):' headers.txt; then echo "the answer names the software"; exit 1; fi
+      - name: Request size limits (16 MB on photo and receipt uploads, 2 MB elsewhere)
+        run: |
+          code() { curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/octet-stream' --data-binary "@$1" "https://localhost$2"; }
+          head -c 15900000 /dev/zero > big.bin
+          head -c 16900000 /dev/zero > toobig.bin
+          head -c 3000000 /dev/zero > medium.bin
+          head -c 1000000 /dev/zero > small.bin
+          for route in /api/jobs/00000000-0000-0000-0000-000000000000/photos /api/finance/ledger/00000000-0000-0000-0000-000000000000/receipt; do
+            got="$(code big.bin "$route")"; echo "15.9 MB to $route: $got"; test "$got" != 413
+            got="$(code toobig.bin "$route")"; echo "16.9 MB to $route: $got"; test "$got" = 413
+          done
+          got="$(code medium.bin /login)"; echo "3 MB to /login: $got"; test "$got" = 413
+          got="$(code small.bin /login)"; echo "1 MB to /login: $got"; test "$got" != 413
+      - name: The Pix webhook's secret never reaches the access log
+        run: |
+          set -a; . deploy/.env; set +a
+          curl -sk -o /dev/null -X POST -H 'Content-Type: application/json' --data '{"pix":[]}' "https://localhost/api/webhooks/inter/$INTER_WEBHOOK_SECRET/pix"
+          sleep 2
+          docker compose logs caddy > caddy.log
+          grep -q '/api/webhooks/inter/REDACTED/pix' caddy.log
+          if grep -qF "$INTER_WEBHOOK_SECRET" caddy.log; then echo "the webhook secret is in Caddy's log"; exit 1; fi
+      - name: Only Caddy is reachable from outside; the database and the storage have no internet
+        run: |
+          docker ps --format '{{.Names}} {{.Ports}}' | tee ports.txt
+          if grep -v caddy ports.txt | grep -q -- '->'; then echo "a service other than Caddy publishes a port"; exit 1; fi
+          if docker compose exec -T postgres wget -q -T 5 -O /dev/null https://github.com; then echo "the database reaches the internet"; exit 1; fi
+          if docker compose exec -T storage wget -q -T 5 -O /dev/null https://github.com; then echo "the storage reaches the internet"; exit 1; fi
+          test "$(docker compose exec -T app id -u)" != 0
+      - name: The health check says unavailable while the database is down, and recovers
+        run: |
+          docker compose stop postgres
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/health)" = 503
+          docker compose start postgres
+          for i in $(seq 1 30); do [ "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' ] && exit 0; sleep 2; done
+          exit 1
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
   database:
     # B-02: the migrations build the schema on a clean PostgreSQL 17, a second run changes nothing,
     # the schema code and drizzle/ agree, and the integration tests pass on the result.
