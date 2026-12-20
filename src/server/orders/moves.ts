@@ -6,8 +6,8 @@
  *
  * One transaction, inside the caller's `withAudit`; a journal entry for every
  * write (invariant 7). The person is checked again (an active owner or
- * manager); the writes then run as the server (`system` row scope), so the
- * check for money already received sees every payment of the order.
+ * manager); the writes then run as the server (`system` row scope), because a
+ * paid mark writes payouts and margins, which only the server writes.
  *
  * - The order row is locked first (`FOR UPDATE`), like Finish, the Pix booking
  *   and the owner's payment (B-21a, B-24, B-27c), so they never deadlock.
@@ -148,9 +148,9 @@ export async function moveOrder(
   if (to === "paid" && actor.role !== "owner")
     throw new MoveError("OWNER_ONLY", "Only the owner marks an order paid on the board");
 
-  // The person is checked; the rest runs as the server: the payment check must see every
-  // payment of the order (the manager's scope hides money), and a paid mark writes payouts
-  // and margins, which only the server writes.
+  // The person is checked; the rest runs as the server, because a paid mark writes payouts
+  // and margins, which only the server writes (the payment check itself would also work in
+  // the owner's or manager's scope: both read every payment).
   await setRowScope(tx, systemScope);
 
   const number = orderNumberOf(request.orderNumber);
