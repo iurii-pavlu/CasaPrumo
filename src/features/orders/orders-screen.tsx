@@ -32,6 +32,7 @@ import { ClientPanel } from "./client-panel";
 import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
+import { moveOrderAction } from "./move-actions";
 import { buildLead, type NewLeadForm } from "./new-lead";
 import { OrdersLookupsProvider } from "./orders-context";
 import { OrdersTable } from "./orders-table";
@@ -121,6 +122,8 @@ export function OrdersScreen({
   );
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{ number: string; to: "lost" | "paid" } | null>(null);
+  /** A move is being saved on the server (B-14). */
+  const [moving, setMoving] = useState(false);
   const [pixFor, setPixFor] = useState<string | null>(null);
   /** «Оплата получена» open for this order number (B-27c). */
   const [paymentFor, setPaymentFor] = useState<string | null>(null);
@@ -353,12 +356,51 @@ export function OrdersScreen({
     toast(t("toast.moved", { number, status: statusLabel(to) }));
   };
 
-  const requestMove = (number: string, to: OrderStatus) => {
+  /**
+   * Saves a move (B-14): with the database the server checks it again and writes the journal,
+   * then the page reloads its data; in the demo the move stays on this page.
+   */
+  const commitMove = async (
+    number: string,
+    to: OrderStatus,
+    extra: { refusalReason?: RefusalReason; overrideReason?: string | null } = {},
+  ) => {
     const order = board.find((o) => o.number === number);
     if (!order) return;
+    const local = (overridden: boolean) =>
+      done(number, to, {
+        ...(extra.refusalReason && { refusalReason: extra.refusalReason }),
+        ...(overridden && { paidOverride: true }),
+        ...(to === "paid" && { paidAt: kpi.today }),
+      });
+    if (!data.onServer) {
+      local(to === "paid" && extra.overrideReason != null);
+      return;
+    }
+    setMoving(true);
+    const result = await moveOrderAction(number, {
+      from: order.status,
+      to,
+      ...(extra.refusalReason && { refusalReason: extra.refusalReason }),
+      ...(extra.overrideReason != null && { overrideReason: extra.overrideReason }),
+    });
+    setMoving(false);
+    if (result.status === "ok" || result.status === "demo") {
+      local(result.status === "ok" ? result.overridden : false);
+      if (result.status === "ok") router.refresh();
+      return;
+    }
+    toast.error(t(`moveErrors.${result.status === "invalid" ? "error" : result.status}`, { number }));
+  };
+
+  const requestMove = (number: string, to: OrderStatus) => {
+    const order = board.find((o) => o.number === number);
+    if (!order || moving) return;
     const step = moveStep(order.status, to);
     if (step === "none") return;
-    if (step === "move") done(number, to);
+    if (step === "move") void commitMove(number, to);
+    else if (step === "paidOverride" && role === "owner" && order.amountCents === null)
+      toast.error(t("moveErrors.no_amount", { number }));
     else setPending({ number, to: step === "refusalReason" ? "lost" : "paid" });
   };
 
@@ -490,6 +532,12 @@ export function OrdersScreen({
     if (dueCents <= 0) return undefined;
     return { orderId: "", stage: "advance", finalCents: order.amountCents, confirmedCents, dueCents };
   };
+  const pendingPayment = pending?.to === "paid" ? board.find((o) => o.number === pending.number) : undefined;
+  /** Confirmed payments already cover the order: «Сдано и оплачено» needs no override. */
+  const pendingCovered =
+    data.onServer && pendingPayment !== undefined
+      ? (data.payments[pendingPayment.number]?.dueCents ?? 1) <= 0
+      : false;
   const paymentOrder = board.find((o) => o.number === paymentFor) ?? null;
   const paymentState = paymentOrder ? paymentOf(paymentOrder) : undefined;
   const paymentDone = (
@@ -691,16 +739,18 @@ export function OrdersScreen({
           orderNumber={pending?.to === "lost" ? pending.number : null}
           onCancel={() => setPending(null)}
           onConfirm={(reason: RefusalReason) => {
-            if (pending) done(pending.number, "lost", { refusalReason: reason });
+            if (pending) void commitMove(pending.number, "lost", { refusalReason: reason });
             setPending(null);
           }}
         />
         <PaidOverrideDialog
           orderNumber={pending?.to === "paid" ? pending.number : null}
           canOverride={role === "owner"}
+          covered={pendingCovered}
+          busy={moving}
           onCancel={() => setPending(null)}
-          onConfirm={() => {
-            if (pending) done(pending.number, "paid", { paidOverride: true, paidAt: kpi.today });
+          onConfirm={(reason) => {
+            if (pending) void commitMove(pending.number, "paid", { overrideReason: reason });
             setPending(null);
           }}
         />

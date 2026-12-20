@@ -75,7 +75,12 @@ test.describe("desktop pipeline", () => {
     await openOrders(page);
     await page.getByLabel("Переместить в…").selectOption({ label: "Сдано и оплачено" });
     const dialog = page.getByRole("dialog", { name: "Оплата по заказу #0142 не найдена" });
+    // The override needs the owner's reason for the journal (B-14).
     await dialog.getByRole("button", { name: "Отметить оплаченным" }).click();
+    await expect(dialog.getByText("Напишите причину: от 3 символов")).toBeVisible();
+    await dialog.getByTestId("paid-override-reason").fill("Клиент отдал наличные, внесу позже");
+    await dialog.getByRole("button", { name: "Отметить оплаченным" }).click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByTestId("column-paid").getByTestId("order-card-0142")).toBeVisible();
   });
 

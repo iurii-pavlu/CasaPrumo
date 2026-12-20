@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { refusalReasons, type RefusalReason } from "@/demo/orders-board";
+import { OVERRIDE_REASON_MAX, overrideReasonError } from "./move-form";
 
 interface RefusalProps {
   /** Order number being moved to "lost"; null = closed. */
@@ -73,29 +74,101 @@ export function RefusalDialog({ orderNumber, onCancel, onConfirm }: RefusalProps
 
 interface PaidProps {
   orderNumber: string | null;
-  /** Only the owner may override (docs/BACKEND.md §3, invariant 2). */
+  /** Only the owner may mark an order paid on the board (docs/BACKEND.md §3, invariant 2). */
   canOverride: boolean;
+  /** Confirmed payments already cover the order's amount: no override, no reason. */
+  covered: boolean;
+  /** True while the server saves the move. */
+  busy?: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** The owner's reason for a manual mark, or null when the payments cover it. */
+  onConfirm: (reason: string | null) => void;
 }
 
-/** Moving to "Сдано и оплачено" without a confirmed payment. */
-export function PaidOverrideDialog({ orderNumber, canOverride, onCancel, onConfirm }: PaidProps) {
+/**
+ * Moving to "Сдано и оплачено". Covered by confirmed payments: a plain
+ * confirmation. Otherwise the owner's override of invariant 2, with a reason
+ * (3–300 characters) that goes to the journal (B-14).
+ */
+export function PaidOverrideDialog({
+  orderNumber,
+  canOverride,
+  covered,
+  busy,
+  onCancel,
+  onConfirm,
+}: PaidProps) {
   const t = useTranslations("orders");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<"short" | "long" | null>(null);
+  const close = () => {
+    setReason("");
+    setError(null);
+    onCancel();
+  };
+  const confirm = () => {
+    if (covered) {
+      onConfirm(null);
+      return;
+    }
+    const problem = overrideReasonError(reason);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    onConfirm(reason.trim());
+    setReason("");
+    setError(null);
+  };
   return (
-    <Dialog open={orderNumber !== null} onOpenChange={(open) => !open && onCancel()}>
+    <Dialog open={orderNumber !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("paidDialog.title", { number: orderNumber ?? "" })}</DialogTitle>
+          <DialogTitle>
+            {covered
+              ? t("paidDialog.coveredTitle", { number: orderNumber ?? "" })
+              : t("paidDialog.title", { number: orderNumber ?? "" })}
+          </DialogTitle>
           <DialogDescription>
-            {canOverride ? t("paidDialog.ownerBody") : t("paidDialog.managerBody")}
+            {!canOverride
+              ? t("paidDialog.managerBody")
+              : covered
+                ? t("paidDialog.coveredBody")
+                : t("paidDialog.ownerBody")}
           </DialogDescription>
         </DialogHeader>
+        {canOverride && !covered && (
+          <label className="flex flex-col gap-1 text-sm">
+            {t("paidDialog.reason")}
+            <textarea
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setError(null);
+              }}
+              placeholder={t("paidDialog.reasonPlaceholder")}
+              maxLength={OVERRIDE_REASON_MAX}
+              rows={2}
+              aria-invalid={error !== null}
+              data-testid="paid-override-reason"
+              className="rounded-md border border-input bg-card p-2 text-base"
+            />
+            {error && (
+              <span className="text-xs text-destructive" role="alert">
+                {t(`paidDialog.errors.${error}`)}
+              </span>
+            )}
+          </label>
+        )}
         <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
+          <Button variant="outline" onClick={close}>
             {canOverride ? t("dialog.cancel") : t("dialog.ok")}
           </Button>
-          {canOverride && <Button onClick={onConfirm}>{t("paidDialog.confirm")}</Button>}
+          {canOverride && (
+            <Button onClick={confirm} disabled={busy}>
+              {t("paidDialog.confirm")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
