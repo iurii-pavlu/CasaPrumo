@@ -12,7 +12,8 @@ import type { ClientProfile } from "@/demo/orders-board";
 import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
-import { formatMoneyWhole } from "@/lib/format";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
+import type { OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
 
 interface Props {
@@ -25,6 +26,10 @@ interface Props {
   showMargin: boolean;
   onMove: (to: OrderStatus) => void;
   onPix: () => void;
+  /** What the order took so far and may still take (B-27c); absent when it takes no payment. */
+  payment?: OrderPaymentState;
+  /** Owner: «Оплата получена» (cash, card, transfer). */
+  onRecordPayment?: () => void;
   /** Close button; the mobile sheet has its own. */
   onClose?: () => void;
   /** LGPD actions (owner only): data export and erasure on request. */
@@ -42,6 +47,8 @@ export function ClientPanel({
   showMargin,
   onMove,
   onPix,
+  payment,
+  onRecordPayment,
   onClose,
   lgpd,
 }: Props) {
@@ -122,7 +129,25 @@ export function ClientPanel({
         >
           {t("drawer.pix")}
         </Button>
+        {onRecordPayment && payment && (
+          <Button
+            variant="outline"
+            onClick={onRecordPayment}
+            className="col-span-2 min-h-11 font-semibold"
+            data-testid="record-payment"
+          >
+            {t("drawer.recordPayment")}
+          </Button>
+        )}
       </div>
+      {payment && payment.confirmedCents > 0 && (
+        <p className="text-ink-soft" data-testid="order-paid-so-far">
+          {t("drawer.paidSoFar", {
+            paid: formatMoney(payment.confirmedCents),
+            total: formatMoney(payment.finalCents),
+          })}
+        </p>
+      )}
 
       <dl className="flex flex-col gap-2">
         {rows.map((r) => (

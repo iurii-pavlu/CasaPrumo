@@ -11,6 +11,22 @@ import type { CardLine, ClientProfile, RefusalReason } from "@/demo/orders-board
 import type { PriceStepId } from "@/demo/pricing";
 import type { Client, Order, Person } from "@/demo/types";
 
+/**
+ * Money an order may still take (B-27c): an accepted order not yet paid in
+ * full. `advance` while its job is not finished (the money is an advance and
+ * Finish bills only the rest); `due` once it waits for its payment.
+ */
+export interface OrderPaymentState {
+  /** The order's id, which the server action names. */
+  orderId: string;
+  stage: "advance" | "due";
+  finalCents: number;
+  /** Confirmed payments so far (Pix and recorded by hand). */
+  confirmedCents: number;
+  /** Final amount less confirmed payments; what «Оплата получена» may take at most. */
+  dueCents: number;
+}
+
 export interface OrdersData {
   clients: readonly Client[];
   /** Every order of the pipeline, newest first as the board shows them. */
@@ -33,4 +49,8 @@ export interface OrdersData {
   cardLines: Readonly<Record<string, CardLine>>;
   /** People named on the screen (case owners). */
   people: readonly Person[];
+  /** True with the database: «Оплата получена» saves on the server (B-27c); false in the demo. */
+  onServer: boolean;
+  /** Payable orders by number (B-27c); empty in the demo, where the screen works from the board. */
+  payments: Readonly<Record<string, OrderPaymentState>>;
 }

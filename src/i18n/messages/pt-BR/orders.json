@@ -74,7 +74,9 @@
       "reminder": "Lembrete ao cliente: {date} às {time}, se não responder",
       "note": "Nota:",
       "whatsAppToast": "Demo: o link {link} não abre",
-      "birthday": "Aniversário"
+      "birthday": "Aniversário",
+      "recordPayment": "Pagamento recebido",
+      "paidSoFar": "Recebido {paid} de {total}"
     },
     "dialog": {
       "cancel": "Cancelar",
@@ -309,6 +311,47 @@
       "ceiling": "teto",
       "notRun": "não testado",
       "footnote": "Conversão: orçamentos aceitos ÷ enviados. Ticket médio: dos orçamentos aceitos. «Caro»: parcela das recusas. Orçamento sem resposta ainda não foi aceito nem recusado."
+    },
+    "payment": {
+      "title": "Pagamento recebido · {number}",
+      "descriptionAdvance": "Dinheiro, cartão ou transferência antes do fim do serviço: é um adiantamento, e ao «Finalizar serviço» a cobrança Pix sai só pelo restante.",
+      "descriptionDue": "Dinheiro, cartão ou transferência de um pedido concluído. O pagamento entra no registro de ações e em Finanças → Lançamentos.",
+      "due": "Falta receber {due}: pago {paid} de {total}.",
+      "method": "Forma",
+      "methods": {
+        "cash": "Dinheiro",
+        "card": "Cartão",
+        "transfer": "Transferência"
+      },
+      "amount": "Valor, R$",
+      "date": "Data do pagamento",
+      "note": "Observação",
+      "notePlaceholder": "Por exemplo: pago em dinheiro na obra",
+      "pixNote": "A cobrança Pix aberta deste pedido será cancelada no banco, para o cliente não pagar de novo.",
+      "save": "Registrar pagamento",
+      "cancel": "Cancelar",
+      "saved": "Pagamento do pedido {number} registrado",
+      "savedPaid": "Pedido {number} pago",
+      "savedDemo": "No protótipo o pagamento aparece só nesta página.",
+      "errors": {
+        "method": "Escolha a forma: dinheiro, cartão ou transferência.",
+        "amount": "Informe um valor acima de zero, por exemplo 350,00.",
+        "overDue": "O valor passa do que falta receber do pedido.",
+        "date": "Informe uma data a partir de 01/01/2020.",
+        "future": "A data do pagamento não pode ser no futuro.",
+        "note": "A observação passa de 200 caracteres."
+      },
+      "status": {
+        "not_found": "Pedido não encontrado: talvez tenha sido excluído.",
+        "not_payable": "Este pedido não aceita pagamento agora.",
+        "stale": "O pagamento do pedido acabou de mudar. Atualize a página e confira o restante.",
+        "pix_paid": "O cliente acabou de pagar este pedido por Pix. Aguarde a confirmação do banco; o pagamento aparece sozinho.",
+        "pix_unavailable": "O banco não confirmou o cancelamento da cobrança Pix, então o pagamento não foi registrado. Tente em um minuto.",
+        "demo": "No protótipo o pagamento não é salvo.",
+        "signed_out": "Entre de novo para registrar o pagamento.",
+        "forbidden": "Só o dono pode registrar pagamentos.",
+        "error": "Não foi possível registrar o pagamento. Tente de novo."
+      }
     }
   }
 }

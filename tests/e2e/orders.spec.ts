@@ -50,6 +50,27 @@ test.describe("desktop pipeline", () => {
     await expect(page.getByTestId("column-lost").getByTestId("order-card-0143")).toContainText("Дорого");
   });
 
+  test("the owner records an advance by transfer on a scheduled order", async ({ page }) => {
+    const errors = collectErrors(page);
+    await openOrders(page);
+    await page.getByTestId("order-card-0145").getByRole("button").first().click();
+    const aside = page.getByTestId("client-aside");
+    await expect(aside).toContainText("Juliana");
+    await aside.getByTestId("record-payment").click();
+    const form = page.getByTestId("payment-form");
+    await expect(form.getByTestId("payment-due")).toContainText("R$ 980,00");
+    await form.getByLabel("Сумма, R$").fill("1000");
+    await form.getByRole("button", { name: "Записать оплату" }).click();
+    await expect(form.getByText("Сумма больше, чем осталось получить по заказу.")).toBeVisible();
+    await form.getByLabel("Сумма, R$").fill("300");
+    await form.getByLabel("Перевод").check();
+    await form.getByRole("button", { name: "Записать оплату" }).click();
+    await expect(form).toBeHidden();
+    await expect(page.getByText("Оплата по заказу #0145 записана")).toBeVisible();
+    await expect(aside.getByTestId("order-paid-so-far")).toHaveText("Получено R$ 300,00 из R$ 980,00");
+    expect(errors).toEqual([]);
+  });
+
   test("moving to paid needs the owner's override", async ({ page }) => {
     await openOrders(page);
     await page.getByLabel("Переместить в…").selectOption({ label: "Сдано и оплачено" });
@@ -87,6 +108,10 @@ test("the manager does not see the margin", async ({ page, viewport }) => {
   await openOrders(page);
   await expect(page.getByTestId("client-aside")).toContainText("Ana Ribeiro");
   await expect(page.getByTestId("order-margin")).toHaveCount(0);
+  // Only the owner records money received outside Pix.
+  await page.getByTestId("order-card-0145").getByRole("button").first().click();
+  await expect(page.getByTestId("client-aside")).toContainText("Juliana");
+  await expect(page.getByTestId("record-payment")).toHaveCount(0);
 });
 
 test("?state=empty shows the empty pipeline", async ({ page }) => {
