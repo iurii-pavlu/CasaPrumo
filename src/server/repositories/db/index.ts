@@ -51,7 +51,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
           loadQuoteSource(tx, id, { withMargin: options?.margin === true && scope.role === "owner" }),
         ),
     },
-    finance: { load: () => read("finance", (tx) => loadFinanceData(tx)) },
+    // What each order still owes, for matching a Pix from the inbox, is the owner's alone (B-25c).
+    finance: {
+      load: () =>
+        read("finance", (tx) => loadFinanceData(tx, new Date(), { payments: scope.role === "owner" })),
+    },
     goals: { load: () => read("goals", (tx) => loadGoalsData(tx, scope)) },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
     partners: { load: () => read("partners", (tx) => loadPartnersData(tx)) },
