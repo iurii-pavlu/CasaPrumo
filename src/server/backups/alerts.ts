@@ -39,7 +39,12 @@ export type BackupAlert =
    * The nightly encrypted copy of the file storage (photos, PDFs) failed (B-36b part 3): files
    * added since the last good copy exist only on this server.
    */
-  | { kind: "files_failed"; detail: string; lastOkAt: Date | null };
+  | { kind: "files_failed"; detail: string; lastOkAt: Date | null }
+  /**
+   * The monthly restore test (B-37a) could not restore the newest base backup into a working
+   * database, or the copy does not match the live one: the backups may not be usable.
+   */
+  | { kind: "restore_test_failed"; backup: string | null; detail: string };
 
 export interface AlertResult {
   /** Messages queued, one per active owner. */
@@ -117,6 +122,12 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? `Casa Prumo: копия файлов (фото, PDF) во внешнее хранилище не удалась. Причина: ${cut(alert.detail)}\nФайлы, добавленные после последней удачной копии (${when(alert.lastOkAt, locale)}), есть только на сервере. Повтор будет следующей ночью.`
         : `Casa Prumo: a cópia dos arquivos (fotos, PDF) para o armazenamento externo falhou. Motivo: ${cut(alert.detail)}\nOs arquivos adicionados desde a última cópia boa (${when(alert.lastOkAt, locale)}) estão só no servidor. Nova tentativa na próxima noite.`;
+    case "restore_test_failed": {
+      const name = alert.backup ?? (ru ? "(нет бэкапа)" : "(nenhum backup)");
+      return ru
+        ? `Casa Prumo: ежемесячная проверка восстановления не пройдена: бэкап ${name} не восстановился в рабочую базу или не совпал с ней. Причина: ${cut(alert.detail)}\nБэкапы могут быть непригодны, проверьте их до следующей ночи.`
+        : `Casa Prumo: o teste mensal de restauração falhou: o backup ${name} não foi restaurado como um banco funcionando ou não confere com ele. Motivo: ${cut(alert.detail)}\nOs backups podem estar inutilizáveis; verifique antes da próxima noite.`;
+    }
   }
 }
 

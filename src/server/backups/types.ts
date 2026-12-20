@@ -132,3 +132,45 @@ export interface FilesCryptoDriver {
   /** Puts the owner's private key where age can read it, like `OffsiteDriver.openRestore`. */
   openDecrypt(identity: string, signal?: AbortSignal): Promise<DecryptSession>;
 }
+
+/**
+ * What a database holds, as the restore test compares it (B-37a): row counts of every table of
+ * the `public` schema, the newest journal entry, and the database's size. The same query runs
+ * on the live database and on the restored copy (`SNAPSHOT_SQL` in restore-test.ts).
+ */
+export interface DatabaseSnapshot {
+  tables: Record<string, number>;
+  /** `audit_events.seq` of the newest journal entry, or null when the journal is empty. */
+  auditSeq: number | null;
+  /** Its `hash`: equal hashes at one `seq` mean the whole journal up to it is identical. */
+  auditHash: string | null;
+  bytes: number;
+}
+
+/**
+ * Restores a base backup into a scratch PostgreSQL next to the live one (B-37a): fetches it from
+ * a WAL-G store, replays the archived WAL to the end, starts it on its own port and socket, runs
+ * `snapshotSql` there, then stops it and deletes the copy. The live database is not touched.
+ */
+export interface RestoreTestDriver {
+  readonly target: string;
+  /** The live store, e.g. `/backups/pg`. */
+  readonly prefix: string;
+  /** Base backups of a WAL-G store on the backup volume (the live one or a copy), oldest first. */
+  listBaseAt(store: string, signal?: AbortSignal): Promise<BaseBackup[]>;
+  restoreSnapshot(
+    store: string,
+    backup: string,
+    snapshotSql: string,
+    signal?: AbortSignal,
+    options?: RestoreSnapshotOptions,
+  ): Promise<{ output: string; replayedWal: number }>;
+}
+
+export interface RestoreSnapshotOptions {
+  /**
+   * Free space the scratch folder's disk must have before anything is fetched; less refuses the
+   * test, so the copy can never fill the disk the live database writes to.
+   */
+  minFreeBytes?: number;
+}

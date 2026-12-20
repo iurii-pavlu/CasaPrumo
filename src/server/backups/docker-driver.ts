@@ -26,6 +26,8 @@ import type {
   LocalFile,
   OffsiteDriver,
   RestoreSession,
+  RestoreSnapshotOptions,
+  RestoreTestDriver,
   RetentionDriver,
 } from "./types";
 
@@ -43,7 +45,9 @@ export interface DockerComposeDriverOptions {
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
-export class DockerComposeDriver implements BackupDriver, OffsiteDriver, RetentionDriver, FilesCryptoDriver {
+export class DockerComposeDriver
+  implements BackupDriver, OffsiteDriver, RetentionDriver, FilesCryptoDriver, RestoreTestDriver
+{
   readonly target = "local";
   private readonly cwd: string;
   private readonly service: string;
@@ -113,6 +117,85 @@ export class DockerComposeDriver implements BackupDriver, OffsiteDriver, Retenti
       signal,
     );
     return stdout.split("\n").filter((line) => line.trim() !== "");
+  }
+
+  async listBaseAt(store: string, signal?: AbortSignal): Promise<BaseBackup[]> {
+    return parseBackupList(
+      await this.exec(
+        [
+          "sh",
+          "-c",
+          'WALG_FILE_PREFIX="$1" exec wal-g backup-list --json --detail',
+          "sh",
+          checkedRoot(store),
+        ],
+        signal,
+      ),
+    );
+  }
+
+  /**
+   * The restore test (B-37a). A fixed script, values only as positional arguments: a scratch
+   * folder in the container (not on the data or backup volume), `wal-g backup-fetch`, then
+   * PostgreSQL starts there in archive recovery with `wal-g wal-fetch` as `restore_command`, on
+   * port 5499 and a socket in the folder (nothing listens on the network), WAL archiving off (the
+   * copy never writes to the store), no hot standby, so it takes a connection only once every
+   * archived WAL file is replayed and it is promoted. The snapshot query's single line of output is printed between markers;
+   * the trap stops the copy and deletes the folder whatever happens (also on a stop signal). The
+   * count of WAL files replayed comes from the copy's log.
+   *
+   * Before anything is fetched: a copy left by a run that was killed is stopped and deleted, a
+   * copy still running (another test) refuses this one, and the folder's disk must have
+   * `minFreeBytes` free, so the test never fills the disk the live database writes to.
+   */
+  async restoreSnapshot(
+    store: string,
+    backup: string,
+    snapshotSql: string,
+    signal?: AbortSignal,
+    options: RestoreSnapshotOptions = {},
+  ): Promise<{ output: string; replayedWal: number }> {
+    if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
+    const needKb = Math.ceil(Math.max(0, options.minFreeBytes ?? 0) / 1024);
+    if (!Number.isSafeInteger(needKb)) throw new Error("Bad free space figure");
+    const script = [
+      "set -eu",
+      'store="$1"; backup="$2"; sql="$3"; need_kb="$4"',
+      // A copy of an earlier run: one still running and younger than the job's 2-hour limit is
+      // another test; anything else was left by a run that was killed, and is stopped and deleted.
+      "for old in /var/lib/postgresql/casa-prumo-restore-test.*; do",
+      '  [ -d "$old" ] || continue',
+      '  if [ -f "$old/data/postmaster.pid" ] && pg_ctl -D "$old/data" status >/dev/null 2>&1; then',
+      '    if [ -z "$(find "$old" -maxdepth 0 -mmin +180)" ]; then echo "another restore test is running" >&2; exit 1; fi',
+      '    pg_ctl -D "$old/data" -m immediate stop >/dev/null 2>&1 || true',
+      "  fi",
+      '  rm -rf "$old"',
+      "done",
+      "d=$(mktemp -d /var/lib/postgresql/casa-prumo-restore-test.XXXXXX)",
+      `trap 'pg_ctl -D "$d/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$d"' EXIT`,
+      "trap 'exit 1' HUP INT TERM",
+      `free_kb=$(df -Pk "$d" | awk 'NR==2 {print $4}')`,
+      'if [ "$free_kb" -lt "$need_kb" ]; then echo "not enough disk space for the restore test: $((free_kb / 1024)) MB free, $((need_kb / 1024)) MB needed" >&2; exit 1; fi',
+      'export WALG_FILE_PREFIX="$store"',
+      'mkdir -m 700 "$d/data"',
+      'wal-g backup-fetch "$d/data" "$backup" >"$d/fetch.log" 2>&1 || { tail -n 20 "$d/fetch.log" >&2; exit 1; }',
+      'touch "$d/data/recovery.signal"',
+      `printf "restore_command = 'wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" >> "$d/data/postgresql.auto.conf"`,
+      'if ! pg_ctl -D "$d/data" -l "$d/pg.log" -w -t 3000 -o "-c port=5499 -c listen_addresses= -c unix_socket_directories=$d -c archive_mode=off -c hot_standby=off -c shared_buffers=32MB" start >/dev/null; then tail -n 20 "$d/pg.log" >&2; exit 1; fi',
+      // Without hot standby the copy refuses connections until every WAL file is replayed and it is promoted.
+      'i=0; until psql -X -h "$d" -p 5499 -Atc "select 1" >/dev/null 2>&1; do if ! pg_ctl -D "$d/data" status >/dev/null 2>&1; then tail -n 20 "$d/pg.log" >&2; exit 1; fi; i=$((i + 1)); if [ "$i" -gt 3000 ]; then echo "recovery did not finish in 50 minutes" >&2; exit 1; fi; sleep 1; done',
+      'echo "@@snapshot@@"',
+      'psql -X -v ON_ERROR_STOP=1 -h "$d" -p 5499 -At -c "$sql"',
+      'echo "@@replayed@@ $(grep -c "restored log file" "$d/pg.log" || true)"',
+    ].join("\n");
+    const stdout = await this.exec(
+      ["sh", "-c", script, "sh", checkedRoot(store), backup, snapshotSql, String(needKb)],
+      signal,
+    );
+    const output = /@@snapshot@@\n([^\n]*)\n/.exec(stdout)?.[1];
+    if (!output) throw new Error("The restored database printed no snapshot");
+    const replayed = Number(/@@replayed@@ (\d+)/.exec(stdout)?.[1] ?? 0);
+    return { output, replayedWal: replayed };
   }
 
   async systemIdentifier(signal?: AbortSignal): Promise<string> {

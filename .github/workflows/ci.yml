@@ -78,6 +78,21 @@ jobs:
           npm run backup -- status
           npm run backup -- list > backups.txt && grep -q base_ backups.txt
           docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from backup_runs where kind = 'full' and status = 'ok' and checksum ~ '^[0-9a-f]{64}$'" | grep -qx 1
+      - name: The newest backup restores into a working database (B-37a restore test)
+        run: |
+          set -a; . ./.env; set +a
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          # A row written after the base backup: it can come back only by replaying the archived WAL.
+          psql_live "insert into settings (key, value, version) values ('ci.restore_probe', '{\"after\": \"backup\"}', 1)" > /dev/null
+          npm run backup -- restore-test | tee restore-test.txt
+          grep -q '^Restore test base_[0-9A-F]*: OK in' restore-test.txt
+          grep -q 'tables: ok (row counts equal)' restore-test.txt
+          grep -q 'recent: ok' restore-test.txt
+          psql_live "select count(*) from backup_runs where kind = 'restore_test' and status = 'ok' and size_bytes > 0" | grep -qx 1
+          psql_live "select count(*) from audit_events where action = 'restore_test' and result = 'ok'" | grep -qx 1
+          # The scratch copy is gone, and the live database still archives its WAL.
+          test -z "$(docker compose exec -T postgres sh -c 'ls -d /var/lib/postgresql/casa-prumo-restore-test.* 2>/dev/null || true')"
+          npm run backup -- status
       - name: Encrypted offsite copy and restore against the local S3 (B-36b)
         run: |
           set -a; . ./.env; set +a
@@ -107,6 +122,10 @@ jobs:
           npm run backup -- offsite-restore --key "$RUNNER_TEMP/owner.key" | tee restore.txt
           grep -q 'checksum matches' restore.txt
           docker compose exec -T postgres sh -c 'WALG_FILE_PREFIX=/backups/offsite-restore wal-g backup-list' | grep -q base_
+          # The decrypted offsite copy restores into a working database too (B-37a).
+          npm run backup -- restore-test --from offsite-restore | tee restore-offsite.txt
+          grep -q '^Restore test base_[0-9A-F]*: OK in' restore-offsite.txt
+          grep -q 'recent: skipped' restore-offsite.txt
           # The wrong key opens nothing and says so.
           docker compose exec -T postgres age-keygen > "$RUNNER_TEMP/other.key" 2> /dev/null
           if npm run backup -- offsite-restore --key "$RUNNER_TEMP/other.key" --to offsite-wrong-key > wrong.txt 2>&1; then cat wrong.txt; echo "a wrong key must fail"; exit 1; fi
