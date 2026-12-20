@@ -301,12 +301,37 @@ export class DockerComposeDriver
 
   /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */
   private async waitHealthy(signal?: AbortSignal): Promise<void> {
+    let down = 0;
     for (let i = 0; i < 1500; i += 1) {
       try {
         await this.exec(["pg_isready", "-q"], signal);
         return;
       } catch (error) {
         if (signal?.aborted) throw error;
+        // A container that keeps stopping (PostgreSQL refused to start, e.g. the recovery target
+        // cannot be reached) never comes up: say why at once instead of waiting 50 minutes.
+        const state = await this.docker(
+          ["compose", "ps", "-a", "--format", "{{.State}}", this.service],
+          ["docker", "compose ps"],
+          signal,
+        ).catch(() => "");
+        down = /restarting|exited|dead/.test(state) ? down + 1 : 0;
+        if (down >= 5) {
+          const logs = await this.docker(
+            ["compose", "logs", "--no-log-prefix", "--tail", "15", this.service],
+            ["docker", "compose logs"],
+            signal,
+          ).catch(() => "");
+          const fatal = logs
+            .split("\n")
+            .filter((line) => /FATAL|PANIC|ERROR/.test(line))
+            .slice(-3)
+            .join(" | ")
+            .slice(0, MAX_DETAIL);
+          throw new Error(
+            `The database does not start after the restore${fatal ? `: ${fatal}` : ""}. See \`docker compose logs postgres\`.`,
+          );
+        }
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
     }

@@ -377,7 +377,7 @@ jobs:
           grep -q 'already holds' refused.txt
           if npm run backup -- restore --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
           grep -q 'not a time with its offset' bare.txt
-          npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
+          timeout 600 npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
           grep -q 'activity journal intact' pitr.txt
           kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
           test -n "$kept"
@@ -391,7 +391,7 @@ jobs:
             echo "Rows before and after: $(cat rows-after.json)"
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$times"
-      - if: failure()
+      - if: failure() || cancelled()
         run: |
           docker compose logs || true
           docker logs offsite || true
