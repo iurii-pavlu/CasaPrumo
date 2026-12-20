@@ -137,6 +137,14 @@ export async function matchUnmatchedPix(
   const label = orderNumber(order.number);
   if (!(PAYABLE as readonly string[]).includes(order.status) || order.finalAmountCents === null)
     throw new PixMatchError("NOT_PAYABLE", `Order ${label} takes no payment in status ${order.status}`);
+  // Its active charge next, before the inbox, payment and ledger rows: the order of Finish, the
+  // booking and a payment recorded by hand (order, then charge). `closeActiveCharge` below asks
+  // the bank only after every check has passed, and finds this lock already held.
+  await tx
+    .select({ id: schema.pixCharges.id })
+    .from(schema.pixCharges)
+    .where(and(eq(schema.pixCharges.orderId, order.id), eq(schema.pixCharges.status, "active")))
+    .for("update");
 
   const [inbox] = await tx
     .select()
