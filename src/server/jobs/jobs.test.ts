@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
+import { pixReconcile } from "./pix-reconcile";
 import { assertValidJobs, jobs } from "./registry";
 import { errorText } from "./runner";
 import { sampleNoop } from "./sample-noop";
@@ -25,6 +26,12 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(auditChainCheck);
     expect(auditChainCheck.name).toBe("audit_chain_check");
     expect(auditChainCheck.schedule).toBe("20 0 * * *");
+  });
+
+  it("has the Pix reconcile every 15 minutes (BACKEND §5)", () => {
+    expect(jobs).toContain(pixReconcile);
+    expect(pixReconcile.name).toBe("inter_pix_reconcile");
+    expect(pixReconcile.schedule).toBe("*/15 * * * *");
   });
 
   it("refuses bad names, duplicates, bad retries, timeouts and schedules", () => {
