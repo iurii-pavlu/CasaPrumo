@@ -2,9 +2,9 @@ name: Release
 
 # B-38a-3: a version tag (vX.Y.Z) publishes the server images to GitHub Container Registry, checks
 # that the published images start and answer, and creates the GitHub Release with the CHANGELOG
-# section and the image digests. The server never builds: it pulls these images
+# section and the image lines pinned by digest. The server never builds: it pulls these images
 # (docs/RUNBOOK_UPDATE.md). On a pull request that changes this workflow, the Dockerfile or deploy/,
-# the same steps run as a dry run: build and start, nothing published.
+# a separate read-only job builds and starts the images the same way: nothing is published.
 
 on:
   push:
@@ -16,22 +16,63 @@ on:
       - .dockerignore
       - deploy/**
       - docker/postgres/**
+      - .github/scripts/release-smoke.sh
 
+# Read-only by default: a pull request's dry run gets no write access. Only the tag job below
+# may write (the release and the images).
 permissions:
-  contents: write # the GitHub Release
-  packages: write # the images on ghcr.io
-  checks: read # CI's result on the tagged commit
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  dry-run:
+    # A pull request: build both images and start them as the server would; nothing is published.
+    if: github.event_name == 'pull_request'
+    name: Build and start the images (dry run)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      COMPOSE_FILE: deploy/compose.yml
+      APP_IMAGE: casaprumo-app:dry-run
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Postgres image tag from deploy/compose.yml
+        run: |
+          pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
+          test -n "$pgtag"
+          echo "PG_IMAGE=casaprumo-postgres:$pgtag" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.APP_IMAGE }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/postgres
+          load: true
+          tags: ${{ env.PG_IMAGE }}
+      - name: The images start as on the server and answer
+        run: bash .github/scripts/release-smoke.sh "$APP_IMAGE" "$PG_IMAGE" local
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
   release:
+    # A version tag: checks, then publishes the images and the GitHub Release.
+    if: github.event_name == 'push'
     name: Publish images and release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub Release
+      packages: write # the images on ghcr.io
+      checks: read # CI's result on the tagged commit
     env:
-      PUBLISH: ${{ github.event_name == 'push' }}
       COMPOSE_FILE: deploy/compose.yml
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +83,9 @@ jobs:
         id: names
         run: |
           owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
-          if [ "$PUBLISH" = true ]; then version="${GITHUB_REF_NAME#v}"; else version="0.0.0-dry-run"; fi
+          # Checked before the tag name goes anywhere else, so no other character can reach a script.
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag is not vX.Y.Z"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
           pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
           test -n "$pgtag"
           {
@@ -52,17 +95,15 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: The tag matches package.json and CHANGELOG, and is on main
-        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.names.outputs.version }}
         run: |
-          version="${{ steps.names.outputs.version }}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
-          test "$(node -p 'require("./package.json").version')" = "$version" || { echo "package.json has another version"; exit 1; }
-          grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no section [$version]"; exit 1; }
+          test "$(node -p 'require("./package.json").version')" = "$VERSION" || { echo "package.json has another version"; exit 1; }
+          grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "CHANGELOG.md has no section [$VERSION]"; exit 1; }
           git fetch -q origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "the tagged commit is not on main"; exit 1; }
 
       - name: CI passed on the tagged commit (waits while it still runs)
-        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,7 +132,6 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
-        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -102,8 +142,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: ${{ env.PUBLISH == 'true' }}
-          load: ${{ env.PUBLISH != 'true' }}
+          push: true
           tags: ${{ steps.names.outputs.app }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -116,60 +155,52 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: docker/postgres
-          push: ${{ env.PUBLISH == 'true' }}
-          load: ${{ env.PUBLISH != 'true' }}
+          push: true
           tags: ${{ steps.names.outputs.postgres }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.title=Casa Prumo PostgreSQL
 
-      - name: The images start as on the server and answer
+      - name: Image lines pinned by digest
+        id: pinned
+        env:
+          APP: ${{ steps.names.outputs.app }}
+          APP_DIGEST: ${{ steps.app.outputs.digest }}
+          PG: ${{ steps.names.outputs.postgres }}
+          PG_DIGEST: ${{ steps.postgres.outputs.digest }}
         run: |
-          {
-            echo CP_DOMAIN=localhost
-            echo "CP_APP_IMAGE=${{ steps.names.outputs.app }}"
-            echo "CP_POSTGRES_IMAGE=${{ steps.names.outputs.postgres }}"
-            echo POSTGRES_USER=casaprumo
-            echo POSTGRES_DB=casaprumo
-            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
-            echo APP_DB_USER=casaprumo_web
-            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
-            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 24)"
-            echo "SECRETS_MASTER_KEY=$(openssl rand -hex 32)"
-            echo S3_BUCKET=casa-prumo-files
-            echo S3_ACCESS_KEY_ID=casaprumo
-            echo "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)"
-          } > deploy/.env
-          # Published: pulled from ghcr.io, as the server does. Dry run: the images just built.
-          if [ "$PUBLISH" = true ]; then docker compose pull app postgres; fi
-          docker compose up -d --no-build --wait --wait-timeout 300
-          test "$(docker compose ps -a migrate --format '{{.State}} {{.ExitCode}}')" = "exited 0"
-          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}'
-          curl -sk -o /dev/null -w '%{http_code}' https://localhost/login | grep -qx 200
-          docker compose images
+          # A tag on ghcr.io can be pushed again (the postgres tag is, by every release); the digest
+          # names exactly the image this release built and checked, so the server runs that one.
+          [[ "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$PG_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image digest"; exit 1; }
+          { echo "app=$APP@$APP_DIGEST"; echo "postgres=$PG@$PG_DIGEST"; } | tee -a "$GITHUB_OUTPUT"
 
-      - name: GitHub Release with the CHANGELOG section and the image digests
-        if: env.PUBLISH == 'true'
+      - name: The published images, pulled by digest, start as on the server and answer
+        env:
+          APP_LINE: ${{ steps.pinned.outputs.app }}
+          PG_LINE: ${{ steps.pinned.outputs.postgres }}
+        run: bash .github/scripts/release-smoke.sh "$APP_LINE" "$PG_LINE" pull
+
+      - name: GitHub Release with the CHANGELOG section and the image lines
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.names.outputs.version }}
+          APP_LINE: ${{ steps.pinned.outputs.app }}
+          PG_LINE: ${{ steps.pinned.outputs.postgres }}
         run: |
-          version="${{ steps.names.outputs.version }}"
-          awk -v v="## [$version]" 'index($0, v) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          awk -v v="## [$VERSION]" 'index($0, v) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
           {
             echo
             echo "### Images"
             echo
-            echo "Set these in the server's \`deploy/.env\` (docs/RUNBOOK_UPDATE.md):"
+            echo "Set these in the server's \`deploy/.env\` (docs/RUNBOOK_UPDATE.md); each names its image by digest:"
             echo
             echo '```'
-            echo "CP_APP_IMAGE=${{ steps.names.outputs.app }}"
-            echo "CP_POSTGRES_IMAGE=${{ steps.names.outputs.postgres }}"
+            echo "CP_APP_IMAGE=$APP_LINE"
+            echo "CP_POSTGRES_IMAGE=$PG_LINE"
             echo '```'
-            echo
-            echo "Digests: app \`${{ steps.app.outputs.digest }}\`, postgres \`${{ steps.postgres.outputs.digest }}\`."
           } >> notes.md
-          gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="Casa Prumo $version" \
+          gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="Casa Prumo $VERSION" \
             -F body=@notes.md --jq .html_url
 
       - if: failure()
