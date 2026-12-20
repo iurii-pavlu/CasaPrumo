@@ -204,21 +204,26 @@ export class DockerComposeDriver
    * volumes, empties the data folder, runs `wal-g backup-fetch` and sets archive recovery from
    * `store` (to its end, or to `targetTime`); the container starts again, replays the WAL and is
    * promoted. The settings for the recovery are then removed again, and the owner login gets the
-   * password of this machine's `.env` (the backup holds the old one). Values reach the scripts
-   * only as positional arguments. Resolves with the number of WAL files replayed.
+   * password of this machine's `.env` (the backup holds the old one). This machine's own WAL
+   * archive, which belongs to the database being replaced, is moved aside first (not deleted), so
+   * the offsite copy never mixes the two. Values reach the scripts only as positional arguments.
+   * Resolves with the number of WAL files replayed and the folder the old archive went to.
    */
   async restoreDatabase(
     store: string,
     backup: string,
     targetTime: Date | null,
     signal?: AbortSignal,
-  ): Promise<{ replayedWal: number }> {
+  ): Promise<{ replayedWal: number; archiveAside: string | null }> {
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
     const target = targetTime ? targetTime.toISOString() : "";
     await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
     const fetch = [
       "set -eu",
-      'data="$1"; store="$2"; backup="$3"; target="$4"',
+      'data="$1"; store="$2"; backup="$3"; target="$4"; own="$5"',
+      // This machine's own WAL archive belongs to the database being replaced (on a new server, the
+      // empty one `db:up` made): kept aside, never mixed with the restored database's archive.
+      'if [ "$store" != "$own" ] && [ -n "$(ls -A "$own" 2>/dev/null)" ]; then aside="$own-before-restore-$(date -u +%Y%m%d%H%M%S)"; mv "$own" "$aside"; mkdir -p "$own"; echo "@@aside@@ $aside"; fi',
       'find "$data" -mindepth 1 -delete',
       'WALG_FILE_PREFIX="$store" wal-g backup-fetch "$data" "$backup"',
       'touch "$data/recovery.signal"',
@@ -226,8 +231,9 @@ export class DockerComposeDriver
       `if [ -n "$target" ]; then printf "recovery_target_time = '%s'\\nrecovery_target_action = 'promote'\\n" "$target" >> "$data/postgresql.auto.conf"; fi`,
       'chmod 700 "$data"',
     ].join("\n");
+    let fetched = "";
     try {
-      await this.docker(
+      fetched = await this.docker(
         [
           "compose",
           "run",
@@ -246,6 +252,7 @@ export class DockerComposeDriver
           checkedRoot(store),
           backup,
           target,
+          checkedRoot(this.prefix),
         ],
         ["wal-g", "backup-fetch"],
         signal,
@@ -267,7 +274,10 @@ export class DockerComposeDriver
       ["docker", "compose logs"],
       signal,
     );
-    return { replayedWal: (logs.match(/restored log file/g) ?? []).length };
+    return {
+      replayedWal: (logs.match(/restored log file/g) ?? []).length,
+      archiveAside: /@@aside@@ (\S+)/.exec(fetched)?.[1] ?? null,
+    };
   }
 
   /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */

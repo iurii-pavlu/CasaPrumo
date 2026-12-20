@@ -276,7 +276,11 @@ try {
       `Restoring ${backup.name} (finished ${backup.finishTime.toISOString()}) from ${store}${at ? `, replaying changes up to ${at.toISOString()}` : ", replaying every archived change"}. The database stops for this.`,
     );
     const started = Date.now();
-    const { replayedWal } = await driver.restoreDatabase(store, backup.name, at);
+    const { replayedWal, archiveAside } = await driver.restoreDatabase(store, backup.name, at);
+    if (archiveAside)
+      console.log(
+        `This machine's previous WAL archive (of the database that was replaced) is kept in ${archiveAside} on the backup volume; delete it once the new backups run.`,
+      );
     console.log(
       `Database restored: ${replayedWal} WAL file(s) replayed. Bringing the schema up to this version…`,
     );
