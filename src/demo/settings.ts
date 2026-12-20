@@ -244,9 +244,10 @@ export const notificationRules: readonly NotificationRule[] = [
   },
   { event: "backupFailed", enabled: true, recipients: "owner", delivery: "instant", at: null, urgent: true },
   { event: "aiCapReached", enabled: true, recipients: "owner", delivery: "instant", at: null, urgent: false },
+  // On since B-09b sends it (owner's security alert); B-32b keeps it on by default.
   {
     event: "newDeviceLogin",
-    enabled: false,
+    enabled: true,
     recipients: "owner",
     delivery: "instant",
     at: null,

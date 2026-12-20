@@ -1,18 +1,16 @@
 /**
  * Telegram message to the owner when someone completes a sign-in from a new
- * browser (B-09b, docs/03_screens.md S-29 «Новое устройство»). Until the
- * notification rules and send queue of B-32 exist it goes straight to the
- * owner's linked chats through the B-30 client, like the backup alerts; with
- * no bot token that client is the stand-in, which only logs.
- * TODO(B-32): emit it as a `notification_outbox` event instead.
+ * browser (B-09b, docs/03_screens.md S-29 «Новое устройство»). Since B-32b it
+ * is queued as the `newDeviceLogin` event (`notification_outbox`) and the
+ * `notification_dispatch` job sends it by its rule (on, instant, waits out
+ * quiet hours unless the owner changes it in Settings).
  *
- * Sent after the sign-in has committed and never blocks or fails it.
+ * Queued after the sign-in has committed and never blocks or fails it.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "../audit";
 import { JOBS_TIME_ZONE } from "../jobs/types";
-import type { BotLocale, TelegramClient } from "../telegram";
+import { queueNotification } from "../notifications/outbox";
+import type { BotLocale } from "../telegram";
 import type { NewDeviceSignIn } from "./two-factor";
 
 const roleNames: Record<BotLocale, Record<NewDeviceSignIn["role"], string>> = {
@@ -50,30 +48,26 @@ export function newDeviceText(event: NewDeviceSignIn, locale: BotLocale): string
     : `Casa Prumo: login de um novo dispositivo. ${event.name} (${role}), ${at}: ${device}${ip}. Se não foi essa pessoa, redefina o 2FA dela em «Configurações → Usuários e permissões» e peça para trocar a senha.`;
 }
 
-/** Sends the message to every active owner's linked chat. Never throws; returns how many got it. */
-export async function notifyNewDevice(
-  db: DbExecutor,
-  client: TelegramClient,
-  event: NewDeviceSignIn,
-): Promise<number> {
-  let sent = 0;
+/**
+ * Queues the message for every active owner. Each sign-in is its own entity,
+ * so two new browsers within 10 minutes are both told. Never throws; returns
+ * how many messages were queued (0 when the owner switched the event off).
+ */
+export async function notifyNewDevice(db: DbExecutor, event: NewDeviceSignIn): Promise<number> {
   try {
-    const chats = await db
-      .select({ chatId: telegramRecipients.chatId, locale: users.locale })
-      .from(telegramRecipients)
-      .innerJoin(users, eq(users.id, telegramRecipients.userId))
-      .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")))
-      .orderBy(asc(telegramRecipients.linkedAt));
-    for (const chat of chats) {
-      try {
-        await client.sendMessage({ chatId: chat.chatId, text: newDeviceText(event, chat.locale) });
-        sent += 1;
-      } catch (error) {
-        console.error("[auth] new-device message not delivered:", (error as Error).name);
-      }
-    }
+    const result = await queueNotification(
+      db,
+      {
+        event: "newDeviceLogin",
+        entityType: "user",
+        entityId: `${event.userId}:${event.at.toISOString()}`,
+        texts: { ru: newDeviceText(event, "ru"), "pt-BR": newDeviceText(event, "pt-BR") },
+      },
+      event.at,
+    );
+    return result.queued;
   } catch (error) {
-    console.error("[auth] new-device message failed:", (error as Error).name);
+    console.error("[auth] new-device message not queued:", (error as Error).name);
+    return 0;
   }
-  return sent;
 }

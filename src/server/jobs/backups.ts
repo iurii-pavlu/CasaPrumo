@@ -8,7 +8,6 @@ import {
   runFilesCopy,
   runOffsiteCopy,
   type BackupDriver,
-  type ClientProvider,
   type FilesCryptoDriver,
   type OffsiteDriver,
   type OffsiteStore,
@@ -16,11 +15,7 @@ import {
   type RetentionDriver,
 } from "@/server/backups";
 import type { S3Settings } from "@/server/files/storage";
-import { resolveTelegramClient } from "@/server/telegram";
 import { JOB_DEFAULTS, type JobDefinition } from "./types";
-
-/** The B-30 client: the bot token from Settings or `.env`, else the stand-in that only logs. */
-export const telegramClient: ClientProvider = async (db) => (await resolveTelegramClient(db)).client;
 
 export interface BackupJobDeps {
   driver?: BackupDriver & OffsiteDriver;
@@ -28,7 +23,6 @@ export interface BackupJobDeps {
   retentionDriver?: BackupDriver & OffsiteDriver & RetentionDriver;
   /** For `backup_files`: age for the storage's objects; tests pass a fake. */
   filesDriver?: FilesCryptoDriver;
-  client?: ClientProvider;
   store?: (settings: OffsiteSettings) => OffsiteStore;
   /** For `backup_files`: the app's storage bucket; tests pass one in memory. */
   source?: (settings: S3Settings) => OffsiteStore;
@@ -52,7 +46,6 @@ export function backupNightlyJob(deps: BackupJobDeps = {}): JobDefinition {
         source: "schedule",
         attempt,
         alertOnFailure: attempt > retryLimit,
-        client: deps.client ?? telegramClient,
         signal,
       });
     },
@@ -60,7 +53,7 @@ export function backupNightlyJob(deps: BackupJobDeps = {}): JobDefinition {
 }
 
 /** Watches continuous WAL archiving every 5 minutes; alerts when it stops and when it works again. */
-export function backupWalCheckJob(deps: BackupJobDeps = {}): JobDefinition {
+export function backupWalCheckJob(): JobDefinition {
   return {
     name: "backup_wal_check",
     description: "Checks every 5 minutes that WAL files reach the backup; alerts the owner on a change",
@@ -69,19 +62,19 @@ export function backupWalCheckJob(deps: BackupJobDeps = {}): JobDefinition {
     retryLimit: 0,
     timeoutSeconds: 120,
     async run({ db }) {
-      await checkWalArchiving(db, { client: deps.client ?? telegramClient });
+      await checkWalArchiving(db, {});
     },
   };
 }
 
 /** BACKEND §9: no successful backup by 04:00 → Telegram to the owner. */
-export function backupOverdueCheckJob(deps: BackupJobDeps = {}): JobDefinition {
+export function backupOverdueCheckJob(): JobDefinition {
   return {
     name: "backup_overdue_check",
     description: "At 04:00 checks that today's base backup succeeded; alerts the owner if not",
     schedule: "0 4 * * *",
     async run({ db }) {
-      await checkBackupOverdue(db, { client: deps.client ?? telegramClient });
+      await checkBackupOverdue(db, {});
     },
   };
 }
@@ -107,7 +100,6 @@ export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
     async run({ db, signal }) {
       const result = await runOffsiteCopy(db, {
         driver: deps.driver ?? new DockerComposeDriver(),
-        client: deps.client ?? telegramClient,
         store: deps.store,
         env: deps.env,
         signal,
@@ -152,7 +144,6 @@ export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
     async run({ db, signal }) {
       await runBackupVerify(db, {
         driver: deps.driver ?? new DockerComposeDriver(),
-        client: deps.client ?? telegramClient,
         store: deps.store,
         env: deps.env,
         signal,
@@ -178,7 +169,6 @@ export function backupRetentionJob(deps: BackupJobDeps = {}): JobDefinition {
     async run({ db, signal }) {
       await runBackupRetention(db, {
         driver: deps.retentionDriver ?? new DockerComposeDriver(),
-        client: deps.client ?? telegramClient,
         store: deps.store,
         env: deps.env,
         signal,
@@ -208,7 +198,6 @@ export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
     async run({ db, signal }) {
       const result = await runFilesCopy(db, {
         driver: deps.filesDriver ?? new DockerComposeDriver(),
-        client: deps.client ?? telegramClient,
         store: deps.store,
         source: deps.source,
         env: deps.env,

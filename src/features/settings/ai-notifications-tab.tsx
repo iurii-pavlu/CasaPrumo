@@ -13,6 +13,7 @@ import {
   aiSpend,
   aiUseCases,
   notificationRules,
+  notificationTime,
   telegramBot,
   telegramRecipients,
   type AiConnection,
@@ -26,8 +27,14 @@ import {
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ConnectionForm } from "./connection-form";
-import { recordTest, saveConnection, setRoute, type ConnectionDraft } from "./logic";
-import { RulesCard } from "./rules-card";
+import { recordTest, saveConnection, setRoute, updateRule, type ConnectionDraft } from "./logic";
+import {
+  saveNotificationRuleAction,
+  saveQuietHoursAction,
+  type NotificationActionResult,
+} from "./notification-actions";
+import { RulesCard, type QuietHours, type RuleChange } from "./rules-card";
+import type { NotificationScreen } from "@/server/settings/notifications";
 import type { TelegramCardData } from "@/server/settings/telegram";
 import { ServerTelegramCard, TelegramCard } from "./telegram-card";
 
@@ -51,9 +58,16 @@ function StatusText({ status }: { status: ConnectionStatus }) {
  * AI connections and their edit form, which model serves what, the AI spend
  * line, the Telegram bot with recipients and the notification rules.
  * Changes stay in the browser in the prototype; keys and tokens never do.
- * With the database `telegram` carries the owner's real bot (B-06c).
+ * With the database `telegram` carries the owner's real bot (B-06c) and
+ * `notifications` the stored rules and quiet hours, saved on each change (B-32b).
  */
-export function AiNotificationsTab({ telegram = null }: { telegram?: TelegramCardData | null }) {
+export function AiNotificationsTab({
+  telegram = null,
+  notifications = null,
+}: {
+  telegram?: TelegramCardData | null;
+  notifications?: NotificationScreen | null;
+}) {
   const t = useTranslations("settings");
   const [role] = useDemoRole();
   const [connections, setConnections] = useState<readonly AiConnection[]>(aiConnections);
@@ -61,7 +75,11 @@ export function AiNotificationsTab({ telegram = null }: { telegram?: TelegramCar
   const [selected, setSelected] = useState<string>("claude-reports");
   const [bot, setBot] = useState<TelegramBot>(telegramBot);
   const [recipients, setRecipients] = useState<readonly TelegramRecipient[]>(telegramRecipients);
-  const [rules, setRules] = useState<readonly NotificationRule[]>(notificationRules);
+  const [rules, setRules] = useState<readonly NotificationRule[]>(notifications?.rules ?? notificationRules);
+  const [quiet, setQuiet] = useState<QuietHours>(
+    notifications?.quiet ?? { from: notificationTime.quietFrom, to: notificationTime.quietTo },
+  );
+  const [savingRules, setSavingRules] = useState(false);
   const [formVersion, setFormVersion] = useState(0);
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -88,6 +106,66 @@ export function AiNotificationsTab({ telegram = null }: { telegram?: TelegramCar
         : key
           ? t("form.savedKey", { name: result.saved.name, last4: key.to })
           : t("form.saved", { name: result.saved.name }),
+    );
+  };
+
+  const tr = useTranslations("settings.rules");
+
+  /** With the database: show the change, save it, then show what was stored (or undo it). */
+  const persist = async (
+    shown: { rules: readonly NotificationRule[]; quiet: QuietHours },
+    request: () => Promise<NotificationActionResult>,
+    okText: string,
+  ) => {
+    const before = { rules, quiet };
+    setRules(shown.rules);
+    setQuiet(shown.quiet);
+    setSavingRules(true);
+    try {
+      const result = await request();
+      if (result.status === "ok") {
+        setRules(result.screen.rules);
+        setQuiet(result.screen.quiet);
+        toast(okText);
+        return;
+      }
+      if (result.status === "unchanged") return;
+      setRules(before.rules);
+      setQuiet(before.quiet);
+      toast(tr(result.status === "forbidden" ? "forbidden" : "failed"));
+    } catch {
+      setRules(before.rules);
+      setQuiet(before.quiet);
+      toast(tr("failed"));
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const changeRule = (rule: NotificationRule, patch: RuleChange) => {
+    const next = updateRule(notifications ? "owner" : role, rules, rule.event, patch);
+    if (!notifications) return setRules(next);
+    const saved = next.find((r) => r.event === rule.event)!;
+    void persist(
+      { rules: next, quiet },
+      () =>
+        saveNotificationRuleAction({
+          event: rule.event,
+          enabled: saved.enabled,
+          delivery: saved.delivery,
+          at: saved.at,
+        }),
+      tr("saved", { event: tr(`events.${rule.event}`) }),
+    );
+  };
+
+  const changeQuiet = (next: QuietHours) => {
+    if (next.from === next.to) return;
+    if (!notifications) return setQuiet(next);
+    void persist(
+      { rules, quiet: next },
+      () => saveQuietHoursAction(next),
+      tr("quietSaved", { from: next.from, to: next.to }),
     );
   };
 
@@ -257,7 +335,14 @@ export function AiNotificationsTab({ telegram = null }: { telegram?: TelegramCar
               onRecipients={setRecipients}
             />
           )}
-          <RulesCard role={role} rules={rules} onRules={setRules} />
+          <RulesCard
+            rules={rules}
+            quiet={quiet}
+            onChange={changeRule}
+            onQuiet={changeQuiet}
+            onServer={notifications !== null}
+            busy={savingRules}
+          />
         </div>
       </div>
     </ScreenState>

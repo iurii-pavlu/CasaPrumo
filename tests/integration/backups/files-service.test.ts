@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import {
@@ -16,7 +17,6 @@ import {
   type FilesCopyOptions,
   type FilesCryptoDriver,
 } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { appDatabaseUrl } from "../db/helpers";
 
 // B-36b part 3, docs/adr/0013-backups-offsite.md: the nightly encrypted copy of the file
@@ -27,7 +27,6 @@ const pool = new pg.Pool({ connectionString: appDatabaseUrl(), max: 2 });
 const appDb = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-const quiet = () => {};
 const BUCKET = "casa-prumo-files";
 const OFFSITE_ENV = {
   BACKUP_S3_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
@@ -135,12 +134,10 @@ async function lastSeq(tx: DbExecutor): Promise<number> {
 function options(
   source: MemoryOffsiteStore,
   store: MemoryOffsiteStore,
-  telegram = new TelegramMockAdapter({ log: quiet }),
   env: Record<string, string> = ENV,
 ): FilesCopyOptions {
   return {
     driver: new FakeAge(),
-    client: async () => telegram,
     store: () => store,
     source: () => source,
     env,
@@ -151,11 +148,11 @@ describe("file storage copy", () => {
   it("is off without the offsite variables or without file storage, and writes nothing", async () => {
     await rolledBack(async (tx) => {
       const store = new MemoryOffsiteStore();
-      expect(await runFilesCopy(tx, options(storage(), store, undefined, STORAGE_ENV))).toEqual({
+      expect(await runFilesCopy(tx, options(storage(), store, STORAGE_ENV))).toEqual({
         state: "off",
         reason: "offsite",
       });
-      expect(await runFilesCopy(tx, options(storage(), store, undefined, OFFSITE_ENV))).toEqual({
+      expect(await runFilesCopy(tx, options(storage(), store, OFFSITE_ENV))).toEqual({
         state: "off",
         reason: "storage",
       });
@@ -205,16 +202,15 @@ describe("file storage copy", () => {
   it("alerts the owners and records a failed upload; the next run copies what is missing", async () => {
     await rolledBack(async (tx) => {
       const chat = await owner(tx);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const since = await lastSeq(tx);
 
-      await expect(runFilesCopy(tx, options(storage(), new RefusingStore(), telegram))).rejects.toThrow(
-        /signature/,
+      await expect(runFilesCopy(tx, options(storage(), new RefusingStore()))).rejects.toThrow(/signature/);
+      expect(await queuedAlerts(tx)).toHaveLength(1);
+      expect((await queuedAlerts(tx))[0].chatId).toBe(chat);
+      expect((await queuedAlerts(tx))[0].text).toContain(
+        "копия файлов (фото, PDF) во внешнее хранилище не удалась",
       );
-      expect(telegram.sent).toHaveLength(1);
-      expect(telegram.sent[0].chatId).toBe(chat);
-      expect(telegram.sent[0].text).toContain("копия файлов (фото, PDF) во внешнее хранилище не удалась");
-      expect(telegram.sent[0].text).toContain("ещё не было");
+      expect((await queuedAlerts(tx))[0].text).toContain("ещё не было");
       let rows = await filesRows(tx);
       expect(rows.map((r) => r.status)).toEqual(["failed"]);
       expect(rows[0].error).toContain("Upload of jobs/j1/before/p1.webp failed");
@@ -223,7 +219,7 @@ describe("file storage copy", () => {
       ]);
 
       const store = new MemoryOffsiteStore();
-      expect(await runFilesCopy(tx, options(storage(), store, telegram))).toMatchObject({ uploaded: 2 });
+      expect(await runFilesCopy(tx, options(storage(), store))).toMatchObject({ uploaded: 2 });
       rows = await filesRows(tx);
       expect(rows.map((r) => r.status)).toEqual(["failed", "ok"]);
     });
@@ -250,7 +246,7 @@ describe("file storage copy", () => {
       expect(store.objects.get(filesOffsiteKey(BUCKET, "quotes/q1/f1.pdf"))).toHaveLength(10);
 
       await expect(
-        runFilesCopy(tx, options(storage(), store, undefined, { ...OFFSITE_ENV, S3_BUCKET: BUCKET })),
+        runFilesCopy(tx, options(storage(), store, { ...OFFSITE_ENV, S3_BUCKET: BUCKET })),
       ).rejects.toThrow(/half set up/);
       const rows = await filesRows(tx);
       expect(rows.map((r) => r.status)).toEqual(["failed", "failed"]);

@@ -14,6 +14,7 @@ import { setRowScope, systemScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import type { BotLocale } from "@/server/telegram";
 import { DEDUPE_WINDOW_MS, dueAt, ruleFromRow, type Rule, type ServerEvent } from "./rules";
+import { loadQuietHours } from "./settings";
 
 export type NotificationTexts = Record<BotLocale, string>;
 
@@ -70,7 +71,7 @@ async function queueIn(tx: DbExecutor, input: NotificationEventInput, now: Date)
       : [];
   const people = [...new Set([...owners, ...installers].map((u) => u.id))];
 
-  const due = dueAt(rule, now);
+  const due = dueAt(rule, now, await loadQuietHours(tx, now));
   let queued = 0;
   let deduped = 0;
   for (const userId of people) {
