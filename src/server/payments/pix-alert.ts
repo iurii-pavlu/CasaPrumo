@@ -1,19 +1,18 @@
 /**
- * Telegram message to the owner when a Pix is booked (B-24b, BACKEND §4.4:
- * "… → audit → Telegram"). Until the notification rules and send queue of
- * B-32 exist it goes straight to the owner's linked chats through the B-30
- * client, like the new-device alert; with no bot token that client is the
- * stand-in, which only logs. TODO(B-32): emit it as a `notification_outbox`
- * event instead.
- *
- * Sent after the webhook has answered and never fails it. Repeats are not
+ * Telegram message when a Pix is booked (B-24b, BACKEND §4.4: "… → audit →
+ * Telegram"). Since B-32a it is queued (`notification_outbox`) and the
+ * `notification_dispatch` job sends it by the rules: `pixReceived` waits out
+ * quiet hours, `unmatchedPayment` is urgent. Queued after the webhook has
+ * answered (or after a reconcile run) and never fails it. Repeats are not
  * announced. No payer name: the masked one stays in the app.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { telegramRecipients, users } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { orderInstallers } from "@/db/schema";
 import { formatMoney } from "@/lib/format";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
-import type { BotLocale, TelegramClient } from "@/server/telegram";
+import { queueNotification } from "@/server/notifications/outbox";
+import type { BotLocale } from "@/server/telegram";
 import type { BookedPix } from "./webhook-intake";
 
 const reasonText: Record<BotLocale, Record<"no_txid" | "unknown_txid" | "charge_closed", string>> = {
@@ -55,34 +54,54 @@ export function pixReceivedText(item: BookedPix, locale: BotLocale): string | nu
     : `Casa Prumo: Pix de ${amount} recebido, pedido ${outcome.orderNumber} pago em parte, faltam ${due}.`;
 }
 
-/** Sends one message per new Pix to every active owner's linked chat. Never throws; returns how many went. */
-export async function notifyPixReceived(
+/**
+ * Queues one notification per new Pix (B-32a): `pixReceived` for a Pix booked
+ * to an order (told to the owner, and to the order's installers when the rule
+ * says so), `unmatchedPayment` for one waiting in the inbox (urgent by default:
+ * it passes quiet hours). Repeats are not announced. The dispatch job sends
+ * them by the rules. Never throws; returns how many rows were queued.
+ */
+export async function queuePixNotifications(
   db: DbExecutor,
-  client: TelegramClient,
   items: BookedPix[],
+  now: Date = new Date(),
 ): Promise<number> {
-  if (!items.some((i) => i.outcome.kind !== "duplicate")) return 0;
-  let sent = 0;
-  try {
-    const chats = await db
-      .select({ chatId: telegramRecipients.chatId, locale: users.locale })
-      .from(telegramRecipients)
-      .innerJoin(users, eq(users.id, telegramRecipients.userId))
-      .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")))
-      .orderBy(asc(telegramRecipients.linkedAt));
-    for (const chat of chats)
-      for (const item of items) {
-        const text = pixReceivedText(item, chat.locale);
-        if (!text) continue;
-        try {
-          await client.sendMessage({ chatId: chat.chatId, text });
-          sent += 1;
-        } catch (error) {
-          console.error("[pix] owner message not delivered:", (error as Error).name);
-        }
-      }
-  } catch (error) {
-    console.error("[pix] owner message failed:", (error as Error).name);
+  let queued = 0;
+  for (const item of items) {
+    const { outcome } = item;
+    if (outcome.kind === "duplicate") continue;
+    const ru = pixReceivedText(item, "ru");
+    const pt = pixReceivedText(item, "pt-BR");
+    if (!ru || !pt) continue;
+    try {
+      queued += await db.transaction(async (tx) => {
+        await setRowScope(tx, systemScope);
+        const installerIds =
+          outcome.kind === "booked"
+            ? (
+                await tx
+                  .select({ id: orderInstallers.userId })
+                  .from(orderInstallers)
+                  .where(eq(orderInstallers.orderId, outcome.orderId))
+              ).map((r) => r.id)
+            : [];
+        const result = await queueNotification(
+          tx,
+          {
+            event: outcome.kind === "booked" ? "pixReceived" : "unmatchedPayment",
+            entityType: "payment",
+            entityId: outcome.paymentId,
+            texts: { ru, "pt-BR": pt },
+            installerIds,
+          },
+          now,
+          { inTransaction: true },
+        );
+        return result.queued;
+      });
+    } catch (error) {
+      console.error("[pix] owner message not queued:", (error as Error).name);
+    }
   }
-  return sent;
+  return queued;
 }
