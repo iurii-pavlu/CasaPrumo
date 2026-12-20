@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ import { answerCaseAction, resolveCaseAction } from "./case-actions";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
 import type { OpenedCase } from "./new-case-sheet";
 import { ClientPanel } from "./client-panel";
-import type { OrdersData } from "./data";
+import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { buildLead, type NewLeadForm } from "./new-lead";
@@ -61,6 +61,9 @@ const PaidOverrideDialog = dynamic(() => import("./move-dialogs").then((mod) => 
   ssr: false,
 });
 const NewCaseSheet = dynamic(() => import("./new-case-sheet").then((mod) => mod.NewCaseSheet), {
+  ssr: false,
+});
+const PaymentSheet = dynamic(() => import("./payment-sheet").then((mod) => mod.PaymentSheet), {
   ssr: false,
 });
 const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
@@ -119,6 +122,11 @@ export function OrdersScreen({
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<{ number: string; to: "lost" | "paid" } | null>(null);
   const [pixFor, setPixFor] = useState<string | null>(null);
+  /** «Оплата получена» open for this order number (B-27c). */
+  const [paymentFor, setPaymentFor] = useState<string | null>(null);
+  /** Demo: money recorded on this page, by order number. */
+  const [demoPaid, setDemoPaid] = useState<Record<string, number>>({});
+  const router = useRouter();
   const [clientList, setClientList] = useState<Client[]>(() => [...data.clients]);
   const [newProfiles, setNewProfiles] = useState<Record<string, ClientProfile>>({});
   const [leadOpen, setLeadOpen] = useState(newLeadOpen);
@@ -473,6 +481,33 @@ export function OrdersScreen({
     },
   ];
 
+  /** What an order may still take: the server's figures, or in the demo the board's amount. */
+  const paymentOf = (order: BoardOrder): OrderPaymentState | undefined => {
+    if (data.onServer) return data.payments[order.number];
+    if (order.status !== "job_scheduled" || order.amountCents === null) return undefined;
+    const confirmedCents = demoPaid[order.number] ?? 0;
+    const dueCents = order.amountCents - confirmedCents;
+    if (dueCents <= 0) return undefined;
+    return { orderId: "", stage: "advance", finalCents: order.amountCents, confirmedCents, dueCents };
+  };
+  const paymentOrder = board.find((o) => o.number === paymentFor) ?? null;
+  const paymentState = paymentOrder ? paymentOf(paymentOrder) : undefined;
+  const paymentDone = (
+    number: string,
+    payment: { cents: number; orderStatus: "job_scheduled" | "partially_paid" | "paid" },
+    onServer: boolean,
+  ) => {
+    setPaymentFor(null);
+    if (payment.orderStatus === "paid")
+      setBoard((b) => applyMove(b, number, "paid", { paidAt: kpi.now.slice(0, 10) }));
+    if (onServer) router.refresh();
+    else setDemoPaid((prev) => ({ ...prev, [number]: (prev[number] ?? 0) + payment.cents }));
+    toast(
+      t(payment.orderStatus === "paid" ? "payment.savedPaid" : "payment.saved", { number }),
+      onServer ? undefined : { description: t("payment.savedDemo") },
+    );
+  };
+
   const panel =
     selectedOrder && selectedClient ? (
       <ClientPanel
@@ -483,6 +518,8 @@ export function OrdersScreen({
         showMargin={canSeeMargin(role)}
         onMove={(to) => requestMove(selectedOrder.number, to)}
         onPix={() => setPixFor(selectedOrder.number)}
+        payment={paymentOf(selectedOrder)}
+        onRecordPayment={role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -700,6 +737,17 @@ export function OrdersScreen({
             options={caseOrderOptions}
             onClose={() => setNewCaseOpen(false)}
             onOpened={caseOpened}
+          />
+        )}
+        {paymentOrder && paymentState && (
+          <PaymentSheet
+            key={paymentOrder.number}
+            orderNumber={paymentOrder.number}
+            state={paymentState}
+            today={kpi.now.slice(0, 10)}
+            onServer={data.onServer}
+            onClose={() => setPaymentFor(null)}
+            onDone={(payment, onServer) => paymentDone(paymentOrder.number, payment, onServer)}
           />
         )}
         <NewLeadSheet
