@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { CaseStatus, ServiceCase } from "@/demo/cases";
 import type { Client, Person } from "@/demo/types";
@@ -20,6 +21,8 @@ interface Props {
   /** Table instead of cards on phones. */
   table: boolean;
   onOpen: (id: string) => void;
+  /** Owner and manager: «+ Кейс» (B-20). */
+  onNew?: () => void;
 }
 
 const statusTone: Record<CaseStatus, StatusTone> = { open: "red", in_progress: "amber", resolved: "green" };
@@ -57,7 +60,7 @@ export function SlaCell({ c, now }: { c: ServiceCase; now: string }) {
  * Orders → Кейсы (S-06): complaints and warranty cases, open first, with the
  * answer-by time in red once it has passed. A row or card opens the case sheet.
  */
-export function CasesTab({ cases, clientById, now, table, onOpen }: Props) {
+export function CasesTab({ cases, clientById, now, table, onOpen, onNew }: Props) {
   const t = useTranslations("orders.cases");
   const locale = useLocale() as Locale;
   const { people } = useOrdersLookups();
@@ -103,7 +106,14 @@ export function CasesTab({ cases, clientById, now, table, onOpen }: Props) {
 
   return (
     <div className="flex flex-col gap-3" data-testid="cases-tab">
-      <p className="text-xs text-muted-foreground">{t("rule")}</p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs text-muted-foreground">{t("rule")}</p>
+        {onNew && (
+          <Button size="sm" onClick={onNew} className="min-h-11 shrink-0" data-testid="new-case">
+            {t("new.button")}
+          </Button>
+        )}
+      </div>
       {open === 0 && (
         <Card className="p-4 text-sm font-semibold" data-testid="cases-none-open">
           {t("empty")}

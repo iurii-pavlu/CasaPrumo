@@ -39,6 +39,8 @@ export interface ServiceCase {
   timeline: CaseEvent[];
   resolution?: LocalizedText;
   resolvedAt?: string;
+  /** With the database: `updated_at`, which an answer or a close names (B-20). */
+  version?: string;
 }
 
 const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });

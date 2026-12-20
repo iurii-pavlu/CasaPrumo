@@ -231,7 +231,7 @@ Table: name, city, district, source, orders, LTV, last order, consent ✓/✗, t
 
 ### S-06 Cases · GUESS · PHASE A
 List of complaints/warranty cases: client, order, type, opened, SLA due (red when overdue), owner, status. Case sheet: description, photos, timeline, resolution, one-tap "Написать в WhatsApp" (PT-BR template). Demo: Rafael "штора задевает подоконник", SLA 24 h (from Billboard).
-Built in A-21: answer time 24 h for a complaint, 72 h for warranty (setting in Phase B); open and past it = red «просрочено», under 6 h left = amber. «Написать в WhatsApp» logs the message and moves an open case to «В работе»; «Закрыть кейс» requires the resolution. The tab label shows the open count («Кейсы · 1») for the selected city. Demo cases in `src/demo/cases.ts`.
+Built in A-21: answer time 24 h for a complaint, 72 h for warranty (setting in Phase B); open and past it = red «просрочено», under 6 h left = amber. «Написать в WhatsApp» logs the message and moves an open case to «В работе»; «Закрыть кейс» requires the resolution. B-20: «+ Кейс» (owner and manager) opens a case on an order (Заказ, Тип Жалоба / Гарантия, Что случилось); with the database the answer time comes from `cases.rules`, the WhatsApp answer and the close are saved and journalled, and the timeline is read from the journal. The tab label shows the open count («Кейсы · 1») for the selected city. Demo cases in `src/demo/cases.ts`.
 
 ### S-07 Price test · GUESS · PHASE A
 Table per price step (Base, +20%, +40%, +60%, B2B): quotes sent, accepted, conversion, average ticket, "дорого" refusals %. Highlight the "ceiling" step (too-expensive > 50% with ≥ 30 quotes) — greyed with "мало данных" below n. Active step of the week selector (owner).

@@ -281,7 +281,37 @@
       },
       "toast": {
         "sent": "Demo: o link {link} não abre. Caso em andamento.",
-        "resolved": "Caso de {name} encerrado"
+        "resolved": "Caso de {name} encerrado",
+        "opened": "Caso aberto no pedido {number}"
+      },
+      "new": {
+        "button": "+ Caso",
+        "title": "Novo caso",
+        "description": "Reclamação ou garantia de um pedido já executado. Prazo de resposta: reclamação 24 h, garantia 72 h.",
+        "order": "Pedido",
+        "type": "Tipo",
+        "types": {
+          "complaint": "Reclamação",
+          "warranty": "Garantia"
+        },
+        "what": "O que aconteceu",
+        "whatPlaceholder": "Por exemplo: a cortina encosta no peitoril, o cliente mandou 2 fotos",
+        "save": "Abrir caso"
+      },
+      "errors": {
+        "type": "Escolha o tipo: reclamação ou garantia.",
+        "short": "Escreva pelo menos 3 caracteres.",
+        "long": "O texto passa de 1000 caracteres.",
+        "not_found": "Pedido ou caso não encontrado: talvez tenha sido excluído.",
+        "not_eligible": "Um caso só pode ser aberto para um pedido já executado.",
+        "already_open": "Este pedido já tem um caso aberto deste tipo.",
+        "already_resolved": "Este caso já foi encerrado.",
+        "stale": "O caso acabou de ser alterado. Atualize a página.",
+        "settings_invalid": "Os prazos de resposta dos casos nas Configurações estão inválidos.",
+        "demo": "No protótipo o caso não é salvo.",
+        "signed_out": "Entre de novo para salvar.",
+        "forbidden": "Os casos são do dono e do gerente.",
+        "error": "Não foi possível salvar. Tente de novo."
       }
     },
     "priceTest": {
