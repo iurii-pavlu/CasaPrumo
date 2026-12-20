@@ -37,7 +37,8 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
   return {
     source: "db",
     orders: {
-      load: () => read("orders", (tx) => loadOrdersData(tx)),
+      // Payment totals of the order card are the owner's alone (B-27c-b, «Оплата получена»).
+      load: () => read("orders", (tx) => loadOrdersData(tx, { payments: scope.role === "owner" })),
       kpi: () => read("orders", (tx) => loadOrdersKpi(tx)),
     },
     jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
