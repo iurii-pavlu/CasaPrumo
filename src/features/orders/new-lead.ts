@@ -156,3 +156,86 @@ export function buildLead(
   };
   return { client, isNewClient: !existing, order };
 }
+
+/** Limits of the lead form that the server checks again (B-13). */
+export const LEAD_NAME_MAX = 80;
+export const LEAD_DISTRICT_MAX = 80;
+export const LEAD_TASK_MAX = 200;
+
+/** What the form sends to the server (B-13): the fields as typed. */
+export interface LeadDraft {
+  phone: string;
+  name: string;
+  cityId: string;
+  district: string;
+  task: string;
+  source: string;
+  campaignCode: string;
+  consent: boolean;
+}
+
+export type LeadDraftErrors = Partial<
+  Record<
+    "phone" | "name" | "cityId" | "district" | "task" | "source" | "campaignCode",
+    "required" | "invalid" | "long"
+  >
+>;
+
+export interface ParsedLead {
+  /** E.164 with "+", as `clients.phone_e164` keeps it: "+5547991234567". */
+  phoneE164: string;
+  name: string;
+  citySlug: string;
+  district: string | null;
+  task: string;
+  source: LeadSource;
+  /** Upper case, or null when none was given. */
+  campaignCode: string | null;
+  consent: boolean;
+}
+
+/** The same campaign code rule as the database (`campaign_code`): 2–12 capital letters or digits. */
+const CAMPAIGN_CODE = /^[A-Z0-9]{2,12}$/;
+const CITY_SLUG = /^[a-z][a-z-]{1,40}$/;
+
+/**
+ * Parses the lead form for the server (B-13, docs/BACKEND.md §4.1): a
+ * Brazilian phone, the client's name, the city, the task, a known source and
+ * an optional campaign code ("(IG03)" or "ig03" become "IG03").
+ */
+export function parseLeadDraft(
+  draft: LeadDraft,
+): { ok: true; value: ParsedLead } | { ok: false; errors: LeadDraftErrors } {
+  const errors: LeadDraftErrors = {};
+  const digits = normalisePhone(draft.phone);
+  if (!draft.phone.trim()) errors.phone = "required";
+  else if (!digits) errors.phone = "invalid";
+  const name = draft.name.trim();
+  if (!name) errors.name = "required";
+  else if (name.length > LEAD_NAME_MAX) errors.name = "long";
+  const citySlug = draft.cityId.trim();
+  if (!CITY_SLUG.test(citySlug)) errors.cityId = "invalid";
+  const district = draft.district.trim();
+  if (district.length > LEAD_DISTRICT_MAX) errors.district = "long";
+  const task = draft.task.trim();
+  if (!task) errors.task = "required";
+  else if (task.length > LEAD_TASK_MAX) errors.task = "long";
+  const source = Object.hasOwn(leadSources, draft.source) ? (draft.source as LeadSource) : null;
+  if (!source) errors.source = "invalid";
+  const code = draft.campaignCode.replace(/[()\s]/g, "").toUpperCase();
+  if (code && !CAMPAIGN_CODE.test(code)) errors.campaignCode = "invalid";
+  if (Object.keys(errors).length > 0 || !digits || !source) return { ok: false, errors };
+  return {
+    ok: true,
+    value: {
+      phoneE164: `+${digits}`,
+      name,
+      citySlug,
+      district: district || null,
+      task,
+      source,
+      campaignCode: code || null,
+      consent: draft.consent === true,
+    },
+  };
+}
