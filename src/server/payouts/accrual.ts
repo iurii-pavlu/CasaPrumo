@@ -14,8 +14,9 @@
  * `rate_bp` keeps the combined rate for the screens, rounded half up; the
  * amount is never recomputed from it.
  *
- * The accrual goes to the person's payout of the São Paulo month of `paid_at`
- * (`payouts`, one per person and month, due on `payouts.rules` → `payDay` of
+ * The accrual goes to the person's payout of the São Paulo month of `paid_at`,
+ * or of the last finished visit when that came later (an order paid in full by
+ * advances before the work) (`payouts`, one per person and month, due on `payouts.rules` → `payDay` of
  * the next month, default the 5th, as the Finance demo). A month already paid
  * out is closed: the accrual then goes to the next month that is still due.
  * The payout row is locked while its amount grows, so two orders paid at once
@@ -29,7 +30,7 @@
  * replayed webhook or a second Finish never pays twice. Runs inside the
  * paying transaction with the order row locked, as the server (`system`).
  */
-import { and, desc, eq, lte, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
@@ -196,7 +197,20 @@ export async function accrueOrderPayouts(
   const result: AccrualResult = { accrued: [], skipped: [], noInstallers: false };
   if (!order.paidAt || order.finalAmountCents === null || order.finalAmountCents <= 0) return result;
   const baseCents = order.finalAmountCents;
+  // Pay models (and so the amount) are those in force on the day the order was paid, as the
+  // margin counts them.
   const day = localDate(order.paidAt);
+  // The payout month is the month the order was both paid and done. Paid by a Pix, the work was
+  // finished before the money came (Finish issues the QR): the month of `paid_at`. Paid in full by
+  // advances, `paid_at` is the last advance's day, maybe weeks before the work: the month the last
+  // visit was finished, so a job done in December never lands in November's payout, which the
+  // owner may already have paid.
+  const [work] = await tx
+    .select({ finishedAt: max(schema.jobs.finishedAt) })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.orderId, order.id), isNull(schema.jobs.deletedAt)));
+  const periodDay =
+    work?.finishedAt && work.finishedAt.getTime() > order.paidAt.getTime() ? localDate(work.finishedAt) : day;
 
   const people = await tx
     .select({
@@ -242,7 +256,7 @@ export async function accrueOrderPayouts(
     rules ??= await loadPayoutRules(tx, order.paidAt);
     const amountCents = shareOfShare(baseCents, terms.shareBp, person.shareBp);
     const rateBp = combinedRateBp(terms.shareBp, person.shareBp);
-    const payout = await openPayout(tx, audit, { id: person.userId, name: person.name }, day, rules);
+    const payout = await openPayout(tx, audit, { id: person.userId, name: person.name }, periodDay, rules);
 
     const [accrual] = await tx
       .insert(schema.payoutAccruals)
