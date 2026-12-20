@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLeadDraft, type LeadDraft } from "./new-lead";
+import { formErrorsOf, leadDraftOf, parseLeadDraft, validateLead, type LeadDraft } from "./new-lead";
 
 const draft = (patch: Partial<LeadDraft> = {}): LeadDraft => ({
   phone: "(47) 99123-4567",
@@ -58,5 +58,35 @@ describe("lead form on the server (B-13)", () => {
       },
     });
     expect(parseLeadDraft(draft({ phone: " " }))).toMatchObject({ ok: false, errors: { phone: "required" } });
+  });
+
+  it("the screen sends its form as it is and shows the server's field errors next to the fields", () => {
+    const form = {
+      phone: "47 99123-4567",
+      name: "Ana",
+      cityId: "blumenau" as const,
+      district: "",
+      task: "Cortina",
+      source: "site" as const,
+      campaignCode: "IG-03",
+      photos: 2,
+      consent: false,
+    };
+    expect(validateLead(form)).toEqual(["campaignCode"]);
+    expect(validateLead({ ...form, campaignCode: "(ig03)" })).toEqual([]);
+    expect(leadDraftOf(form)).toEqual({
+      phone: "47 99123-4567",
+      name: "Ana",
+      cityId: "blumenau",
+      district: "",
+      task: "Cortina",
+      source: "site",
+      campaignCode: "IG-03",
+      consent: false,
+    });
+    expect(formErrorsOf({ phone: "invalid", cityId: "invalid", campaignCode: "invalid" })).toEqual([
+      "phone",
+      "campaignCode",
+    ]);
   });
 });

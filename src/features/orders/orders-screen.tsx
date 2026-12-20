@@ -33,7 +33,16 @@ import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { moveOrderAction } from "./move-actions";
-import { buildLead, type NewLeadForm } from "./new-lead";
+import { newLeadAction } from "./lead-actions";
+import {
+  buildLead,
+  findDuplicate,
+  formErrorsOf,
+  leadDraftOf,
+  normalisePhone,
+  type NewLeadForm,
+} from "./new-lead";
+import type { SaveLeadOutcome } from "./new-lead-sheet";
 import { OrdersLookupsProvider } from "./orders-context";
 import { OrdersTable } from "./orders-table";
 import { PipelineBoard } from "./pipeline-board";
@@ -138,6 +147,16 @@ export function OrdersScreen({
   const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
   const [cases, setCases] = useState<ServiceCase[]>(() => [...data.cases]);
+  // After a save on the server the page reloads its data (router.refresh): take the server's
+  // board, clients, cases and follow-ups again, so a new lead or another device's change shows.
+  const [shownData, setShownData] = useState(data);
+  if (shownData !== data) {
+    setShownData(data);
+    setBoard(data.orders.map((o) => ({ ...o })));
+    setClientList([...data.clients]);
+    setCases([...data.cases]);
+    setFollowUps([...data.followUps]);
+  }
   const [caseId, setCaseId] = useState<string | null>(null);
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [weekStep, setWeekStep] = useActivePriceStep();
@@ -426,7 +445,35 @@ export function OrdersScreen({
     if (!next && pathname.endsWith("/new")) window.history.replaceState(null, "", "/orders");
   };
 
-  const saveLead = (form: NewLeadForm) => {
+  const saveLead = async (form: NewLeadForm): Promise<SaveLeadOutcome> => {
+    if (data.onServer) {
+      // B-13b: the server finds the client by phone and saves the lead and its order.
+      const result = await newLeadAction(leadDraftOf(form));
+      if (result.status === "invalid") {
+        const fields = formErrorsOf(result.errors);
+        return {
+          ok: false,
+          errors: fields,
+          message: fields.length === Object.keys(result.errors).length ? null : t("leadForm.failed.invalid"),
+        };
+      }
+      if (result.status !== "ok" && result.status !== "demo")
+        return { ok: false, errors: [], message: t(`leadForm.failed.${result.status}`) };
+      if (result.status === "ok") {
+        const known = findDuplicate(normalisePhone(form.phone), clientList);
+        setSelected(result.orderNumber);
+        if (tab !== "pipeline") setTab("pipeline");
+        router.refresh();
+        toast(
+          t(result.isNewClient ? "leadForm.saved" : "leadForm.savedExisting", {
+            number: result.orderNumber,
+            name: known?.firstName ?? form.name.trim(),
+          }),
+          city !== "all" && city !== form.cityId ? { description: t("leadForm.otherCity") } : undefined,
+        );
+        return { ok: true };
+      }
+    }
     const { client, isNewClient, order } = buildLead(form, clientList, board);
     if (isNewClient) {
       setClientList((list) => [...list, client]);
@@ -449,6 +496,7 @@ export function OrdersScreen({
       }),
       city !== "all" && city !== order.cityId ? { description: t("leadForm.otherCity") } : undefined,
     );
+    return { ok: true };
   };
 
   const queue = useMemo(
