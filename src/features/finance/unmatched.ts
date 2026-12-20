@@ -7,6 +7,7 @@
  */
 import type { LedgerEntry, UnmatchedPix } from "@/demo/finance";
 import type { Client, Order, OrderStatus, Role } from "@/demo/types";
+import type { OrderPaymentState } from "@/features/orders/data";
 import { sumCents } from "@/lib/money";
 import { canEditFinance } from "@/lib/permissions";
 
@@ -32,6 +33,16 @@ export function orderBalance(order: Order, ledger: readonly LedgerEntry[]): Orde
 export interface MatchCandidate extends OrderBalance {
   /** The client's first name starts with the payer's first initial. */
   initialMatches: boolean;
+  /** The order's amount the balance is counted against. */
+  totalCents: number;
+  /** With the database: the order's id and what it still owes, as the server counted (B-25c). */
+  server?: OrderPaymentState;
+}
+
+const initialOf = (payerMasked: string) => payerMasked.trim().charAt(0).toLocaleUpperCase("pt-BR");
+
+function byInitialThenNumber(a: MatchCandidate, b: MatchCandidate): number {
+  return Number(b.initialMatches) - Number(a.initialMatches) || a.order.number.localeCompare(b.order.number);
 }
 
 /**
@@ -46,21 +57,53 @@ export function matchCandidates(
   clients: readonly Client[],
   ledger: readonly LedgerEntry[],
 ): MatchCandidate[] {
-  const initial = payerMasked.trim().charAt(0).toLocaleUpperCase("pt-BR");
+  const initial = initialOf(payerMasked);
   return orders
     .filter((o) => openStatuses.includes(o.status) && o.amountCents !== null)
     .map((o) => {
       const client = clients.find((c) => c.id === o.clientId);
       return {
         ...orderBalance(o, ledger),
+        totalCents: o.amountCents ?? 0,
         initialMatches: initial !== "" && client?.firstName.charAt(0).toLocaleUpperCase("pt-BR") === initial,
       };
     })
     .filter((c) => c.remainingCents >= amountCents)
-    .sort(
-      (a, b) =>
-        Number(b.initialMatches) - Number(a.initialMatches) || a.order.number.localeCompare(b.order.number),
-    );
+    .sort(byInitialThenNumber);
+}
+
+/**
+ * With the database (B-25c): the orders the server says may take money
+ * (accepted, not paid in full), with what each still owes counted from its
+ * confirmed payments, where this Pix fits. Same order of the list as the demo.
+ * The server checks the figure again when the owner confirms.
+ */
+export function serverMatchCandidates(
+  amountCents: number,
+  payerMasked: string,
+  orders: readonly Order[],
+  clients: readonly Client[],
+  payments: Readonly<Record<string, OrderPaymentState>>,
+): MatchCandidate[] {
+  const initial = initialOf(payerMasked);
+  return orders
+    .flatMap((order): MatchCandidate[] => {
+      const server = payments[order.number];
+      if (!server || server.dueCents < amountCents) return [];
+      const client = clients.find((c) => c.id === order.clientId);
+      return [
+        {
+          order,
+          paidCents: server.confirmedCents,
+          remainingCents: server.dueCents,
+          totalCents: server.finalCents,
+          initialMatches:
+            initial !== "" && client?.firstName.charAt(0).toLocaleUpperCase("pt-BR") === initial,
+          server,
+        },
+      ];
+    })
+    .sort(byInitialThenNumber);
 }
 
 export interface MatchResult {

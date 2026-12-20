@@ -285,7 +285,8 @@
       "payer": "Pagador {payer}",
       "reasons": {
         "no_txid": "Transferência para a chave Pix sem nossa referência (txid)",
-        "unknown_txid": "Referência (txid) não encontrada nas nossas cobranças"
+        "unknown_txid": "Referência (txid) não encontrada nas nossas cobranças",
+        "charge_closed": "Pagou uma cobrança já encerrada: expirada, cancelada ou paga"
       },
       "match": "Vincular ao pedido",
       "waiting": "aguarda o dono",
@@ -302,7 +303,22 @@
       "afterPartial": "Depois do vínculo, o pedido {number} tem {paid} pagos e faltam {remaining} — pagamento parcial.",
       "confirm": "Vincular a {number}",
       "confirmEmpty": "Escolha um pedido",
-      "matched": "Pagamento vinculado ao pedido {number} (demo, não é salvo)"
+      "matched": "Pagamento vinculado ao pedido {number} (demo, não é salvo)",
+      "matchedSaved": "Pix associado ao pedido {number}",
+      "matchedPaid": "Pix associado, pedido {number} pago",
+      "qrNote": "Se o pedido tiver uma cobrança Pix aberta, ela será cancelada no banco para que o cliente não pague de novo.",
+      "status": {
+        "not_found": "Pagamento ou pedido não encontrado: atualize a página.",
+        "already_matched": "Este Pix já foi associado. Atualize a página.",
+        "not_payable": "Este pedido não aceita pagamento agora.",
+        "stale": "O pagamento do pedido acabou de mudar. Atualize a página e confira o saldo.",
+        "too_much": "O Pix é maior do que falta pagar no pedido. Não é possível associar um pagamento a mais.",
+        "pix_paid": "O cliente acabou de pagar a cobrança Pix deste pedido. Aguarde a confirmação do banco e confira o saldo.",
+        "pix_unavailable": "O banco não confirmou o cancelamento da cobrança Pix do pedido, então a associação não foi salva. Tente de novo em um minuto.",
+        "signed_out": "Entre de novo para associar o pagamento.",
+        "forbidden": "Só o proprietário pode associar pagamentos.",
+        "error": "Não foi possível associar o pagamento. Tente de novo."
+      }
     },
     "package": {
       "month": "Mês",
