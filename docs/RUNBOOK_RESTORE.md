@@ -4,7 +4,7 @@ Russian version: `RUNBOOK_RESTORE.ru.md` (same steps). Use this when the server 
 
 What comes back: the database with every change up to the last archived one (or up to a time you choose), and the files (photos, receipts, PDFs). Everything is restored from the encrypted offsite copy (Backblaze B2), so the old server is not needed.
 
-> Until the production stack (B-38a) and the install guide (`RUNBOOK_INSTALL.md`, B-45) exist, the commands below use the same Docker Compose setup as the PC. Those tasks replace steps 2 and 11 with the server's own ones; the restore steps (4–10) stay the same. CI rehearses steps 3–11 on a clean machine on every push (job «Restore rehearsal on a clean machine»), with the time each step takes.
+> The commands below use the same Docker Compose setup as the PC. The server's own stack (`deploy/`, B-38a-1) does not run the backups yet: B-38a-2 brings backups and restore to it and adapts steps 2, 5 and 11 here, and the install guide (`RUNBOOK_INSTALL.md`, B-45) covers preparing the server. The restore steps themselves (6–10) stay the same. CI rehearses steps 3–11 on a clean machine on every push (job «Restore rehearsal on a clean machine»), with the time each step takes.
 
 ## What you need
 

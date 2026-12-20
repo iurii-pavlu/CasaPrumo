@@ -1,0 +1,16 @@
+# What the image build may see (Dockerfile, B-38a): only what is listed below. Everything else,
+# above all every .env file, the git history, node_modules and test output, stays out.
+*
+!package.json
+!package-lock.json
+!next.config.ts
+!tsconfig.json
+!public
+!src
+!scripts
+!drizzle
+
+# Tests are not part of the running panel.
+**/*.test.ts
+**/*.test.tsx
+**/.env*
