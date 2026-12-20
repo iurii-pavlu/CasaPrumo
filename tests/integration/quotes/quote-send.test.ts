@@ -192,6 +192,14 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
           quote_id: sent.quoteId,
         },
       ]);
+      // B-18: the +24 h and +72 h reminders, inside the working hours (Tuesday 12:00 → Wednesday and Friday 12:00).
+      const { rows: reminders } = await tx.execute<{ kind: string; due_at: Date; status: string }>(
+        sql`select kind, due_at, status from follow_ups where quote_id = ${sent.quoteId} order by due_at`,
+      );
+      expect(reminders.map((r) => [r.kind, new Date(r.due_at).toISOString(), r.status])).toEqual([
+        ["retorno_24h", "2026-12-16T15:00:00.000Z", "pending"],
+        ["ultimo_72h", "2026-12-18T15:00:00.000Z", "pending"],
+      ]);
       const entries = (await journal(tx)).rows.slice(before);
       expect(entries.map((e) => `${e.action}/${e.entity_type}`)).toEqual([
         "export/quote_pdf",
