@@ -20,6 +20,10 @@
  *   npm run backup -- files-restore --key <age key file> [--to-bucket <bucket>] [--from <bucket>]
  *                               decrypt the offsite copy of the files into the storage (S3_BUCKET,
  *                               or another bucket of the same storage); only files missing there
+ *   npm run backup -- restore-test [--from <folder>]
+ *                               restore the newest base backup into a scratch database next to the
+ *                               live one and compare them (same code as the monthly job); --from
+ *                               tests a copy that offsite-restore put in /backups/<folder>
  * Reads DATABASE_URL, the BACKUP_* and S3_* variables from the environment, else from .env.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -43,6 +47,7 @@ import {
   runBackupVerify,
   runBaseBackup,
   runOffsiteCopy,
+  runRestoreTest,
   S3OffsiteStore,
   OFFSITE_FILES,
   storageBucket,
@@ -228,6 +233,21 @@ try {
     console.log(
       `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there.`,
     );
+  } else if (command === "restore-test") {
+    const { values } = parseArgs({ args: process.argv.slice(3), options: { from: { type: "string" } } });
+    const store = values.from ? `/backups/${values.from}` : undefined;
+    console.log(
+      `Restoring the newest base backup of ${store ?? driver.prefix} into a scratch database (the live one is only read)…`,
+    );
+    const result = await runRestoreTest(db, { driver, store, context: manual });
+    console.log(
+      `Restore test ${result.backup}: ${result.ok ? "OK" : "FAILED"} in ${(result.durationMs / 1000).toFixed(0)} s, ${result.replayedWal} WAL file(s) replayed, copy ${size(result.restored?.bytes ?? 0)}.`,
+    );
+    for (const check of result.checks)
+      console.log(
+        `  ${check.name}: ${check.skipped ? "skipped" : check.ok ? "ok" : "FAILED"}${check.detail ? ` (${check.detail})` : ""}`,
+      );
+    if (!result.ok) process.exitCode = 1;
   } else if (command === "list") {
     const list = await driver.listBase();
     console.log(
@@ -262,7 +282,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>]]",
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore-test [--from <folder>]]",
     );
     process.exitCode = 1;
   }

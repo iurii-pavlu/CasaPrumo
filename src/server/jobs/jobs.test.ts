@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
+import { restoreTest, restoreTestJob } from "./backups";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
 import { assertValidJobs, jobs } from "./registry";
@@ -39,6 +40,27 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(notificationDispatch);
     expect(notificationDispatch.schedule).toBe("* * * * *");
     expect(notificationDispatch.retryLimit).toBe(0);
+  });
+
+  it("has the restore test on Sundays at 04:00, running on the first Sunday only (BACKEND §5, B-37a)", async () => {
+    expect(jobs).toContain(restoreTest);
+    expect(restoreTest.name).toBe("restore_test");
+    expect(restoreTest.schedule).toBe("0 4 * * 0");
+    expect(restoreTest.retryLimit).toBe(0);
+    const calls: string[] = [];
+    const driver = {
+      target: "local",
+      prefix: "/backups/pg",
+      listBaseAt: async () => {
+        calls.push("list");
+        return [];
+      },
+      restoreSnapshot: async () => ({ output: "{}", replayedWal: 0 }),
+    };
+    // 2026-12-13 is the second Sunday: nothing runs, nothing touches the database.
+    const second = restoreTestJob({ restoreDriver: driver, now: () => new Date("2026-12-13T07:00:00Z") });
+    await second.run({ db: null as never, signal: new AbortController().signal } as never);
+    expect(calls).toEqual([]);
   });
 
   it("refuses bad names, duplicates, bad retries, timeouts and schedules", () => {

@@ -5,6 +5,9 @@ import {
   runBaseBackup,
   runBackupRetention,
   runBackupVerify,
+  runRestoreTest,
+  isFirstSunday,
+  localDay,
   runFilesCopy,
   runOffsiteCopy,
   type BackupDriver,
@@ -12,10 +15,11 @@ import {
   type OffsiteDriver,
   type OffsiteStore,
   type OffsiteSettings,
+  type RestoreTestDriver,
   type RetentionDriver,
 } from "@/server/backups";
 import type { S3Settings } from "@/server/files/storage";
-import { JOB_DEFAULTS, type JobDefinition } from "./types";
+import { JOB_DEFAULTS, JOBS_TIME_ZONE, type JobDefinition } from "./types";
 
 export interface BackupJobDeps {
   driver?: BackupDriver & OffsiteDriver;
@@ -23,6 +27,8 @@ export interface BackupJobDeps {
   retentionDriver?: BackupDriver & OffsiteDriver & RetentionDriver;
   /** For `backup_files`: age for the storage's objects; tests pass a fake. */
   filesDriver?: FilesCryptoDriver;
+  /** For `restore_test`: restores into a scratch database; tests pass a fake. */
+  restoreDriver?: RestoreTestDriver;
   store?: (settings: OffsiteSettings) => OffsiteStore;
   /** For `backup_files`: the app's storage bucket; tests pass one in memory. */
   source?: (settings: S3Settings) => OffsiteStore;
@@ -230,6 +236,31 @@ export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
   };
 }
 
+/**
+ * BACKEND §5 `restore_test`, 1st Sunday 04:00 (B-37a): restores the newest base backup into a
+ * scratch database next to the live one and compares them; a failure alerts the owner. Scheduled
+ * every Sunday at 04:00 (cron cannot say "first Sunday"), it runs only on the month's first.
+ */
+export function restoreTestJob(deps: BackupJobDeps & { now?: () => Date } = {}): JobDefinition {
+  return {
+    name: "restore_test",
+    description:
+      "First Sunday of the month at 04:00: restores the newest backup into a scratch database and compares it",
+    schedule: "0 4 * * 0",
+    // A failure is alerted and journalled; next month's run tries again, or run it by hand.
+    retryLimit: 0,
+    timeoutSeconds: 2 * 60 * 60,
+    async run({ db, signal }) {
+      const now = deps.now ?? (() => new Date());
+      if (!isFirstSunday(localDay(now(), JOBS_TIME_ZONE))) return;
+      await runRestoreTest(db, {
+        driver: deps.restoreDriver ?? new DockerComposeDriver(),
+        signal,
+      });
+    },
+  };
+}
+
 export const backupNightly = backupNightlyJob();
 export const backupWalCheck = backupWalCheckJob();
 export const backupOverdueCheck = backupOverdueCheckJob();
@@ -237,3 +268,4 @@ export const backupOffsite = backupOffsiteJob();
 export const backupVerify = backupVerifyJob();
 export const backupRetention = backupRetentionJob();
 export const backupFiles = backupFilesJob();
+export const restoreTest = restoreTestJob();
