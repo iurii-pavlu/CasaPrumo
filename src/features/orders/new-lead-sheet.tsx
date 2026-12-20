@@ -13,6 +13,9 @@ import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import {
   findDuplicate,
+  LEAD_DISTRICT_MAX,
+  LEAD_NAME_MAX,
+  LEAD_TASK_MAX,
   normalisePhone,
   parseWaText,
   sourceForCode,
@@ -28,8 +31,11 @@ interface Props {
   clients: readonly Client[];
   /** City preselected from the city tabs; Blumenau when "all". */
   defaultCityId: CityId;
-  onSave: (form: NewLeadForm) => void;
+  /** Saves the lead; with the database the server may refuse fields or the whole lead. */
+  onSave: (form: NewLeadForm) => Promise<SaveLeadOutcome> | SaveLeadOutcome;
 }
+
+export type SaveLeadOutcome = { ok: true } | { ok: false; errors: NewLeadError[]; message: string | null };
 
 const activeCities = cities.filter((c) => c.status === "active").map((c) => c.id);
 const sourceIds = Object.keys(leadSources) as LeadSource[];
@@ -52,7 +58,8 @@ const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-
 /**
  * "+ Новая заявка" (S-09, docs/BACKEND.md §4.1): pasted WhatsApp text fills the
  * campaign code and phone, a known phone shows "Клиент уже есть", saving puts
- * the card in "Новая заявка". Phase A keeps everything on this screen.
+ * the card in "Новая заявка". In the demo everything stays on this screen;
+ * with the database the screen's `onSave` saves it on the server (B-13b).
  */
 export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSave }: Props) {
   const t = useTranslations("orders.leadForm");
@@ -61,10 +68,14 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
   const [form, setForm] = useState<NewLeadForm>(() => emptyForm(defaultCityId));
   const [pasted, setPasted] = useState("");
   const [errors, setErrors] = useState<NewLeadError[]>([]);
+  /** A refusal that belongs to no field (the server's), shown above the buttons. */
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const update = (patch: Partial<NewLeadForm>) => {
     setForm((f) => ({ ...f, ...patch }));
     setErrors((e) => e.filter((k) => !(k in patch)));
+    setFailure(null);
   };
 
   const onPaste = (text: string) => {
@@ -85,6 +96,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
       setForm(emptyForm(defaultCityId));
       setPasted("");
       setErrors([]);
+      setFailure(null);
     }
     onOpenChange(next);
   };
@@ -93,13 +105,22 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
   const code = form.campaignCode.trim().toUpperCase();
   const unknownCode = code !== "" && !knownCodes.has(code) && !sourceForCode(code, campaigns);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const found = validateLead(form);
     setErrors(found);
+    setFailure(null);
     if (found.length) return;
-    onSave(form);
-    close(false);
+    setBusy(true);
+    const outcome = await onSave(form);
+    setBusy(false);
+    if (outcome.ok) {
+      close(false);
+      return;
+    }
+    setErrors(outcome.errors);
+    setFailure(outcome.message);
   };
 
   const errorText = (k: NewLeadError) =>
@@ -157,6 +178,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
             value={form.name}
             onChange={(e) => update({ name: e.target.value })}
             autoComplete="off"
+            maxLength={LEAD_NAME_MAX}
             className={field}
             {...invalid("name")}
           />
@@ -184,6 +206,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
               value={form.district}
               onChange={(e) => update({ district: e.target.value })}
               autoComplete="off"
+              maxLength={LEAD_DISTRICT_MAX}
               className={field}
             />
           </label>
@@ -194,6 +217,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
           <input
             value={form.task}
             onChange={(e) => update({ task: e.target.value })}
+            maxLength={LEAD_TASK_MAX}
             placeholder={t("taskPlaceholder")}
             className={field}
             {...invalid("task")}
@@ -223,8 +247,11 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
               onChange={(e) => update({ campaignCode: e.target.value.toUpperCase() })}
               placeholder="IG03"
               autoComplete="off"
+              maxLength={14}
               className={cn(field, "uppercase")}
+              {...invalid("campaignCode")}
             />
+            {errorText("campaignCode")}
           </label>
         </div>
         {unknownCode && <p className="-mt-1 text-xs text-ink-soft">{t("codeUnknown", { code })}</p>}
@@ -261,11 +288,16 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
           </span>
         </label>
 
+        {failure && (
+          <p className="text-sm text-destructive" role="alert" data-testid="new-lead-failure">
+            {failure}
+          </p>
+        )}
         <div className="sticky bottom-0 flex gap-2 bg-background pt-1 pb-1">
           <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={() => close(false)}>
             {t("cancel")}
           </Button>
-          <Button type="submit" className="min-h-11 flex-1 font-semibold">
+          <Button type="submit" className="min-h-11 flex-1 font-semibold" disabled={busy}>
             {t("save")}
           </Button>
         </div>

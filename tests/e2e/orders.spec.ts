@@ -183,6 +183,10 @@ test.describe("A-19 new lead (S-09)", () => {
     await expect(sheet.getByText("Укажите имя")).toBeVisible();
     await expect(sheet.getByText("Опишите задачу")).toBeVisible();
     await expect(sheet.getByLabel("Телефон")).toHaveAttribute("aria-invalid", "true");
+    // The campaign code follows the same rule as on the server (B-13b).
+    await sheet.getByLabel("Код кампании", { exact: true }).fill("IG-03");
+    await sheet.getByRole("button", { name: "Сохранить заявку" }).click();
+    await expect(sheet.getByText("Код кампании: 2–12 латинских букв или цифр, например IG03")).toBeVisible();
   });
 
   test("/orders/new opens the sheet and closing it returns to /orders", async ({ page }) => {

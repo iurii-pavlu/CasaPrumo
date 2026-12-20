@@ -149,11 +149,19 @@
       "errors": {
         "phone": "Informe um número brasileiro, ex.: (47) 99123-4567",
         "name": "Informe o nome",
-        "task": "Descreva o serviço"
+        "task": "Descreva o serviço",
+        "campaignCode": "Código da campanha: 2–12 letras ou números, por exemplo IG03"
       },
       "saved": "Pedido {number} · {name} adicionado em «Novo pedido»",
       "savedExisting": "Pedido {number} adicionado ao cliente {name}",
-      "otherCity": "Ele é de outra cidade: escolha «Todas as cidades» para ver o card."
+      "otherCity": "Ele é de outra cidade: escolha «Todas as cidades» para ver o card.",
+      "failed": {
+        "client_erased": "Este telefone pertencia a um cliente apagado (LGPD). Não é possível salvar um novo pedido para ele.",
+        "invalid": "O servidor não aceitou o pedido: confira a cidade, a origem e o bairro.",
+        "forbidden": "Sem permissão para adicionar pedidos.",
+        "signed_out": "Entre de novo para salvar o pedido.",
+        "error": "Não foi possível salvar o pedido. Tente de novo."
+      }
     },
     "followUps": {
       "rule": "Lembretes de orçamentos sem resposta: após 24 h e após 72 h, só no horário comercial. Textos para o cliente em português.",
