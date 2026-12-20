@@ -545,8 +545,11 @@ export interface UnmatchedPix {
   receivedAt: string;
   /** `payments.payer_name_masked`. */
   payerMasked: string;
-  /** Why the webhook could not match it: no txid (manual Pix to the key) or a txid we do not know. */
-  reason: "no_txid" | "unknown_txid";
+  /**
+   * Why the booking could not match it: no txid (manual Pix to the key), a txid we do not know, or a
+   * charge already closed (expired, withdrawn or paid, or its order no longer waiting).
+   */
+  reason: "no_txid" | "unknown_txid" | "charge_closed";
   /** Set once matched (`resolved_by`, `resolved_at`). */
   resolvedBy?: string;
   resolvedAt?: string;

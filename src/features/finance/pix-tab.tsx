@@ -12,13 +12,13 @@ import { formatClock, formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useFinanceData } from "./finance-context";
-import { matchCandidates } from "./unmatched";
+import { matchCandidates, serverMatchCandidates, type MatchCandidate } from "./unmatched";
 
 interface Props {
   pix: readonly UnmatchedPix[];
   ledger: readonly LedgerEntry[];
-  /** Owner only; absent for read-only roles. */
-  onMatch?: (pix: UnmatchedPix, order: Order) => void;
+  /** Owner only; absent for read-only roles. Resolves when the match is done (or refused). */
+  onMatch?: (pix: UnmatchedPix, candidate: MatchCandidate) => void | Promise<void>;
 }
 
 /**
@@ -29,9 +29,10 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
   const t = useTranslations("finance");
   const tOrders = useTranslations("orders");
   const locale = useLocale();
-  const { clients, orders } = useFinanceData();
+  const { clients, orders, payments, onServer } = useFinanceData();
   const [matching, setMatching] = useState<UnmatchedPix | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const entryOf = (p: UnmatchedPix) => ledger.find((e) => e.id === p.ledgerEntryId);
   const open = pix.filter((p) => !p.resolvedAt);
@@ -39,7 +40,9 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
   const matchingEntry = matching ? entryOf(matching) : undefined;
   const candidates =
     matching && matchingEntry
-      ? matchCandidates(matchingEntry.amountCents, matching.payerMasked, orders, clients, ledger)
+      ? onServer
+        ? serverMatchCandidates(matchingEntry.amountCents, matching.payerMasked, orders, clients, payments)
+        : matchCandidates(matchingEntry.amountCents, matching.payerMasked, orders, clients, ledger)
       : [];
   const pickedCandidate = candidates.find((c) => c.order.number === picked);
   const clientName = (order: Order) => clients.find((c) => c.id === order.clientId)?.firstName ?? "";
@@ -126,11 +129,16 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
             <form
               className="flex flex-col gap-3"
               data-testid="pix-match-form"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (!pickedCandidate) return;
-                onMatch(matching, pickedCandidate.order);
-                close();
+                if (!pickedCandidate || saving) return;
+                setSaving(true);
+                try {
+                  await onMatch(matching, pickedCandidate);
+                } finally {
+                  setSaving(false);
+                  close();
+                }
               }}
             >
               {candidates.length === 0 ? (
@@ -169,7 +177,7 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
                         <span className="tabular-nums">
                           {t("pix.owed", {
                             remaining: formatMoney(c.remainingCents),
-                            total: formatMoney(c.order.amountCents ?? 0),
+                            total: formatMoney(c.totalCents),
                           })}
                         </span>
                       </span>
@@ -188,8 +196,9 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
                       })}
                 </p>
               )}
+              {onServer && <p className="text-xs text-muted-foreground">{t("pix.qrNote")}</p>}
               <div className="flex gap-2">
-                <Button type="submit" size="touch" className="flex-1" disabled={!pickedCandidate}>
+                <Button type="submit" size="touch" className="flex-1" disabled={!pickedCandidate || saving}>
                   {pickedCandidate
                     ? t("pix.confirm", { number: pickedCandidate.order.number })
                     : t("pix.confirmEmpty")}

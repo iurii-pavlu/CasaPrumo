@@ -6,8 +6,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
-import { systemContext } from "@/server/audit";
+import { systemContext, withAudit } from "@/server/audit";
 import { bookPix } from "@/server/payments/booking";
+import { matchUnmatchedPix, PixMatchError } from "@/server/payments/match";
 import { reconcileReceivedPix } from "@/server/payments/reconcile";
 import type { PixProvider, ReceivedPix } from "@/server/payments/types";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
@@ -197,5 +198,82 @@ describe("Pix booking under concurrent deliveries (B-24)", () => {
       [order2, pix.e2eId],
     );
     expect(rows[0]).toEqual({ payments: "1", income: "1", accruals: "1", status: "paid" });
+  });
+
+  it("two owners' clicks and a late webhook on one inbox Pix link it once, to one order (B-25c)", async () => {
+    const app = drizzle({ client: scratchApp, schema });
+    const newOrder = async (title: string) =>
+      (
+        await scratchOwner.query<{ id: string }>(
+          `insert into orders (client_id, city_id, title, status, final_amount_cents)
+           select client_id, city_id, $1, 'awaiting_payment', $2 from orders where id = $3
+           returning id`,
+          [title, ORDER_CENTS, orderId],
+        )
+      ).rows[0].id;
+    const orderC = await newOrder("Persiana na cozinha");
+    const orderD = await newOrder("Persiana no escritório");
+    const ownerId = (
+      await scratchOwner.query<{ id: string }>(
+        `select id from users where role = 'owner' and status = 'active' order by created_at limit 1`,
+      )
+    ).rows[0].id;
+
+    // A Pix to the key: it lands in the inbox.
+    const pix: ReceivedPix = { ...pixOf("MATCHRACE01"), txid: null, amountCents: 20_000 };
+    const booked = await bookPix(app, systemContext("webhook"), pix, { provider: "mock", source: "webhook" });
+    expect(booked.kind).toBe("unmatched");
+    const { rows: inbox } = await scratchOwner.query<{ id: string }>(
+      `select u.id from unmatched_payments u join payments p on p.id = u.payment_id where p.e2e_id = $1`,
+      [pix.e2eId],
+    );
+
+    // No order here has a QR, so the bank is never asked.
+    const bank = {} as PixProvider;
+    const matchTo = (order: string) =>
+      withAudit(
+        app,
+        { actorType: "user", actorId: ownerId, actorRole: "owner", channel: "web" },
+        (tx, audit) =>
+          matchUnmatchedPix(tx, audit, bank, ownerId, {
+            unmatchedId: inbox[0].id,
+            orderId: order,
+            expectedDueCents: ORDER_CENTS,
+          }),
+      ).then(
+        () => "matched",
+        (error: unknown) => (error instanceof PixMatchError ? error.code : Promise.reject(error)),
+      );
+    const results = await Promise.all([
+      matchTo(orderC),
+      matchTo(orderD),
+      matchTo(orderC),
+      bookPix(app, systemContext("webhook"), pix, { provider: "mock", source: "webhook" }).then(
+        (o) => o.kind,
+      ),
+    ]);
+    expect(results.slice(0, 3).sort()).toEqual(["ALREADY_MATCHED", "ALREADY_MATCHED", "matched"]);
+    expect(results[3]).toBe("duplicate");
+
+    const { rows } = await scratchOwner.query<{
+      payments: string;
+      order_id: string;
+      income: string;
+      income_order: string;
+      open: string;
+      partial: string;
+    }>(
+      `select (select count(*) from payments where e2e_id = $1) as payments,
+              (select order_id::text from payments where e2e_id = $1) as order_id,
+              (select count(*) from ledger_entries l join payments p on p.id = l.payment_id where p.e2e_id = $1) as income,
+              (select l.order_id::text from ledger_entries l join payments p on p.id = l.payment_id where p.e2e_id = $1) as income_order,
+              (select count(*) from unmatched_payments u join payments p on p.id = u.payment_id
+                where p.e2e_id = $1 and u.resolved_at is null) as open,
+              (select count(*) from orders where id in ($2, $3) and status = 'partially_paid') as partial`,
+      [pix.e2eId, orderC, orderD],
+    );
+    expect(rows[0]).toMatchObject({ payments: "1", income: "1", open: "0", partial: "1" });
+    expect(rows[0].income_order).toBe(rows[0].order_id);
+    expect([orderC, orderD]).toContain(rows[0].order_id);
   });
 });
