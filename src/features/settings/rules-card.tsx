@@ -3,24 +3,30 @@
 import { useTranslations } from "next-intl";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { Card } from "@/components/ui/card";
-import {
-  dailyTimes,
-  deliveries,
-  notificationTime,
-  weeklySlots,
-  type Delivery,
-  type NotificationRule,
-} from "@/demo/settings";
-import type { Role } from "@/demo/types";
+import { dailyTimes, deliveries, weeklySlots, type Delivery, type NotificationRule } from "@/demo/settings";
 import { cn } from "@/lib/utils";
-import { quietHoursDelay, updateRule } from "./logic";
+import { quietHoursDelay } from "./logic";
 
 const selectClass = "min-h-11 rounded-md border border-input bg-card px-2.5 text-[13px] text-ink md:min-h-9";
 
+export type RuleChange = Partial<Pick<NotificationRule, "enabled" | "delivery" | "at">>;
+export interface QuietHours {
+  from: string;
+  to: string;
+}
+
+/** Quiet hours start and end on a full hour. */
+const quietOptions = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+
 interface Props {
-  role: Role;
   rules: readonly NotificationRule[];
-  onRules: (rules: readonly NotificationRule[]) => void;
+  quiet: QuietHours;
+  onChange: (rule: NotificationRule, patch: RuleChange) => void;
+  onQuiet: (quiet: QuietHours) => void;
+  /** With the database: changes are saved and journalled (B-32b). */
+  onServer?: boolean;
+  /** A save is under way: the controls wait. */
+  busy?: boolean;
 }
 
 /**
@@ -28,19 +34,15 @@ interface Props {
  * per event with on/off, recipients, how often and when. Times are local
  * (São Paulo); non-urgent messages wait out the quiet hours.
  */
-export function RulesCard({ role, rules, onRules }: Props) {
+export function RulesCard({ rules, quiet, onChange, onQuiet, onServer = false, busy = false }: Props) {
   const t = useTranslations("settings.rules");
-  const quiet = { from: notificationTime.quietFrom, to: notificationTime.quietTo };
-  const change = (
-    rule: NotificationRule,
-    patch: Partial<Pick<NotificationRule, "enabled" | "delivery" | "at">>,
-  ) => onRules(updateRule(role, rules, rule.event, patch));
+  const change = onChange;
 
   return (
     <Card className="gap-0 overflow-hidden py-0" data-testid="notification-rules">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
         <h2 className="text-[17px] font-bold">{t("title")}</h2>
-        <span className="text-[12.5px] text-ink-soft">{t("time", quiet)}</span>
+        <span className="text-[12.5px] text-ink-soft">{t("time", { from: quiet.from, to: quiet.to })}</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] border-collapse text-[13px]">
@@ -84,6 +86,7 @@ export function RulesCard({ role, rules, onRules }: Props) {
                     <input
                       type="checkbox"
                       checked={rule.enabled}
+                      disabled={busy}
                       onChange={(e) => change(rule, { enabled: e.target.checked })}
                       aria-label={event}
                       className="size-[18px] align-middle"
@@ -97,6 +100,7 @@ export function RulesCard({ role, rules, onRules }: Props) {
                     <select
                       aria-label={t("oftenFor", { event })}
                       value={rule.delivery}
+                      disabled={busy}
                       onChange={(e) => change(rule, { delivery: e.target.value as Delivery })}
                       className={selectClass}
                     >
@@ -113,6 +117,7 @@ export function RulesCard({ role, rules, onRules }: Props) {
                         <select
                           aria-label={t("whenFor", { event })}
                           value={rule.at ?? ""}
+                          disabled={busy}
                           onChange={(e) => change(rule, { at: e.target.value })}
                           className={selectClass}
                         >
@@ -147,7 +152,43 @@ export function RulesCard({ role, rules, onRules }: Props) {
           </tbody>
         </table>
       </div>
-      <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{t("footnote")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
+        <span className="flex flex-wrap items-center gap-2 text-[13px]">
+          <label className="flex items-center gap-2">
+            {t("quietFrom")}
+            <select
+              aria-label={t("quietFromLabel")}
+              value={quiet.from}
+              disabled={busy}
+              onChange={(e) => onQuiet({ ...quiet, from: e.target.value })}
+              className={selectClass}
+            >
+              {quietOptions.map((time) => (
+                <option key={time} value={time} disabled={time === quiet.to}>
+                  {time}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            {t("quietTo")}
+            <select
+              aria-label={t("quietToLabel")}
+              value={quiet.to}
+              disabled={busy}
+              onChange={(e) => onQuiet({ ...quiet, to: e.target.value })}
+              className={selectClass}
+            >
+              {quietOptions.map((time) => (
+                <option key={time} value={time} disabled={time === quiet.from}>
+                  {time}
+                </option>
+              ))}
+            </select>
+          </label>
+        </span>
+        <span className="text-xs text-muted-foreground">{t(onServer ? "footnoteServer" : "footnote")}</span>
+      </div>
     </Card>
   );
 }

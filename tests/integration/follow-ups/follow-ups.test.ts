@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
-import { FollowUpError, markClientReplied, openFollowUp } from "@/server/follow-ups/service";
+import { FollowUpError, markClientReplied, openFollowUp, planFollowUps } from "@/server/follow-ups/service";
 import { moveOrder } from "@/server/orders/moves";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { asOwner, inWorld } from "../installer/world";
@@ -140,6 +140,53 @@ describe("follow-ups of a sent quote (B-18)", () => {
           as(tx, w.installerA, (inner, audit) => openFollowUp(inner, audit, w.installerA, anyFollowUp!.id)),
         ),
       ).toBe("FORBIDDEN");
+    });
+  });
+
+  it("a newer quote sent for the order replaces the reminders of the earlier one", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const pendingBefore = (await followUpsOf(tx, 142)).filter((f) => f.status === "pending");
+      expect(pendingBefore.length).toBeGreaterThan(0);
+      const [order] = await rows<{ id: string }>(tx, sql`select id from orders where number = 142`);
+      const [newer] = await rows<{ id: string }>(
+        tx,
+        sql`insert into quotes (order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents,
+                                travel_fee_cents, total_cents, target_ok, created_by)
+            select order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents,
+                   travel_fee_cents, total_cents, target_ok, created_by
+              from quotes where order_id = ${order!.id} order by created_at desc limit 1
+            returning id`,
+      );
+      const sentAt = new Date("2026-12-21T13:00:00Z");
+      const planned = await as(tx, owner, (inner, audit) =>
+        // As `sendQuote` calls it: inside the sender's transaction, in the owner's row scope.
+        asOwner(inner, () =>
+          planFollowUps(inner, audit, { id: newer!.id, orderId: order!.id, orderNumber: 142 }, sentAt),
+        ),
+      );
+      expect(planned.map((p) => p.kind).sort()).toEqual(["retorno_24h", "ultimo_72h"]);
+      const now = await rows<{ quote_id: string; status: string }>(
+        tx,
+        sql`select f.quote_id, f.status from follow_ups f join quotes q on q.id = f.quote_id
+            where q.order_id = ${order!.id} and f.status = 'pending'`,
+      );
+      expect(now.map((f) => f.quote_id)).toEqual([newer!.id, newer!.id]);
+    });
+  });
+
+  it("prepares no chat for a client erased under LGPD", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const pending = (await followUpsOf(tx, 143)).find((f) => f.status === "pending");
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`update clients set deleted_at = now() where id = (select client_id from orders where number = 143)`,
+        ),
+      );
+      expect(
+        await code(as(tx, owner, (inner, audit) => openFollowUp(inner, audit, owner, pending!.id))),
+      ).toBe("NOT_FOUND");
     });
   });
 });

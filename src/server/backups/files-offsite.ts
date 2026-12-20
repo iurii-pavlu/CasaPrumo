@@ -19,7 +19,7 @@ import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
 import { AGE_SUFFIX, exactly, upload } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
-import { sendAlert, type ClientProvider } from "./service";
+import { sendAlert } from "./service";
 import type { BackupDb, FilesCryptoDriver } from "./types";
 
 /** Folder of the file storage in the offsite bucket. */
@@ -104,7 +104,6 @@ export function storageBucket(settings: S3Settings, bucket = settings.bucket): O
 
 export interface FilesCopyOptions {
   driver: FilesCryptoDriver;
-  client: ClientProvider;
   /** Tests pass in-memory buckets; by default the bucket of the BACKUP_S3_* variables… */
   store?: (settings: OffsiteSettings) => OffsiteStore;
   /** …and the storage of the S3_* variables. */
@@ -236,7 +235,7 @@ export async function runFilesCopy(db: BackupDb, options: FilesCopyOptions): Pro
           .values({ kind: "files", startedAt, finishedAt: now(), status: "failed", location, error: message })
           .returning({ id: backupRuns.id })
       )[0].id;
-    const alert = await sendAlert(db, options.client, { kind: "files_failed", detail: message, lastOkAt });
+    const alert = await sendAlert(db, { kind: "files_failed", detail: message, lastOkAt });
     await recordAuditEvent(db, context, {
       section: "reports",
       action: "backup",

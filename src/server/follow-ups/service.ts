@@ -68,8 +68,10 @@ export async function loadWorkingHours(db: DbExecutor, at: Date): Promise<Workin
 
 /**
  * Plans the +24 h and +72 h follow-ups of a quote just sent, inside the
- * working hours, in the sender's open transaction. A follow-up already planned
- * for the quote stays as it is (unique per quote and kind).
+ * working hours, in the sender's open transaction (the order row locked). A
+ * follow-up already planned for the quote stays as it is (unique per quote and
+ * kind); pending follow-ups of the order's earlier quotes are cancelled, so the
+ * client is reminded of the newest quote only, once.
  */
 export async function planFollowUps(
   tx: DbExecutor,
@@ -78,6 +80,14 @@ export async function planFollowUps(
   sentAt: Date,
 ): Promise<{ kind: FollowUpKind; dueAt: Date }[]> {
   const hours = await loadWorkingHours(tx, sentAt);
+  await cancelPendingFollowUps(
+    tx,
+    audit,
+    { id: quote.orderId, number: quote.orderNumber },
+    "отправлена новая смета",
+    sentAt,
+    quote.id,
+  );
   const kinds: FollowUpKind[] = ["retorno_24h", "ultimo_72h"];
   const planned = await tx
     .insert(schema.followUps)
@@ -149,7 +159,14 @@ export async function openFollowUp(
     })
     .from(schema.orders)
     .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
-    .where(and(eq(schema.orders.id, found.orderId), isNull(schema.orders.deletedAt)))
+    // An erased client (LGPD) keeps no name to greet and gets no message.
+    .where(
+      and(
+        eq(schema.orders.id, found.orderId),
+        isNull(schema.orders.deletedAt),
+        isNull(schema.clients.deletedAt),
+      ),
+    )
     .for("update", { of: schema.orders });
   if (!order) throw new FollowUpError("NOT_FOUND", "No such follow-up");
   const [followUp] = await tx
@@ -210,10 +227,14 @@ export async function cancelPendingFollowUps(
   order: { id: string; number: number },
   reasonRu: string,
   now: Date,
+  /** A quote whose follow-ups stay (the one just sent). */
+  keepQuoteId?: string,
 ): Promise<number> {
   const quoteIds = (
     await tx.select({ id: schema.quotes.id }).from(schema.quotes).where(eq(schema.quotes.orderId, order.id))
-  ).map((q) => q.id);
+  )
+    .map((q) => q.id)
+    .filter((id) => id !== keepQuoteId);
   if (quoteIds.length === 0) return 0;
   const cancelled = await tx
     .update(schema.followUps)

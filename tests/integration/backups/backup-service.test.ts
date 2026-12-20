@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import {
@@ -16,7 +17,6 @@ import {
   type BackupUserData,
   type BaseBackup,
 } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { appDatabaseUrl } from "../db/helpers";
 
 // B-36a, docs/BACKEND.md §9, on a real PostgreSQL as the app's own login. Every test runs in a
@@ -25,8 +25,6 @@ import { appDatabaseUrl } from "../db/helpers";
 const pool = new pg.Pool({ connectionString: appDatabaseUrl(), max: 2 });
 const appDb = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
-
-const quiet = () => {};
 
 async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> {
   try {
@@ -101,13 +99,11 @@ describe("nightly base backup", () => {
   it("records an ok run with size, place and checksum, and a journal entry", async () => {
     await rolledBack(async (tx) => {
       const driver = new FakeDriver();
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const result = await runBaseBackup(tx, {
         driver,
         source: "schedule",
         attempt: 1,
         alertOnFailure: false,
-        client: async () => telegram,
         env: {},
       });
       expect(result.reused).toBe(false);
@@ -126,20 +122,18 @@ describe("nightly base backup", () => {
       const [entry] = await journal(tx, result.runId);
       expect(entry).toMatchObject({ result: "ok" });
       expect(entry.summary).toContain("Бэкап базы готов");
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
     });
   });
 
   it("does not make a second backup when a scheduled retry finds today's", async () => {
     await rolledBack(async (tx) => {
       const driver = new FakeDriver();
-      const client = async () => new TelegramMockAdapter({ log: quiet });
       const options = {
         driver,
         source: "schedule" as const,
         attempt: 1,
         alertOnFailure: false,
-        client,
         env: {},
       };
       const first = await runBaseBackup(tx, options);
@@ -156,23 +150,22 @@ describe("nightly base backup", () => {
   it("records a failure; only the last attempt alerts, and only the owner", async () => {
     await rolledBack(async (tx) => {
       const { owner, manager } = await people(tx);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const driver = new FakeDriver("ERROR: stat /backups/pg: permission denied");
-      const options = { driver, source: "schedule" as const, client: async () => telegram, env: {} };
+      const options = { driver, source: "schedule" as const, env: {} };
 
       await expect(runBaseBackup(tx, { ...options, attempt: 1, alertOnFailure: false })).rejects.toThrow(
         /permission denied/,
       );
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
       await expect(runBaseBackup(tx, { ...options, attempt: 4, alertOnFailure: true })).rejects.toThrow();
 
       const rows = await tx.select().from(backupRuns).where(eq(backupRuns.kind, "full"));
       expect(rows.map((r) => r.status)).toEqual(["failed", "failed"]);
       expect(rows[0].error).toContain("permission denied");
-      const chats = telegram.sent.map((m) => m.chatId);
+      const chats = (await queuedAlerts(tx)).map((m) => m.chatId);
       expect(chats).toContain(owner);
       expect(chats).not.toContain(manager);
-      const toOwner = telegram.sent.find((m) => m.chatId === owner)!;
+      const toOwner = (await queuedAlerts(tx)).find((m) => m.chatId === owner)!;
       expect(toOwner.text).toContain("do banco falhou");
       const entries = await journal(tx, rows[1].id);
       expect(entries[0]).toMatchObject({ result: "error", errorCode: "BACKUP_FAILED" });
@@ -193,7 +186,6 @@ describe("nightly base backup", () => {
         source: "manual",
         attempt: 1,
         alertOnFailure: false,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         env: {},
         now: () => now,
       });
@@ -215,7 +207,6 @@ describe("nightly base backup", () => {
           source: "manual",
           attempt: 1,
           alertOnFailure: false,
-          client: async () => new TelegramMockAdapter({ log: quiet }),
           env: { BACKUP_S3_BUCKET: "casa-prumo-backups" },
         }),
       ).rejects.toThrow(/BACKUP_S3_ENDPOINT/);
@@ -251,13 +242,11 @@ describe("WAL archive watch", () => {
   it("writes a row and alerts only when the state changes", async () => {
     await rolledBack(async (tx) => {
       const { owner } = await people(tx);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       // Each check runs 5 minutes after the one before, as the job does.
       let checks = 0;
       const check = (status: ArchiverStatus) => {
         const at = new Date(now.getTime() + 5 * 60_000 * checks++);
         return checkWalArchiving(tx, {
-          client: async () => telegram,
           now: () => at,
           readStatus: async () => status,
         });
@@ -265,14 +254,14 @@ describe("WAL archive watch", () => {
 
       expect((await check(healthy)).changed).toBe(true); // first check records the start
       expect((await check(healthy)).changed).toBe(false);
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
 
       expect(await check(stuck)).toMatchObject({ changed: true, health: { ok: false, reason: "waiting" } });
       expect((await check(stuck)).changed).toBe(false);
-      expect(telegram.sent.filter((m) => m.chatId === owner)).toHaveLength(1);
+      expect((await queuedAlerts(tx)).filter((m) => m.chatId === owner)).toHaveLength(1);
 
       expect((await check(healthy)).changed).toBe(true);
-      const toOwner = telegram.sent.filter((m) => m.chatId === owner).map((m) => m.text);
+      const toOwner = (await queuedAlerts(tx)).filter((m) => m.chatId === owner).map((m) => m.text);
       expect(toOwner).toHaveLength(2);
       expect(toOwner[1]).toContain("voltou a funcionar");
 
@@ -313,13 +302,12 @@ describe("04:00 check", () => {
   it("alerts when today's only ok backup started before São Paulo midnight", async () => {
     await rolledBack(async (tx) => {
       const { owner } = await people(tx);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       await tx
         .insert(backupRuns)
         .values([full("2026-12-15T02:59:00Z", "ok"), full("2026-12-15T06:00:00Z", "failed")]);
-      const result = await checkBackupOverdue(tx, { client: async () => telegram, now: () => now });
+      const result = await checkBackupOverdue(tx, { now: () => now });
       expect(result.ok).toBe(false);
-      const toOwner = telegram.sent.find((m) => m.chatId === owner)!;
+      const toOwner = (await queuedAlerts(tx)).find((m) => m.chatId === owner)!;
       expect(toOwner.text).toContain("14/12");
       const entries = await journal(tx, "full");
       expect(entries.at(-1)).toMatchObject({ result: "error", errorCode: "BACKUP_OVERDUE" });
@@ -329,11 +317,10 @@ describe("04:00 check", () => {
   it("is quiet when a backup made after midnight succeeded", async () => {
     await rolledBack(async (tx) => {
       await people(tx);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       await tx.insert(backupRuns).values(full("2026-12-15T06:00:00Z", "ok"));
-      const result = await checkBackupOverdue(tx, { client: async () => telegram, now: () => now });
+      const result = await checkBackupOverdue(tx, { now: () => now });
       expect(result).toEqual({ ok: true, alert: null });
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
     });
   });
 });

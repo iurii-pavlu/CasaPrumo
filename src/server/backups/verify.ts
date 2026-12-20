@@ -14,7 +14,7 @@ import { encryptedSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
 import { offsiteKey, OFFSITE_PG } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
-import { sendAlert, type ClientProvider } from "./service";
+import { sendAlert } from "./service";
 import type { BackupDb, BackupDriver, BaseBackup, LocalFile, OffsiteDriver } from "./types";
 import {
   BASE_BACKUP_FOLDER,
@@ -114,7 +114,6 @@ export function missingOffsite(
 
 export interface VerifyOptions {
   driver: BackupDriver & OffsiteDriver;
-  client: ClientProvider;
   /** Tests pass an in-memory bucket; by default the bucket of the BACKUP_S3_* variables. */
   store?: (settings: OffsiteSettings) => OffsiteStore;
   env?: Record<string, string | undefined>;
@@ -244,7 +243,7 @@ export async function runBackupVerify(db: BackupDb, options: VerifyOptions): Pro
       .update(backupRuns)
       .set({ status: "failed", finishedAt: now(), error: message })
       .where(eq(backupRuns.id, run.id));
-    const alert = await sendAlert(db, options.client, {
+    const alert = await sendAlert(db, {
       kind: "verify_failed",
       backup: backup?.name ?? null,
       failed: [],
@@ -279,7 +278,7 @@ export async function runBackupVerify(db: BackupDb, options: VerifyOptions): Pro
     .where(eq(backupRuns.id, run.id));
   const alert = ok
     ? null
-    : await sendAlert(db, options.client, {
+    : await sendAlert(db, {
         kind: "verify_failed",
         backup: backup?.name ?? null,
         failed: failed.map((c) => c.name),

@@ -23,7 +23,6 @@ import { base32Decode, totpCode, totpStep } from "@/server/auth/totp";
 import { resetTwoFactor, secondFactorState, submitSecondFactor } from "@/server/auth/two-factor";
 import { changeOwnPassword, endOtherSessions, endOwnSession, listOwnSessions } from "@/server/auth/account";
 import { notifyNewDevice } from "@/server/auth/new-device-alert";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
@@ -796,7 +795,7 @@ describe("new device (B-09b)", () => {
     expect(odd.cookies.find((c) => c.name === "__Host-cp.device")!.value).not.toBe(planted.value);
   });
 
-  it("tells every active owner with a linked Telegram chat", async () => {
+  it("queues the message for every active owner (B-32b)", async () => {
     const [owner] = await ownerDb
       .insert(schema.users)
       .values({
@@ -807,21 +806,32 @@ describe("new device (B-09b)", () => {
         status: "active",
       })
       .returning();
-    const chatId = 900_000 + seq;
-    await ownerDb.insert(schema.telegramRecipients).values({ kind: "user", userId: owner.id, chatId });
-    const client = new TelegramMockAdapter({ log: () => {} });
-    const sent = await notifyNewDevice(deps.db, client, {
+    // 23:30 in São Paulo: inside the default quiet hours (21:00–07:00).
+    const at = new Date("2026-12-21T23:30:00-03:00");
+    const queued = await notifyNewDevice(deps.db, {
       userId: owner.id,
       name: "Pessoa Teste",
       role: "installer",
       label: "Chrome · Android",
       ip: "203.0.113.5",
-      at: new Date(),
+      at,
     });
-    expect(sent).toBeGreaterThanOrEqual(1);
-    const message = client.sent.find((m) => m.chatId === chatId)!;
-    expect(message.text).toContain("Pessoa Teste (instalador)");
-    await ownerDb.delete(schema.telegramRecipients).where(eq(schema.telegramRecipients.chatId, chatId));
+    expect(queued).toBeGreaterThanOrEqual(1);
+    const [row] = await ownerDb
+      .select()
+      .from(schema.notificationOutbox)
+      .where(
+        and(
+          eq(schema.notificationOutbox.userId, owner.id),
+          eq(schema.notificationOutbox.eventType, "newDeviceLogin"),
+        ),
+      );
+    expect(row.entityId).toBe(`${owner.id}:${at.toISOString()}`);
+    // A security alert: urgent by default, so it goes at once even in quiet hours.
+    expect(row.urgent).toBe(true);
+    expect(row.dueAt.getTime()).toBe(at.getTime());
+    expect((row.texts as Record<string, string>)["pt-BR"]).toContain("Pessoa Teste (instalador)");
+    await ownerDb.delete(schema.notificationOutbox).where(eq(schema.notificationOutbox.userId, owner.id));
   });
 });
 

@@ -183,7 +183,17 @@
       },
       "quietWait": "horas de silêncio: chega às {time}",
       "urgent": "urgente",
-      "footnote": "As mudanças nas regras são salvas na hora. No protótipo nada é enviado."
+      "footnote": "As mudanças nas regras são salvas na hora. No protótipo nada é enviado.",
+      "quietFrom": "Horas de silêncio das",
+      "quietTo": "às",
+      "quietFromLabel": "Início das horas de silêncio",
+      "quietToLabel": "Fim das horas de silêncio",
+      "footnoteServer": "As mudanças são salvas na hora e registradas no histórico.",
+      "saved": "Salvo: {event}",
+      "quietSaved": "Horas de silêncio: {from}–{to}",
+      "failed": "Não foi possível salvar; a mudança foi desfeita. Tente de novo.",
+      "forbidden": "Só o proprietário muda as regras de notificação.",
+      "confirmOff": "Desativar «{event}»? É um alerta de segurança: sem ele nenhuma mensagem chega pelo Telegram, o evento fica só nos registros."
     }
   }
 }

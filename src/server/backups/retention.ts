@@ -23,13 +23,12 @@ import {
   type RetentionBackup,
   type RetentionPlan,
 } from "./retention-plan";
-import { sendAlert, type ClientProvider } from "./service";
+import { sendAlert } from "./service";
 import type { BackupDb, BackupDriver, OffsiteDriver, RetentionDriver } from "./types";
 import { BASE_BACKUP_FOLDER, isBackupFilePath } from "./walg";
 
 export interface RetentionOptions {
   driver: BackupDriver & OffsiteDriver & RetentionDriver;
-  client: ClientProvider;
   /** Tests pass an in-memory bucket; by default the bucket of the BACKUP_S3_* variables. */
   store?: (settings: OffsiteSettings) => OffsiteStore;
   env?: Record<string, string | undefined>;
@@ -225,7 +224,7 @@ export async function runBackupRetention(db: BackupDb, options: RetentionOptions
     const message = `${stage === "local" ? "local store" : "offsite bucket"}: ${errorText(error)}`;
     console.error(JSON.stringify({ level: "error", msg: "backup retention failed", error: message }));
     if (dryRun) throw error;
-    const alert = await sendAlert(db, options.client, { kind: "retention_failed", detail: message });
+    const alert = await sendAlert(db, { kind: "retention_failed", detail: message });
     await recordAuditEvent(db, context, {
       section: "reports",
       action: "backup",

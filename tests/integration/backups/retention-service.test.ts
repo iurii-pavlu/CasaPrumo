@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import {
@@ -18,7 +19,6 @@ import {
   type RestoreSession,
   type RetentionDriver,
 } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { appDatabaseUrl } from "../db/helpers";
 
 // B-36b part 2b retention, on a real PostgreSQL as the app's own login. Every test runs in a
@@ -29,7 +29,6 @@ const pool = new pg.Pool({ connectionString: appDatabaseUrl(), max: 2 });
 const appDb = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-const quiet = () => {};
 const SYSTEM = "7719725688130146336";
 const NOW = new Date("2026-12-16T06:52:00Z"); // 03:52 in São Paulo
 const ENV = {
@@ -185,7 +184,6 @@ describe("backup retention", () => {
       const store = bucketFor(driver);
       const options = {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: ENV,
         now: () => NOW,
@@ -228,7 +226,6 @@ describe("backup retention", () => {
       const since = await lastSeq(tx);
       const result = await runBackupRetention(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: ENV,
         now: () => NOW,
@@ -270,7 +267,6 @@ describe("backup retention", () => {
       const before = store.objects.size;
       const result = await runBackupRetention(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: ENV,
         now: () => NOW,
@@ -282,7 +278,6 @@ describe("backup retention", () => {
       const since = await lastSeq(tx);
       const planned = await runBackupRetention(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: ENV,
         now: () => NOW,
@@ -301,21 +296,19 @@ describe("backup retention", () => {
       const driver = new FakeDriver();
       const store = bucketFor(driver, new FailingStore());
       await verified(tx, "ok");
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const since = await lastSeq(tx);
       await expect(
         runBackupRetention(tx, {
           driver,
-          client: async () => telegram,
           store: () => store,
           env: ENV,
           now: () => NOW,
         }),
       ).rejects.toThrow(/AccessDenied/);
       expect(driver.backups.map((b) => b.name)).toEqual(KEPT);
-      expect(telegram.sent).toHaveLength(1);
-      expect(telegram.sent[0].text).toContain("не удалось удалить старые бэкапы");
-      expect(telegram.sent[0].text).toContain("offsite bucket: AccessDenied");
+      expect(await queuedAlerts(tx)).toHaveLength(1);
+      expect((await queuedAlerts(tx))[0].text).toContain("не удалось удалить старые бэкапы");
+      expect((await queuedAlerts(tx))[0].text).toContain("offsite bucket: AccessDenied");
       const [entry] = await journal(tx, since);
       expect(entry).toMatchObject({ result: "error", errorCode: "BACKUP_RETENTION_FAILED" });
     });
@@ -327,7 +320,6 @@ describe("backup retention", () => {
       await verified(tx, "ok");
       const result = await runBackupRetention(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         env: {},
         now: () => NOW,
       });

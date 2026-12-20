@@ -184,6 +184,9 @@ test("notification rules change frequency, time and quiet hours", async ({ page 
   await expect(time).toHaveValue("09:00");
   await time.selectOption("06:30");
   await expect(rules.getByRole("row", { name: /Новый лид/ })).toContainText("тихие часы: придёт в 07:00");
+  await rules.getByLabel("Конец тихих часов").selectOption("08:00");
+  await expect(rules).toContainText("тихие часы 21:00–08:00");
+  await expect(rules.getByRole("row", { name: /Новый лид/ })).toContainText("тихие часы: придёт в 08:00");
   await rules.getByLabel("Как часто: Отчёт Planner готов").selectOption({ label: "Раз в неделю" });
   await expect(rules.getByLabel("Время: Отчёт Planner готов")).toHaveValue("mon0730fri1600");
 
