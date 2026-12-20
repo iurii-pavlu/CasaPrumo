@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mockBankForPay, parseAmount, parsePixPayArgs, sendMockWebhook } from "./mock-pay";
+import { isLocalAppUrl, mockBankForPay, parseAmount, parsePixPayArgs, sendMockWebhook } from "./mock-pay";
 
 describe("npm run pix:pay (B-25a)", () => {
   it("reads amounts the way people type them, into centavos", () => {
@@ -50,6 +50,28 @@ describe("npm run pix:pay (B-25a)", () => {
       }),
     ).toThrow(/stand-in bank/);
     expect(() => mockBankForPay({})).toThrow(/INTER_MOCK_DIR is empty/);
+  });
+
+  it("refuses on the server, where .env has no NODE_ENV but APP_BASE_URL is the public address", () => {
+    expect(() =>
+      mockBankForPay({ INTER_MOCK_DIR: "x", APP_BASE_URL: "https://painel.casaprumo.example" }),
+    ).toThrow(/only pays an app on this PC/);
+    for (const local of [
+      undefined,
+      "",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000/",
+      "http://[::1]:3000",
+    ])
+      expect(isLocalAppUrl(local)).toBe(true);
+    for (const remote of [
+      "https://casa-prumo.vercel.app",
+      "http://localhost.example.com",
+      "http://192.168.0.10:3000",
+      "ftp://localhost",
+      "not a url",
+    ])
+      expect(isLocalAppUrl(remote)).toBe(false);
   });
 
   it("posts the bank's webhook to the app's address with the secret in the path", async () => {

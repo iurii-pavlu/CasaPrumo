@@ -9,7 +9,8 @@
  *    (`--no-webhook`) so the reconcile job finds the Pix, as when a webhook is lost.
  *
  * Refused unless the mock is the bank (all INTER_* connection variables empty),
- * INTER_MOCK_DIR is set and this is not a production run: it can never pay
+ * INTER_MOCK_DIR is set, APP_BASE_URL is on this PC (localhost) and this is not a
+ * production run: it can never pay
  * anything real, and it never writes to the database itself; the app books
  * what the mock bank reports, as it would for Banco Inter.
  */
@@ -74,6 +75,21 @@ export function parsePixPayArgs(argv: readonly string[]): PixPayArgs {
   return { orderNumber, amountCents, payerName, webhook };
 }
 
+/** Empty (the script's default, http://localhost:3000) or an http(s) address on this PC. */
+export function isLocalAppUrl(value: string | undefined): boolean {
+  if (!value) return true;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  );
+}
+
 /** The stand-in bank in INTER_MOCK_DIR, or an Error saying why this run may not pay. */
 export function mockBankForPay(env: Record<string, string | undefined>): {
   bank: InterMockAdapter;
@@ -81,6 +97,13 @@ export function mockBankForPay(env: Record<string, string | undefined>): {
 } {
   if (env.NODE_ENV === "production")
     throw new Error("Refused on a production run: the mock bank is for local runs only.");
+  // The server's own .env has no NODE_ENV (only `next start` sets it), so this is the guard there:
+  // until Banco Inter is connected the server runs on the mock too, and a "payment" here would be
+  // booked as real income. Only an app on this PC may be paid.
+  if (!isLocalAppUrl(env.APP_BASE_URL))
+    throw new Error(
+      `APP_BASE_URL is ${env.APP_BASE_URL}: this only pays an app on this PC (localhost). Nothing was paid.`,
+    );
   const config = readPixConfig(env);
   if (config.mode !== "mock")
     throw new Error(
