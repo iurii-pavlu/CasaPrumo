@@ -9,6 +9,7 @@ import { CardLabel } from "@/components/ui/card";
 import type { ServiceCase } from "@/demo/cases";
 import type { Client } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
+import { CASE_TEXT_MAX, CASE_TEXT_MIN } from "./case-form";
 import { caseWhatsAppText } from "./cases";
 import { ownerName, shortDateTime, SlaCell } from "./cases-tab";
 import { useOrdersLookups } from "./orders-context";
@@ -17,8 +18,8 @@ interface Props {
   serviceCase: ServiceCase;
   client: Client;
   now: string;
-  onWhatsApp: () => void;
-  onResolve: (resolution: string) => void;
+  onWhatsApp: () => void | Promise<void>;
+  onResolve: (resolution: string) => void | Promise<void>;
   onOpenOrder: () => void;
 }
 
@@ -107,7 +108,7 @@ export function CaseSheet({ serviceCase: c, client, now, onWhatsApp, onResolve, 
             <p lang="pt-BR" className="rounded-lg bg-surface px-3 py-2 text-ink" data-testid="case-message">
               {caseWhatsAppText(c.type, client.firstName)}
             </p>
-            <Button variant="whatsapp" onClick={onWhatsApp} className="min-h-11 font-semibold">
+            <Button variant="whatsapp" onClick={() => void onWhatsApp()} className="min-h-11 font-semibold">
               {t("sheet.whatsapp")}
             </Button>
           </section>
@@ -117,8 +118,8 @@ export function CaseSheet({ serviceCase: c, client, now, onWhatsApp, onResolve, 
               className="flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!resolution.trim()) return;
-                onResolve(resolution);
+                if (resolution.trim().length < CASE_TEXT_MIN) return;
+                void onResolve(resolution);
                 setClosing(false);
                 setResolution("");
               }}
@@ -131,11 +132,17 @@ export function CaseSheet({ serviceCase: c, client, now, onWhatsApp, onResolve, 
                   placeholder={t("sheet.resolutionPlaceholder")}
                   rows={3}
                   required
+                  minLength={CASE_TEXT_MIN}
+                  maxLength={CASE_TEXT_MAX}
                   className="rounded-md border border-input bg-card px-2 py-1.5"
                 />
               </label>
               <div className="flex gap-2">
-                <Button type="submit" disabled={!resolution.trim()} className="min-h-11 flex-1 font-semibold">
+                <Button
+                  type="submit"
+                  disabled={resolution.trim().length < CASE_TEXT_MIN}
+                  className="min-h-11 flex-1 font-semibold"
+                >
                   <CheckCheck aria-hidden="true" />
                   {t("sheet.confirmResolve")}
                 </Button>
