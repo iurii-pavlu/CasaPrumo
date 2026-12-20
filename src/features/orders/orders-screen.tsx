@@ -30,6 +30,7 @@ import { markAnswered, openCaseCount, resolveCase } from "./cases";
 import type { OpenedCase } from "./new-case-sheet";
 import { ClientPanel } from "./client-panel";
 import type { OrderPaymentState, OrdersData } from "./data";
+import { followUpRepliedAction, openFollowUpAction } from "./follow-up-actions";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
 import { applyMove, matchesClientQuery, matchesQuery, moveStep, percent, type BoardOrder } from "./logic";
 import { moveOrderAction } from "./move-actions";
@@ -461,7 +462,27 @@ export function OrdersScreen({
       ),
     [followUps, board, city, kpi.today, handledToday],
   );
-  const openFollowUpWhatsApp = (item: FollowUp) => {
+  const openFollowUpWhatsApp = async (item: FollowUp) => {
+    if (data.onServer) {
+      // B-18b: the server prepares the chat and marks the follow-up sent; the person sends it in
+      // WhatsApp. The tab opens now, while the tap still counts, so the browser does not block it.
+      const tab = window.open("about:blank", "_blank");
+      const result = await openFollowUpAction(item.id);
+      if (result.status === "ok") {
+        if (tab) tab.location.href = result.waLink;
+        else window.open(result.waLink, "_self");
+        setFollowUps((list) => markSent(list, item.id));
+        setHandledToday((s) => new Set(s).add(item.id));
+        router.refresh();
+        return;
+      }
+      tab?.close();
+      if (result.status !== "demo") {
+        toast.error(t(`followUps.errors.${result.status}`, { number: item.orderNumber }));
+        if (result.status === "not_pending" || result.status === "not_waiting") router.refresh();
+        return;
+      }
+    }
     const order = board.find((o) => o.number === item.orderNumber);
     const client = order ? clientById.get(order.clientId) : undefined;
     setFollowUps((list) => markSent(list, item.id));
@@ -472,7 +493,16 @@ export function OrdersScreen({
       }),
     );
   };
-  const followUpReplied = (item: FollowUp) => {
+  const followUpReplied = async (item: FollowUp) => {
+    if (data.onServer) {
+      const result = await followUpRepliedAction(item.orderNumber);
+      if (result.status !== "ok" && result.status !== "demo") {
+        toast.error(t(`followUps.errors.${result.status}`, { number: item.orderNumber }));
+        if (result.status === "none_pending") router.refresh();
+        return;
+      }
+      if (result.status === "ok") router.refresh();
+    }
     setFollowUps((list) => markReplied(list, item.orderNumber));
     setHandledToday((s) => new Set(s).add(item.id));
     toast(t("followUps.repliedToast", { number: item.orderNumber }));

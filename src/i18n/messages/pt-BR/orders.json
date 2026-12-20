@@ -174,7 +174,16 @@
       "openWhatsApp": "Abrir WhatsApp",
       "replied": "Cliente respondeu",
       "sentToast": "Demo: o link {link} não abre. Marcado como enviado.",
-      "repliedToast": "Os demais lembretes de {number} foram cancelados"
+      "repliedToast": "Os demais lembretes de {number} foram cancelados",
+      "errors": {
+        "not_pending": "O lembrete do pedido {number} já foi tratado em outro aparelho",
+        "not_waiting": "O pedido {number} não aguarda mais resposta: o lembrete não é necessário",
+        "none_pending": "O pedido {number} não tem lembretes pendentes",
+        "not_found": "Lembrete do pedido {number} não encontrado",
+        "forbidden": "Sem permissão para tratar lembretes",
+        "signed_out": "Entre de novo para salvar",
+        "error": "Não foi possível salvar o pedido {number}. Tente de novo"
+      }
     },
     "clients": {
       "segment": "Segmento",
