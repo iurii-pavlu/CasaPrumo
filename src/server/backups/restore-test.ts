@@ -21,7 +21,7 @@ import { eq, sql } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
-import { sendAlert, type ClientProvider } from "./service";
+import { sendAlert } from "./service";
 import type { BackupDb, DatabaseSnapshot, RestoreTestDriver } from "./types";
 import { BASE_BACKUP_FOLDER } from "./walg";
 
@@ -156,7 +156,6 @@ export function compareRestore(
 
 export interface RestoreTestOptions {
   driver: RestoreTestDriver;
-  client: ClientProvider;
   /**
    * WAL-G store to restore from: the live store (default, `driver.prefix`) or a folder that
    * `npm run backup -- offsite-restore` filled (e.g. `/backups/offsite-restore`).
@@ -274,7 +273,7 @@ export async function runRestoreTest(db: BackupDb, options: RestoreTestOptions):
       .where(eq(backupRuns.id, run.id));
     const alert = ok
       ? null
-      : await sendAlert(db, options.client, {
+      : await sendAlert(db, {
           kind: "restore_test_failed",
           backup,
           detail: problems.join("; "),
@@ -310,7 +309,7 @@ export async function runRestoreTest(db: BackupDb, options: RestoreTestOptions):
       .update(backupRuns)
       .set({ status: "failed", finishedAt: now(), error: message })
       .where(eq(backupRuns.id, run.id));
-    const alert = await sendAlert(db, options.client, {
+    const alert = await sendAlert(db, {
       kind: "restore_test_failed",
       backup,
       detail: message,

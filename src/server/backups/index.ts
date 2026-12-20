@@ -85,7 +85,6 @@ export {
   runBaseBackup,
   type BaseBackupOptions,
   type BaseBackupResult,
-  type ClientProvider,
   type OverdueCheckOptions,
   type WalCheckOptions,
   type WalCheckResult,

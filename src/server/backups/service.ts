@@ -1,22 +1,18 @@
 /**
  * The backup work of the worker jobs (B-36a, docs/BACKEND.md §9): the nightly base backup,
  * the WAL archive watch and the 04:00 "no backup yet" check. Each writes `backup_runs` and the
- * activity journal; failures alert the owner on Telegram (alerts.ts).
+ * activity journal; failures alert the owner on Telegram through the notification queue (alerts.ts).
  */
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
 import { JOBS_TIME_ZONE } from "@/server/jobs/types";
-import type { TelegramClient } from "@/server/telegram";
-import { notifyOwner, type AlertResult } from "./alerts";
+import { notifyOwner, type AlertResult, type BackupAlert } from "./alerts";
 import { localDay, readOffsiteState, type OffsiteState } from "./config";
 import { evaluateWal, readArchiverStatus, type WalHealth } from "./wal";
 import { BASE_BACKUP_FOLDER, manifestChecksum, WAL_FOLDER } from "./walg";
 import type { ArchiverStatus, BackupDb, BackupDriver, BaseBackup } from "./types";
-
-/** Gives the Telegram client at the moment an alert is sent (the bot token may change meanwhile). */
-export type ClientProvider = (db: BackupDb) => Promise<TelegramClient>;
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
 
@@ -45,7 +41,6 @@ export interface BaseBackupOptions {
   attempt: number;
   /** True on the job's last attempt: a failure then alerts the owner. */
   alertOnFailure: boolean;
-  client: ClientProvider;
   now?: () => Date;
   env?: Record<string, string | undefined>;
   signal?: AbortSignal;
@@ -142,7 +137,7 @@ export async function runBaseBackup(db: BackupDb, options: BaseBackupOptions): P
     let alert: AlertResult | null = null;
     if (options.alertOnFailure) {
       const lastOkAt = await lastOkFull(db);
-      alert = await sendAlert(db, options.client, {
+      alert = await sendAlert(db, {
         kind: "backup_failed",
         error: message,
         attempts: options.attempt,
@@ -163,25 +158,12 @@ export async function runBaseBackup(db: BackupDb, options: BaseBackupOptions): P
   }
 }
 
-/** Resolves the client and sends; a client that cannot be built (bad token config) is logged, not thrown. */
-/** Sends a backup alert with the client of the moment; never throws. */
-export async function sendAlert(
-  db: BackupDb,
-  client: ClientProvider,
-  alert: Parameters<typeof notifyOwner>[2],
-) {
-  try {
-    return await notifyOwner(db, await client(db), alert);
-  } catch (error) {
-    console.error(
-      JSON.stringify({ level: "error", msg: "backup alert: no Telegram client", error: errorText(error) }),
-    );
-    return { recipients: 0, sent: 0, provider: "none" } satisfies AlertResult;
-  }
+/** Queues a backup alert for the owner (B-32b); never throws. */
+export function sendAlert(db: BackupDb, alert: BackupAlert): Promise<AlertResult> {
+  return notifyOwner(db, alert);
 }
 
 export interface WalCheckOptions {
-  client: ClientProvider;
   now?: () => Date;
   /** Tests pass a fixed status; the job reads PostgreSQL. */
   readStatus?: (db: BackupDb) => Promise<ArchiverStatus>;
@@ -221,9 +203,8 @@ export async function checkWalArchiving(db: BackupDb, options: WalCheckOptions):
     error: health.ok ? null : health.message,
   });
   let alert: AlertResult | null = null;
-  if (!health.ok)
-    alert = await sendAlert(db, options.client, { kind: "wal_failing", detail: health.message });
-  else if (last?.status === "failed") alert = await sendAlert(db, options.client, { kind: "wal_recovered" });
+  if (!health.ok) alert = await sendAlert(db, { kind: "wal_failing", detail: health.message });
+  else if (last?.status === "failed") alert = await sendAlert(db, { kind: "wal_recovered" });
   await recordAuditEvent(db, systemContext("job"), {
     section: "reports",
     action: "backup",
@@ -241,7 +222,6 @@ export async function checkWalArchiving(db: BackupDb, options: WalCheckOptions):
 }
 
 export interface OverdueCheckOptions {
-  client: ClientProvider;
   now?: () => Date;
 }
 
@@ -263,7 +243,7 @@ export async function checkBackupOverdue(
   const running = today.some((r) => r.status === "running");
   let alert: AlertResult | null = null;
   if (!ok)
-    alert = await sendAlert(db, options.client, {
+    alert = await sendAlert(db, {
       kind: "backup_overdue",
       running,
       lastOkAt: await lastOkFull(db),

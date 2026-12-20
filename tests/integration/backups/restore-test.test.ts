@@ -7,12 +7,12 @@ import * as schema from "@/db/schema";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import { runRestoreTest, type BaseBackup, type RestoreTestDriver } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { databaseUrl } from "../db/helpers";
+import { queuedAlerts } from "./queued-alerts";
 
 // B-37a `restore_test` on a real PostgreSQL, as the worker's login (it switches the WAL file).
 // Every test runs in a transaction that is rolled back; the restore itself is a fake that reads
-// the same database back, as a faithful copy would, or changes what it reads.
+// the same database back, as a faithful copy would, or changes what it reads. Alerts are queued (B-32b).
 
 const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
@@ -71,9 +71,8 @@ const journalOf = (tx: DbExecutor, runId: string) =>
 describe("restore test (B-37a)", () => {
   it("restores the newest backup of the live store, compares it and records the result", async () => {
     await rolledBack(async (tx) => {
-      const telegram = new TelegramMockAdapter({ log: () => {} });
       const { driver, calls } = fakeDriver(tx);
-      const result = await runRestoreTest(tx, { driver, client: async () => telegram, sleep: noWait });
+      const result = await runRestoreTest(tx, { driver, sleep: noWait });
       expect(calls).toEqual(["list /backups/pg", `restore /backups/pg ${NAME}`]);
       expect(result.ok).toBe(true);
       expect(result.checks.map((c) => [c.name, c.ok])).toEqual([
@@ -96,19 +95,18 @@ describe("restore test (B-37a)", () => {
         ),
       );
       expect(entry.result).toBe("ok");
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
     });
   });
 
   it("fails a copy whose journal or rows differ and alerts the owner", async () => {
     await rolledBack(async (tx) => {
       const chat = await ownerChat(tx);
-      const telegram = new TelegramMockAdapter({ log: () => {} });
       const { driver } = fakeDriver(tx, (s) => {
         s.auditHash = "not-the-live-hash";
         (s.tables as Record<string, number>).users = 0;
       });
-      const result = await runRestoreTest(tx, { driver, client: async () => telegram, sleep: noWait });
+      const result = await runRestoreTest(tx, { driver, sleep: noWait });
       expect(result.ok).toBe(false);
       expect(result.checks.find((c) => c.name === "journal")).toMatchObject({ ok: false });
       expect(result.checks.find((c) => c.name === "tables")?.detail).toMatch(
@@ -119,18 +117,16 @@ describe("restore test (B-37a)", () => {
       expect(row.error).toContain("differs from the live journal");
       const [entry] = await journalOf(tx, result.runId);
       expect(entry).toMatchObject({ result: "error", errorCode: "RESTORE_TEST_FAILED" });
-      const message = telegram.sent.find((m) => m.chatId === chat)!;
+      const message = (await queuedAlerts(tx)).find((m) => m.chatId === chat)!;
       expect(message.text).toContain("проверка восстановления не пройдена");
     });
   });
 
   it("tests a copy from another store without asking it to be current", async () => {
     await rolledBack(async (tx) => {
-      const telegram = new TelegramMockAdapter({ log: () => {} });
       const { driver, calls } = fakeDriver(tx);
       const result = await runRestoreTest(tx, {
         driver,
-        client: async () => telegram,
         store: "/backups/offsite-restore",
         sleep: noWait,
       });
@@ -144,22 +140,19 @@ describe("restore test (B-37a)", () => {
   it("records and alerts a restore that cannot run, and refuses a store with no backup", async () => {
     await rolledBack(async (tx) => {
       const chat = await ownerChat(tx);
-      const telegram = new TelegramMockAdapter({ log: () => {} });
       const { driver } = fakeDriver(tx);
       driver.restoreSnapshot = async () => {
         throw new Error("wal-g backup-fetch failed: object not found");
       };
-      await expect(
-        runRestoreTest(tx, { driver, client: async () => telegram, sleep: noWait }),
-      ).rejects.toThrow("object not found");
+      await expect(runRestoreTest(tx, { driver, sleep: noWait })).rejects.toThrow("object not found");
       const runs = await tx.select().from(backupRuns).where(eq(backupRuns.kind, "restore_test"));
       expect(runs.at(-1)).toMatchObject({ status: "failed" });
-      expect(telegram.sent.find((m) => m.chatId === chat)?.text).toContain("object not found");
+      expect((await queuedAlerts(tx)).find((m) => m.chatId === chat)?.text).toContain("object not found");
 
       driver.listBaseAt = async () => [];
-      await expect(
-        runRestoreTest(tx, { driver, client: async () => telegram, sleep: noWait }),
-      ).rejects.toThrow("there is no base backup in /backups/pg");
+      await expect(runRestoreTest(tx, { driver, sleep: noWait })).rejects.toThrow(
+        "there is no base backup in /backups/pg",
+      );
     });
   });
 });

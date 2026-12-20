@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit";
 import {
@@ -19,7 +20,6 @@ import {
   type OffsiteDriver,
   type RestoreSession,
 } from "@/server/backups";
-import { TelegramMockAdapter } from "@/server/telegram";
 import { appDatabaseUrl } from "../db/helpers";
 
 // B-36b part 2 `backup_verify`, on a real PostgreSQL as the app's own login. Every test runs in a
@@ -30,7 +30,6 @@ const pool = new pg.Pool({ connectionString: appDatabaseUrl(), max: 2 });
 const appDb = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-const quiet = () => {};
 const SYSTEM = "7719725688130146336";
 const NOW = new Date("2026-12-16T06:40:00Z"); // 03:40 in São Paulo
 const ROOT = "/backups/pg/basebackups_005";
@@ -156,11 +155,9 @@ describe("backup_verify", () => {
       await owner(tx);
       const driver = new FakeDriver();
       await recordFull(tx, "base_000000010000000000000009", driver.manifestLines);
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const since = await lastSeq(tx);
       const result = await runBackupVerify(tx, {
         driver,
-        client: async () => telegram,
         env: {},
         now: () => NOW,
       });
@@ -179,7 +176,7 @@ describe("backup_verify", () => {
         error: null,
       });
       expect(row.checksum).toBe(manifestChecksum(driver.manifestLines, ROOT));
-      expect(telegram.sent).toHaveLength(0);
+      expect(await queuedAlerts(tx)).toHaveLength(0);
       const [entry] = await journal(tx, since);
       expect(entry).toMatchObject({ result: "ok" });
       expect(entry.summary).toBe(
@@ -194,11 +191,9 @@ describe("backup_verify", () => {
       const driver = new FakeDriver();
       await recordFull(tx, "base_000000010000000000000009", [`${"b".repeat(64)}  ${ROOT}/x`]);
       driver.backups[1].compressedSize = 1_000_000;
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const since = await lastSeq(tx);
       const result = await runBackupVerify(tx, {
         driver,
-        client: async () => telegram,
         env: {},
         now: () => NOW,
       });
@@ -208,9 +203,9 @@ describe("backup_verify", () => {
       expect(row.status).toBe("failed");
       expect(row.error).toContain("files changed since the backup was made");
       expect(row.error).toContain("less than half");
-      expect(telegram.sent).toHaveLength(1);
-      expect(telegram.sent[0].chatId).toBe(chat);
-      expect(telegram.sent[0].text).toContain("файлы бэкапа изменились, подозрительный размер");
+      expect(await queuedAlerts(tx)).toHaveLength(1);
+      expect((await queuedAlerts(tx))[0].chatId).toBe(chat);
+      expect((await queuedAlerts(tx))[0].text).toContain("файлы бэкапа изменились, подозрительный размер");
       const [entry] = await journal(tx, since);
       expect(entry).toMatchObject({ result: "error", errorCode: "BACKUP_VERIFY_FAILED" });
     });
@@ -222,7 +217,6 @@ describe("backup_verify", () => {
       const later = new Date(NOW.getTime() + 27 * 3_600_000);
       const result = await runBackupVerify(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         env: {},
         now: () => later,
       });
@@ -245,10 +239,8 @@ describe("backup_verify", () => {
         status: "ok",
         location: "offsite:s3.us-west-004.backblazeb2.com/casa-prumo-backups",
       });
-      const telegram = new TelegramMockAdapter({ log: quiet });
       const result = await runBackupVerify(tx, {
         driver,
-        client: async () => telegram,
         env: {},
         now: () => NOW,
       });
@@ -257,7 +249,7 @@ describe("backup_verify", () => {
         ok: false,
         detail: expect.stringMatching(/off .*worked before/),
       });
-      expect(telegram.sent).toHaveLength(1);
+      expect(await queuedAlerts(tx)).toHaveLength(1);
     });
   });
 
@@ -270,7 +262,6 @@ describe("backup_verify", () => {
         store.objects.set(offsiteKey(SYSTEM, file.path), Buffer.alloc(encryptedSize(file.size)));
       const options = {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         store: () => store,
         env: ENV,
         now: () => NOW,
@@ -299,13 +290,14 @@ describe("backup_verify", () => {
       await owner(tx);
       const driver = new FakeDriver();
       driver.listError = new Error("docker compose exec failed: no such service");
-      const telegram = new TelegramMockAdapter({ log: quiet });
-      await expect(
-        runBackupVerify(tx, { driver, client: async () => telegram, env: {}, now: () => NOW }),
-      ).rejects.toThrow(/no such service/);
+      await expect(runBackupVerify(tx, { driver, env: {}, now: () => NOW })).rejects.toThrow(
+        /no such service/,
+      );
       const [row] = await verifyRows(tx);
       expect(row).toMatchObject({ status: "failed", error: "docker compose exec failed: no such service" });
-      expect(telegram.sent[0].text).toContain("ежедневная проверка бэкапа (нет бэкапа) не выполнилась");
+      expect((await queuedAlerts(tx))[0].text).toContain(
+        "ежедневная проверка бэкапа (нет бэкапа) не выполнилась",
+      );
     });
   });
 
@@ -315,7 +307,6 @@ describe("backup_verify", () => {
       driver.backups = [];
       const result = await runBackupVerify(tx, {
         driver,
-        client: async () => new TelegramMockAdapter({ log: quiet }),
         env: {},
         now: () => NOW,
       });

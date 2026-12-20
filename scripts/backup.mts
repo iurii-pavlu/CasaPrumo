@@ -56,7 +56,6 @@ import {
   type StoreOutcome,
 } from "@/server/backups";
 import { s3SettingsFromEnv } from "@/server/files/storage";
-import { telegramClient } from "@/server/jobs/backups";
 
 if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
 const url = process.env.DATABASE_URL;
@@ -94,19 +93,18 @@ try {
       source: "manual",
       attempt: 1,
       alertOnFailure: false,
-      client: telegramClient,
     });
     console.log(
       `Done: ${describe(result.backup)}\nchecksum ${result.checksum}\nrecorded in backup_runs (${result.runId}).`,
     );
     if (result.offsite.state === "on") {
       console.log(`Copying offsite, encrypted (${result.offsite.host})…`);
-      console.log(offsiteLine(await runOffsiteCopy(db, { driver, client: telegramClient, context: manual })));
+      console.log(offsiteLine(await runOffsiteCopy(db, { driver, context: manual })));
     } else console.log(OFF_HINT);
   } else if (command === "offsite") {
-    console.log(offsiteLine(await runOffsiteCopy(db, { driver, client: telegramClient, context: manual })));
+    console.log(offsiteLine(await runOffsiteCopy(db, { driver, context: manual })));
   } else if (command === "verify") {
-    const result = await runBackupVerify(db, { driver, client: telegramClient, context: manual });
+    const result = await runBackupVerify(db, { driver, context: manual });
     console.log(`Verify ${result.backup ?? "(no base backup)"}: ${result.ok ? "OK" : "FAILED"}`);
     for (const check of result.checks)
       console.log(
@@ -119,7 +117,7 @@ try {
       options: { "dry-run": { type: "boolean" } },
     });
     const dryRun = values["dry-run"] === true;
-    const result = await runBackupRetention(db, { driver, client: telegramClient, context: manual, dryRun });
+    const result = await runBackupRetention(db, { driver, context: manual, dryRun });
     const line = (o: StoreOutcome) =>
       `${o.label}: keep ${o.keep.length} backup(s), ${dryRun ? "would delete" : "deleted"} ${o.drop.length} backup(s) and ${o.walFiles} WAL file(s), ${o.files} file(s) in all${o.walSkipped ? ` (${o.walSkipped})` : ""}${o.drop.length > 0 ? `\n  ${dryRun ? "would delete" : "deleted"}: ${o.drop.join(", ")}` : ""}`;
     if (result.state === "skipped") {
@@ -185,7 +183,7 @@ try {
       }
     }
   } else if (command === "files") {
-    const result = await runFilesCopy(db, { driver, client: telegramClient, context: manual });
+    const result = await runFilesCopy(db, { driver, context: manual });
     if (result.state === "off")
       console.log(
         result.reason === "offsite"
@@ -241,7 +239,7 @@ try {
     console.log(
       `Restoring the newest base backup of ${store ?? driver.prefix} into a scratch database (the live one is only read)…`,
     );
-    const result = await runRestoreTest(db, { driver, client: telegramClient, store, context: manual });
+    const result = await runRestoreTest(db, { driver, store, context: manual });
     console.log(
       `Restore test ${result.backup}: ${result.ok ? "OK" : "FAILED"} in ${(result.durationMs / 1000).toFixed(0)} s, ${result.replayedWal} WAL file(s) replayed, copy ${size(result.restored?.bytes ?? 0)}.`,
     );
