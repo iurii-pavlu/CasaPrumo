@@ -285,6 +285,20 @@ describe("Pix booking (B-24)", () => {
     });
   });
 
+  it("journals the refunds a first delivery already carries, once", async () => {
+    await inWorld(async (tx) => {
+      const pix = strayPix({ refunds: [{ id: "D7", amountCents: 1_000, status: "EM_PROCESSAMENTO" }] });
+      const booked = await bookPix(tx, ctx, pix, { provider: "mock", source: "reconcile" });
+      expect(booked).toMatchObject({ kind: "unmatched", reason: "no_txid" });
+      expect(await bookPix(tx, ctx, pix, webhook)).toMatchObject({ kind: "duplicate", refundsReported: 0 });
+      const journal = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from audit_events where action = 'refund_reported' and entity_id = ${booked.paymentId}`,
+      );
+      expect(journal[0].n).toBe("1");
+    });
+  });
+
   it("refuses a record that is not a Pix, writing nothing", async () => {
     await inWorld(async (tx) => {
       const before = await counts(tx);
@@ -407,6 +421,30 @@ describe("Payout accrual (B-24)", () => {
         sql`select user_id, amount_cents, base_cents from payout_accruals where order_id = ${w.orderB}`,
       );
       expect(accruals).toEqual([{ user_id: w.installerB, amount_cents: "18000", base_cents: "45000" }]);
+    });
+  });
+
+  it("puts an order paid by advances last month in the payout of the month the work is finished", async () => {
+    await inWorld(async (tx, w) => {
+      await payModel(tx, w.installerB, "pct_of_job", { share_bp: 4000 }, "2026-01-01");
+      // An advance paid 40 days ago: always an earlier month than the Finish today.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`insert into payments (order_id, method, amount_cents, status, paid_at)
+              values (${w.orderB}, 'transfer', 45000, 'confirmed', now() - interval '40 days')`,
+        ),
+      );
+      await readyToFinish(tx, w.installerB, w.jobB);
+      await run(tx, w.installerB, w.jobB, { type: "finish" }, undefined, bank());
+      expect(await orderStatusOf(tx, w.orderB)).toBe("paid");
+      const payouts = await rows<{ period_start: string; amount_cents: string }>(
+        tx,
+        sql`select p.period_start::text as period_start, p.amount_cents from payout_accruals a
+            join payouts p on p.id = a.payout_id where a.order_id = ${w.orderB}`,
+      );
+      expect(payouts).toEqual([
+        { period_start: payoutPeriodOf(today(), { payDay: 5 }).periodStart, amount_cents: "18000" },
+      ]);
     });
   });
 
