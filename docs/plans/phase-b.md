@@ -52,7 +52,9 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
 | 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
 | 10 | B-20 | Cases | Complaints and warranty with SLA, overdue flag |
-| 10 | B-18 | Follow-ups | +24 h / +72 h in working hours, auto-cancel on reply, "To follow up today" queue |
+| 10 | B-18 (split) | Follow-ups | +24 h / +72 h in working hours, auto-cancel on reply, "To follow up today" queue |
+| 10 | B-18a | Follow-ups: server | Planned on quote send inside the working hours (setting), «Открыть WhatsApp» prepares the chat and marks it sent, «Клиент ответил» and a move out of «Смета отправлена» cancel the pending ones, journal, integration tests |
+| 10 | B-18b | Follow-ups: screen | «К дожиму сегодня» buttons call the server with the database, the text from the server, Playwright |
 | 10 | B-21b (split) | Photo upload | Upload to the S3 file storage, resize to WebP ≤ 2000 px, EXIF/GPS stripped, 15 MB limit |
 | 11 | B-22 🔍 | Banco Inter adapter + mock | Adapter interface, `cob` create, recorded webhook payloads, contract tests |
 | 11 | B-27 🔍 | Ledger | Entries with receipts, categories (PLANNER_DEV App. A), P&L wired, totals in centavos |
