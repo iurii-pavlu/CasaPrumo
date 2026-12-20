@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
-import { withAudit, type DbExecutor } from "@/server/audit";
+import { systemContext, withAudit, type DbExecutor } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter, PixError } from "@/server/payments";
+import { bookPix } from "@/server/payments/booking";
 import { recordManualPayment, ManualPaymentError } from "@/server/payments/manual";
 import type { PixProvider } from "@/server/payments/types";
 import { localDate } from "@/server/repositories/db/shared";
@@ -307,6 +308,52 @@ describe("payments recorded by the owner (B-27c)", () => {
       expect(await code(record(tx, owner, w.orderA, { amount: "450" }, 45_000, pix))).toBe("PIX_PAID");
       expect(await counts(tx)).toEqual(before);
       expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+    });
+  });
+
+  it("a Pix booked while the screen was open: the old figure is refused and nothing is counted twice", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const [qr] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      // The client pays part of the QR and the bank's notice is booked first.
+      const { pix: received } = pix.simulatePayment({ txid: qr.txid, amountCents: 20_000 });
+      await bookPix(tx, systemContext("webhook"), received, { provider: "mock", source: "webhook" });
+      expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      const before = await counts(tx);
+      // The owner's screen still shows R$ 450,00 due.
+      expect(await code(record(tx, owner, w.orderA, { amount: "450" }, 45_000, pix))).toBe("STALE");
+      expect(await counts(tx)).toEqual(before);
+      // With the figure as it is now, the rest is recorded.
+      const rest = await record(tx, owner, w.orderA, { amount: "250" }, 25_000, pix);
+      expect(rest).toMatchObject({ orderStatus: "paid", confirmedCents: 45_000, dueCents: 0 });
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("a QR the bank withdrew for an attempt that was then rolled back is closed by the next attempt", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const [qr] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      // The bank withdrew the QR, but our transaction did not commit: our row still says active.
+      expect((await pix.cancelCharge(qr.txid)).state).toBe("cancelled");
+      const done = await record(tx, owner, w.orderA, { amount: "450" }, 45_000, pix);
+      expect(done).toMatchObject({ orderStatus: "paid", closedChargeTxid: qr.txid });
+      const [charge] = await rows<{ status: string }>(
+        tx,
+        sql`select status from pix_charges where txid = ${qr.txid}`,
+      );
+      expect(charge.status).toBe("cancelled");
+      await tx.execute(sql`set constraints all immediate`);
     });
   });
 });
