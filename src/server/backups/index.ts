@@ -66,6 +66,7 @@ export {
   type RetentionResult,
   type StoreOutcome,
 } from "./retention";
+export { backupForRestore, businessRows } from "./restore";
 export {
   compareRestore,
   isFirstSunday,

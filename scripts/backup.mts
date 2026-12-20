@@ -20,17 +20,26 @@
  *   npm run backup -- files-restore --key <age key file> [--to-bucket <bucket>] [--from <bucket>]
  *                               decrypt the offsite copy of the files into the storage (S3_BUCKET,
  *                               or another bucket of the same storage); only files missing there
+ *   npm run backup -- restore [--from <folder>] [--to-time <ISO time>] [--replace]
+ *                               replace THIS machine's database with a base backup of
+ *                               /backups/<folder> (default offsite-restore, filled by offsite-restore),
+ *                               replaying its WAL to the end or to --to-time; then migrations, the
+ *                               journal check and a journal entry (docs/RUNBOOK_RESTORE.md). Refuses
+ *                               a database that holds people or orders unless --replace
  *   npm run backup -- restore-test [--from <folder>]
  *                               restore the newest base backup into a scratch database next to the
  *                               live one and compare them (same code as the monthly job); --from
  *                               tests a copy that offsite-restore put in /backups/<folder>
  * Reads DATABASE_URL, the BACKUP_* and S3_* variables from the environment, else from .env.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createDb } from "@/db/client";
-import { systemContext } from "@/server/audit";
+import { recordAuditEvent, systemContext, verifyAuditChain } from "@/server/audit";
 import {
+  backupForRestore,
+  businessRows,
   checkRestoredBackups,
   DockerComposeDriver,
   evaluateWal,
@@ -233,6 +242,71 @@ try {
     console.log(
       `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there.`,
     );
+  } else if (command === "restore") {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: {
+        from: { type: "string", default: "offsite-restore" },
+        "to-time": { type: "string" },
+        replace: { type: "boolean", default: false },
+      },
+    });
+    const store = `/backups/${values.from}`;
+    const at = values["to-time"] ? new Date(values["to-time"]) : null;
+    if (at && Number.isNaN(at.getTime()))
+      throw new Error(
+        `--to-time ${values["to-time"]} is not a time: write it like 2026-12-20T18:30:00-03:00`,
+      );
+    const list = await driver.listBaseAt(store);
+    const backup = backupForRestore(list, at);
+    if (!backup)
+      throw new Error(
+        list.length === 0
+          ? `There is no base backup in ${store}: run \`npm run backup -- offsite-restore --key <file>\` first.`
+          : `No base backup in ${store} finished before ${at?.toISOString()}.`,
+      );
+    const rows = await businessRows(db);
+    if ((rows.users > 0 || rows.orders > 0) && !values.replace)
+      throw new Error(
+        `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
+      );
+    // The database restarts: the pool's idle connection dies with it, and the pool opens a new one.
+    db.$client.on("error", () => {});
+    console.log(
+      `Restoring ${backup.name} (finished ${backup.finishTime.toISOString()}) from ${store}${at ? `, replaying changes up to ${at.toISOString()}` : ", replaying every archived change"}. The database stops for this.`,
+    );
+    const started = Date.now();
+    const { replayedWal } = await driver.restoreDatabase(store, backup.name, at);
+    console.log(
+      `Database restored: ${replayedWal} WAL file(s) replayed. Bringing the schema up to this version…`,
+    );
+    execFileSync(process.execPath, ["scripts/migrate.mts"], { stdio: "inherit" });
+    const chain = await verifyAuditChain(db);
+    const seconds = Math.round((Date.now() - started) / 1000);
+    await recordAuditEvent(db, manual, {
+      section: "reports",
+      action: "restore",
+      entityType: "backup",
+      entityId: backup.name,
+      summaryRu: chain.ok
+        ? `База восстановлена из бэкапа ${backup.name}${at ? ` на ${at.toISOString()}` : ""}: журнал цел (${chain.rows} записей), ${seconds} с`
+        : `База восстановлена из бэкапа ${backup.name}, но журнал повреждён на записи ${chain.brokenAt.seq}`,
+      diff: {
+        after: { backup: backup.name, store, at: at?.toISOString() ?? null, replayedWal, seconds, chain },
+      },
+      ...(chain.ok ? {} : { result: "error" as const, errorCode: "AUDIT_CHAIN_BROKEN" }),
+    });
+    const counts = await businessRows(db);
+    if (chain.ok)
+      console.log(
+        `Done in ${seconds} s: ${counts.users} person(s), ${counts.orders} order(s); activity journal intact (${chain.rows} entries, newest ${chain.headSeq ?? "none"}).\nNext: npm run backup -- files-restore --key <file>, then start the app and the worker (docs/RUNBOOK_RESTORE.md).`,
+      );
+    else {
+      console.log(
+        `Restored, but the activity journal is BROKEN at entry ${chain.brokenAt.seq} (${chain.brokenAt.reason}).`,
+      );
+      process.exitCode = 1;
+    }
   } else if (command === "restore-test") {
     const { values } = parseArgs({ args: process.argv.slice(3), options: { from: { type: "string" } } });
     const store = values.from ? `/backups/${values.from}` : undefined;
@@ -282,7 +356,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore-test [--from <folder>]]",
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore [--from <folder>] [--to-time <time>] [--replace] | restore-test [--from <folder>]]",
     );
     process.exitCode = 1;
   }

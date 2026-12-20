@@ -177,6 +177,92 @@ export class DockerComposeDriver
     return { output, replayedWal: replayed };
   }
 
+  /**
+   * Replaces this machine's database with a base backup of `store` (B-37b, docs/RUNBOOK_RESTORE.md):
+   * the database container is stopped; a one-off container of the same image, on the same
+   * volumes, empties the data folder, runs `wal-g backup-fetch` and sets archive recovery from
+   * `store` (to its end, or to `targetTime`); the container starts again, replays the WAL and is
+   * promoted. The settings for the recovery are then removed again, and the owner login gets the
+   * password of this machine's `.env` (the backup holds the old one). Values reach the scripts
+   * only as positional arguments. Resolves with the number of WAL files replayed.
+   */
+  async restoreDatabase(
+    store: string,
+    backup: string,
+    targetTime: Date | null,
+    signal?: AbortSignal,
+  ): Promise<{ replayedWal: number }> {
+    if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
+    const target = targetTime ? targetTime.toISOString() : "";
+    await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
+    const fetch = [
+      "set -eu",
+      'data="$1"; store="$2"; backup="$3"; target="$4"',
+      'find "$data" -mindepth 1 -delete',
+      'WALG_FILE_PREFIX="$store" wal-g backup-fetch "$data" "$backup"',
+      'touch "$data/recovery.signal"',
+      `printf "restore_command = 'WALG_FILE_PREFIX=%s wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" "$store" >> "$data/postgresql.auto.conf"`,
+      `if [ -n "$target" ]; then printf "recovery_target_time = '%s'\\nrecovery_target_action = 'promote'\\n" "$target" >> "$data/postgresql.auto.conf"; fi`,
+      'chmod 700 "$data"',
+    ].join("\n");
+    try {
+      await this.docker(
+        [
+          "compose",
+          "run",
+          "--rm",
+          "--no-deps",
+          "-T",
+          "--user",
+          "postgres",
+          "--entrypoint",
+          "sh",
+          this.service,
+          "-c",
+          fetch,
+          "sh",
+          this.dataDir,
+          checkedRoot(store),
+          backup,
+          target,
+        ],
+        ["wal-g", "backup-fetch"],
+        signal,
+      );
+    } finally {
+      // Whatever happened, the database container runs again (on a failed fetch it may refuse to start: the runbook says what next).
+      await this.docker(["compose", "up", "-d", this.service], ["docker", "compose up"], signal);
+    }
+    // Recovery: the server answers read-only while it replays, and leaves recovery once promoted.
+    const wait = [
+      'i=0; until [ "$(psql -X -Atc "select pg_is_in_recovery()" 2>/dev/null)" = "f" ]; do i=$((i + 1)); if [ "$i" -gt 3000 ]; then echo "recovery did not finish in 50 minutes" >&2; exit 1; fi; sleep 1; done',
+      "psql -X -v ON_ERROR_STOP=1 -q -c 'alter system reset restore_command' -c 'alter system reset recovery_target_timeline' -c 'alter system reset recovery_target_time' -c 'alter system reset recovery_target_action' -c 'select pg_reload_conf()' > /dev/null",
+      `printf "alter role :\\"u\\" password :'pw';\\n" | psql -X -v ON_ERROR_STOP=1 -q -v u="$POSTGRES_USER" -v pw="$POSTGRES_PASSWORD" -d postgres`,
+    ].join("\n");
+    await this.waitHealthy(signal);
+    await this.exec(["sh", "-c", wait], signal);
+    const logs = await this.docker(
+      ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
+      ["docker", "compose logs"],
+      signal,
+    );
+    return { replayedWal: (logs.match(/restored log file/g) ?? []).length };
+  }
+
+  /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */
+  private async waitHealthy(signal?: AbortSignal): Promise<void> {
+    for (let i = 0; i < 1500; i += 1) {
+      try {
+        await this.exec(["pg_isready", "-q"], signal);
+        return;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+    throw new Error("The database did not start after the restore: see `docker compose logs postgres`");
+  }
+
   async systemIdentifier(signal?: AbortSignal): Promise<string> {
     const out = await this.exec(["pg_controldata", "-D", this.dataDir], signal);
     const match = /^Database system identifier:\s+(\d{1,20})\s*$/m.exec(out);
@@ -371,7 +457,12 @@ export class DockerComposeDriver
 
   /** `docker compose exec -T --user postgres <service> <command…>`; resolves with stdout. */
   private exec(command: string[], signal?: AbortSignal): Promise<string> {
-    const args = this.execArgs(command);
+    return this.docker(this.execArgs(command), command, signal);
+  }
+
+  /** `docker <args…>`; resolves with stdout. `label` names the command in an error. */
+  private docker(args: string[], label: string[], signal?: AbortSignal): Promise<string> {
+    const command = label;
     return new Promise((resolve, reject) => {
       execFile(
         "docker",
