@@ -90,7 +90,7 @@
     },
     "paidDialog": {
       "title": "Pagamento do pedido {number} não encontrado",
-      "ownerBody": "Não há pagamentos confirmados do valor total. Marcar o pedido como pago manualmente? O motivo e os valores ficam no registro.",
+      "ownerBody": "Não há pagamentos confirmados do valor total. Se o cliente pagou em dinheiro, cartão ou transferência, feche esta janela e registre com «Pagamento recebido»: depois da marcação manual, esse dinheiro não pode mais ser lançado no pedido. Marcar o pedido como pago manualmente? O motivo e os valores ficam no registro.",
       "managerBody": "O pedido fica pago quando o Pix chegar. Só o dono pode marcar manualmente.",
       "confirm": "Marcar como pago",
       "coveredTitle": "Marcar o pedido {number} como pago?",

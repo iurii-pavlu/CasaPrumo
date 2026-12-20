@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MoveDraft } from "@/features/orders/move-form";
 import { withAudit, type DbExecutor } from "@/server/audit";
 import { MoveError, moveOrder } from "@/server/orders/moves";
-import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
+import { createMemoryPixStore, InterMockAdapter, PixError } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
 import type { PixProvider } from "@/server/payments/types";
 import { localDate } from "@/server/repositories/db/shared";
@@ -294,6 +294,42 @@ describe("pipeline moves on the server (B-14)", () => {
       expect(await code(move(tx, w.installerA, label, { from: "job_scheduled", to: "quote_sent" }))).toBe(
         "FORBIDDEN",
       );
+    });
+  });
+
+  it("the override writes nothing when the client paid the QR meanwhile or the bank cannot withdraw it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "manager");
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const label = await labelOf(tx, w.orderA);
+      const mark = { from: "job_scheduled", to: "paid", overrideReason: "Dinheiro na mão" } as const;
+      const before = await auditCount(tx);
+
+      // Only the owner marks paid; a screen that showed another column is stale.
+      expect(await code(move(tx, manager, label, mark, pix))).toBe("OWNER_ONLY");
+      expect(await code(move(tx, owner, label, { ...mark, from: "quote_sent" }, pix))).toBe("STALE");
+
+      const down: PixProvider = Object.assign(Object.create(pix) as PixProvider, {
+        cancelCharge: () => Promise.reject(new PixError("PROVIDER_UNAVAILABLE", "bank down")),
+      });
+      expect(await code(move(tx, owner, label, mark, down))).toBe("PIX_UNAVAILABLE");
+
+      const [qr] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      pix.simulatePayment({ txid: qr!.txid });
+      expect(await code(move(tx, owner, label, mark, pix))).toBe("PIX_PAID");
+
+      expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+      expect(await auditCount(tx)).toBe(before);
+      const [accruals] = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from payout_accruals where order_id = ${w.orderA}`,
+      );
+      expect(Number(accruals!.n)).toBe(0);
     });
   });
 });
