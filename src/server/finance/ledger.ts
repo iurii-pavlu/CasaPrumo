@@ -33,7 +33,15 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
 export type LedgerErrorCode =
-  "FORBIDDEN" | "INVALID" | "ORDER_NOT_FOUND" | "NOT_FOUND" | "LOCKED" | "STALE" | "UNCHANGED" | "DUPLICATE";
+  | "FORBIDDEN"
+  | "INVALID"
+  | "ORDER_NOT_FOUND"
+  | "NOT_FOUND"
+  | "LOCKED"
+  | "STALE"
+  | "UNCHANGED"
+  | "DUPLICATE"
+  | "NO_RECEIPT";
 
 export class LedgerError extends Error {
   constructor(
@@ -101,10 +109,10 @@ export const versionOf = (row: Pick<Row, "updatedAt">) => row.updatedAt.toISOStr
  * the version the owner opened, so a change saved in the same millisecond (or
  * with the clock behind) still makes that version STALE.
  */
-const nextVersion = (row: Pick<Row, "updatedAt">, at: Date) =>
+export const nextVersion = (row: Pick<Row, "updatedAt">, at: Date) =>
   at.getTime() > row.updatedAt.getTime() ? at : new Date(row.updatedAt.getTime() + 1);
 
-async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
+export async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
   if (!UUID.test(actorId)) throw new LedgerError("FORBIDDEN", "Unknown person");
   const [actor] = await tx
     .select({ role: users.role, status: users.status })
@@ -160,6 +168,9 @@ async function journalRow(tx: DbExecutor, row: Row): Promise<JournalRow> {
     description: row.description,
   };
 }
+
+/** A stored row in the journal's words: type, amount, day, category, order; never its free text. */
+export const describeLedgerRow = async (tx: DbExecutor, row: Row) => describe(await journalRow(tx, row));
 
 /** Why a stored row cannot be changed by hand, or null. */
 async function lockOfRow(tx: DbExecutor, row: Row) {

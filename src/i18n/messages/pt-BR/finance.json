@@ -97,7 +97,10 @@
       "newBadge": "novo",
       "openOrder": "Abrir pedido {number}",
       "export": "Exportar CSV",
-      "edit": "Editar: {name}"
+      "edit": "Editar: {name}",
+      "receiptAdd": "Anexar comprovante: {name}",
+      "receiptManage": "Comprovante do lançamento: {name}",
+      "receiptOpen": "Abrir comprovante: {name}"
     },
     "order": {
       "title": "Pedido {number} · {client}",
@@ -165,7 +168,8 @@
         "signed_out": "A sessão expirou. Entre novamente.",
         "forbidden": "Só o dono registra lançamentos.",
         "error": "Não foi possível salvar. Tente novamente."
-      }
+      },
+      "receiptHintServer": "Foto (JPEG, PNG, WebP, HEIC) ou PDF de até 15 MB. O comprovante é enviado depois que o lançamento é salvo. Receita não precisa de comprovante."
     },
     "pnl": {
       "periodLabel": "Período",
@@ -375,6 +379,31 @@
         "signed_out": "A sessão expirou. Entre novamente.",
         "forbidden": "Só o dono altera o caixa inicial.",
         "error": "Não foi possível salvar. Tente novamente."
+      }
+    },
+    "receipt": {
+      "title": "Anexar comprovante",
+      "titleReplace": "Substituir comprovante",
+      "description": "{name}, {amount}, {date}. A foto é guardada sem localização, e o comprovante antigo fica no arquivo.",
+      "open": "Abrir o comprovante atual",
+      "attachedDemo": "O comprovante já está anexado. No protótipo o arquivo não é enviado.",
+      "file": "Foto do comprovante ou PDF, até 15 MB",
+      "fileReplace": "Novo arquivo no lugar do comprovante atual",
+      "attach": "Anexar",
+      "replace": "Substituir",
+      "saved": "Comprovante anexado",
+      "notSaved": "O lançamento foi salvo, mas o comprovante não. Anexe pela linha do lançamento.",
+      "status": {
+        "ok": "Comprovante anexado.",
+        "noFile": "Escolha um arquivo.",
+        "too_large": "O arquivo passa de 15 MB.",
+        "unsupported": "Envie uma foto (JPEG, PNG, WebP, HEIC) ou um PDF.",
+        "stale": "O lançamento acabou de ser alterado. Atualize a página e tente de novo.",
+        "not_found": "Lançamento não encontrado: talvez tenha sido excluído.",
+        "no_receipt": "Receita não leva comprovante.",
+        "storage_off": "O armazenamento de arquivos não está configurado no servidor.",
+        "forbidden": "Só o dono pode anexar comprovantes.",
+        "error": "Não foi possível enviar o comprovante. Tente de novo."
       }
     }
   }

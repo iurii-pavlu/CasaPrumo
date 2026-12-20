@@ -114,6 +114,30 @@ test("ledger filters, opens an order and adds an entry", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("ledger: the owner attaches a missing receipt", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openFinance(page, "?tab=ledger");
+  const ledger = page.getByTestId("finance-ledger");
+  await ledger.getByLabel("Только без чека").check();
+  await expect(ledger).toContainText("Итого, операций: 2");
+  await ledger.getByTestId("ledger-receipt").first().click();
+
+  const form = page.getByTestId("receipt-form");
+  await form.getByRole("button", { name: "Приложить", exact: true }).click();
+  await expect(form.getByRole("alert")).toHaveText("Выберите файл.");
+  await form.getByTestId("receipt-file").setInputFiles({
+    name: "recibo.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF\n"),
+  });
+  await expect(form).toContainText("Выбран файл: recibo.pdf");
+  await form.getByRole("button", { name: "Приложить", exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText("Чек приложен", { exact: true })).toBeVisible();
+  await expect(ledger).toContainText("Итого, операций: 1");
+  expect(errors).toEqual([]);
+});
+
 test("P&L by period and by dimension", async ({ page }) => {
   const errors = collectErrors(page);
   await openFinance(page, "?tab=pnl");
@@ -143,6 +167,7 @@ test("the accountant sees Finance but cannot add entries", async ({ page, contex
   await expect(page.getByTestId("no-access")).toHaveCount(0);
   await expect(page.getByTestId("finance-ledger")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Операция" })).toHaveCount(0);
+  await expect(page.getByTestId("ledger-receipt")).toHaveCount(0);
 });
 
 test("the manager has no access to Finance", async ({ page, context }) => {
