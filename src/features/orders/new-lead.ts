@@ -103,15 +103,36 @@ export interface NewLeadForm {
   consent: boolean;
 }
 
-export type NewLeadError = "phone" | "name" | "task";
+export type NewLeadError = "phone" | "name" | "task" | "campaignCode";
 
-/** Fields that stop saving. */
+/** Fields that stop saving (the server checks them again, `parseLeadDraft`). */
 export function validateLead(form: NewLeadForm): NewLeadError[] {
   const errors: NewLeadError[] = [];
   if (!normalisePhone(form.phone)) errors.push("phone");
   if (!form.name.trim()) errors.push("name");
   if (!form.task.trim()) errors.push("task");
+  const code = form.campaignCode.replace(/[()\s]/g, "").toUpperCase();
+  if (code && !CAMPAIGN_CODE.test(code)) errors.push("campaignCode");
   return errors;
+}
+
+/** The form as the server takes it (B-13b). */
+export function leadDraftOf(form: NewLeadForm): LeadDraft {
+  return {
+    phone: form.phone,
+    name: form.name,
+    cityId: form.cityId,
+    district: form.district,
+    task: form.task,
+    source: form.source,
+    campaignCode: form.campaignCode,
+    consent: form.consent,
+  };
+}
+
+/** Server field errors the form can show next to its fields; the rest is a general error. */
+export function formErrorsOf(errors: LeadDraftErrors): NewLeadError[] {
+  return (["phone", "name", "task", "campaignCode"] as const).filter((k) => errors[k] !== undefined);
 }
 
 /** Card source line: "IG реклама · IG03". */
