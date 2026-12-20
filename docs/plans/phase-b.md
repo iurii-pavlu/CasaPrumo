@@ -78,7 +78,8 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
 | 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
 | 17 | B-39 | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
-| 17 | B-37 🔍 | Restore rehearsal | Automated restore test (CI + monthly job), `docs/RUNBOOK_RESTORE.md`, rehearsal on a clean Docker host, timed |
+| 17 | B-37a 🔍 (split, 20/12/2026) | Restore test | Automated restore test: monthly job `restore_test` and `npm run backup -- restore-test`, run in CI on the live store and on the decrypted offsite copy |
+| 17 | B-37b 🔍 (split) | Restore runbook + rehearsal | `docs/RUNBOOK_RESTORE.md` (EN and RU), rehearsal on a clean Docker host from the offsite copy (database and files), timed; repeated on the VPS after B-38 |
 | 18 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |
 | 18 | B-44 (new) | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/health`; the source for the server-health view that BACKEND §11.1 builds later |
 | 18 | B-47 🔍 (new) | Money path review | Review of the whole money path against BACKEND.md, full-path e2e on the Inter mock with hand-worked totals, `docs/reviews/money-path-b.md`, blockers fixed before B-38b |

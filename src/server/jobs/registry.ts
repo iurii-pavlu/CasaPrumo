@@ -7,6 +7,7 @@ import {
   backupRetention,
   backupVerify,
   backupWalCheck,
+  restoreTest,
 } from "./backups";
 import { marginRecalc } from "./margin";
 import { notificationDispatch } from "./notifications";
@@ -25,6 +26,7 @@ export const jobs: readonly JobDefinition[] = [
   backupFiles,
   backupVerify,
   backupRetention,
+  restoreTest,
   marginRecalc,
   pixReconcile,
   notificationDispatch,

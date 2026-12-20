@@ -66,6 +66,18 @@ export {
   type RetentionResult,
   type StoreOutcome,
 } from "./retention";
+export {
+  compareRestore,
+  isFirstSunday,
+  KEY_TABLES,
+  parseSnapshot,
+  runRestoreTest,
+  SNAPSHOT_SQL,
+  type RestoreCheck,
+  type RestoreCheckName,
+  type RestoreTestOptions,
+  type RestoreTestResult,
+} from "./restore-test";
 export { DockerComposeDriver, failureReason, type DockerComposeDriverOptions } from "./docker-driver";
 export {
   checkBackupOverdue,
