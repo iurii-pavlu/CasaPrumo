@@ -40,6 +40,7 @@ import { recordAuditEvent, systemContext, verifyAuditChain } from "@/server/audi
 import {
   backupForRestore,
   businessRows,
+  parseRestoreTime,
   checkRestoredBackups,
   DockerComposeDriver,
   evaluateWal,
@@ -252,11 +253,9 @@ try {
       },
     });
     const store = `/backups/${values.from}`;
-    const at = values["to-time"] ? new Date(values["to-time"]) : null;
-    if (at && Number.isNaN(at.getTime()))
-      throw new Error(
-        `--to-time ${values["to-time"]} is not a time: write it like 2026-12-20T18:30:00-03:00`,
-      );
+    const at = values["to-time"] ? parseRestoreTime(values["to-time"]) : null;
+    if (at && at.getTime() > Date.now())
+      throw new Error(`--to-time ${values["to-time"]} is in the future: pick a moment before the mistake.`);
     const list = await driver.listBaseAt(store);
     const backup = backupForRestore(list, at);
     if (!backup)
@@ -266,7 +265,8 @@ try {
           : `No base backup in ${store} finished before ${at?.toISOString()}.`,
       );
     const rows = await businessRows(db);
-    if ((rows.users > 0 || rows.orders > 0) && !values.replace)
+    const holdsData = rows.users > 0 || rows.orders > 0;
+    if (holdsData && !values.replace)
       throw new Error(
         `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
       );
@@ -276,7 +276,17 @@ try {
       `Restoring ${backup.name} (finished ${backup.finishTime.toISOString()}) from ${store}${at ? `, replaying changes up to ${at.toISOString()}` : ", replaying every archived change"}. The database stops for this.`,
     );
     const started = Date.now();
-    const { replayedWal, archiveAside } = await driver.restoreDatabase(store, backup.name, at);
+    const { replayedWal, archiveAside, databaseAside } = await driver.restoreDatabase(
+      store,
+      backup.name,
+      at,
+      undefined,
+      { keepOld: holdsData },
+    );
+    if (databaseAside)
+      console.log(
+        `The database that was replaced is kept in ${databaseAside} on the backup volume; delete it once the restored one is checked.`,
+      );
     if (archiveAside)
       console.log(
         `This machine's previous WAL archive (of the database that was replaced) is kept in ${archiveAside} on the backup volume; delete it once the new backups run.`,

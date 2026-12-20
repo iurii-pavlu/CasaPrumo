@@ -274,6 +274,8 @@ jobs:
           psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
           npm run backup | tee backup.txt
           grep -q 'Complete offsite now: base_' backup.txt
+          # A moment after the base backup and before the next change: the point-in-time restore goes back to it.
+          sleep 2; date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/before-change.txt"; sleep 2
           # Work after the base backup: it can come back only through the archived WAL.
           psql_live "insert into settings (key, value, version) values ('ci.after_backup', '{}', 1)" > /dev/null
           # A photo in the file storage, copied offsite at night.
@@ -369,6 +371,18 @@ jobs:
           npm run backup
           npm run backup -- restore-test | tee step12.txt
           grep -q ': OK in' step12.txt
+          # Back in time over a database with data: refused without --replace, a bare local time
+          # refused, and with --replace the replaced database is kept, not deleted.
+          if npm run backup -- restore > refused.txt 2>&1; then cat refused.txt; echo "a restore over data must need --replace"; exit 1; fi
+          grep -q 'already holds' refused.txt
+          if npm run backup -- restore --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
+          grep -q 'not a time with its offset' bare.txt
+          npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
+          grep -q 'activity journal intact' pitr.txt
+          kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
+          test -n "$kept"
+          docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
+          expect "row written after the chosen moment is gone" "select count(*) from settings where key = 'ci.after_backup'" 0
           {
             echo "### Restore rehearsal (docs/RUNBOOK_RESTORE.md)"
             echo

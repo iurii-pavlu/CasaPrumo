@@ -206,25 +206,42 @@ export class DockerComposeDriver
    * promoted. The settings for the recovery are then removed again, and the owner login gets the
    * password of this machine's `.env` (the backup holds the old one). This machine's own WAL
    * archive, which belongs to the database being replaced, is moved aside first (not deleted), so
-   * the offsite copy never mixes the two. Values reach the scripts only as positional arguments.
-   * Resolves with the number of WAL files replayed and the folder the old archive went to.
+   * the offsite copy never mixes the two. With `keepOld` (the database being replaced holds
+   * people or orders) its data folder is moved to `/backups/database-before-restore-<time>`
+   * instead of being deleted, and the restore is refused before anything changes when the backup
+   * volume has no room for it. Values reach the scripts only as positional arguments.
+   * Resolves with the number of WAL files replayed and the folders the old archive and the old
+   * database went to.
    */
   async restoreDatabase(
     store: string,
     backup: string,
     targetTime: Date | null,
     signal?: AbortSignal,
-  ): Promise<{ replayedWal: number; archiveAside: string | null }> {
+    options: { keepOld?: boolean } = {},
+  ): Promise<{ replayedWal: number; archiveAside: string | null; databaseAside: string | null }> {
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
     const target = targetTime ? targetTime.toISOString() : "";
     await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
     const fetch = [
       "set -eu",
-      'data="$1"; store="$2"; backup="$3"; target="$4"; own="$5"',
+      'data="$1"; store="$2"; backup="$3"; target="$4"; own="$5"; keep="$6"',
+      "stamp=$(date -u +%Y%m%d%H%M%S)",
+      // A database that holds the business's data is kept, never deleted: checked before anything moves.
+      'if [ "$keep" = 1 ]; then',
+      `  need=$(du -sk "$data" | awk '{print $1}'); free=$(df -Pk /backups | awk 'NR==2 {print $4}')`,
+      '  if [ "$free" -le "$need" ]; then echo "not enough space on the backup volume to keep the database being replaced: $((free / 1024)) MB free, $((need / 1024)) MB needed" >&2; exit 1; fi',
+      "fi",
       // This machine's own WAL archive belongs to the database being replaced (on a new server, the
       // empty one `db:up` made): kept aside, never mixed with the restored database's archive.
-      'if [ "$store" != "$own" ] && [ -n "$(ls -A "$own" 2>/dev/null)" ]; then aside="$own-before-restore-$(date -u +%Y%m%d%H%M%S)"; mv "$own" "$aside"; mkdir -p "$own"; echo "@@aside@@ $aside"; fi',
-      'find "$data" -mindepth 1 -delete',
+      'if [ "$store" != "$own" ] && [ -n "$(ls -A "$own" 2>/dev/null)" ]; then aside="$own-before-restore-$stamp"; mv "$own" "$aside"; mkdir -p "$own"; echo "@@aside@@ $aside"; fi',
+      'if [ "$keep" = 1 ]; then',
+      '  old="/backups/database-before-restore-$stamp"; mkdir -m 700 "$old"',
+      '  for f in "$data"/* "$data"/.[!.]*; do [ -e "$f" ] || continue; mv "$f" "$old/"; done',
+      '  echo "@@kept@@ $old"',
+      "else",
+      '  find "$data" -mindepth 1 -delete',
+      "fi",
       'WALG_FILE_PREFIX="$store" wal-g backup-fetch "$data" "$backup"',
       'touch "$data/recovery.signal"',
       `printf "restore_command = 'WALG_FILE_PREFIX=%s wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" "$store" >> "$data/postgresql.auto.conf"`,
@@ -253,6 +270,7 @@ export class DockerComposeDriver
           backup,
           target,
           checkedRoot(this.prefix),
+          options.keepOld ? "1" : "",
         ],
         ["wal-g", "backup-fetch"],
         signal,
@@ -277,6 +295,7 @@ export class DockerComposeDriver
     return {
       replayedWal: (logs.match(/restored log file/g) ?? []).length,
       archiveAside: /@@aside@@ (\S+)/.exec(fetched)?.[1] ?? null,
+      databaseAside: /@@kept@@ (\S+)/.exec(fetched)?.[1] ?? null,
     };
   }
 

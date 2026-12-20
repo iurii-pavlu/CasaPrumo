@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupForRestore } from "./restore";
+import { backupForRestore, parseRestoreTime } from "./restore";
 import type { BaseBackup } from "./types";
 
 const backup = (name: string, finished: string): BaseBackup => ({
@@ -31,5 +31,18 @@ describe("which backup a restore uses (B-37b)", () => {
   it("has none before the first backup or in an empty store", () => {
     expect(backupForRestore(list, new Date("2026-12-17T12:00:00Z"))).toBeNull();
     expect(backupForRestore([], null)).toBeNull();
+  });
+});
+
+describe("the moment of a point-in-time restore (B-37b)", () => {
+  it("takes a time with its offset or Z", () => {
+    expect(parseRestoreTime("2026-12-20T18:30:00-03:00").toISOString()).toBe("2026-12-20T21:30:00.000Z");
+    expect(parseRestoreTime("2026-12-20T21:30:00Z").toISOString()).toBe("2026-12-20T21:30:00.000Z");
+    expect(parseRestoreTime(" 2026-12-20T18:30-03:00 ").toISOString()).toBe("2026-12-20T21:30:00.000Z");
+  });
+
+  it("refuses a bare local time, a date alone and nonsense", () => {
+    for (const text of ["2026-12-20T18:30:00", "2026-12-20", "ontem 18:30", "2026-13-40T99:00:00Z"])
+      expect(() => parseRestoreTime(text)).toThrow("not a time with its offset");
   });
 });

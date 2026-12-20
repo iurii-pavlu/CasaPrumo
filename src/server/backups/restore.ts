@@ -7,6 +7,23 @@ import { sql } from "drizzle-orm";
 import type { BackupDb, BaseBackup } from "./types";
 
 /**
+ * `--to-time` of a restore: a full date and time with its offset (`-03:00` for São Paulo) or `Z`,
+ * never a bare local time, which the server would read in its own time zone. Throws otherwise.
+ */
+export function parseRestoreTime(text: string): Date {
+  const value = text.trim();
+  const at = new Date(value);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([zZ]|[+-]\d{2}:\d{2})$/.test(value) ||
+    Number.isNaN(at.getTime())
+  )
+    throw new Error(
+      `--to-time ${text} is not a time with its offset: write it like 2026-12-20T18:30:00-03:00 (São Paulo time).`,
+    );
+  return at;
+}
+
+/**
  * The backup to restore: the newest one, or for a point in time the newest that finished before
  * it (its WAL then replays up to that moment). Null when there is none.
  */
