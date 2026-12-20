@@ -8,7 +8,8 @@
  * against the account's API portal at B-25b):
  * - token: `POST {base}/oauth/v2/token` (form: client_id, client_secret,
  *   grant_type=client_credentials, scope)
- * - charge: `PUT {base}/pix/v2/cob/{txid}`, `GET {base}/pix/v2/cob/{txid}`
+ * - charge: `PUT {base}/pix/v2/cob/{txid}`, `GET {base}/pix/v2/cob/{txid}`,
+ *   `PATCH {base}/pix/v2/cob/{txid}` (withdraw an active charge, B-27c)
  * - received Pix: `GET {base}/pix/v2/pix/{e2eid}`, `GET {base}/pix/v2/pix?inicio&fim&paginacao.*`
  * Header `x-conta-corrente` only when INTER_ACCOUNT_NUMBER is set (accounts
  * with more than one current account).
@@ -134,6 +135,24 @@ export class InterPixAdapter implements PixProvider {
     return charge;
   }
 
+  async cancelCharge(txid: string): Promise<PixCharge> {
+    assertTxid(txid);
+    const res = await this.call(
+      "PATCH",
+      `/pix/v2/cob/${txid}`,
+      JSON.stringify({ status: "REMOVIDA_PELO_USUARIO_RECEBEDOR" }),
+    );
+    if (res.status === 200) return this.chargeFrom(res, txid);
+    if (res.status === 404) throw new PixError("CHARGE_NOT_FOUND", "no such Pix charge", { txid });
+    if (res.status >= 400 && res.status < 500) {
+      // Only an active charge can be withdrawn: a paid or expired one is refused.
+      // Read it, so the caller sees why (above all: it was paid meanwhile).
+      const existing = await this.findCharge(txid);
+      if (existing && existing.state !== "active") return existing;
+    }
+    throw this.failure(res);
+  }
+
   async getReceivedPix(e2eId: string): Promise<ReceivedPix | null> {
     assertE2eId(e2eId);
     const res = await this.call("GET", `/pix/v2/pix/${e2eId}`);
@@ -196,7 +215,7 @@ export class InterPixAdapter implements PixProvider {
   }
 
   /** One API call with a bearer token; a 401 renews the token and retries once. */
-  private async call(method: "GET" | "PUT", path: string, body?: string): Promise<HttpResponse> {
+  private async call(method: "GET" | "PUT" | "PATCH", path: string, body?: string): Promise<HttpResponse> {
     const used = await this.accessToken();
     let res = await this.send(method, path, body, used);
     if (res.status === 401) {
@@ -208,7 +227,7 @@ export class InterPixAdapter implements PixProvider {
   }
 
   private send(
-    method: "GET" | "PUT",
+    method: "GET" | "PUT" | "PATCH",
     path: string,
     body: string | undefined,
     token: string,

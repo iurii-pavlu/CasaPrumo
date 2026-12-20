@@ -125,6 +125,15 @@ export interface PixProvider {
   /** The charge as the bank has it now; `CHARGE_NOT_FOUND` if it never existed. */
   getCharge(txid: string): Promise<PixCharge>;
   /**
+   * Withdraws an active charge so it can no longer be paid (BCB
+   * `PATCH /cob/{txid}` with status `REMOVIDA_PELO_USUARIO_RECEBEDOR`; B-27c,
+   * when the order was paid another way). Returns the charge as the bank has
+   * it afterwards: `cancelled`, or `paid` / `expired` when it was no longer
+   * active, which the caller must check (a payer may have paid it a moment
+   * before). `CHARGE_NOT_FOUND` if it never existed.
+   */
+  cancelCharge(txid: string): Promise<PixCharge>;
+  /**
    * A received Pix by its EndToEndId (BCB `GET /pix/{e2eid}`), or null when the
    * bank does not know it. B-24 confirms each webhook entry with this call
    * before booking money, so a forged webhook cannot mark an order paid.

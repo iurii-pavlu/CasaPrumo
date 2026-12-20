@@ -62,6 +62,8 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
 | 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
 | 13 | B-27c 🔍 (split) | Order paid outside Pix | The owner records cash or a bank transfer received for an order: a `payments` row, its ledger income, the order's paid state (and payout accrual and margin snapshot as on a Pix payment), and the order's open Pix charge closed so the old QR cannot be paid twice; audit. After B-27b; shares the payment path with B-24 |
+| 13 | B-27c-a 🔍 | Order paid outside Pix: server | `PixProvider.cancelCharge` (Inter `PATCH /cob`, mock), service `recordManualPayment`, integration tests |
+| 13 | B-27c-b | Order paid outside Pix: screen | «Оплата получена» on the order card for the owner (method, amount, day, note), server action, Playwright |
 | 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
 | 14 | B-25a 🔍 (split) | Reconcile (mock) | Reconcile job every 15 min books missed webhooks; the mock bank shared as files by app and worker, `npm run pix:pay` (the client pays) and the full mocked run with a lost webhook |
 | 14 | B-25c 🔍 (split, 20/12/2026) | Unmatched inbox on the server | Matching an unmatched Pix to an order from Finance → «Pix без заказа» updates the same income record (A-24b), moves the order (partly) paid with its accrual, journalled; Pix tab wired with the database |
