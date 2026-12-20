@@ -8,8 +8,9 @@
  * - Idempotent by `e2e_id` (invariant 4). A transaction lock on the EndToEndId
  *   serialises two deliveries of the same Pix; the second finds the payment
  *   and books nothing. A repeat that carries refunds the journal has not seen
- *   yet records them (`refund_reported`); the money is not touched here (the
- *   refund flow is the owner's, later).
+ *   yet records them (`refund_reported`); so does a first delivery that
+ *   already carries refunds. The money is not touched here (the refund flow
+ *   is the owner's, later).
  * - Matched by `txid` to an active charge: a `payments` row naming the charge,
  *   the charge closed (`paid`: a BCB `cob` takes one Pix), the order `paid`
  *   when its confirmed payments cover `final_amount_cents` (with `paid_at` =
@@ -111,17 +112,21 @@ async function reportedRefunds(tx: DbExecutor, paymentId: string): Promise<Set<s
   return seen;
 }
 
-/** A known Pix again: books nothing; new refunds are journalled once. */
-async function repeat(
+/**
+ * Journals the refunds of `pix` the journal has not seen for this payment
+ * (`refund_reported`, once per refund id and status); the money is not touched.
+ * Returns how many were journalled.
+ */
+async function reportRefunds(
   tx: DbExecutor,
   audit: AuditRecorder,
   pix: ReceivedPix,
   payment: { id: string; amountCents: number; orderId: string | null },
-): Promise<BookingOutcome> {
-  if (pix.refunds.length === 0) return { kind: "duplicate", paymentId: payment.id, refundsReported: 0 };
+): Promise<number> {
+  if (pix.refunds.length === 0) return 0;
   const seen = await reportedRefunds(tx, payment.id);
   const fresh: PixRefund[] = pix.refunds.filter((r) => !seen.has(`${r.id}:${r.status}`));
-  if (fresh.length === 0) return { kind: "duplicate", paymentId: payment.id, refundsReported: 0 };
+  if (fresh.length === 0) return 0;
   const total = fresh.reduce((sum, r) => sum + r.amountCents, 0);
   audit.record({
     section: "finance",
@@ -137,7 +142,18 @@ async function repeat(
       },
     },
   });
-  return { kind: "duplicate", paymentId: payment.id, refundsReported: fresh.length };
+  return fresh.length;
+}
+
+/** A known Pix again: books nothing; new refunds are journalled once. */
+async function repeat(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  pix: ReceivedPix,
+  payment: { id: string; amountCents: number; orderId: string | null },
+): Promise<BookingOutcome> {
+  const refundsReported = await reportRefunds(tx, audit, pix, payment);
+  return { kind: "duplicate", paymentId: payment.id, refundsReported };
 }
 
 async function insertPayment(
@@ -302,6 +318,8 @@ export async function bookReceivedPix(
       },
     });
     await insertIncome(tx, audit, pix, paymentId, null);
+    // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
+    await reportRefunds(tx, audit, pix, { id: paymentId, amountCents: pix.amountCents, orderId: null });
     return { kind: "unmatched", paymentId, reason, orderNumber: label };
   }
 
@@ -389,6 +407,12 @@ export async function bookReceivedPix(
     },
   });
   await insertIncome(tx, audit, pix, paymentId, matchedOrder);
+  // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
+  await reportRefunds(tx, audit, pix, {
+    id: paymentId,
+    amountCents: pix.amountCents,
+    orderId: matchedOrder.id,
+  });
 
   const paid = orderStatus === "paid" ? await onOrderPaid(tx, audit, matchedOrder.id, now) : null;
   return {
