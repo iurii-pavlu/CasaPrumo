@@ -26,7 +26,14 @@ import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit";
 import type { FileStorage } from "@/server/files";
 import { MAX_UPLOAD_BYTES, type PreparedImage } from "@/server/files/images";
-import { assertOwner, LedgerError, versionOf, type SavedLedgerEntry } from "./ledger";
+import {
+  assertOwner,
+  describeLedgerRow,
+  LedgerError,
+  nextVersion,
+  versionOf,
+  type SavedLedgerEntry,
+} from "./ledger";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,7 +106,7 @@ export async function attachLedgerReceipt(
   if (previous) await tx.update(files).set({ deletedAt: at }).where(eq(files.id, previous));
   const [saved] = await tx
     .update(ledgerEntries)
-    .set({ attachmentId: fileId, updatedAt: at })
+    .set({ attachmentId: fileId, updatedAt: nextVersion(row, at) })
     .where(eq(ledgerEntries.id, row.id))
     .returning();
 
@@ -109,7 +116,8 @@ export async function attachLedgerReceipt(
     action: "update",
     entityType: "ledger_entry",
     entityId: row.id,
-    summaryRu: `${previous ? "Чек заменён" : "Чек приложен"} (${kind}) к операции «${row.description}» от ${row.date.slice(8, 10)}.${row.date.slice(5, 7)}.${row.date.slice(0, 4)}`,
+    // As B-27a: the row by type, amount, day, category and order, never its free text (it may hold a name).
+    summaryRu: `${previous ? "Чек заменён" : "Чек приложен"} (${kind}): ${await describeLedgerRow(tx, row)}`,
     diff: {
       before: { receiptFileId: previous },
       after: { receiptFileId: fileId, mime: receipt.mime, sizeBytes: receipt.bytes.byteLength },

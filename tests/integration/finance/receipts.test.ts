@@ -161,9 +161,11 @@ describe("ledger receipts (B-27b)", () => {
 
       const journal = await receiptJournal(tx, created.id);
       expect(journal.map((e) => e.summaryRu)).toEqual([
-        "Чек приложен (фото) к операции «Cola e silicone» от 07.12.2026",
-        "Чек заменён (PDF) к операции «Cola e silicone» от 07.12.2026",
+        "Чек приложен (фото): расход R$ 180,55 от 07.12.2026 (Расходники)",
+        "Чек заменён (PDF): расход R$ 180,55 от 07.12.2026 (Расходники)",
       ]);
+      // The row's free text (it may hold a name) stays out of the journal's summary.
+      expect(journal.some((e) => e.summaryRu.includes("Cola e silicone"))).toBe(false);
       expect(journal[1]!.diff).toMatchObject({
         before: { receiptFileId: first.fileId },
         after: { receiptFileId: second.fileId, mime: "application/pdf" },
@@ -171,6 +173,57 @@ describe("ledger receipts (B-27b)", () => {
 
       const shown = (await loadFinanceData(tx, at)).ledger.find((e) => e.id === created.id)!;
       expect(shown.receipt).toBe(true);
+    }));
+
+  it("takes a receipt on a payout's row without touching its amount, and moves the version even in the same millisecond", () =>
+    seeded(async (tx) => {
+      const storage = new MemoryFileStorage();
+      const owner = await ownerOf(tx);
+      const created = await journalled(tx, owner, (inner, audit) =>
+        createLedgerEntry(inner, audit, owner, { draft: draft({ category: "other", note: "Repasse" }) }, at),
+      );
+      const [payout] = await tx.select({ id: schema.payouts.id }).from(schema.payouts).limit(1);
+      await tx
+        .update(schema.ledgerEntries)
+        // As the Выплаты tab books it: the payouts category, linked to its payout (a locked row).
+        .set({ category: "payouts", payoutId: payout!.id })
+        .where(eq(schema.ledgerEntries.id, created.id));
+      const before = (
+        await tx.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.id, created.id))
+      )[0]!;
+
+      // Attached in the very millisecond the row was saved: the version still moves on.
+      const attached = await journalled(tx, owner, (inner, audit) =>
+        attachLedgerReceipt(
+          inner,
+          audit,
+          storage,
+          owner,
+          { entryId: created.id, version: created.version, receipt: pdf },
+          before.updatedAt,
+        ),
+      );
+      expect(attached.version).not.toBe(created.version);
+      expect(new Date(attached.version).getTime()).toBe(before.updatedAt.getTime() + 1);
+
+      const after = (
+        await tx.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.id, created.id))
+      )[0]!;
+      expect(after.attachmentId).toBe(attached.fileId);
+      // Only the receipt and the version change: never the amount, day, category or links.
+      const money = (row: typeof after) => [
+        row.type,
+        row.category,
+        row.amountCents,
+        row.date,
+        row.method,
+        row.orderId,
+        row.paymentId,
+        row.payoutId,
+        row.description,
+        row.deletedAt,
+      ];
+      expect(money(after)).toEqual(money(before));
     }));
 
   it("refuses income, a missing row, a deleted row and someone who is not the owner", () =>
