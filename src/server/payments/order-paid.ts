@@ -1,0 +1,79 @@
+/**
+ * What follows an order turning paid (B-24, docs/BACKEND.md §4.4), whoever
+ * turned it: the Pix webhook or reconcile job booking the last payment, or the
+ * installer's Finish of an order paid in full by advances (B-21a).
+ *
+ * 1. The installers' payout accrual (`accrueOrderPayouts`), in the paying
+ *    transaction: pay is money owed, so it is booked with the payment or not
+ *    at all. Its inputs are checked by the database (pay model params, shares),
+ *    so only a broken `payouts.rules` setting can stop it; the payment then
+ *    rolls back too and is booked again by the bank's retry or the reconcile.
+ * 2. The margin snapshot (`snapshotOnClose`, B-19b), in a savepoint that never
+ *    throws: a margin that cannot be computed is taken by the nightly job.
+ *
+ * Commissions (B-42) and the review request (B-26) join here later.
+ */
+import { eq } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { snapshotOnClose } from "@/server/margin/snapshot";
+import { accrueOrderPayouts, type AccrualResult } from "@/server/payouts/accrual";
+import { orderNumber } from "@/server/repositories/db/shared";
+
+export interface OrderPaidResult {
+  accrual: AccrualResult;
+  margin: Awaited<ReturnType<typeof snapshotOnClose>>;
+}
+
+const REASON_RU = {
+  no_pay_model: "нет модели оплаты на дату оплаты",
+  monthly_pay: "оклад или бонус за месяц, считается в зарплате",
+} as const;
+
+/**
+ * Call inside the transaction that made the order paid, with the order row
+ * locked and the `system` row scope. Does nothing for an order that is not
+ * paid. Idempotent: a second call accrues nothing new.
+ */
+export async function onOrderPaid(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  orderId: string,
+  now: Date,
+): Promise<OrderPaidResult | null> {
+  const [order] = await tx
+    .select({
+      id: schema.orders.id,
+      number: schema.orders.number,
+      status: schema.orders.status,
+      finalAmountCents: schema.orders.finalAmountCents,
+      paidAt: schema.orders.paidAt,
+    })
+    .from(schema.orders)
+    .where(eq(schema.orders.id, orderId));
+  if (!order || order.status !== "paid") return null;
+
+  const accrual = await accrueOrderPayouts(tx, audit, order);
+  // Pay that was not accrued is said once, in the order's journal, so the owner sees why.
+  const notAccrued = accrual.skipped.filter((s) => s.reason !== "already_accrued");
+  if (accrual.noInstallers || notAccrued.length > 0)
+    audit.record({
+      section: "finance",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: accrual.noInstallers
+        ? `Заказ ${orderNumber(order.number)} оплачен, начислять некому: в заказе нет монтажников`
+        : `Заказ ${orderNumber(order.number)} оплачен, без начисления по заказу: ${notAccrued
+            .map((s) => `${s.name} (${REASON_RU[s.reason as keyof typeof REASON_RU]})`)
+            .join(", ")}`,
+      diff: {
+        after: {
+          noInstallers: accrual.noInstallers,
+          notAccrued: notAccrued.map((s) => ({ userId: s.userId, reason: s.reason })),
+        },
+      },
+    });
+  const margin = await snapshotOnClose(tx, audit, order.id, now);
+  return { accrual, margin };
+}

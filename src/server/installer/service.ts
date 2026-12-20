@@ -22,12 +22,12 @@ import * as schema from "@/db/schema";
 import type { ChecklistItemId } from "@/demo/types";
 import { JOB_CHECKLIST, type JobProgress, type PixView } from "@/features/installer/job-flow";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
-import { snapshotOnClose } from "@/server/margin/snapshot";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { appPixProvider } from "@/server/payments/app-provider";
 import { ChargeError, ensureOrderCharge, orderPixViews } from "@/server/payments/charges";
 import { PixError } from "@/server/payments/errors";
+import { onOrderPaid } from "@/server/payments/order-paid";
 import type { PixProvider } from "@/server/payments/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
@@ -330,9 +330,9 @@ async function finish(
       after: { status: billed.status, finalAmountCents: totalCents, confirmedCents },
     },
   });
-  // Paid in full by advances: the order is closed here, so its margin snapshot is taken now
-  // (B-19b). The step never undoes the payment; a failure is taken by the nightly recompute.
-  if (billed.status === "paid") await snapshotOnClose(tx, audit, order.id, now);
+  // Paid in full by advances: the order is closed here, with no Pix to come, so what follows a
+  // paid order runs now (B-24): the installers' payout accrual and the margin snapshot (B-19b).
+  if (billed.status === "paid") await onOrderPaid(tx, audit, order.id, now);
   return {
     job: updated,
     order: billed,

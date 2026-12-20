@@ -95,8 +95,12 @@ const ZERO = BigInt(0);
 const ONE = BigInt(1);
 const TWO = BigInt(2);
 
-/** cents × a × b / 10000² rounded half away from zero, in BigInt so nothing loses precision. */
-function shareOfShare(cents: number, aBp: number, bBp: number): number {
+/**
+ * cents × a × b / 10000² rounded half away from zero, in BigInt so nothing
+ * loses precision. Exported for the payout accrual (B-24), which must pay
+ * exactly what the margin counts as installer pay.
+ */
+export function shareOfShare(cents: number, aBp: number, bBp: number): number {
   const numerator = BigInt(cents) * BigInt(aBp) * BigInt(bBp);
   const denominator = BP * BP;
   const sign = numerator < ZERO ? -ONE : ONE;
