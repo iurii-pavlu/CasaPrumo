@@ -61,6 +61,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 12 | B-32 | Notification rules + outbox | instant / hourly / daily / weekly, quiet hours, urgent, dedupe; urgent alert to the owner when `audit_chain_check` reports a broken chain |
 | 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
 | 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
+| 13 | B-27c 🔍 (split) | Order paid outside Pix | The owner records cash or a bank transfer received for an order: a `payments` row, its ledger income, the order's paid state (and payout accrual and margin snapshot as on a Pix payment), and the order's open Pix charge closed so the old QR cannot be paid twice; audit. After B-27b; shares the payment path with B-24 |
 | 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
 | 14 | B-25a 🔍 (split) | Reconcile + unmatched inbox (mock) | Reconcile job every 15 min; matching an unmatched Pix updates the same income record (A-24b) |
 | 14 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |

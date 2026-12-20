@@ -33,7 +33,15 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
 export type LedgerErrorCode =
-  "FORBIDDEN" | "INVALID" | "ORDER_NOT_FOUND" | "NOT_FOUND" | "LOCKED" | "STALE" | "UNCHANGED" | "DUPLICATE";
+  | "FORBIDDEN"
+  | "INVALID"
+  | "ORDER_NOT_FOUND"
+  | "NOT_FOUND"
+  | "LOCKED"
+  | "STALE"
+  | "UNCHANGED"
+  | "DUPLICATE"
+  | "NO_RECEIPT";
 
 export class LedgerError extends Error {
   constructor(
@@ -104,7 +112,7 @@ export const versionOf = (row: Pick<Row, "updatedAt">) => row.updatedAt.toISOStr
 const nextVersion = (row: Pick<Row, "updatedAt">, at: Date) =>
   at.getTime() > row.updatedAt.getTime() ? at : new Date(row.updatedAt.getTime() + 1);
 
-async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
+export async function assertOwner(tx: DbExecutor, actorId: string): Promise<void> {
   if (!UUID.test(actorId)) throw new LedgerError("FORBIDDEN", "Unknown person");
   const [actor] = await tx
     .select({ role: users.role, status: users.status })

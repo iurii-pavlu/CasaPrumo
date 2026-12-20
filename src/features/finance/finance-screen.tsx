@@ -29,6 +29,8 @@ import { ledgerExportUrl, packageExportUrl } from "./export";
 import { FinanceDataProvider } from "./finance-context";
 import { lockOf } from "./ledger-entry";
 import { LedgerTab } from "./ledger-tab";
+import { ReceiptDrawer } from "./receipt-drawer";
+import { receiptPath } from "./receipt-upload";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
 import { markPayoutPaid } from "./payouts";
 import { PayoutsTab } from "./payouts-tab";
@@ -83,6 +85,8 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   const [added, setAdded] = useState<LedgerEntry[]>([]);
   /** The entry drawer: "new" for «+ Операция», a row to change it, null when closed. */
   const [editing, setEditing] = useState<LedgerEntry | "new" | null>(null);
+  /** The row whose receipt is being attached or replaced. */
+  const [receiptFor, setReceiptFor] = useState<LedgerEntry | null>(null);
   /** Rows deleted on this page (demo). */
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [typeFilter, setTypeFilter] = useState<LedgerTypeFilter>("all");
@@ -124,6 +128,13 @@ function FinanceTabs({ data }: { data: FinanceData }) {
     }
     const done = { add: "add.saved", edit: "add.savedEdit", delete: "add.deleted" } as const;
     toast(t(done[change.kind]), onServer ? undefined : { description: t("add.savedDemo") });
+  };
+  const applyReceipt = (entry: LedgerEntry, onServer: boolean) => {
+    if (onServer) router.refresh();
+    else if (added.some((e) => e.id === entry.id))
+      setAdded((prev) => prev.map((e) => (e.id === entry.id ? entry : e)));
+    else setUpdated((prev) => ({ ...prev, [entry.id]: entry }));
+    toast(t("receipt.saved"), onServer ? undefined : { description: t("add.savedDemo") });
   };
   const openPix = pix.filter((p) => !p.resolvedAt).length;
   const addedIds = new Set(added.map((e) => e.id));
@@ -202,6 +213,8 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             onOnlyMissingChange={setOnlyMissing}
             onAdd={canEdit ? () => setEditing("new") : undefined}
             onEdit={canEdit ? setEditing : undefined}
+            onReceipt={canEdit ? setReceiptFor : undefined}
+            receiptHref={data.onServer ? (e) => receiptPath(e.id) : undefined}
             isLocked={isLocked}
             onExport={
               canExport
@@ -302,6 +315,15 @@ function FinanceTabs({ data }: { data: FinanceData }) {
           onOpenChange={(next) => !next && setEditing(null)}
           entry={editing === "new" ? null : editing}
           onDone={applyChange}
+        />
+      )}
+
+      {canEdit && receiptFor !== null && (
+        <ReceiptDrawer
+          key={receiptFor.id}
+          entry={receiptFor}
+          onOpenChange={(next) => !next && setReceiptFor(null)}
+          onDone={applyReceipt}
         />
       )}
 
