@@ -125,6 +125,17 @@ export class InterMockAdapter implements PixProvider {
     return this.current(charge);
   }
 
+  async cancelCharge(txid: string): Promise<PixCharge> {
+    assertTxid(txid);
+    const stored = this.store.getCharge(txid);
+    if (!stored) throw new PixError("CHARGE_NOT_FOUND", "no such Pix charge", { txid });
+    const charge = this.current(stored);
+    if (charge.state !== "active") return charge;
+    const cancelled: PixCharge = { ...charge, state: "cancelled", revision: charge.revision + 1 };
+    this.store.putCharge(cancelled);
+    return copy(cancelled);
+  }
+
   async getReceivedPix(e2eId: string): Promise<ReceivedPix | null> {
     assertE2eId(e2eId);
     const pix = this.store.getPix(e2eId);

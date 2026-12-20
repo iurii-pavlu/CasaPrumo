@@ -21,6 +21,8 @@ interface FakeCob {
   expiracao: number;
   solicitacaoPagador?: string;
   paid: boolean;
+  /** Withdrawn by the receiver (PATCH, B-27c). */
+  removed?: boolean;
 }
 
 export interface FakeInterBank {
@@ -62,7 +64,13 @@ export function createFakeInterBank(options: FakeInterBankOptions): FakeInterBan
       calendario: { criacao: cob.criacao, expiracao: cob.expiracao },
       valor: { original: cob.valor, modalidadeAlteracao: 0 },
       solicitacaoPagador: cob.solicitacaoPagador,
-      status: cob.paid ? "CONCLUIDA" : expired ? "REMOVIDA_PELO_PSP" : "ATIVA",
+      status: cob.paid
+        ? "CONCLUIDA"
+        : cob.removed
+          ? "REMOVIDA_PELO_USUARIO_RECEBEDOR"
+          : expired
+            ? "REMOVIDA_PELO_PSP"
+            : "ATIVA",
     };
   };
 
@@ -103,6 +111,16 @@ export function createFakeInterBank(options: FakeInterBankOptions): FakeInterBan
       };
       cobs.set(txid, cob);
       return json(known ? 200 : 201, cobBody(cob));
+    }
+    if (cobMatch && req.method === "PATCH") {
+      const cob = cobs.get(cobMatch[1]);
+      if (!cob) return json(404, { title: "Cobrança não encontrada." });
+      const body = JSON.parse(req.body ?? "{}");
+      if (body.status !== "REMOVIDA_PELO_USUARIO_RECEBEDOR") return json(400, problem400);
+      // Only an active charge can be withdrawn.
+      if (cobBody(cob).status !== "ATIVA") return json(400, { ...problem400, detail: "cobrança não ativa" });
+      cob.removed = true;
+      return json(200, cobBody(cob));
     }
     if (cobMatch && req.method === "GET") {
       const cob = cobs.get(cobMatch[1]);
@@ -148,6 +166,8 @@ export function createFakeInterBank(options: FakeInterBankOptions): FakeInterBan
       failures.push({ status, body });
     },
     pay(txid, valor, e2eId) {
+      // A withdrawn charge cannot be paid: the payer's bank refuses its QR.
+      if (txid && cobs.get(txid)?.removed) throw new Error(`charge ${txid} was withdrawn`);
       const entry: Record<string, unknown> = {
         ...pixReceived,
         endToEndId: e2eId,

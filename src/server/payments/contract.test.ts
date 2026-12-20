@@ -170,6 +170,27 @@ describe.each([
     expect((await h.provider.getCharge(FIXTURE_TXID)).state).toBe("expired");
   });
 
+  it("withdraws an active charge: it reads cancelled and can no longer be paid (B-27c)", async () => {
+    await h.provider.createCharge(charge);
+    const cancelled = await h.provider.cancelCharge(FIXTURE_TXID);
+    expect(cancelled).toMatchObject({ txid: FIXTURE_TXID, state: "cancelled", amountCents: 45_000 });
+    expect((await h.provider.getCharge(FIXTURE_TXID)).state).toBe("cancelled");
+    expect(() => h.pay(FIXTURE_TXID, 45_000)).toThrow();
+    // Withdrawing again changes nothing and says so.
+    expect((await h.provider.cancelCharge(FIXTURE_TXID)).state).toBe("cancelled");
+  });
+
+  it("a charge paid or expired before the withdrawal is answered as it is (B-27c)", async () => {
+    await h.provider.createCharge(charge);
+    h.pay(FIXTURE_TXID, 45_000);
+    expect((await h.provider.cancelCharge(FIXTURE_TXID)).state).toBe("paid");
+    await h.provider.createCharge({ ...charge, txid: `${FIXTURE_TXID.slice(0, -1)}9` });
+    h.advance(3600);
+    expect((await h.provider.cancelCharge(`${FIXTURE_TXID.slice(0, -1)}9`)).state).toBe("expired");
+    expect(await codeOf(() => h.provider.cancelCharge("Z".repeat(30)))).toBe("CHARGE_NOT_FOUND");
+    expect(await codeOf(() => h.provider.cancelCharge("short"))).toBe("TXID_INVALID");
+  });
+
   it("refuses a webhook without the shared secret", async () => {
     const body = JSON.stringify(paid);
     for (const providedSecret of [null, "", "wrong", SECRET.slice(0, -1)])

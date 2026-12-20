@@ -203,6 +203,7 @@ describe("Pix charge on Finish (B-23)", () => {
           throw new PixError("PROVIDER_UNAVAILABLE", "bank down");
         },
         getCharge: pix.getCharge.bind(pix),
+        cancelCharge: pix.cancelCharge.bind(pix),
         getReceivedPix: pix.getReceivedPix.bind(pix),
         listReceivedPix: pix.listReceivedPix.bind(pix),
         parseWebhook: pix.parseWebhook.bind(pix),
@@ -270,6 +271,7 @@ describe("Pix charge on Finish (B-23)", () => {
         name: "inter",
         createCharge: (input) => pix.createCharge(input),
         getCharge: () => Promise.reject(new PixError("CHARGE_NOT_FOUND", "no such Pix charge")),
+        cancelCharge: (txid) => pix.cancelCharge(txid),
         getReceivedPix: (e2eId) => pix.getReceivedPix(e2eId),
         listReceivedPix: (from, to, page) => pix.listReceivedPix(from, to, page),
         parseWebhook: (delivery) => pix.parseWebhook(delivery),
