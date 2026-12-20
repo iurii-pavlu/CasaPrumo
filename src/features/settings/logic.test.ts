@@ -55,6 +55,7 @@ describe("seed", () => {
       "unmatchedPayment",
       "complaint",
       "backupFailed",
+      "newDeviceLogin",
     ]);
   });
 });

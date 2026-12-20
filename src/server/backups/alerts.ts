@@ -1,15 +1,13 @@
 /**
- * Telegram alerts to the owner about backups (B-36a, docs/BACKEND.md §9 and §16.3: "backup
- * failed" is urgent, so it ignores quiet hours). Until the notification rules and send queue
- * of B-32 exist, the backup jobs send straight to the owner's linked chats through the B-30
- * client; with no bot token that client is the stand-in, which only logs. Every alert is also
- * written to the worker's log, so it is never lost when nobody has linked Telegram yet.
- * TODO(B-32): emit these as `notification_outbox` events instead.
+ * Telegram alerts to the owner about backups (B-36a, docs/BACKEND.md §9 and §16.3). Since
+ * B-32b they are queued as the `backupFailed` event (`notification_outbox`) and the
+ * `notification_dispatch` job sends them by its rule: urgent by default, so they ignore quiet
+ * hours; the owner may switch the event off in Settings. Every alert is also written to the
+ * worker's log, so it is never lost when the event is off or nobody has linked Telegram yet.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { telegramRecipients, users } from "@/db/schema";
 import { JOBS_TIME_ZONE } from "@/server/jobs/types";
-import type { BotLocale, TelegramClient } from "@/server/telegram";
+import { queueNotification } from "@/server/notifications/outbox";
+import type { BotLocale } from "@/server/telegram";
 import type { BackupDb } from "./types";
 
 export type BackupAlert =
@@ -44,10 +42,10 @@ export type BackupAlert =
   | { kind: "files_failed"; detail: string; lastOkAt: Date | null };
 
 export interface AlertResult {
-  recipients: number;
-  sent: number;
-  /** Telegram provider used: `mock` writes the message to the log only. */
-  provider: string;
+  /** Messages queued, one per active owner. */
+  queued: number;
+  /** The owner switched the `backupFailed` event off: nothing queued (the log still has it). */
+  disabled: boolean;
 }
 
 /** Longest error detail put into a message. */
@@ -123,48 +121,38 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
 }
 
 /**
- * Sends `alert` to every active owner's linked Telegram chat. Never throws: a backup alert
- * must not turn into a second failure. Returns how many chats got it.
+ * Queues `alert` for every active owner (event `backupFailed`). Never throws: a backup alert
+ * must not turn into a second failure. Each alert is its own entity (kind and time), so the
+ * 10-minute dedupe never drops a state change that the backup jobs report.
  */
 export async function notifyOwner(
   db: BackupDb,
-  client: TelegramClient,
   alert: BackupAlert,
+  now: Date = new Date(),
 ): Promise<AlertResult> {
   console.error(
     JSON.stringify({ level: "error", msg: "backup alert", alert: alert.kind, text: alertText(alert, "ru") }),
   );
-  const result: AlertResult = { recipients: 0, sent: 0, provider: client.provider };
   try {
-    const chats = await db
-      .select({ chatId: telegramRecipients.chatId, locale: users.locale })
-      .from(telegramRecipients)
-      .innerJoin(users, eq(users.id, telegramRecipients.userId))
-      .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")))
-      .orderBy(asc(telegramRecipients.linkedAt));
-    result.recipients = chats.length;
-    for (const chat of chats) {
-      try {
-        await client.sendMessage({ chatId: chat.chatId, text: alertText(alert, chat.locale) });
-        result.sent += 1;
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            level: "error",
-            msg: "backup alert not delivered",
-            error: (error as Error).message,
-          }),
-        );
-      }
-    }
-    if (chats.length === 0)
+    const result = await queueNotification(
+      db,
+      {
+        event: "backupFailed",
+        entityType: "backup",
+        entityId: `${alert.kind}:${now.toISOString()}`,
+        texts: { ru: alertText(alert, "ru"), "pt-BR": alertText(alert, "pt-BR") },
+      },
+      now,
+    );
+    if (result.disabled)
       console.error(
-        JSON.stringify({ level: "error", msg: "backup alert: the owner has not linked Telegram" }),
+        JSON.stringify({ level: "error", msg: "backup alert: the owner switched the event off in Settings" }),
       );
+    return { queued: result.queued, disabled: result.disabled };
   } catch (error) {
     console.error(
-      JSON.stringify({ level: "error", msg: "backup alert failed", error: (error as Error).message }),
+      JSON.stringify({ level: "error", msg: "backup alert not queued", error: (error as Error).message }),
     );
+    return { queued: 0, disabled: false };
   }
-  return result;
 }
