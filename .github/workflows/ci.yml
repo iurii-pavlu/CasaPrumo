@@ -452,6 +452,73 @@ jobs:
           for i in $(seq 1 30); do docker compose logs worker | grep -q 'Worker started' && break; sleep 2; done
           docker compose logs worker | grep -q 'Worker started'
           test "$(docker compose ps worker --format '{{.State}}')" = running
+      - name: "Backups on the server: the worker's jobs run through the backup agent, with no Docker socket"
+        run: |
+          set -euo pipefail
+          set -a; . deploy/.env; set +a
+          # The offsite provider (stands in for Backblaze B2), reached on the worker's own localhost.
+          docker run -d --name offsite --network "container:$(docker compose ps -q worker)" -e AWS_ACCESS_KEY_ID=offsite-key -e AWS_SECRET_ACCESS_KEY=offsite-secret-0123456789 -e S3_BUCKET=casa-prumo-offsite chrislusf/seaweedfs:4.58 mini -dir=/data
+          docker compose exec -T backup-agent age-keygen > "$RUNNER_TEMP/owner.key" 2> /dev/null
+          recipient="$(grep -m 1 -o 'age1[0-9a-z]*' "$RUNNER_TEMP/owner.key")"
+          backup() {
+            docker compose exec -T -e BACKUP_S3_ENDPOINT=http://127.0.0.1:8333 -e BACKUP_S3_BUCKET=casa-prumo-offsite \
+              -e BACKUP_S3_ACCESS_KEY_ID=offsite-key -e BACKUP_S3_SECRET_ACCESS_KEY=offsite-secret-0123456789 \
+              -e BACKUP_AGE_RECIPIENT="$recipient" worker node --import ./scripts/ts-paths.mts scripts/backup.mts "$@"
+          }
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          for i in $(seq 1 60); do docker compose exec -T worker node -e "fetch('http://127.0.0.1:8333/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" && break; sleep 2; done
+          # The worker cannot reach Docker; the agent has no network and only reads the database folder.
+          if docker compose exec -T worker sh -c 'test -e /var/run/docker.sock || command -v docker'; then echo "the worker can reach Docker"; exit 1; fi
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$(docker compose ps -q backup-agent)")" = none
+          if docker compose exec -T backup-agent touch /var/lib/postgresql/data/agent-was-here 2> /dev/null; then echo "the agent can write the database folder"; exit 1; fi
+          test "$(docker compose exec -T backup-agent id -un)" = postgres
+          # Nightly base backup (same code as the 03:00 job), its offsite copy, the check and the WAL watch.
+          backup | tee backup.txt
+          grep -q 'Complete offsite now: base_' backup.txt
+          backup list | tee list.txt
+          grep -q 'base_' list.txt
+          backup verify | tee verify.txt
+          grep -q ': OK' verify.txt
+          psql_live "insert into settings (key, value, version) values ('ci.after_backup', '{}', 1)" > /dev/null
+          psql_live "select pg_switch_wal()" > /dev/null
+          sleep 3
+          backup status | tee status.txt
+          grep -q 'WAL archiving OK' status.txt
+          backup offsite
+          backup retention --dry-run
+          # Files of the storage go offsite through age in the agent (and come back, below).
+          head -c 200000 /dev/urandom > "$RUNNER_TEMP/photo.webp"
+          photo() {
+            docker compose exec -T -e ACTION="$1" worker node --input-type=module -e "
+              import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+              const c = new S3Client({ endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION, forcePathStyle: true,
+                credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+              const at = { Bucket: process.env.S3_BUCKET, Key: 'jobs/ci/photo.webp' };
+              if (process.env.ACTION === 'put') { const b = []; for await (const ch of process.stdin) b.push(ch); await c.send(new PutObjectCommand({ ...at, Body: Buffer.concat(b) })); }
+              if (process.env.ACTION === 'get') process.stdout.write(Buffer.from(await (await c.send(new GetObjectCommand(at))).Body.transformToByteArray()));
+              if (process.env.ACTION === 'delete') await c.send(new DeleteObjectCommand(at));
+            "
+          }
+          photo put < "$RUNNER_TEMP/photo.webp"
+          backup files | tee files.txt
+          grep -q 'File copy OK' files.txt
+          photo delete < /dev/null
+          # The monthly restore test (scratch copy in the agent's container), on the live store and on
+          # the decrypted offsite copy; the key goes into the worker only for this and is removed.
+          backup restore-test | tee restore-test.txt
+          grep -q 'Restore test base_.*: OK' restore-test.txt
+          docker compose exec -T worker sh -c 'umask 077; cat > /tmp/owner.key' < "$RUNNER_TEMP/owner.key"
+          backup offsite-restore --key /tmp/owner.key | tee offsite-restore.txt
+          grep -q '^Done: database' offsite-restore.txt
+          backup files-restore --key /tmp/owner.key | tee files-restore.txt
+          docker compose exec -T worker rm -f /tmp/owner.key
+          photo get < /dev/null > "$RUNNER_TEMP/photo-back.webp"
+          cmp "$RUNNER_TEMP/photo.webp" "$RUNNER_TEMP/photo-back.webp"
+          backup restore-test --from offsite-restore | tee restore-test-offsite.txt
+          grep -q 'Restore test base_.*: OK' restore-test-offsite.txt
+          # The scratch copy and the key are gone from the agent's container.
+          test -z "$(docker compose exec -T backup-agent sh -c 'ls -d /var/lib/postgresql/casa-prumo-restore-test.* /dev/shm/casa-prumo-restore.* 2> /dev/null' || true)"
+          docker compose logs backup-agent | tail -n 20
       - name: The panel answers through Caddy over HTTPS, plain http redirects
         run: |
           test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}'
@@ -498,9 +565,9 @@ jobs:
           for i in $(seq 1 30); do [ "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' ] && exit 0; sleep 2; done
           exit 1
       - if: failure()
-        run: docker compose logs
+        run: docker compose logs; docker logs offsite 2>&1 | tail -n 50 || true
       - if: always()
-        run: docker compose down -v
+        run: docker rm -f offsite || true; docker compose down -v
 
   database:
     # B-02: the migrations build the schema on a clean PostgreSQL 17, a second run changes nothing,
