@@ -1,0 +1,312 @@
+import { sql } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
+import { withAudit, type DbExecutor } from "@/server/audit";
+import { createMemoryPixStore, InterMockAdapter, PixError } from "@/server/payments";
+import { recordManualPayment, ManualPaymentError } from "@/server/payments/manual";
+import type { PixProvider } from "@/server/payments/types";
+import { localDate } from "@/server/repositories/db/shared";
+import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
+
+// B-27c on a real PostgreSQL, as the app role with row-level security: the owner
+// records money an order received outside Pix (cash, card, transfer). An advance
+// keeps the order scheduled and Finish bills only the rest; a payment on an order
+// that waits for its money withdraws the active Pix QR at the bank first, moves
+// the order by its confirmed payments and, once paid, accrues the installer's pay.
+// A refused record writes nothing.
+
+function bank() {
+  return new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
+}
+
+async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
+  return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
+}
+
+const ownerOf = async (tx: DbExecutor) =>
+  (
+    await rows<{ id: string }>(
+      tx,
+      sql`select id from users where role = 'owner' and status = 'active' order by email limit 1`,
+    )
+  )[0]!.id;
+
+const draft = (patch: Partial<ManualPaymentDraft> = {}): ManualPaymentDraft => ({
+  method: "cash",
+  amount: "100",
+  date: localDate(new Date()),
+  note: "Recebido na visita",
+  ...patch,
+});
+
+const record = (
+  tx: DbExecutor,
+  actorId: string,
+  orderId: string,
+  patch: Partial<ManualPaymentDraft>,
+  expectedDueCents: number,
+  provider: PixProvider = bank(),
+) =>
+  withAudit(tx, { actorType: "user", actorId, actorRole: "owner", channel: "web" }, (inner, audit) =>
+    recordManualPayment(inner, audit, provider, actorId, { orderId, draft: draft(patch), expectedDueCents }),
+  );
+
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "saved";
+  } catch (error) {
+    if (error instanceof ManualPaymentError) return error.code;
+    throw error;
+  }
+};
+
+const counts = (tx: DbExecutor) =>
+  rows<{ payments: string; ledger: string; audit: string; active: string }>(
+    tx,
+    sql`select (select count(*) from payments) as payments, (select count(*) from ledger_entries) as ledger,
+               (select count(*) from audit_events) as audit,
+               (select count(*) from pix_charges where status = 'active') as active`,
+  ).then((r) => r[0]);
+
+const payModel = (tx: DbExecutor, userId: string) =>
+  asOwner(tx, () =>
+    tx.execute(
+      sql`insert into pay_models (user_id, type, params, effective_from)
+          values (${userId}, 'pct_of_job'::pay_model_type, ${JSON.stringify({ share_bp: 4000 })}::jsonb, ${localDate(new Date())})`,
+    ),
+  );
+
+/** Finishes A's job: the order then waits for the rest with an active Pix QR. */
+async function finishA(tx: DbExecutor, w: World, pix: InterMockAdapter) {
+  await readyToFinish(tx, w.installerA, w.jobA);
+  return run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+}
+
+describe("payments recorded by the owner (B-27c)", () => {
+  it("an advance keeps the order scheduled; the rest by transfer withdraws the QR and pays the order", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+
+      const advance = await record(tx, owner, w.orderA, { method: "cash", amount: "100,00" }, 45_000, pix);
+      expect(advance).toMatchObject({
+        orderStatus: "job_scheduled",
+        confirmedCents: 10_000,
+        dueCents: 35_000,
+        closedChargeTxid: null,
+        paid: null,
+      });
+      expect(await orderStatusOf(tx, w.orderA)).toBe("job_scheduled");
+      const [payment] = await rows<{
+        method: string;
+        recorded_by: string;
+        raw_ref: string;
+        txid: string | null;
+        e2e_id: string | null;
+      }>(
+        tx,
+        sql`select method, recorded_by, raw_ref, txid, e2e_id from payments where id = ${advance.paymentId}`,
+      );
+      expect(payment).toEqual({
+        method: "cash",
+        recorded_by: owner,
+        raw_ref: "manual",
+        txid: null,
+        e2e_id: null,
+      });
+      const [income] = await rows<{
+        type: string;
+        category: string;
+        method: string;
+        description: string;
+        order_id: string;
+      }>(
+        tx,
+        sql`select type, category, method, description, order_id from ledger_entries where payment_id = ${advance.paymentId}`,
+      );
+      expect(income).toMatchObject({
+        type: "income",
+        category: "services",
+        method: "cash",
+        order_id: w.orderA,
+      });
+      expect(income.description).toMatch(/^Оплата заказа #\d{4} · наличные$/);
+
+      // Finish bills only the rest: a QR for R$ 350,00.
+      const finished = await finishA(tx, w, pix);
+      expect(finished.job.status).toBe("awaitingPayment");
+      expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      const [qr] = await rows<{ txid: string; amount_cents: string }>(
+        tx,
+        sql`select txid, amount_cents from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(Number(qr.amount_cents)).toBe(35_000);
+
+      // A figure the screen showed before the advance is refused: money is never counted twice.
+      expect(await code(record(tx, owner, w.orderA, { amount: "350" }, 45_000, pix))).toBe("STALE");
+
+      const rest = await record(tx, owner, w.orderA, { method: "transfer", amount: "350" }, 35_000, pix);
+      expect(rest).toMatchObject({
+        orderStatus: "paid",
+        confirmedCents: 45_000,
+        dueCents: 0,
+        closedChargeTxid: qr.txid,
+      });
+      expect(rest.paid?.accrual.accrued).toEqual([
+        expect.objectContaining({ userId: w.installerA, amountCents: 18_000 }),
+      ]);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      // Withdrawn at the bank and closed here: the client cannot pay the old QR any more.
+      expect((await pix.getCharge(qr.txid)).state).toBe("cancelled");
+      const [charge] = await rows<{ status: string }>(
+        tx,
+        sql`select status from pix_charges where txid = ${qr.txid}`,
+      );
+      expect(charge.status).toBe("cancelled");
+
+      const journal = await rows<{
+        section: string;
+        action: string;
+        entity_type: string;
+        summary_ru: string;
+      }>(
+        tx,
+        sql`select section, action, entity_type, summary_ru from audit_events
+            where entity_id in (${rest.paymentId}, ${w.orderA}) or (entity_type = 'pix_charge' and diff->'after'->>'txid' = ${qr.txid}
+              and action = 'update')
+            order by seq`,
+      );
+      expect(journal.map((e) => `${e.section}/${e.action}/${e.entity_type}`)).toEqual(
+        expect.arrayContaining([
+          "finance/update/pix_charge",
+          "finance/payment_received/payment",
+          "orders/update/order",
+        ]),
+      );
+      expect(journal.find((e) => e.entity_type === "payment")?.summary_ru).toMatch(
+        /^Оплата по заказу #\d{4}: перевод R\$ 350,00, записал владелец$/,
+      );
+      // The order's money state holds (invariant 2, checked at commit by the database).
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("a payment that covers part of what is due keeps the order partially paid and closes the old QR", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+      const done = await record(tx, owner, w.orderA, { method: "card", amount: "50" }, 45_000, pix);
+      expect(done).toMatchObject({ orderStatus: "partially_paid", dueCents: 40_000, paid: null });
+      expect(done.closedChargeTxid).not.toBeNull();
+      const open = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(Number(open[0]!.n)).toBe(0);
+      // The next Finish of the job (the installer's "new QR") bills the rest.
+      const again = await run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+      expect(again.job.pix).toMatchObject({ state: "active", amountCents: 40_000 });
+      // The order's money state holds (invariant 2, checked at commit by the database).
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("a backdated payment keeps its day in the books", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const day = localDate(new Date(Date.now() - 3 * 86_400_000));
+      const done = await record(tx, owner, w.orderA, { date: day }, 45_000);
+      const [payment] = await rows<{ paid_at: Date }>(
+        tx,
+        sql`select paid_at from payments where id = ${done.paymentId}`,
+      );
+      expect(new Date(payment.paid_at).toISOString()).toBe(new Date(`${day}T12:00:00-03:00`).toISOString());
+      const [income] = await rows<{ date: string }>(
+        tx,
+        sql`select date::text from ledger_entries where payment_id = ${done.paymentId}`,
+      );
+      expect(income.date).toBe(day);
+      // The order's money state holds (invariant 2, checked at commit by the database).
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("refuses a bad form, an order that takes no money, someone who is not the owner; nothing is written", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const before = await counts(tx);
+      const err = async (p: Promise<unknown>) => {
+        try {
+          await p;
+        } catch (error) {
+          if (error instanceof ManualPaymentError) return error.errors;
+          throw error;
+        }
+        throw new Error("saved");
+      };
+      expect(await err(record(tx, owner, w.orderA, { amount: "450,01" }, 45_000))).toEqual({
+        amount: "overDue",
+      });
+      expect(await err(record(tx, owner, w.orderA, { method: "pix" }, 45_000))).toEqual({ method: "method" });
+      expect(await err(record(tx, owner, w.orderA, { amount: "0" }, 45_000))).toEqual({ amount: "amount" });
+      expect(await err(record(tx, owner, w.orderA, { date: "2999-01-01" }, 45_000))).toEqual({
+        date: "future",
+      });
+      expect(await err(record(tx, owner, w.orderA, { note: "x".repeat(201) }, 45_000))).toEqual({
+        note: "note",
+      });
+
+      expect(await code(record(tx, w.installerA, w.orderA, {}, 45_000))).toBe("FORBIDDEN");
+      expect(await code(record(tx, owner, "not-a-uuid", {}, 45_000))).toBe("NOT_FOUND");
+      expect(await code(record(tx, owner, "00000000-0000-4000-8000-000000000000", {}, 45_000))).toBe(
+        "NOT_FOUND",
+      );
+      const orderIn = async (status: string) =>
+        (
+          await rows<{ id: string }>(
+            tx,
+            sql`insert into orders (client_id, city_id, title, status, final_amount_cents)
+                select c.id, c.city_id, 'Persiana', ${status}::order_status, 45000
+                from clients c where c.city_id is not null order by c.name limit 1 returning id`,
+          )
+        )[0]!.id;
+      const lead = await orderIn("new_lead");
+      const quoted = await orderIn("quote_sent");
+      const before2 = await counts(tx);
+      expect(await code(record(tx, owner, lead, {}, 45_000))).toBe("NOT_PAYABLE");
+      expect(await code(record(tx, owner, quoted, {}, 45_000))).toBe("NOT_PAYABLE");
+      expect(await counts(tx)).toEqual(before2);
+      expect(await counts(tx)).toEqual(before);
+    });
+  });
+
+  it("writes nothing when the client paid the QR meanwhile, or the bank cannot withdraw it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const before = await counts(tx);
+
+      const down: PixProvider = Object.assign(Object.create(pix) as PixProvider, {
+        cancelCharge: () => Promise.reject(new PixError("PROVIDER_UNAVAILABLE", "bank down")),
+      });
+      expect(await code(record(tx, owner, w.orderA, { amount: "450" }, 45_000, down))).toBe(
+        "PIX_UNAVAILABLE",
+      );
+      expect(await counts(tx)).toEqual(before);
+
+      const [qr] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      pix.simulatePayment({ txid: qr.txid });
+      expect(await code(record(tx, owner, w.orderA, { amount: "450" }, 45_000, pix))).toBe("PIX_PAID");
+      expect(await counts(tx)).toEqual(before);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+    });
+  });
+});

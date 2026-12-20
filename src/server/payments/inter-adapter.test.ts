@@ -116,6 +116,30 @@ describe("InterPixAdapter: requests it builds", () => {
     expect(sent[1].headers["Content-Type"]).toBeUndefined();
   });
 
+  it("withdraws a charge with PATCH /cob/{txid} and the receiver's status (B-27c)", async () => {
+    const { sent, transport } = scripted(
+      tokenOk,
+      ok({ ...cobActive, status: "REMOVIDA_PELO_USUARIO_RECEBEDOR" }),
+    );
+    const cancelled = await new InterPixAdapter(config, { transport, now: () => START }).cancelCharge(
+      FIXTURE_TXID,
+    );
+    expect(cancelled.state).toBe("cancelled");
+    expect([sent[1].method, sent[1].url]).toEqual([
+      "PATCH",
+      `${INTER_DEFAULT_BASE_URL}/pix/v2/cob/${FIXTURE_TXID}`,
+    ]);
+    expect(JSON.parse(sent[1].body!)).toEqual({ status: "REMOVIDA_PELO_USUARIO_RECEBEDOR" });
+  });
+
+  it("a refused withdrawal of an active charge is an error, never a success (B-27c)", async () => {
+    const { transport } = scripted(tokenOk, ok(problem400, 400), ok(cobActive));
+    const error = await errorOf(() =>
+      new InterPixAdapter(config, { transport, now: () => START }).cancelCharge(FIXTURE_TXID),
+    );
+    expect(error.code).toBe("PROVIDER_REJECTED");
+  });
+
   it("refuses a non-https base URL", () => {
     expect(
       () => new InterPixAdapter({ ...config, baseUrl: "http://inter.example.test" }, scripted()),

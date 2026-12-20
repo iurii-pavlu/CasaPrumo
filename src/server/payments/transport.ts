@@ -12,7 +12,7 @@ import { Agent, request as httpsRequest } from "node:https";
 import { PixError } from "./errors";
 
 export interface HttpRequest {
-  method: "GET" | "PUT" | "POST";
+  method: "GET" | "PUT" | "PATCH" | "POST";
   url: string;
   headers: Record<string, string>;
   body?: string;
