@@ -8,7 +8,8 @@ import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
 import { systemContext } from "@/server/audit";
 import { bookPix } from "@/server/payments/booking";
-import type { ReceivedPix } from "@/server/payments/types";
+import { reconcileReceivedPix } from "@/server/payments/reconcile";
+import type { PixProvider, ReceivedPix } from "@/server/payments/types";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
 
 // B-24 under real concurrency: the bank repeats one Pix in parallel deliveries (webhook retries,
@@ -144,5 +145,57 @@ describe("Pix booking under concurrent deliveries (B-24)", () => {
       status: "paid",
       charge: "paid",
     });
+  });
+
+  it("a reconcile run and webhooks of the same Pix at the same moment book it once (B-25a)", async () => {
+    const app = drizzle({ client: scratchApp, schema });
+    const TXID2 = "b25aconcurrency000000000000001";
+    const { rows: made } = await scratchOwner.query<{ id: string }>(
+      `insert into orders (client_id, city_id, title, status, final_amount_cents)
+       select client_id, city_id, 'Cortina na sala', 'awaiting_payment', $1 from orders where id = $2
+       returning id`,
+      [ORDER_CENTS, orderId],
+    );
+    const order2 = made[0].id;
+    await scratchOwner.query(
+      `insert into order_installers (order_id, user_id, share_bp) values ($1, $2, 10000)`,
+      [order2, installerId],
+    );
+    await scratchOwner.query(
+      `insert into pix_charges (order_id, txid, amount_cents, expires_at, provider)
+       values ($1, $2, $3, now() + interval '1 hour', 'mock')`,
+      [order2, TXID2, ORDER_CENTS],
+    );
+    const pix: ReceivedPix = { ...pixOf("RECONCILE01"), txid: TXID2 };
+    // The bank lists the Pix to the reconcile; the webhook brings the same Pix three times meanwhile.
+    const bank = {
+      name: "mock",
+      listReceivedPix: async () => ({ payments: [pix], page: 0, pageCount: 1 }),
+    } as unknown as PixProvider;
+    const window = { from: new Date(Date.now() - 60_000), to: new Date(Date.now() + 60_000) };
+    const [reconciled, ...hooks] = await Promise.all([
+      reconcileReceivedPix(app, bank, window),
+      ...Array.from({ length: 3 }, () =>
+        bookPix(app, systemContext("webhook"), pix, { provider: "mock", source: "webhook" }),
+      ),
+    ]);
+    const booked = [...reconciled.booked.map((b) => b.outcome.kind), ...hooks.map((h) => h.kind)].filter(
+      (k) => k === "booked",
+    );
+    expect(booked).toEqual(["booked"]);
+
+    const { rows } = await scratchOwner.query<{
+      payments: string;
+      income: string;
+      accruals: string;
+      status: string;
+    }>(
+      `select (select count(*) from payments where e2e_id = $2) as payments,
+              (select count(*) from ledger_entries l join payments p on p.id = l.payment_id where p.e2e_id = $2) as income,
+              (select count(*) from payout_accruals where order_id = $1) as accruals,
+              (select status from orders where id = $1) as status`,
+      [order2, pix.e2eId],
+    );
+    expect(rows[0]).toEqual({ payments: "1", income: "1", accruals: "1", status: "paid" });
   });
 });

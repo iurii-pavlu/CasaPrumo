@@ -9,6 +9,7 @@ import {
   backupWalCheck,
 } from "./backups";
 import { marginRecalc } from "./margin";
+import { pixReconcile } from "./pix-reconcile";
 import { sampleNoop } from "./sample-noop";
 import type { JobDefinition } from "./types";
 
@@ -24,6 +25,7 @@ export const jobs: readonly JobDefinition[] = [
   backupVerify,
   backupRetention,
   marginRecalc,
+  pixReconcile,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

@@ -1,0 +1,217 @@
+/**
+ * Reconcile with the bank (B-25a, docs/BACKEND.md §4.4 "Missed webhook", §5
+ * `inter_pix_reconcile`): every 15 minutes the worker lists the Pix the bank
+ * received in a window (`GET /pix`) and books each one the panel does not
+ * have yet, through the same `bookPix` as the webhook. So a webhook that never
+ * arrived, or an entry the webhook could not confirm at the time, is booked
+ * at the latest one run later, and a refund the bank reports on a known Pix
+ * reaches the journal.
+ *
+ * Never a second payment: `bookPix` is idempotent by EndToEndId (invariant 4)
+ * and serialises with the webhook on the same transaction lock, so a Pix the
+ * webhook books while this runs is a plain repeat here (nothing written). The
+ * record booked is the bank's own listing, never something a caller sent.
+ *
+ * The whole window is listed before anything is booked: a bank error while
+ * listing books nothing and fails the run (the job retries). One Pix that
+ * cannot be booked is left out and counted; the next run tries it again.
+ * One journal entry sums up a run that found something new or hit a problem;
+ * a run that finds only known Pix writes nothing to the journal (`job_runs`
+ * logs every run). A Pix left out is journalled once, by the first run that
+ * leaves it out; later runs name it only in the server log, so a record that
+ * stays unbookable raises one alarm, not one every 15 minutes.
+ */
+import { sql } from "drizzle-orm";
+import { formatDate } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
+import { appendAuditEvents } from "@/server/audit/journal";
+import { systemContext } from "@/server/audit/context";
+import type { DbExecutor } from "@/server/audit/types";
+import { AccrualError } from "@/server/payouts/accrual";
+import { localDate } from "@/server/repositories/db/shared";
+import { bookPix, BookingError } from "./booking";
+import { MAX_LIST_WINDOW_MS } from "./format";
+import type { PixProvider, ReceivedPix } from "./types";
+import type { BookedPix } from "./webhook-intake";
+
+/** BACKEND §4.4: the run looks back 24 hours. */
+export const RECONCILE_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+/** After a pause (worker stopped, server down) the window starts this long before the last good run. */
+export const RECONCILE_OVERLAP_MS = 60 * 60 * 1000;
+/** Stop listing after this many pages (100 Pix each): far above a day of this business. */
+export const RECONCILE_MAX_PAGES = 50;
+
+export interface ReconcileWindow {
+  from: Date;
+  to: Date;
+  /**
+   * The last good run was longer ago than the bank lists at once (7 days): Pix
+   * before `from` are not checked by this run, so it is journalled for the owner.
+   */
+  capped?: boolean;
+}
+
+/**
+ * The window of one run, ending now: the last 24 hours, or from an hour before
+ * the last good run when that was longer ago (so a stopped worker misses
+ * nothing), at most the 7 days the bank lists at once (`capped` then).
+ */
+export function reconcileWindow(now: Date, lastGoodRunAt: Date | null): Required<ReconcileWindow> {
+  const to = now.getTime();
+  let from = to - RECONCILE_LOOKBACK_MS;
+  if (lastGoodRunAt && !Number.isNaN(lastGoodRunAt.getTime()))
+    from = Math.min(from, lastGoodRunAt.getTime() - RECONCILE_OVERLAP_MS);
+  const capped = from < to - MAX_LIST_WINDOW_MS;
+  if (capped) from = to - MAX_LIST_WINDOW_MS;
+  return { from: new Date(from), to: new Date(to), capped };
+}
+
+export interface ReconcileResult {
+  from: Date;
+  to: Date;
+  /** Pix the bank listed in the window (each EndToEndId once). */
+  listed: number;
+  /** Pix booked by this run (to an order or to the unmatched inbox), and known Pix with new refunds. */
+  booked: BookedPix[];
+  /** Known Pix: nothing written. */
+  repeats: number;
+  /** EndToEndIds whose record cannot be booked as it is (journalled; looked at again next run). */
+  skipped: string[];
+  /** EndToEndIds left for the next run (a broken payout setting). */
+  failed: string[];
+  /** The window was cut to the bank's 7 days (see `ReconcileWindow.capped`). */
+  capped: boolean;
+  /** Whether this run wrote its journal entry. */
+  journalled: boolean;
+}
+
+/** Serialises the journal step of reconcile runs, so two runs at once journal a left-out Pix once. */
+const JOURNAL_LOCK = "pix:reconcile:journal";
+
+/**
+ * The EndToEndIds among `ids` that an earlier reconcile entry already named as
+ * left out (skipped or failed).
+ */
+async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    select distinct x.id
+    from audit_events e,
+         jsonb_array_elements_text(
+           coalesce(e.diff -> 'after' -> 'skipped', '[]'::jsonb) ||
+           coalesce(e.diff -> 'after' -> 'failed', '[]'::jsonb)
+         ) as x(id)
+    where e.entity_type = 'pix_reconcile' and e.action = 'job_run'
+      and x.id in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Lists the whole window, oldest first, each EndToEndId once. Throws the provider's PixError. */
+async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ReceivedPix[]> {
+  const seen = new Map<string, ReceivedPix>();
+  for (let page = 0; page < RECONCILE_MAX_PAGES; page += 1) {
+    const result = await provider.listReceivedPix(from, to, page);
+    for (const pix of result.payments) if (!seen.has(pix.e2eId)) seen.set(pix.e2eId, pix);
+    if (page + 1 >= result.pageCount) return [...seen.values()];
+  }
+  console.warn(
+    `[pix] reconcile: stopped after ${RECONCILE_MAX_PAGES} pages; Pix on later pages of this window are not checked`,
+  );
+  return [...seen.values()];
+}
+
+/**
+ * One reconcile run over `[from, to]`. Throws a PixError when the bank could not
+ * list (nothing booked then) and database errors; everything else is counted.
+ */
+export async function reconcileReceivedPix(
+  db: DbExecutor,
+  provider: PixProvider,
+  window: ReconcileWindow,
+  now: Date = new Date(),
+): Promise<ReconcileResult> {
+  const { from, to } = window;
+  const capped = window.capped === true;
+  const listed = await listWindow(provider, from, to);
+  const ctx = systemContext("job");
+
+  const booked: BookedPix[] = [];
+  const skipped: string[] = [];
+  const failed: string[] = [];
+  let repeats = 0;
+  for (const pix of listed) {
+    try {
+      const outcome = await bookPix(db, ctx, pix, { provider: provider.name, source: "reconcile" }, now);
+      if (outcome.kind === "duplicate" && outcome.refundsReported === 0) repeats += 1;
+      else booked.push({ pix, outcome });
+    } catch (error) {
+      if (error instanceof BookingError) skipped.push(pix.e2eId);
+      else if (error instanceof AccrualError) failed.push(pix.e2eId);
+      else throw error;
+      console.error(`[pix] reconcile: not booked: ${error.name} ${error.code}`);
+    }
+  }
+
+  const fresh = booked.filter((b) => b.outcome.kind !== "duplicate");
+  const count = (kind: "booked" | "unmatched") => fresh.filter((b) => b.outcome.kind === kind).length;
+  const refunds = booked.filter((b) => b.outcome.kind === "duplicate").length;
+  const total = fresh.reduce((sum, b) => sum + b.pix.amountCents, 0);
+
+  const journalled = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JOURNAL_LOCK}, 0))`);
+    // A Pix left out by an earlier run is already in the journal: only the server log names it again.
+    const seen = await alreadyJournalled(tx, [...skipped, ...failed]);
+    const newSkipped = skipped.filter((id) => !seen.has(id));
+    const newFailed = failed.filter((id) => !seen.has(id));
+    if (seen.size > 0)
+      console.warn(`[pix] reconcile: still not booked (journalled before): ${[...seen].join(", ")}`);
+    if (booked.length === 0 && newSkipped.length === 0 && newFailed.length === 0 && !capped) return false;
+
+    const parts = [
+      count("booked") > 0 ? `по заказам ${count("booked")}` : null,
+      count("unmatched") > 0 ? `без заказа ${count("unmatched")}` : null,
+      refunds > 0 ? `возвраты по известным Pix ${refunds}` : null,
+      newSkipped.length > 0 ? `не удалось записать ${newSkipped.length}` : null,
+      newFailed.length > 0 ? `ждут следующей сверки ${newFailed.length}` : null,
+      capped ? `сверка не шла больше 7 дней: Pix до ${formatDate(localDate(from))} сверьте в банке` : null,
+    ].filter(Boolean);
+    await appendAuditEvents(tx, ctx, [
+      {
+        section: "finance",
+        action: "job_run",
+        entityType: "pix_reconcile",
+        summaryRu: `Сверка Pix с банком: найдено без уведомления ${fresh.length}${
+          total > 0 ? ` на ${formatMoney(total)}` : ""
+        }${parts.length > 0 ? ` (${parts.join(", ")})` : ""}`,
+        diff: {
+          after: {
+            provider: provider.name,
+            from: from.toISOString(),
+            to: to.toISOString(),
+            capped,
+            listed: listed.length,
+            booked: count("booked"),
+            unmatched: count("unmatched"),
+            refundsOnKnown: refunds,
+            repeats,
+            // Only the Pix this run is the first to leave out; earlier ones are in earlier entries.
+            skipped: newSkipped,
+            failed: newFailed,
+            leftOutBefore: seen.size,
+          },
+        },
+        result: newSkipped.length > 0 || newFailed.length > 0 || capped ? "error" : "ok",
+        errorCode:
+          newFailed.length > 0
+            ? "RETRY"
+            : newSkipped.length > 0
+              ? "NOT_BOOKABLE"
+              : capped
+                ? "WINDOW_CAPPED"
+                : null,
+      },
+    ]);
+    return true;
+  });
+  return { from, to, listed: listed.length, booked, repeats, skipped, failed, capped, journalled };
+}

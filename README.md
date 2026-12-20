@@ -22,6 +22,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
 | `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- verify`, `-- retention [--dry-run]`, `-- offsite`, `-- offsite-restore --key <file>`, `-- files`, `-- files-restore --key <file>`); needs `db:up` |
+| `npm run pix:pay -- <order number>` | The client pays the order's Pix QR on the test bank (local end-to-end run; `--amount`, `--no-webhook`, `--no-txid`, see «Pix on the test bank») |
 | `npm run db:generate` | After a change in `src/db/schema`: write the next migration into `drizzle/` |
 | `npm run test:integration` | Tests against the local database (after `db:up` and `db:migrate`); they leave no data behind |
 | `npm run check` | Typecheck, lint, format check and unit tests (run before every PR) |
@@ -75,6 +76,17 @@ Every attempt is a row in the `job_runs` table: job name, attempt number, start 
 Adding a job: write it in `src/server/jobs/` (see `sample-noop.ts`, a `JobDefinition`), add it to `registry.ts`, keep it idempotent (a retry may repeat work). Node runs the worker's TypeScript directly, no build step (`scripts/worker.mts`).
 
 If the worker says the job tables are missing or out of date, run `npm run db:migrate` (also after updating dependencies).
+
+## Pix on the test bank (Phase B)
+
+Until the company has a Banco Inter PJ account, Pix runs on a stand-in bank (all `INTER_*` connection values empty in `.env`; the installer's phone shows «Pix: тест»). Nothing it makes can really be paid. To run the whole money path on your PC:
+
+1. In `.env`: `CP_DATA_SOURCE=db`, `INTER_MOCK_DIR=inter-mock` (the folder where the stand-in bank keeps its state, so the app, the worker and the next command see the same bank) and `INTER_WEBHOOK_SECRET` = 32 or more letters and digits (e.g. `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`). Restart `npm run dev` and `npm run worker` after changing them.
+2. On the installer's phone (`/m`) finish a job: the app makes the order's Pix QR.
+3. `npm run pix:pay -- 142` (the order number): the client pays the whole QR, and the bank's notice goes to the app, which books it. `--amount 200` pays part of it (press «Завершить» again for a QR for the rest); `--no-webhook` loses the notice, and the worker's reconcile job (every 15 minutes, or now with `npm run worker -- inter_pix_reconcile`) finds and books the Pix; `--no-txid --amount 80` is a Pix sent straight to the key, which lands in Finance → «Pix без заказа».
+4. Check the order (paid), Finance → Операции (income), Выплаты (the installer's pay) and Reports → Журнал.
+
+The command refuses to run with the real bank configured, on a production run, or when `APP_BASE_URL` is not `localhost` (so it can never pay on the server). Keep `INTER_MOCK_DIR` empty on the server. To start the test bank empty, stop the app and the worker and delete the `inter-mock` folder.
 
 ## Backups (Phase B)
 
