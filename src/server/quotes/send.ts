@@ -6,8 +6,10 @@
  * quote sent (`sent_at`, `valid_until` = the PDF's "Válido até"), moves a
  * new lead to "quote sent", builds the PT-BR text (the owner's edited message
  * or the `orcamento` text, then the PDF link) and its wa.me link, and keeps
- * both in `message_queue` as the message log. Sending again a quote already
- * sent writes nothing and returns the chat prepared the first time.
+ * both in `message_queue` as the message log, and plans the +24 h / +72 h
+ * follow-ups inside the working hours when the quote asks for them (B-18).
+ * Sending again a quote already sent writes nothing and returns the chat
+ * prepared the first time.
  */
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { clients, messageQueue, orders, quoteItems, quotes, services } from "@/db/schema";
@@ -20,7 +22,9 @@ import {
 } from "@/features/quote/message";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { WORKING_HOURS_KEY } from "@/features/orders/follow-up-schedule";
 import { withAudit } from "@/server/audit/journal";
+import { FollowUpError, planFollowUps } from "@/server/follow-ups/service";
 import type { AuditContext } from "@/server/audit/types";
 import { localDate } from "@/server/repositories/db/shared";
 import { QuoteError } from "./errors";
@@ -192,6 +196,15 @@ export async function sendQuote(
           createdAt: now,
         })
         .returning({ id: messageQueue.id });
+      // +24 h and +72 h reminders inside the working hours, unless the owner turned them off (B-18).
+      if (quote.followUp)
+        try {
+          await planFollowUps(tx, audit, { id: quote.id, orderId: order.id, orderNumber }, now);
+        } catch (error) {
+          if (error instanceof FollowUpError && error.code === "SETTINGS_INVALID")
+            throw new QuoteError("SETTINGS_INVALID", error.message, { key: WORKING_HOURS_KEY });
+          throw error;
+        }
 
       const label = orderLabel(orderNumber);
       audit.record({

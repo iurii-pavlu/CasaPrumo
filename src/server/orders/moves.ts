@@ -19,6 +19,8 @@
  * - An order that waits for its money (`awaiting_payment`, `partially_paid`,
  *   shown under «Монтаж в графике») only leaves by being paid
  *   (`MONEY_OWED`): its Pix QR and the money already received belong to it.
+ * - An order that leaves «Смета отправлена» has the pending follow-ups of its
+ *   quotes cancelled (B-18): the client answered.
  * - «Потерян» needs a refusal reason, and is refused while the order holds a
  *   confirmed payment (`HAS_PAYMENTS`: an advance is refunded first). Moving a
  *   lost order back clears the reason.
@@ -42,6 +44,7 @@ import { parseMove, type MoveDraft, type MoveErrors } from "@/features/orders/mo
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { cancelPendingFollowUps } from "@/server/follow-ups/service";
 import { closeActiveCharge, ManualPaymentError } from "@/server/payments/manual";
 import { onOrderPaid, type OrderPaidResult } from "@/server/payments/order-paid";
 import type { PixProvider } from "@/server/payments/types";
@@ -210,6 +213,9 @@ export async function moveOrder(
     .update(schema.orders)
     .set({ status: to, lostReason, updatedAt: now })
     .where(eq(schema.orders.id, order.id));
+  // The client's answer moves the order on: its quote's reminders are no longer due (B-18).
+  if (order.status === "quote_sent")
+    await cancelPendingFollowUps(tx, audit, order, `заказ перенесён в «${STATUS_RU[to]}»`, now);
   audit.record({
     section: "orders",
     action: "update",
@@ -288,6 +294,8 @@ async function markPaid(
       updatedAt: now,
     })
     .where(eq(schema.orders.id, order.id));
+  if (order.status === "quote_sent")
+    await cancelPendingFollowUps(tx, audit, order, "заказ отмечен оплаченным", now);
   audit.record({
     section: "orders",
     action: "update",

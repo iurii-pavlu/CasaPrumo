@@ -36,13 +36,19 @@ async function prepareDraft(): Promise<number> {
   try {
     await db.query("begin");
     const marked = `select id from orders where title = '${MARK}'`;
+    // Follow-ups planned by an earlier run's send (B-18) point at its quote and message.
+    await db.query(
+      `delete from follow_ups where quote_id in (select id from quotes where order_id in (${marked}))`,
+    );
     await db.query(`delete from message_queue where order_id in (${marked})`);
     await db.query(`delete from quotes where order_id in (${marked})`);
     await db.query(`delete from orders where title = '${MARK}'`);
     const order = (
       await db.query<{ id: string; number: number }>(
-        `insert into orders (number, client_id, city_id, title, status)
-         select (select max(number) + 1 from orders), client_id, city_id, $1, 'new_lead'
+        // The number comes from the orders' own sequence: a number set by hand would leave the
+        // sequence behind, and a later insert (another spec, the app) would take the same one.
+        `insert into orders (client_id, city_id, title, status)
+         select client_id, city_id, $1, 'new_lead'
            from orders where number = 151
          returning id, number`,
         [MARK],
