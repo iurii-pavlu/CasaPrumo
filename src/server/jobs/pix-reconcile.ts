@@ -36,7 +36,7 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
       const now = new Date();
       const window = reconcileWindow(now, await lastGoodRun(db));
       const result = await reconcileReceivedPix(db, provider(), window, now);
-      const level = result.skipped.length > 0 || result.failed.length > 0 ? "warn" : "info";
+      const level = result.skipped.length > 0 || result.failed.length > 0 || result.capped ? "warn" : "info";
       (level === "warn" ? console.warn : console.log)(
         JSON.stringify({
           level,
@@ -48,6 +48,7 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
           repeats: result.repeats,
           skipped: result.skipped.length,
           failed: result.failed.length,
+          capped: result.capped,
         }),
       );
       // A Pix the webhook missed reaches the owner like one it brought; a failed message never fails the run.
@@ -58,7 +59,13 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
         } catch (error) {
           console.error("[pix] owner message failed:", (error as Error).name);
         }
-      // Left for the next run: the run itself is not retried (it would book nothing new), the log says it.
+      // A Pix left for the next run (broken payout setting) fails the run, so `lastGoodRun` stays
+      // before it and the next windows keep covering it past 24 hours, until it is booked (≤ 7 days).
+      // A record that can never be booked does not: it would hold the window at 7 days for good.
+      if (result.failed.length > 0)
+        throw new Error(
+          `${result.failed.length} Pix not booked yet (payout settings); the next run tries again`,
+        );
     },
   };
 }

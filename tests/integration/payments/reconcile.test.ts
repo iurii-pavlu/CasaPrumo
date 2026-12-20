@@ -11,6 +11,7 @@ import { createFilePixStore } from "@/server/payments/mock-file-store";
 import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconcile";
 import type { PixProvider, ReceivedPix } from "@/server/payments/types";
 import { receivePixWebhook } from "@/server/payments/webhook-intake";
+import { PAYOUT_RULES_KEY } from "@/server/payouts/accrual";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, readyToFinish, run, type World } from "../installer/world";
 
@@ -230,9 +231,84 @@ describe("Pix reconcile with the bank (B-25a)", () => {
         { amount_cents: "45000" },
       ]);
 
-      // Seen once, the refund is not journalled again.
-      const again = await reconcileReceivedPix(tx, bankWithRefund, windowNow());
-      expect(again.booked).toEqual([]);
+      // Seen once, the refund is not journalled again; the record that cannot be booked is still left
+      // out, but it is in the journal already: later runs name it only in the server log.
+      for (let i = 0; i < 3; i += 1) {
+        const again = await reconcileReceivedPix(tx, bankWithRefund, windowNow());
+        expect(again).toMatchObject({ booked: [], skipped: [broken.e2eId], journalled: false });
+      }
+      expect(await reconcileEntries(tx, mark)).toHaveLength(1);
+
+      // A second record that cannot be booked is journalled once, on its own.
+      const broken2: ReceivedPix = { ...broken, e2eId: "E00000000202612201500BROKEN00002" };
+      const bankWithTwo: PixProvider = Object.assign(Object.create(bank.worker) as PixProvider, {
+        listReceivedPix: async () => ({ payments: [broken, broken2], page: 0, pageCount: 1 }),
+      });
+      const third = await reconcileReceivedPix(tx, bankWithTwo, windowNow());
+      expect(third).toMatchObject({ skipped: [broken.e2eId, broken2.e2eId], journalled: true });
+      await reconcileReceivedPix(tx, bankWithTwo, windowNow());
+      const entries = await reconcileEntries(tx, mark);
+      expect(entries).toHaveLength(2);
+      expect(entries[1]).toMatchObject({ result: "error", error_code: "NOT_BOOKABLE" });
+      expect(entries[1].summary_ru).toContain("не удалось записать 1");
+    });
+  });
+
+  it("keeps a Pix the payout setting blocks in later windows, journalled once, until it is booked", async () => {
+    await inWorld(async (tx, w) => {
+      const bank = sharedBank();
+      const mark = await journalMark(tx);
+      await payModel(tx, w.installerB, 4000);
+      const { txid } = await finishB(tx, w, bank.app);
+      bank.client.simulatePayment({ txid });
+      // The newest payouts.rules row does not parse: the accrual, and so the whole booking, stops.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`insert into settings (key, value, version, effective_from) values (${PAYOUT_RULES_KEY}, '{"payDay": "x"}', 900, '2020-01-01')`,
+        ),
+      );
+      const job = pixReconcileJob(() => bank.worker);
+      const runJobOnce = () =>
+        job.run({
+          db: tx as unknown as Database,
+          data: {},
+          attempt: 1,
+          signal: new AbortController().signal,
+        });
+
+      // The run fails (so the next window still starts before it), and journals the Pix once.
+      await expect(runJobOnce()).rejects.toThrow(/not booked yet/);
+      await expect(runJobOnce()).rejects.toThrow(/not booked yet/);
+      const entries = await reconcileEntries(tx, mark);
+      expect(entries).toEqual([expect.objectContaining({ result: "error", error_code: "RETRY" })]);
+      expect(await rows(tx, sql`select id from payments where raw_ref like 'mock:%'`)).toEqual([]);
+
+      // Fixed: the next run books it, once.
+      await asOwner(tx, () =>
+        tx.execute(sql`delete from settings where key = ${PAYOUT_RULES_KEY} and version = 900`),
+      );
+      await runJobOnce();
+      expect(await rows(tx, sql`select order_id from payments where raw_ref like 'mock:%'`)).toEqual([
+        { order_id: w.orderB },
+      ]);
+      expect(
+        await rows(tx, sql`select amount_cents from payout_accruals where order_id = ${w.orderB}`),
+      ).toEqual([{ amount_cents: "18000" }]);
+    });
+  });
+
+  it("tells the owner once when the worker was stopped longer than the bank lists", async () => {
+    await inWorld(async (tx) => {
+      const bank = sharedBank();
+      const mark = await journalMark(tx);
+      const now = new Date();
+      const window = reconcileWindow(now, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+      expect(window.capped).toBe(true);
+      const result = await reconcileReceivedPix(tx, bank.worker, window, now);
+      expect(result).toMatchObject({ listed: 0, capped: true, journalled: true });
+      const [entry] = await reconcileEntries(tx, mark);
+      expect(entry).toMatchObject({ result: "error", error_code: "WINDOW_CAPPED" });
+      expect(entry.summary_ru).toContain("сверка не шла больше 7 дней");
     });
   });
 
