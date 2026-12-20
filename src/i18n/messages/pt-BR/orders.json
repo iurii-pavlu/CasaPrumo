@@ -90,9 +90,17 @@
     },
     "paidDialog": {
       "title": "Pagamento do pedido {number} não encontrado",
-      "ownerBody": "Nenhum Pix chegou para este pedido. Marcar como pago manualmente? A decisão fica registrada no histórico.",
+      "ownerBody": "Não há pagamentos confirmados do valor total. Se o cliente pagou em dinheiro, cartão ou transferência, feche esta janela e registre com «Pagamento recebido»: depois da marcação manual, esse dinheiro não pode mais ser lançado no pedido. Marcar o pedido como pago manualmente? O motivo e os valores ficam no registro.",
       "managerBody": "O pedido fica pago quando o Pix chegar. Só o dono pode marcar manualmente.",
-      "confirm": "Marcar como pago"
+      "confirm": "Marcar como pago",
+      "coveredTitle": "Marcar o pedido {number} como pago?",
+      "coveredBody": "Os pagamentos confirmados cobrem o valor do pedido.",
+      "reason": "Motivo",
+      "reasonPlaceholder": "Ex.: o cliente pagou em dinheiro, registro depois",
+      "errors": {
+        "short": "Escreva o motivo: mínimo 3 caracteres",
+        "long": "No máximo 300 caracteres"
+      }
     },
     "pix": {
       "title": "Cobrança Pix · pedido {number}",
@@ -382,6 +390,22 @@
         "forbidden": "Só o dono pode registrar pagamentos.",
         "error": "Não foi possível registrar o pagamento. Tente de novo."
       }
+    },
+    "moveErrors": {
+      "not_found": "Pedido {number} não encontrado",
+      "stale": "O pedido {number} já foi movido em outro aparelho. Atualize a página",
+      "not_allowed": "O pedido {number} já está pago: um pedido pago não é movido",
+      "owner_only": "Só o dono pode marcar um pedido como pago",
+      "no_amount": "O pedido {number} ainda não tem valor: combine o orçamento primeiro",
+      "has_payments": "O pedido {number} tem dinheiro recebido: não pode ser marcado como perdido",
+      "job_in_progress": "A instalação do pedido {number} está em andamento: mova depois de terminar",
+      "money_owed": "O pedido {number} aguarda pagamento: sai da coluna quando for pago",
+      "override_required": "Não há pagamentos do valor total: informe o motivo da marcação manual",
+      "pix_paid": "O cliente acabou de pagar o Pix do pedido {number}: ele ficará pago sozinho",
+      "pix_unavailable": "O banco não confirmou a retirada do Pix QR do pedido {number}. Tente mais tarde",
+      "forbidden": "Sem permissão para mover pedidos",
+      "signed_out": "Entre de novo para salvar a mudança",
+      "error": "Não foi possível mover o pedido {number}. Tente de novo"
     }
   }
 }
