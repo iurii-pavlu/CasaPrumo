@@ -6,12 +6,19 @@
  */
 import { people as demoPeople } from "@/demo/company";
 import type { ContractorWork, Person, Role } from "@/demo/types";
+import type { ShellPage } from "./permissions";
 
 export interface Viewer {
   role: Role;
   personId: string;
   /** Contractors only: ads, content or both (empty for other roles). */
   work: readonly ContractorWork[];
+  /**
+   * The modules this person may open, from the stored role matrix (B-12c):
+   * set by the server for a signed-in person, so the dock follows the
+   * owner's edits. Absent in the demo, where §4's defaults apply.
+   */
+  pages?: readonly ShellPage[];
 }
 
 /**

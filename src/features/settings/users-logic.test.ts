@@ -3,6 +3,7 @@ import { people } from "@/demo/company";
 import { demoDevices, demoUsers } from "@/demo/users";
 import { roles } from "@/lib/permissions";
 import {
+  canChangeRole,
   canDeactivate,
   deactivateUser,
   devicesFor,
@@ -15,7 +16,10 @@ import {
   userState,
   usersFor,
   parseInvite,
+  parseRoleDraft,
+  roleDraftOf,
   validateInvite,
+  validateRoleDraft,
   type InviteDraft,
 } from "./users-logic";
 
@@ -208,5 +212,52 @@ describe("journal entries (BACKEND §3.7, §8.1)", () => {
     const device = signOutDevice("owner", demoDevices, "dev-owner-phone").audit;
     expect(device).toMatchObject({ action: "delete", entity: { type: "device", id: "dev-owner-phone" } });
     for (const entry of [invited, off, device]) expect(JSON.stringify(entry)).not.toMatch(/@/);
+  });
+});
+
+describe("role, position and contractor work (B-12c)", () => {
+  const contractor = demoUsers.find((u) => u.role === "contractor")!;
+  const owner = demoUsers.find((u) => u.role === "owner")!;
+
+  it("starts from the person as they stand", () => {
+    const draft = roleDraftOf(contractor, "ru");
+    expect(draft.role).toBe("contractor");
+    expect(roleDraftOf({ ...contractor, contractorWork: ["ads"] }, "ru").work).toEqual(["ads"]);
+    expect(roleDraftOf({ ...contractor, role: "manager" }, "ru").work).toEqual([]);
+  });
+
+  it("never on the owner or a deactivated person", () => {
+    expect(canChangeRole(owner)).toBe(false);
+    expect(canChangeRole({ ...contractor, status: "inactive" })).toBe(false);
+    expect(canChangeRole(contractor)).toBe(true);
+  });
+
+  it("checks like an invitation: no owner role, work for a contractor, a position", () => {
+    expect(validateRoleDraft({ role: "owner", position: "Dono", work: [] })).toEqual({
+      role: "roleRequired",
+    });
+    expect(validateRoleDraft({ role: "contractor", position: "Vídeos", work: [] })).toEqual({
+      work: "workRequired",
+    });
+    expect(validateRoleDraft({ role: "manager", position: " ", work: [] })).toEqual({
+      position: "positionRequired",
+    });
+    expect(validateRoleDraft({ role: "manager", position: "x".repeat(61), work: [] })).toEqual({
+      position: "positionTooLong",
+    });
+  });
+
+  it("the server keeps work for contractors only, in a fixed order, without repeats", () => {
+    expect(
+      parseRoleDraft({ role: "contractor", position: " Vídeos ", work: ["content", "ads", "content"] }),
+    ).toEqual({
+      ok: true,
+      value: { role: "contractor", position: "Vídeos", contractorWork: ["ads", "content"] },
+    });
+    expect(parseRoleDraft({ role: "manager", position: "Atendimento", work: ["ads"] })).toEqual({
+      ok: true,
+      value: { role: "manager", position: "Atendimento", contractorWork: [] },
+    });
+    expect(parseRoleDraft({ role: "owner", position: "Dono", work: [] }).ok).toBe(false);
   });
 });

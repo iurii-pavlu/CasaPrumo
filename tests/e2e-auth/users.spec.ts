@@ -7,8 +7,9 @@ import { passSecondFactor } from "./two-factor";
  * B-12: Settings → «Пользователи и права» on the real users table. The owner
  * invites a person, copies the link shown once, the person sets a password
  * from it and sets up Google Authenticator at the first sign-in; the owner
- * signs their devices out (all, then one), resets their 2FA (B-12b), then
- * deactivates them and the password stops working. Runs once, in
+ * signs their devices out (all, then one), takes a right away in the role
+ * matrix and gives it back, makes them a manager (B-12c), resets their 2FA
+ * (B-12b), then deactivates them and the password stops working. Runs once, in
  * the 1440 px project (the owner's person there), with each screen also taken at
  * 390 px, so the 390 px project's other specs never meet an owner signed in by it.
  */
@@ -136,6 +137,57 @@ test("the owner invites a person, the link sets their password, deactivation clo
   await typeCredentials(guest, email, INVITE_PASSWORD);
   await passSecondFactor(guest, email);
   await expect(guest).not.toHaveURL(/\/login/);
+
+  // B-12c: the owner takes Goals away from contractors; the dock and the gate follow at once.
+  const dockGoals = guest.locator('header nav a[href="/goals"]');
+  await guest.goto("/partner-panel");
+  await expect(dockGoals).toHaveCount(1);
+  await page.reload();
+  const matrix = page.getByTestId("permission-matrix");
+  const goalsView = matrix.getByTestId("matrix-goals-contractor-view");
+  await expect(goalsView).toHaveAttribute("aria-pressed", "true");
+  // Never more than PLANNER_DEV §4: the accountant has no Goals switch at all.
+  await expect(matrix.getByTestId("matrix-goals-accountant-view")).toHaveCount(0);
+  await goalsView.click();
+  await expect(page.getByText("Права сохранены: Подрядчик · Цели и задачи")).toBeVisible();
+  await expect(goalsView).toHaveAttribute("aria-pressed", "false");
+  await expect(matrix.getByTestId("matrix-goals-contractor")).toContainText("изменено");
+  await shoot(page, "matrix");
+  await guest.goto("/goals");
+  await expect(guest).toHaveURL(/\/partner-panel$/);
+  await expect(dockGoals).toHaveCount(0);
+  await matrix.getByRole("button", { name: "Вернуть по умолчанию" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Вернуть по умолчанию" }).click();
+  await expect(page.getByText("Возвращена 1 ячейка")).toBeVisible();
+  await expect(goalsView).toHaveAttribute("aria-pressed", "true");
+  await guest.goto("/goals");
+  await expect(guest).toHaveURL(/\/goals$/);
+
+  // B-12c: the owner makes them a manager; Orders opens for them on their next click.
+  await list
+    .getByRole("listitem")
+    .filter({ hasText: email })
+    .getByRole("button", { name: "Изменить роль" })
+    .click();
+  const roleForm = page.getByTestId("role-form");
+  await expect(roleForm).toContainText("Роль и должность: Ana Convidada");
+  await roleForm.getByLabel("Роль").selectOption({ label: "Менеджер" });
+  await expect(roleForm.getByText("Контент")).toHaveCount(0);
+  await roleForm.getByLabel("Должность").fill("Atendimento");
+  await shoot(page, "role");
+  await roleForm.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByText("Роль и должность сохранены: Ana Convidada")).toBeVisible();
+  await expect(roleForm).toHaveCount(0);
+  const changed = list.getByRole("listitem").filter({ hasText: email });
+  await expect(changed.getByText("Менеджер")).toBeVisible();
+  await expect(changed.getByText("Atendimento")).toBeVisible();
+  await guest.goto("/orders");
+  await expect(guest).toHaveURL(/\/orders$/);
+  await expect(guest.locator('header nav a[href="/orders"]')).toHaveCount(1);
+  // The owner's own row cannot change role.
+  await expect(
+    list.getByRole("listitem").filter({ hasText: OWNER }).getByRole("button", { name: "Изменить роль" }),
+  ).toHaveCount(0);
   await page.reload();
   const device = devices.getByRole("listitem").filter({ hasText: "Ana Convidada" });
   await expect(device).toHaveCount(1);
