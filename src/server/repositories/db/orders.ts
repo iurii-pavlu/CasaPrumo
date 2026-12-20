@@ -50,7 +50,15 @@ export function serviceKindOf(code: string): ServiceKind[] {
 
 const isClientTag = (tag: string): tag is ClientTag => (clientTags as readonly string[]).includes(tag);
 
-export async function loadOrdersData(db: DbExecutor): Promise<OrdersData> {
+/**
+ * `payments`: what each payable order took so far and may still take (B-27c),
+ * for the owner's «Оплата получена» only. Other readers get `{}`, so the
+ * page never carries payment totals to a role that cannot record them.
+ */
+export async function loadOrdersData(
+  db: DbExecutor,
+  options: { payments?: boolean } = {},
+): Promise<OrdersData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
 
   const clientRows = await db
@@ -217,17 +225,19 @@ export async function loadOrdersData(db: DbExecutor): Promise<OrdersData> {
 
   const firstOpen = orders.find((o) => o.status !== "paid" && o.status !== "lost" && o.status !== "new_lead");
   // What each payable order took so far (B-27c): confirmed payments only (invariant 2).
-  const paidRows = await db
-    .select({
-      orderId: schema.payments.orderId,
-      cents: sql<string>`sum(${schema.payments.amountCents})`,
-    })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.status, "confirmed"), isNotNull(schema.payments.orderId)))
-    .groupBy(schema.payments.orderId);
+  const paidRows = !options.payments
+    ? []
+    : await db
+        .select({
+          orderId: schema.payments.orderId,
+          cents: sql<string>`sum(${schema.payments.amountCents})`,
+        })
+        .from(schema.payments)
+        .where(and(eq(schema.payments.status, "confirmed"), isNotNull(schema.payments.orderId)))
+        .groupBy(schema.payments.orderId);
   const paidBy = new Map(paidRows.map((r) => [r.orderId, Number(r.cents)]));
   const payments: Record<string, OrderPaymentState> = {};
-  for (const { order } of orderRows) {
+  for (const { order } of options.payments ? orderRows : []) {
     const stage =
       order.status === "job_scheduled"
         ? "advance"
