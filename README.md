@@ -86,7 +86,7 @@ Until the company has a Banco Inter PJ account, Pix runs on a stand-in bank (all
 3. `npm run pix:pay -- 142` (the order number): the client pays the whole QR, and the bank's notice goes to the app, which books it. `--amount 200` pays part of it (press «Завершить» again for a QR for the rest); `--no-webhook` loses the notice, and the worker's reconcile job (every 15 minutes, or now with `npm run worker -- inter_pix_reconcile`) finds and books the Pix; `--no-txid --amount 80` is a Pix sent straight to the key, which lands in Finance → «Pix без заказа».
 4. Check the order (paid), Finance → Операции (income), Выплаты (the installer's pay) and Reports → Журнал.
 
-The command refuses to run with the real bank configured or on a production run. To start the test bank empty, stop the app and the worker and delete the `inter-mock` folder.
+The command refuses to run with the real bank configured, on a production run, or when `APP_BASE_URL` is not `localhost` (so it can never pay on the server). Keep `INTER_MOCK_DIR` empty on the server. To start the test bank empty, stop the app and the worker and delete the `inter-mock` folder.
 
 ## Backups (Phase B)
 
