@@ -1,10 +1,9 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { appPixProvider } from "@/server/payments/app-provider";
 import { PixError } from "@/server/payments/errors";
-import { notifyPixReceived } from "@/server/payments/pix-alert";
+import { queuePixNotifications } from "@/server/payments/pix-alert";
 import { CLIENT_CERT_HEADER, receivePixWebhook } from "@/server/payments/webhook-intake";
 import { appDb, dataSource } from "@/server/repositories";
-import { resolveTelegramClient } from "@/server/telegram";
 
 /** A delivery larger than this is refused unread (the BCB body is a few KB per Pix). */
 const MAX_BODY_BYTES = 1_000_000;
@@ -48,13 +47,7 @@ export async function POST(
     clientCertVerified: request.headers.get(CLIENT_CERT_HEADER) === "SUCCESS",
   });
   if (result.booked.length > 0)
-    after(async () => {
-      try {
-        const { client } = await resolveTelegramClient(db);
-        await notifyPixReceived(db, client, result.booked);
-      } catch (error) {
-        console.error("[pix] owner message failed:", (error as Error).name);
-      }
-    });
+    // Queued for the notification_dispatch job (B-32a); never fails the answer to the bank.
+    after(() => queuePixNotifications(db, result.booked).then(() => undefined));
   return answer(result.status, result.code);
 }

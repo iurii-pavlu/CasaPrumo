@@ -20,7 +20,8 @@
  *    body or payer data).
  *
  * The owner's Telegram message is sent by the caller after the answer
- * (`notifyPixReceived`), so it never delays or fails the webhook.
+ * (`queuePixNotifications`, B-32a: the notification queue), so it never delays
+ * or fails the webhook.
  */
 import { formatMoney } from "@/lib/format";
 import { recordAuditEvent } from "@/server/audit/journal";
