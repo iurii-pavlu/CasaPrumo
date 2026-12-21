@@ -85,7 +85,7 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
 | 16 | B-29a | Weekly tasks per person: server and board | Tasks of the week added and moved on from Goals and saved (owner: anyone's; manager, contractor: own), linked to KRs, journaled, integration tests, Playwright |
 | 16 | B-29b | Weekly tasks per person: Friday review | Friday review on the real data: KR changes over the week from the check-in history, the week's tasks, check-ins saved from the review |
-| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
+| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test; job `morning_digest` queues it for the rule's time (Settings → Notifications) |
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
 | 17 | B-31 ⏸ (split, 21/12/2026) | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
 | 17 | B-31a 🔍 | Long polling, whitelist, check | Worker reads the bot by long polling; only the owner links chats, strangers get one neutral refusal a day and a journal entry; `npm run telegram:check` (PASS/FAIL per step, `--link`), `docs/RUNBOOK_TELEGRAM.ru.md` |
