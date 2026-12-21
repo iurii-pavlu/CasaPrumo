@@ -2,7 +2,7 @@
 
 Russian version: `RUNBOOK_UPDATE.ru.md`. For the server set up with `deploy/compose.yml` (B-38a; the install itself is `RUNBOOK_INSTALL.md`, B-45). Later the update becomes one button in Settings → «Сервер и обновления» (B-43); until then it is these steps, about 10 minutes.
 
-From your Windows PC, open PowerShell and connect to the server first: `ssh <user>@<server address>` (the same login as at the install, `RUNBOOK_INSTALL.md`). Every command below runs on the server, in the folder where the panel is installed (the copy of the repository, e.g. `/opt/casa-prumo`). Each starts with `docker compose -f deploy/compose.yml`; to type less, run `export COMPOSE_FILE=deploy/compose.yml` once per session and drop the `-f deploy/compose.yml`.
+From your Windows PC, open PowerShell and connect to the server first: `ssh <user>@<server address>` (the same login as at the install, `RUNBOOK_INSTALL.md`). Every command below runs on the server, in the folder where the panel is installed (the copy of the repository, `~/casa-prumo` if you followed `RUNBOOK_INSTALL.md`; run `cd ~/casa-prumo` after connecting). Each starts with `docker compose -f deploy/compose.yml`; to type less, run `export COMPOSE_FILE=deploy/compose.yml` once per session and drop the `-f deploy/compose.yml`.
 
 ## What a version is
 
