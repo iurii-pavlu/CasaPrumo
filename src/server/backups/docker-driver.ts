@@ -42,6 +42,11 @@ export interface DockerComposeDriverOptions {
   prefix?: string;
 }
 
+/** `recovery_target_time` for an instant: UTC with a numeric offset, e.g. `2026-12-21 00:11:34.000+00`. */
+export function recoveryTargetTime(at: Date): string {
+  return at.toISOString().replace("T", " ").replace("Z", "+00");
+}
+
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
@@ -221,7 +226,8 @@ export class DockerComposeDriver
     options: { keepOld?: boolean } = {},
   ): Promise<{ replayedWal: number; archiveAside: string | null; databaseAside: string | null }> {
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
-    const target = targetTime ? targetTime.toISOString() : "";
+    // PostgreSQL refuses "…Z" in recovery_target_time (it reads Z as a zone abbreviation): UTC as "+00".
+    const target = targetTime ? recoveryTargetTime(targetTime) : "";
     await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
     const fetch = [
       "set -eu",

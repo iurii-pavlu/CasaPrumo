@@ -44,8 +44,8 @@ English version: `RUNBOOK_RESTORE.md` (те же шаги). Нужна, если
 - `There is no base backup in /backups/offsite-restore`: шаг 7 не выполнен или ничего не нашёл; проверьте значения `BACKUP_S3_*` в `.env`.
 - `does not open the offsite backups`: ключ не тот; возьмите другой ключ из менеджера паролей.
 - `This database already holds … person(s)`: восстановление заменило бы данные. На новом сервере это значит, что на шаге 5 или 11 кто-то уже вошёл или были загружены демо-данные; добавляйте `--replace`, только если уверены. С `--replace` заменяемая база не удаляется: она переносится в `/backups/database-before-restore-…` (команда напишет точное имя), а если на томе бэкапов для неё нет места, восстановление откажется, ничего не меняя. Удаляйте эту папку, только когда проверите восстановленную панель: `docker compose exec postgres rm -rf /backups/database-before-restore-…`.
-- С `--to-time` база не запускается (в `docker compose logs postgres` строка `recovery ended before configured recovery target was reached`): выбранный момент позже последнего сохранённого изменения. Повторите шаг 8 с более ранним временем или без `--to-time`.
-- База не запускается по другой причине: причина видна в `docker compose logs postgres`; бэкапы в `/backups/offsite-restore` не тронуты, шаг 8 можно повторить.
+- С `--to-time` база не запускается (в `docker compose logs postgres` строка `recovery ended before configured recovery target was reached`): выбранный момент позже последнего сохранённого изменения. Повторите шаг 8 с `--replace` и более ранним временем или без `--to-time`.
+- База не запускается по другой причине: причина видна в `docker compose logs postgres`; бэкапы в `/backups/offsite-restore` не тронуты, шаг 8 можно повторить. Если неработающая база мешает и команда пишет `The database does not answer`, повторите её с `--replace`: сломанная папка сохранится в `/backups/database-before-restore-…`, а не удалится.
 
 ## Репетиция
 

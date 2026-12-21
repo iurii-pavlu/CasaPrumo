@@ -264,9 +264,17 @@ try {
           ? `There is no base backup in ${store}: run \`npm run backup -- offsite-restore --key <file>\` first.`
           : `No base backup in ${store} finished before ${at?.toISOString()}.`,
       );
-    const rows = await businessRows(db);
-    const holdsData = rows.users > 0 || rows.orders > 0;
-    if (holdsData && !values.replace)
+    // A database that does not answer (a restore before this one failed to start) cannot be
+    // counted: it is replaced only with --replace, and its folder is then kept, never deleted.
+    const rows = await businessRows(db).catch((error: unknown) => {
+      if (!values.replace)
+        throw new Error(
+          `The database does not answer (${error instanceof Error ? error.message : String(error)}). If a restore before this one failed, run the same command with --replace: the current data folder is kept aside, not deleted.`,
+        );
+      return null;
+    });
+    const holdsData = rows === null || rows.users > 0 || rows.orders > 0;
+    if (rows && holdsData && !values.replace)
       throw new Error(
         `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
       );
