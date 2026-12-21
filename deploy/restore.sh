@@ -19,7 +19,24 @@ dc() { docker compose "$@"; }
 cli() { dc run --rm --no-deps -T worker node --import ./scripts/ts-paths.mts scripts/backup.mts "$@"; }
 field() { printf '%s\n' "$plan" | sed -n "s/^@@$1@@ \{0,1\}//p" | head -n 1; }
 
-dc up -d --wait postgres backup-agent
+# A database that does not start (a restore before this one failed) is replaced only with --replace,
+# and its folder is then kept aside, never deleted (restore-plan decides; the agent starts without it).
+if ! dc up -d --wait --wait-timeout 180 postgres backup-agent; then
+  case " $* " in
+    *" --replace "*)
+      echo "The database does not start: it is replaced, and its folder is kept aside." >&2
+      dc up -d --no-deps backup-agent
+      i=0
+      until dc exec -T backup-agent cp-backup-agent check > /dev/null 2>&1; do
+        i=$((i + 1)); if [ "$i" -gt 60 ]; then echo "The backup agent does not start." >&2; exit 1; fi; sleep 2
+      done
+      ;;
+    *)
+      echo "The database does not start. If a restore before this one failed, run the same command with --replace: the current data folder is kept aside, not deleted." >&2
+      exit 1
+      ;;
+  esac
+fi
 plan=$(cli restore-plan "$@") || { printf '%s\n' "$plan"; exit 1; }
 printf '%s\n' "$plan" | grep -v '^@@' || true
 backup=$(field backup); store=$(field store); target=$(field target); at=$(field at); keep=$(field keep)

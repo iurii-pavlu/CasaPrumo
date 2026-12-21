@@ -602,8 +602,21 @@ jobs:
           test -n "$kept"
           docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
           expect "row written after the chosen moment is gone" "select count(*) from settings where key = 'ci.after_backup'" 0
+          # A moment after the last archived change: the database cannot reach it and does not start;
+          # the restore says why at once, a plain retry is refused, and a retry with --replace
+          # replaces the broken database (kept aside) with the newest backup.
+          late=$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)
+          if timeout 900 sh deploy/restore.sh --replace --to-time "$late" > late.txt 2>&1; then cat late.txt; echo "a moment after the archive must fail"; exit 1; fi
+          cat late.txt
+          grep -q 'does not start after the restore' late.txt
+          if timeout 900 sh deploy/restore.sh > broken.txt 2>&1; then cat broken.txt; echo "a broken database must need --replace"; exit 1; fi
+          grep -q 'run the same command with --replace' broken.txt
+          timeout 900 sh deploy/restore.sh --replace | tee repaired.txt
+          grep -q 'activity journal intact' repaired.txt
+          grep -q '/backups/database-before-restore-' repaired.txt
+          expect "the newest backup replays every change" "select count(*) from settings where key = 'ci.after_backup'" 1
           docker compose up -d --wait --wait-timeout 300
-          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' && echo "panel back after the point-in-time restore: ok"
+          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' && echo "panel back after the restores: ok"
           {
             echo "### Restore rehearsal on a clean server (docs/RUNBOOK_RESTORE.md, deploy/)"
             echo
