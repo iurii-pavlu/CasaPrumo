@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Camera, Check, Circle } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +21,7 @@ import { canChange, minutesBetweenTimes, orderHref } from "./logic";
 import { cityCode, JobStatusBadge, useDuration } from "./parts";
 import { useJobsData } from "./jobs-context";
 import { useJobs } from "./use-jobs";
+import { askReviewAction, reviewReceivedAction } from "@/features/reviews/actions";
 
 function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -92,6 +94,85 @@ function Photos({
   );
 }
 
+/**
+ * The review request of a paid job's order with the database (B-26b):
+ * «Попросить отзыв» opens the PT-BR chat the server prepared in WhatsApp, and
+ * once it was sent «Отзыв получен» records the review with its stars.
+ */
+function ReviewActions({ orderId, sent }: { orderId: string; sent: boolean }) {
+  const t = useTranslations("jobs.detail");
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [stars, setStars] = useState(false);
+
+  const ask = async () => {
+    // The tab opens now, while the click still counts, so the browser does not block it.
+    const tab = window.open("about:blank", "_blank");
+    setBusy(true);
+    const result = await askReviewAction(orderId).finally(() => setBusy(false));
+    if (result.status === "ok") {
+      if (tab) tab.location.href = result.waLink;
+      else window.open(result.waLink, "_self");
+      router.refresh();
+      return;
+    }
+    tab?.close();
+    toast.error(t(`reviewErrors.${result.status}`));
+  };
+
+  const received = async (rating: number) => {
+    setBusy(true);
+    const result = await reviewReceivedAction(orderId, rating).finally(() => setBusy(false));
+    if (result.status === "ok") {
+      toast.success(t("reviewSaved", { stars: result.rating }));
+      setStars(false);
+      router.refresh();
+      return;
+    }
+    toast.error(t(`reviewErrors.${result.status}`));
+    if (result.status === "already_received") router.refresh();
+  };
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="job-review-actions">
+      <Button variant="whatsapp" size="sm" disabled={busy} onClick={ask} data-testid="job-ask-review">
+        {t("askReview")}
+      </Button>
+      {sent &&
+        (stars ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">{t("reviewStars")}</span>
+            <div className="flex gap-1.5" role="group" aria-label={t("reviewStars")}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Button
+                  key={n}
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() => received(n)}
+                  data-testid={`job-review-star-${n}`}
+                >
+                  {t("starsButton", { stars: n })}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => setStars(true)}
+            data-testid="job-review-received"
+          >
+            {t("reviewGot")}
+          </Button>
+        ))}
+    </div>
+  );
+}
+
 /** Job card for the owner (S-12): order, brief, progress, photos, Pix, review, consumables. */
 export function JobDetail({ id }: { id: string }) {
   const t = useTranslations("jobs.detail");
@@ -101,7 +182,8 @@ export function JobDetail({ id }: { id: string }) {
   const locale = useLocale();
   const duration = useDuration();
   const when = useWhen();
-  const { people, orderNumbers } = useJobsData();
+  const { people, orderNumbers, source } = useJobsData();
+  const onServer = source === "db";
   const { jobs, move } = useJobs();
   const [dialog, setDialog] = useState<"reschedule" | "reassign" | null>(null);
   const job = jobs.find((j) => j.id === id) as ScheduledJob;
@@ -119,9 +201,13 @@ export function JobDetail({ id }: { id: string }) {
         ? t("pixWaiting")
         : t("pixLater");
   const review =
-    job.review === "sent" && job.reviewSentAt
-      ? t("reviewSent", { time: job.reviewSentAt })
-      : t("reviewLater");
+    job.review === "received" && job.reviewRating
+      ? t("reviewReceived", { stars: job.reviewRating })
+      : job.review !== "not_yet" && job.reviewSentAt
+        ? t("reviewSent", { time: job.reviewSentAt })
+        : job.reviewDueAt
+          ? t("reviewDue", { time: job.reviewDueAt })
+          : t("reviewLater");
 
   const skeleton = (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -242,6 +328,9 @@ export function JobDetail({ id }: { id: string }) {
                   {review}
                 </Row>
               </dl>
+              {onServer && job.orderId && job.status === "paid" && job.review !== "received" && (
+                <ReviewActions orderId={job.orderId} sent={job.review === "sent"} />
+              )}
             </Card>
             <Card className="gap-3 p-4" data-testid="job-consumables">
               <CardLabel>{t("consumables")}</CardLabel>
