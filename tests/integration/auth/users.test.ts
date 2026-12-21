@@ -1,12 +1,14 @@
 import { randomBytes, randomUUID as randomUuid } from "node:crypto";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import type { InviteInput } from "@/features/settings/users-logic";
-import { verifyAuditChain, type AuditContext } from "@/server/audit";
+import { verifyAuditChain, withAudit, type AuditContext } from "@/server/audit";
+import { createTelegramLink, processTelegramUpdate, TelegramMockAdapter } from "@/server/telegram";
+import { startUpdate } from "@/server/telegram/testing";
 import type { RealAuthEnv } from "@/server/auth/config";
 import { createAuth } from "@/server/auth/instance";
 import { acceptInvitation } from "@/server/auth/invitations";
@@ -554,6 +556,35 @@ describe("the owner's 2FA reset and staff devices (B-12b)", () => {
       await ownerDb.select().from(schema.telegramLinks).where(eq(schema.telegramLinks.userId, user.id)),
     ).toHaveLength(0);
     expect((await lastEntry("user_deactivated")).summaryRu).toContain("Telegram отвязан");
+  });
+
+  it("a Telegram /start racing a deactivation never leaves the person's chat linked (B-31)", async () => {
+    const bot = new TelegramMockAdapter({ log: () => {} });
+    for (let round = 0; round < 5; round++) {
+      const { user } = await inviteUser(deps.db, context(), owner, draft({ role: "installer" }), env.baseUrl);
+      await ownerDb.update(schema.users).set({ status: "active" }).where(eq(schema.users.id, user.id));
+      const link = await withAudit(deps.db, context(), (tx, audit) =>
+        createTelegramLink(tx, audit, owner.id, { kind: "user", userId: user.id }, bot),
+      );
+      const code = new URL(link.url).searchParams.get("start")!;
+      const [started] = await Promise.all([
+        processTelegramUpdate(deps.db, bot, startUpdate({ chatId: 710_000 + seq, code })),
+        deactivateUser(deps.db, context(), owner, user.id),
+      ]);
+      expect(started.handled).toBe(true);
+      const active = await ownerDb
+        .select()
+        .from(schema.telegramRecipients)
+        .where(
+          and(eq(schema.telegramRecipients.userId, user.id), isNull(schema.telegramRecipients.unlinkedAt)),
+        );
+      expect(active).toHaveLength(0);
+      expect((await userRow(user.id)).status).toBe("inactive");
+      // Reactivated later, the old code still links nothing.
+      await reactivateUser(deps.db, context(), owner, user.id);
+      const again = await processTelegramUpdate(deps.db, bot, startUpdate({ chatId: 720_000 + seq, code }));
+      expect(again.linked).toBeNull();
+    }
   });
 });
 
