@@ -1,0 +1,331 @@
+import { sql } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
+import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import type { AgentAnswer, AgentCommand, AskAgent } from "@/server/updater/agent";
+import {
+  dailyUpdateCheck,
+  processUpdaterRequests,
+  requestUpdaterCommand,
+  syncUpdater,
+  UpdaterError,
+} from "@/server/updater/service";
+import { asOwner, inWorld } from "../installer/world";
+
+// B-43b on a real PostgreSQL, as the app role with row-level security: the owner's
+// command waits in updater_requests, the worker sends it to the agent (a fake here)
+// and answers it; finished runs go into update_runs, the journal and Telegram once;
+// the night check tells the owner about a new version once; nobody else reads any of it.
+
+const NOW = new Date("2026-12-22T07:30:00Z");
+
+async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
+  return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
+}
+
+async function personOf(tx: DbExecutor, role: string) {
+  const [row] = await rows<{ id: string; email: string }>(
+    tx,
+    sql`select id, email from users where role = ${role} and status = 'active' order by email limit 1`,
+  );
+  return row!;
+}
+
+const ownerContext = (id: string): AuditContext => ({
+  actorType: "user",
+  actorId: id,
+  actorRole: "owner",
+  channel: "web",
+});
+
+/** The owner asks, as the server action does after the password and 2FA. */
+function ask(
+  tx: DbExecutor,
+  ownerId: string,
+  command: "check" | "install" | "rollback" | "reboot",
+  args = {},
+) {
+  return withAudit(tx, ownerContext(ownerId), async (inner, audit) => {
+    await setRowScope(inner, rowScopeOf({ role: "owner", personId: ownerId }));
+    return requestUpdaterCommand(inner, audit, ownerId, command, args, NOW);
+  });
+}
+
+/** A fake agent: answers by command and records what it was sent. */
+function fakeAgent(answers: Partial<Record<AgentCommand, AgentAnswer | (() => AgentAnswer)>>) {
+  const sent: { command: AgentCommand; args: Record<string, unknown> }[] = [];
+  const agent: AskAgent = async (command, args = {}) => {
+    sent.push({ command, args });
+    const answer = answers[command];
+    if (!answer) return { ok: false, error: "UNKNOWN", message: "not scripted" };
+    return typeof answer === "function" ? answer() : answer;
+  };
+  return { agent, sent };
+}
+
+const run = (patch: Record<string, unknown> = {}) => ({
+  id: "0123456789abcdef",
+  kind: "install",
+  version: "0.4.0",
+  from: "0.3.2",
+  by: null,
+  startedAt: "2026-12-22T07:20:00+00:00",
+  endedAt: "2026-12-22T07:27:00+00:00",
+  seconds: 420,
+  outcome: "done",
+  message: "Updated to 0.4.0",
+  migrated: false,
+  requiresReboot: false,
+  ...patch,
+});
+
+const health = {
+  agentVersion: "1",
+  version: "0.4.0",
+  images: {},
+  containers: [{ service: "app", state: "running", health: "healthy", exitCode: 0 }],
+  certificate: { domain: "painel.example.com", notAfter: "2027-03-01T12:00:00+00:00" },
+  reboot: { required: false, packages: [] },
+  busy: false,
+  run: null,
+  at: "2026-12-22T07:30:00+00:00",
+};
+
+const check = (version = "0.4.0") => ({
+  ok: true as const,
+  result: {
+    current: "0.3.2",
+    updateAvailable: true,
+    checkedAt: "2026-12-22T07:30:00+00:00",
+    latest: {
+      version,
+      tag: `v${version}`,
+      publishedAt: "2026-12-21T10:00:00Z",
+      notes: "## [0.4.0]\n- Calculadora",
+      url: "https://github.com/x/y/releases/tag/v0.4.0",
+      migrations: ["0026_updater"],
+      requiresReboot: false,
+      draft: false,
+      prerelease: false,
+    },
+  },
+});
+
+describe("updater requests (B-43b)", () => {
+  it("the owner asks, the worker sends it with the owner's e-mail and stores the answer", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const { id } = await ask(tx, owner.id, "install", { version: "0.4.0", sneaky: "x" });
+      // One waiting command at a time.
+      await expect(ask(tx, owner.id, "check")).rejects.toThrow(UpdaterError);
+      const { agent, sent } = fakeAgent({
+        install: { ok: true, result: { run: "0123456789abcdef", version: "0.4.0", from: "0.3.2" } },
+        status: {
+          ok: true,
+          result: {
+            busy: true,
+            run: run({ outcome: "running", endedAt: null }),
+            history: [],
+            previous: null,
+          },
+        },
+        health: { ok: true, result: health },
+      });
+      expect(await processUpdaterRequests(tx, agent, () => NOW)).toBe(1);
+      expect(sent[0]).toEqual({ command: "install", args: { version: "0.4.0", by: owner.email } });
+      const [request] = await rows<{
+        ok: boolean;
+        result: { run: string };
+        sent_at: Date;
+        answered_at: Date;
+      }>(tx, sql`select ok, result, sent_at, answered_at from updater_requests where id = ${id}`);
+      expect(request).toMatchObject({ ok: true, result: { run: "0123456789abcdef" } });
+      // The state follows at once: the run is running.
+      const [state] = await rows<{ run: { outcome: string } }>(tx, sql`select run from updater_state`);
+      expect(state!.run.outcome).toBe("running");
+      const journal = await rows<{ action: string; summary_ru: string }>(
+        tx,
+        sql`select action, summary_ru from audit_events where entity_type = 'updater_request' order by seq`,
+      );
+      expect(journal.map((e) => e.action)).toEqual(["update_install_requested", "updater_install_accepted"]);
+      expect(journal[0]!.summary_ru).toContain("v0.4.0");
+      // Nothing more to send.
+      expect(await processUpdaterRequests(tx, agent, () => NOW)).toBe(0);
+    });
+  });
+
+  it("a refused command is answered with the agent's code; a stale one is never sent", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      await ask(tx, owner.id, "rollback");
+      const { agent, sent } = fakeAgent({ rollback: { ok: false, error: "NOTHING", message: "nothing" } });
+      await processUpdaterRequests(tx, agent, () => NOW);
+      const [refused] = await rows<{ ok: boolean; error_code: string }>(
+        tx,
+        sql`select ok, error_code from updater_requests order by id desc limit 1`,
+      );
+      expect(refused).toEqual({ ok: false, error_code: "NOTHING" });
+      await ask(tx, owner.id, "install", { version: "0.4.0" });
+      const later = () => new Date(NOW.getTime() + 6 * 60_000);
+      expect(await processUpdaterRequests(tx, agent, later)).toBe(0);
+      expect(sent.map((s) => s.command)).toEqual(["rollback"]);
+      const [stale] = await rows<{ error_code: string }>(
+        tx,
+        sql`select error_code from updater_requests order by id desc limit 1`,
+      );
+      expect(stale!.error_code).toBe("EXPIRED");
+      // Without the agent on this server: answered NOT_SET_UP.
+      await ask(tx, owner.id, "check");
+      await processUpdaterRequests(
+        tx,
+        async () => ({ ok: false, error: "NOT_SET_UP", message: "-" }),
+        () => NOW,
+      );
+      const [none] = await rows<{ error_code: string }>(
+        tx,
+        sql`select error_code from updater_requests order by id desc limit 1`,
+      );
+      expect(none!.error_code).toBe("NOT_SET_UP");
+    });
+  });
+
+  it("only the owner asks, in their own name, and only the owner reads", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "installer");
+      await expect(
+        tx.transaction(async (sp) => {
+          await setRowScope(sp, rowScopeOf({ role: "installer", personId: manager.id }));
+          await sp.execute(
+            sql`insert into updater_requests (command, requested_by) values ('check', ${manager.id})`,
+          );
+        }),
+      ).rejects.toThrow();
+      await expect(
+        tx.transaction(async (sp) => {
+          await setRowScope(sp, rowScopeOf({ role: "owner", personId: owner.id }));
+          await sp.execute(
+            sql`insert into updater_requests (command, requested_by, ok) values ('check', ${owner.id}, true)`,
+          );
+        }),
+      ).rejects.toThrow();
+      await ask(tx, owner.id, "check");
+      const seen = await tx.transaction(async (sp) => {
+        await setRowScope(sp, rowScopeOf({ role: "installer", personId: manager.id }));
+        return (await sp.execute<{ n: number }>(sql`select count(*)::int as n from updater_requests`))
+          .rows[0]!.n;
+      });
+      expect(seen).toBe(0);
+    });
+  });
+});
+
+describe("updater sync and night check (B-43b)", () => {
+  it("records each finished run once, journals it and tells the owner; failures are urgent", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const history = [
+        run({ by: owner.email }),
+        run({
+          id: "fedcba9876543210",
+          version: "0.5.0",
+          from: "0.4.0",
+          outcome: "rolled_back",
+          migrated: true,
+          message: "app unhealthy",
+        }),
+        {
+          kind: "reboot",
+          at: "now",
+          inMinutes: 1,
+          by: owner.email,
+          startedAt: "2026-12-22T07:29:00+00:00",
+          outcome: "scheduled",
+        },
+      ];
+      const { agent } = fakeAgent({
+        status: {
+          ok: true,
+          result: { busy: false, run: history[1], history, previous: { version: "0.3.2", lines: {} } },
+        },
+        health: { ok: true, result: health },
+      });
+      expect(await syncUpdater(tx, agent, NOW)).toEqual({ reached: true, newRuns: 3 });
+      expect(await syncUpdater(tx, agent, NOW)).toEqual({ reached: true, newRuns: 0 });
+      const runs = await rows<{
+        run_id: string;
+        outcome: string;
+        requested_by: string | null;
+        migrated: boolean;
+      }>(tx, sql`select run_id, outcome, requested_by, migrated from update_runs order by started_at`);
+      expect(runs.map((r) => r.outcome)).toEqual(["done", "rolled_back", "scheduled"]);
+      expect(runs[0]!.requested_by).toBe(owner.id);
+      expect(runs[1]!.migrated).toBe(true);
+      const journal = await rows<{ action: string; result: string; summary_ru: string }>(
+        tx,
+        sql`select action, result, summary_ru from audit_events where entity_type = 'update_run' order by seq`,
+      );
+      expect(journal.map((e) => [e.action, e.result])).toEqual([
+        ["update_install", "ok"],
+        ["update_install", "error"],
+        ["server_reboot", "ok"],
+      ]);
+      expect(journal[1]!.summary_ru).toContain("база уже изменена");
+      const told = await rows<{ event_type: string; urgent: boolean }>(
+        tx,
+        sql`select event_type, urgent from notification_outbox where entity_type = 'update_run' order by created_at, event_type`,
+      );
+      expect(told.map((t) => t.event_type).sort()).toEqual([
+        "serverUpdate",
+        "serverUpdate",
+        "serverUpdateFailed",
+      ]);
+      expect(told.find((t) => t.event_type === "serverUpdateFailed")!.urgent).toBe(true);
+      const [state] = await rows<{
+        previous_version: string;
+        health: { version: string };
+        sync_error: string | null;
+      }>(tx, sql`select previous_version, health, sync_error from updater_state`);
+      expect(state).toMatchObject({
+        previous_version: "0.3.2",
+        health: { version: "0.4.0" },
+        sync_error: null,
+      });
+    });
+  });
+
+  it("an old run is recorded quietly; an unreachable agent is noted", async () => {
+    await inWorld(async (tx) => {
+      const old = run({ startedAt: "2026-11-01T10:00:00+00:00", endedAt: "2026-11-01T10:07:00+00:00" });
+      const { agent } = fakeAgent({
+        status: { ok: true, result: { busy: false, run: null, history: [old], previous: null } },
+        health: { ok: true, result: health },
+      });
+      expect((await syncUpdater(tx, agent, NOW)).newRuns).toBe(1);
+      const told = await rows(tx, sql`select 1 from notification_outbox where entity_type = 'update_run'`);
+      expect(told).toHaveLength(0);
+      await syncUpdater(tx, async () => ({ ok: false, error: "AGENT_UNREACHABLE", message: "-" }), NOW);
+      const [state] = await rows<{ sync_error: string }>(tx, sql`select sync_error from updater_state`);
+      expect(state!.sync_error).toBe("AGENT_UNREACHABLE");
+    });
+  });
+
+  it("the night check tells the owner about a new version once", async () => {
+    await inWorld(async (tx) => {
+      const { agent } = fakeAgent({ check: check("0.4.0") });
+      expect(await dailyUpdateCheck(tx, agent, NOW)).toEqual({ checked: true, announced: "0.4.0" });
+      expect(await dailyUpdateCheck(tx, agent, NOW)).toEqual({ checked: true, announced: null });
+      const told = await rows<{ texts: { ru: string } }>(
+        tx,
+        sql`select texts from notification_outbox where event_type = 'serverUpdate' and entity_type = 'release'`,
+      );
+      expect(told).toHaveLength(1);
+      expect(told[0]!.texts.ru).toContain("v0.4.0");
+      const [state] = await rows<{ last_check: { latest: { version: string } } }>(
+        tx,
+        sql`select last_check from updater_state`,
+      );
+      expect(state!.last_check.latest.version).toBe("0.4.0");
+    });
+  });
+});

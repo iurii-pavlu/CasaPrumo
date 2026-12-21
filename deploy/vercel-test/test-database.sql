@@ -2748,6 +2748,66 @@ CREATE TABLE "public"."unmatched_payments" (
 
 
 --
+-- Name: update_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."update_runs" (
+    "run_id" "text" NOT NULL,
+    "kind" "text" NOT NULL,
+    "version" "text",
+    "from_version" "text",
+    "requested_by" "uuid",
+    "started_at" timestamp with time zone NOT NULL,
+    "ended_at" timestamp with time zone,
+    "seconds" integer,
+    "outcome" "text" NOT NULL,
+    "message" "text",
+    "migrated" boolean DEFAULT false NOT NULL,
+    "requires_reboot" boolean DEFAULT false NOT NULL,
+    "steps" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    CONSTRAINT "update_runs_kind" CHECK (("kind" = ANY (ARRAY['install'::"text", 'rollback'::"text", 'reboot'::"text"]))),
+    CONSTRAINT "update_runs_outcome" CHECK (("outcome" = ANY (ARRAY['done'::"text", 'rolled_back'::"text", 'aborted'::"text", 'failed'::"text", 'scheduled'::"text"])))
+);
+
+
+--
+-- Name: updater_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."updater_requests" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "command" "text" NOT NULL,
+    "args" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "requested_by" "uuid" NOT NULL,
+    "requested_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "sent_at" timestamp with time zone,
+    "answered_at" timestamp with time zone,
+    "ok" boolean,
+    "error_code" "text",
+    "result" "jsonb",
+    CONSTRAINT "updater_requests_command" CHECK (("command" = ANY (ARRAY['check'::"text", 'install'::"text", 'rollback'::"text", 'reboot'::"text"])))
+);
+
+
+--
+-- Name: updater_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."updater_state" (
+    "id" smallint DEFAULT 1 NOT NULL,
+    "health" "jsonb",
+    "run" "jsonb",
+    "previous_version" "text",
+    "last_check" "jsonb",
+    "last_check_at" timestamp with time zone,
+    "announced_version" "text",
+    "synced_at" timestamp with time zone,
+    "sync_error" "text",
+    CONSTRAINT "updater_state_one_row" CHECK (("id" = 1))
+);
+
+
+--
 -- Name: users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3459,7 +3519,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(23, '67ae190e32393666c52f9e0b52947f63b73ca2e2105745dd3b21675b122cf38a', 1797873278476),
 	(24, 'dfd73a6726bb30a31c26e1ee3a8e2c7789f274642d77c80f3a0b8dd3ae5e2636', 1797884334158),
 	(25, 'd73b8f4b2a519056639e1ebe3688450ef2d8357cc03bf35f72bbc16b6d07b9eb', 1797884856328),
-	(26, 'b7554b2c8380bb7607d646e64087db31c3fd10ba4552b5984d55d620c94618e6', 1797885952502);
+	(26, 'b7554b2c8380bb7607d646e64087db31c3fd10ba4552b5984d55d620c94618e6', 1797885952502),
+	(27, 'e85e2d4c814207e6a0f9ba5828459a5a8b55917d4681d904400a2c83aea55d12', 1797894017632);
 
 
 --
@@ -3589,8 +3650,8 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 --
 
 INSERT INTO "public"."cases" ("id", "order_id", "type", "status", "opened_at", "sla_due_at", "owner_id", "description", "resolution", "resolved_at", "created_by", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee63-774d-97ed-5535b1f20db0', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', 'complaint', 'open', '2026-12-05 21:00:00+00', '2026-12-06 21:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', 'Штора в спальне задевает подоконник, когда закрыта. По фото карниз висит на 2–3 см ниже, чем нужно.', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-05 21:00:00+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee64-70f5-b0eb-e91207fcda4d', '01a29a6a-ee32-7373-84df-edd57193c4c9', 'warranty', 'resolved', '2026-12-02 13:30:00+00', '2026-12-05 13:30:00+00', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 'Рулонная штора в гостиной опускается неровно, цепочка проскальзывает.', 'Мастер отрегулировал механизм и заменил фиксатор цепочки, бесплатно по гарантии.', '2026-12-03 18:20:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-02 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e26-7a54-85b7-3bd6184ce1f8', '01a29add-6e00-79b6-a74d-79d43e255a25', 'complaint', 'open', '2026-12-05 21:00:00+00', '2026-12-06 21:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', 'Штора в спальне задевает подоконник, когда закрыта. По фото карниз висит на 2–3 см ниже, чем нужно.', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-05 21:00:00+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e27-72d0-9ffe-659cd12c58ff', '01a29add-6e00-7995-8879-fd94eff2e9cc', 'warranty', 'resolved', '2026-12-02 13:30:00+00', '2026-12-05 13:30:00+00', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 'Рулонная штора в гостиной опускается неровно, цепочка проскальзывает.', 'Мастер отрегулировал механизм и заменил фиксатор цепочки, бесплатно по гарантии.', '2026-12-03 18:20:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-02 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3604,11 +3665,11 @@ INSERT INTO "public"."cases" ("id", "order_id", "type", "status", "opened_at", "
 --
 
 INSERT INTO "public"."cities" ("id", "code", "slug", "name", "launched", "launched_at", "created_at", "updated_at") VALUES
-	('01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'BLU', 'blumenau', 'Blumenau', true, '2026-11-26 03:00:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'BC', 'balneario-camboriu', 'Balneário Camboriú', true, '2026-11-26 03:00:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee0d-748a-ac93-384750045311', 'ITJ', 'itajai', 'Itajaí', false, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee0d-7450-8f51-b59bb7d91200', 'ITP', 'itapema', 'Itapema', false, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee0d-7b71-ae66-4826cd16e610', 'FLN', 'florianopolis', 'Florianópolis', false, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6dd0-78d4-899f-721ed5cca348', 'BLU', 'blumenau', 'Blumenau', true, '2026-11-26 03:00:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'BC', 'balneario-camboriu', 'Balneário Camboriú', true, '2026-11-26 03:00:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6dd1-7da6-844f-619c5250947b', 'ITJ', 'itajai', 'Itajaí', false, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6dd1-78c0-b205-3f7507916dfa', 'ITP', 'itapema', 'Itapema', false, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6dd1-7de5-b527-11d1c1ae8adf', 'FLN', 'florianopolis', 'Florianópolis', false, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -3616,34 +3677,34 @@ INSERT INTO "public"."cities" ("id", "code", "slug", "name", "launched", "launch
 --
 
 INSERT INTO "public"."clients" ("id", "name", "phone_e164", "city_id", "district", "condo", "address", "access_status", "source", "source_detail", "campaign_code", "channel", "partner_id", "tags", "birth_date", "marketing_consent", "consent_at", "consent_source", "notes", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee20-7b47-b7cf-47b075a5ed2f', 'Marcos', '+5547900004410', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-03-22', true, '2026-12-06 15:00:00+00', 'whatsapp', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-771b-b5e5-5920d3018777', 'Patrícia', '+5547900001376', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', '1990-12-19', false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-75de-affa-ed63e8aaa898', 'Studio Linha', '+5547300000920', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2B', '01a29a6a-ee18-7f9c-91dd-e85eb69c93f3', '{partner}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', 'Ana Ribeiro', '+5547900002218', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Pioneiros', 'Ed. Atlântico Sul, apto 1802', NULL, 'pending', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-12-14', true, '2026-12-02 15:00:00+00', 'whatsapp', 'хочет монтаж до 15/12, ждёт гостей. Шторы уже куплены.', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7282-9fd6-9d9ad252c424', 'Carlos', '+5547900008803', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-07-03', true, '2026-12-01 15:00:00+00', 'leadForm', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7906-8a6a-16a996fd9a4b', 'Helena', '+5547900005521', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a29a6a-ee19-79e0-8340-e676c010e0cd', '{}', '1990-12-28', true, '2026-12-03 15:00:00+00', 'whatsapp', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7474-8b79-555dc317d596', 'Juliana', '+5547900003307', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-05-11', false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7fab-a6cd-1f144434796a', 'Roberto', '+5547900006612', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-712a-9877-bad4f307327d', 'Fernanda', '+5547900007045', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{review5,referrer}', '1990-12-09', true, '2026-12-05 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7978-8e7d-1e230e8409ff', 'Lucas', '+5547900009184', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', '1990-09-30', false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7591-927f-cec8ff204895', 'Rafael', '+5547900002650', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{complaint}', '1990-01-17', true, '2026-11-27 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7d42-ad7a-16cf51461e8d', 'Mariana', '+5547900004127', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{review5}', '1990-11-02', true, '2026-11-28 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-726e-9986-0fe6283d931b', 'Gustavo', '+5547900000383', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{referrer}', '1990-12-23', true, '2026-11-30 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7bdb-8052-30c9950e954a', 'Camila', '+5547900005896', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{review5}', '1990-06-14', true, '2026-12-01 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-785a-9b5a-5a95c946450a', 'Eduardo', '+5547900007731', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-08-25', true, '2026-12-03 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-724a-b366-8526229b8f4e', 'Larissa', '+5547900001468', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a29a6a-ee18-7f9c-91dd-e85eb69c93f3', '{review5}', '1990-12-02', true, '2026-12-04 15:00:00+00', 'afterJob', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', 'Vinícius', '+5547900003359', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-04-08', false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7627-a2ff-6826dfc59c93', 'Beatriz', '+5547900006101', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Centro', 'Ed. Mar Azul, apto 1204', NULL, 'cleared', 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', 'Cláudia', '+5547900006102', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Pioneiros', 'Res. Jardim Atlântico, apto 702', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7d48-b3e6-3561297dce69', 'Thiago', '+5547900006103', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Ariribá', NULL, 'Rua das Gaivotas, 318', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7282-adb9-29b771c7411a', 'Sofia', '+5547900006104', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Centro', 'Ed. Costa Verde, apto 503', NULL, 'cleared', 'ig_ads', NULL, 'IG02', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7e90-a78f-481bbdac060d', 'Daniel', '+5547900006105', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Pioneiros', 'Ed. Porto Belo, apto 1101', NULL, 'cleared', 'google_ads', NULL, 'GA01', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-714c-b1e9-d5564d317145', 'Gabriela', '+5547900006106', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Victor Konder', 'Ed. Vale do Itajaí, apto 302', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7040-98b7-5366a7735fec', 'Felipe', '+5547900006107', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Garcia', NULL, 'Rua Amazonas, 1450', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7eb9-a555-bcc83861b8a3', 'Renata', '+5547900006108', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Itoupava Seca', 'Ed. Bela Vista, apto 804', NULL, 'cleared', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7cc0-a904-76905f9fd688', 'Marcelo', '+5547900006109', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Velha', NULL, 'Rua Hermann Huscher, 820', 'house', 'site', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-78d0-b968-60fad542ca8a', 'Bruno', '+5547900006110', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Nações', 'Ed. Ilha Bela, apto 404', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', 'Aline', '+5547900006111', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Barra Sul', NULL, 'Rua 4500, 77', 'house', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6dea-73fd-b5e9-9733045f8e95', 'Marcos', '+5547900004410', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-03-22', true, '2026-12-06 15:00:00+00', 'whatsapp', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-717f-85a4-c665e3fefd5d', 'Patrícia', '+5547900001376', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', '1990-12-19', false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-73ba-a2b2-7f1e62b3e9e1', 'Studio Linha', '+5547300000920', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2B', '01a29add-6de1-7cda-9b32-a19b650ffee4', '{partner}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7974-a7cb-123284b10d8c', 'Ana Ribeiro', '+5547900002218', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Pioneiros', 'Ed. Atlântico Sul, apto 1802', NULL, 'pending', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-12-14', true, '2026-12-02 15:00:00+00', 'whatsapp', 'хочет монтаж до 15/12, ждёт гостей. Шторы уже куплены.', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7a79-84b8-442c9334825d', 'Carlos', '+5547900008803', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-07-03', true, '2026-12-01 15:00:00+00', 'leadForm', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7ec4-98e0-a5ebd46e185d', 'Helena', '+5547900005521', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a29add-6de2-73f8-b9a8-223e7bb03b4c', '{}', '1990-12-28', true, '2026-12-03 15:00:00+00', 'whatsapp', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7123-8d95-266584006893', 'Juliana', '+5547900003307', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-05-11', false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-738d-b6cd-1baa2669e9df', 'Roberto', '+5547900006612', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7696-94a7-a52ea4b29e53', 'Fernanda', '+5547900007045', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{review5,referrer}', '1990-12-09', true, '2026-12-05 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7eea-876e-62be8f3a4808', 'Lucas', '+5547900009184', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', '1990-09-30', false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7e90-93e5-cdee6d34eecf', 'Rafael', '+5547900002650', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{complaint}', '1990-01-17', true, '2026-11-27 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7447-874c-5a9145072af4', 'Mariana', '+5547900004127', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{review5}', '1990-11-02', true, '2026-11-28 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-70ca-a04b-d82894ed102d', 'Gustavo', '+5547900000383', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{referrer}', '1990-12-23', true, '2026-11-30 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7d0d-9e64-8f1eff1aedcf', 'Camila', '+5547900005896', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{review5}', '1990-06-14', true, '2026-12-01 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7ff1-9356-c9d3e0c0bff1', 'Eduardo', '+5547900007731', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-08-25', true, '2026-12-03 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-791b-a0af-45d2dc5a3c9e', 'Larissa', '+5547900001468', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a29add-6de1-7cda-9b32-a19b650ffee4', '{review5}', '1990-12-02', true, '2026-12-04 15:00:00+00', 'afterJob', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7f65-a546-915f3a590205', 'Vinícius', '+5547900003359', '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-04-08', false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-748a-a52e-a550f04b6e17', 'Beatriz', '+5547900006101', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Centro', 'Ed. Mar Azul, apto 1204', NULL, 'cleared', 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7e31-b29d-9fb99ee822b3', 'Cláudia', '+5547900006102', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Pioneiros', 'Res. Jardim Atlântico, apto 702', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-73d9-8745-86b0b97261ed', 'Thiago', '+5547900006103', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Ariribá', NULL, 'Rua das Gaivotas, 318', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-70a1-bde2-232f9f166db9', 'Sofia', '+5547900006104', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Centro', 'Ed. Costa Verde, apto 503', NULL, 'cleared', 'ig_ads', NULL, 'IG02', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7be7-94ff-f8c94bf98efe', 'Daniel', '+5547900006105', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Pioneiros', 'Ed. Porto Belo, apto 1101', NULL, 'cleared', 'google_ads', NULL, 'GA01', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-759d-af5a-3775837c34d4', 'Gabriela', '+5547900006106', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Victor Konder', 'Ed. Vale do Itajaí, apto 302', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7c53-bb43-bfd059f2d00d', 'Felipe', '+5547900006107', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Garcia', NULL, 'Rua Amazonas, 1450', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7db9-9fd5-5fdb2161b346', 'Renata', '+5547900006108', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Itoupava Seca', 'Ed. Bela Vista, apto 804', NULL, 'cleared', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-752c-8ee3-263270da2bae', 'Marcelo', '+5547900006109', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Velha', NULL, 'Rua Hermann Huscher, 820', 'house', 'site', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7d60-9ec6-f1f0ba341e2c', 'Bruno', '+5547900006110', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Nações', 'Ed. Ilha Bela, apto 404', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dea-7fbe-93d6-4a15e72fc5d6', 'Aline', '+5547900006111', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Barra Sul', NULL, 'Rua 4500, 77', 'house', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3657,10 +3718,10 @@ INSERT INTO "public"."clients" ("id", "name", "phone_e164", "city_id", "district
 --
 
 INSERT INTO "public"."follow_ups" ("id", "quote_id", "kind", "due_at", "status", "message_id", "sent_marked_at", "cancelled_at", "created_at", "updated_at") VALUES
-	('01a29a6a-ee6c-7d00-b836-162a34ec342c', '01a29a6a-ee39-7170-8eef-a8495e6b3d18', 'retorno_24h', '2026-12-04 19:10:00+00', 'sent_marked', NULL, '2026-12-04 19:10:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee6c-725b-8db3-79beca08b882', '01a29a6a-ee39-7170-8eef-a8495e6b3d18', 'ultimo_72h', '2026-12-07 11:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee6c-72cd-b80d-08b99650b392', '01a29a6a-ee39-72ac-8776-9e851161dee8', 'retorno_24h', '2026-12-08 13:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee6c-75fd-ab2e-9ac7066f011c', '01a29a6a-ee39-72ac-8776-9e851161dee8', 'ultimo_72h', '2026-12-10 13:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e30-75e7-9c93-abd90cb6827a', '01a29add-6e06-7ff4-b067-6ae4ba44bb21', 'retorno_24h', '2026-12-04 19:10:00+00', 'sent_marked', NULL, '2026-12-04 19:10:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e30-751a-8341-8d3c9fe66832', '01a29add-6e06-7ff4-b067-6ae4ba44bb21', 'ultimo_72h', '2026-12-07 11:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e30-774e-885d-3a7895c5dfc8', '01a29add-6e06-75a1-b1a5-52009b8f148f', 'retorno_24h', '2026-12-08 13:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e30-7b01-9647-ee1354b6346f', '01a29add-6e06-75a1-b1a5-52009b8f148f', 'ultimo_72h', '2026-12-10 13:00:00+00', 'pending', NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -3668,11 +3729,11 @@ INSERT INTO "public"."follow_ups" ("id", "quote_id", "kind", "due_at", "status",
 --
 
 INSERT INTO "public"."inventory_items" ("id", "code", "name_ru", "name_pt", "unit_ru", "unit_pt", "min_qty", "cost_cents", "active", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee6e-7822-959d-9077aadfc673', 'anchor-s6', 'Дюбели S6', 'Buchas S6', 'шт.', 'un.', 50, 15, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6e-737c-9102-006b1c90762c', 'screw-42x40', 'Саморезы 4,2 × 40', 'Parafusos 4,2 × 40', 'шт.', 'un.', 50, 12, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6e-7915-b2ae-8388e5687c92', 'anchor-duopower-6', 'Дюбели Fischer Duopower 6 мм', 'Buchas Fischer Duopower 6 mm', 'шт.', 'un.', 30, 45, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6e-7377-b2f4-b02574bce945', 'anchor-toggle-8', 'Откидные дюбели 8 мм', 'Buchas basculantes 8 mm', 'шт.', 'un.', 10, 180, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6e-714b-993e-152dba1a7537', 'shoe-covers', 'Бахилы', 'Propés', 'пар', 'pares', 10, 90, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e31-7b8c-8ca0-17a9690d9d90', 'anchor-s6', 'Дюбели S6', 'Buchas S6', 'шт.', 'un.', 50, 15, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e31-7309-805f-33e9463cb006', 'screw-42x40', 'Саморезы 4,2 × 40', 'Parafusos 4,2 × 40', 'шт.', 'un.', 50, 12, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e32-774c-b712-b82d19095cf3', 'anchor-duopower-6', 'Дюбели Fischer Duopower 6 мм', 'Buchas Fischer Duopower 6 mm', 'шт.', 'un.', 30, 45, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e32-759d-bd59-2b44a2acf3aa', 'anchor-toggle-8', 'Откидные дюбели 8 мм', 'Buchas basculantes 8 mm', 'шт.', 'un.', 10, 180, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e32-7ea9-b25c-ca3d44bc791c', 'shoe-covers', 'Бахилы', 'Propés', 'пар', 'pares', 10, 90, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3686,19 +3747,19 @@ INSERT INTO "public"."inventory_items" ("id", "code", "name_ru", "name_pt", "uni
 --
 
 INSERT INTO "public"."jobs" ("id", "order_id", "installer_id", "scheduled_at", "planned_minutes", "started_at", "finished_at", "start_geo", "checklist", "photos_before", "photos_after", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee41-7c6d-948d-57501254732e', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-07 12:00:00+00', 120, '2026-12-07 12:02:00+00', '2026-12-07 14:12:00+00', NULL, '["vacuum", "floorProtection", "photos"]', 3, 4, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7d18-af83-2e5eaa2e50e6', '01a29a6a-ee32-7cec-8d80-07e3458fce9a', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-07 17:00:00+00', 120, '2026-12-07 17:05:00+00', '2026-12-07 19:02:00+00', NULL, '["vacuum", "floorProtection", "photos"]', 2, 3, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7d30-aa6b-9c8dee6db67a', '01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-07 19:30:00+00', 90, '2026-12-07 19:41:00+00', NULL, NULL, '["floorProtection"]', 2, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-74f4-9640-665583c9e0b9', '01a29a6a-ee32-7556-b2fa-e0150a171691', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-08 12:30:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-77d1-8696-52131c922acf', '01a29a6a-ee32-70c2-9663-00fd442d402d', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-08 18:00:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7de0-8021-2c9389a7bbb6', '01a29a6a-ee32-7794-a528-aaf3eff5469f', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-09 13:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7e4e-8b25-efe0d096fbf3', '01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-09 17:30:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7512-a3e8-a09522808534', '01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-10 12:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-739b-b0b9-da400ed0ec26', '01a29a6a-ee32-7d3b-a0a9-e8505def0e90', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-10 17:00:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7e25-8a40-1cd9b8fbae8b', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-11 12:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-79dc-b7ec-9b4a57adc4b6', '01a29a6a-ee32-785b-83a2-767f8409d762', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-11 16:30:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7603-8162-901d504508ea', '01a29a6a-ee32-7450-a098-f8ef0a915420', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-12 12:00:00+00', 150, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee42-7ec0-be2b-f61bbdc7c105', '01a29a6a-ee32-7e38-a035-24a8a1f8f597', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-12 17:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e0e-786d-8407-2b7c9d8fe4c2', '01a29add-6e00-731d-841e-bce21e4ee16f', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-07 12:00:00+00', 120, '2026-12-07 12:02:00+00', '2026-12-07 14:12:00+00', NULL, '["vacuum", "floorProtection", "photos"]', 3, 4, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-786e-b3ca-90ce20bca606', '01a29add-6e00-7c83-9530-3dec9cb0f284', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-07 17:00:00+00', 120, '2026-12-07 17:05:00+00', '2026-12-07 19:02:00+00', NULL, '["vacuum", "floorProtection", "photos"]', 2, 3, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-7d80-883c-9a6c717c8974', '01a29add-6e00-7214-885a-b4a842d67aaf', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-07 19:30:00+00', 90, '2026-12-07 19:41:00+00', NULL, NULL, '["floorProtection"]', 2, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-7121-89f9-d338552e45d5', '01a29add-6e00-7ed3-a1d2-905d9905a4cb', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-08 12:30:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-71c1-aab3-15065b13c400', '01a29add-6e00-7e79-ac22-da5322a0a08c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-08 18:00:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-782c-99d2-850ab138d190', '01a29add-6e00-70e7-b0dd-7398a11e0e51', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-09 13:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-779f-972c-103a539c1ee1', '01a29add-6e00-7a33-b6e0-ea66f40197ef', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-09 17:30:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-77e8-8d88-285ee4e9492f', '01a29add-6e00-721e-b186-c8f9ddae4e24', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-10 12:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-74a0-8531-ed1ea3da7765', '01a29add-6e01-7a08-8398-c1881fdb61c0', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-10 17:00:00+00', 90, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-7285-b4ae-863d04695f5f', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-11 12:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-7a2e-be23-bc242d7c3cd7', '01a29add-6e00-79a5-a516-93c82c2dc7e8', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-11 16:30:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-7520-b9b7-7071efa73f6a', '01a29add-6e01-79be-9c9b-0a8587f92966', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-12 12:00:00+00', 150, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e0f-72d7-83f7-0ea14fd7c92b', '01a29add-6e01-72ef-8767-1b3707cba5cc', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-12 17:00:00+00', 120, NULL, NULL, NULL, '[]', 0, 0, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3706,13 +3767,13 @@ INSERT INTO "public"."jobs" ("id", "order_id", "installer_id", "scheduled_at", "
 --
 
 INSERT INTO "public"."key_results" ("id", "objective_id", "position", "label_ru", "label_pt", "unit", "target_value", "current_value", "metric_binding", "score_bp", "confidence", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee5d-7d46-ba08-d7ee77d70256', '01a29a6a-ee59-7dbe-b8c9-d25e97c928f8', 1, 'Оплаченные заказы', 'Pedidos pagos', 'count', 25, 7, 'paid_orders', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-7936-b3d6-f99ed729d0ca', '01a29a6a-ee59-7dbe-b8c9-d25e97c928f8', 2, 'Средний чек', 'Ticket médio', 'moneyCents', 75000, 81200, 'average_ticket', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-73cc-babb-c46defa9c9a3', '01a29a6a-ee59-72a6-b9be-3d06d0641f9b', 1, 'Обращение → смета', 'Contato → orçamento', 'percent', 2500, 3100, 'lead_to_agreed_quote', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-7ec5-928c-135f547e1967', '01a29a6a-ee59-7bd9-8d8d-779d8e38b4d9', 1, 'Отзывы 5★', 'Avaliações 5★', 'count', 15, 4, 'five_star_reviews', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-7bc7-a9d9-9309252aab0d', '01a29a6a-ee59-7bd9-8d8d-779d8e38b4d9', 2, 'Партнёры: дизайнеры и салоны', 'Parceiros: designers e lojas', 'count', 5, 2, 'active_partners', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-7e27-a77a-b41943d73968', '01a29a6a-ee59-76ba-bf89-4bd126109c5c', 1, 'Лиды из рекламы для расчёта CAC', 'Leads de anúncios para o CAC', 'count', 30, 9, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee5d-7e42-a440-71aa8282fe06', '01a29a6a-ee59-76ba-bf89-4bd126109c5c', 2, 'Юнит-экономика заказа посчитана', 'Economia unitária calculada', 'boolean', 1, 0, NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e23-7f57-8a2a-c0f892572632', '01a29add-6e21-7642-998d-9a2810330bbb', 1, 'Оплаченные заказы', 'Pedidos pagos', 'count', 25, 7, 'paid_orders', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-7d76-bde3-305e9dab3351', '01a29add-6e21-7642-998d-9a2810330bbb', 2, 'Средний чек', 'Ticket médio', 'moneyCents', 75000, 81200, 'average_ticket', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-7a87-850a-71e26a3507bc', '01a29add-6e21-7160-be59-4b6788ed7f20', 1, 'Обращение → смета', 'Contato → orçamento', 'percent', 2500, 3100, 'lead_to_agreed_quote', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-7762-8806-5c66d9c41dbc', '01a29add-6e21-70a7-8b52-92d6e72359d9', 1, 'Отзывы 5★', 'Avaliações 5★', 'count', 15, 4, 'five_star_reviews', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-75a9-9999-2347b6cad2dd', '01a29add-6e21-70a7-8b52-92d6e72359d9', 2, 'Партнёры: дизайнеры и салоны', 'Parceiros: designers e lojas', 'count', 5, 2, 'active_partners', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-7046-9d92-20f5c1e5f8f0', '01a29add-6e21-7f49-9de3-6dda78148ba5', 1, 'Лиды из рекламы для расчёта CAC', 'Leads de anúncios para o CAC', 'count', 30, 9, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e23-7c2b-8903-79d9468e9014', '01a29add-6e21-7f49-9de3-6dda78148ba5', 2, 'Юнит-экономика заказа посчитана', 'Economia unitária calculada', 'boolean', 1, 0, NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3720,34 +3781,34 @@ INSERT INTO "public"."key_results" ("id", "objective_id", "position", "label_ru"
 --
 
 INSERT INTO "public"."leads" ("id", "client_id", "source", "campaign_code", "utm", "first_message_at", "status", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee2d-7e08-b457-d3c3a977a4cb', '01a29a6a-ee20-7b47-b7cf-47b075a5ed2f', 'ig_ads', 'IG03', '{}', '2026-12-07 13:00:00+00', 'open', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7248-80a6-829009133b24', '01a29a6a-ee21-771b-b5e5-5920d3018777', 'google_maps', NULL, '{}', '2026-12-07 13:00:00+00', 'open', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7c98-8e0b-782719fa0edc', '01a29a6a-ee21-75de-affa-ed63e8aaa898', 'partner', NULL, '{}', '2026-12-06 13:00:00+00', 'open', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c', '01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', 'ig_ads', 'IG03', '{}', '2026-12-05 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee21-7282-9fd6-9d9ad252c424', 'referral', NULL, '{}', '2026-12-02 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', 'partner', NULL, '{}', '2026-12-03 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee21-7474-8b79-555dc317d596', 'ig_ads', NULL, '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee21-7fab-a6cd-1f144434796a', 'google_maps', NULL, '{}', '2026-12-02 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee21-712a-9877-bad4f307327d', 'referral', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee21-7591-927f-cec8ff204895', 'ig_ads', NULL, '{}', '2026-11-24 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', 'google_maps', NULL, '{}', '2026-11-25 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee21-726e-9986-0fe6283d931b', 'referral', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee21-7bdb-8052-30c9950e954a', 'ig_ads', NULL, '{}', '2026-11-27 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee21-785a-9b5a-5a95c946450a', 'google_maps', NULL, '{}', '2026-11-29 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee21-724a-b366-8526229b8f4e', 'partner', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-75c0-a6be-51dc07f62a3c', '01a29a6a-ee21-7978-8e7d-1e230e8409ff', 'ig_ads', NULL, '{}', '2026-11-28 13:00:00+00', 'lost', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', 'referral', NULL, '{}', '2026-11-29 13:00:00+00', 'lost', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee21-7627-a2ff-6826dfc59c93', 'ig_ads', NULL, '{}', '2026-11-25 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-70df-a1c0-114a27ee33d7', '01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', 'google_maps', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee21-7d48-b3e6-3561297dce69', 'referral', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-765a-9970-9e15adb5e4ef', '01a29a6a-ee21-7282-adb9-29b771c7411a', 'ig_ads', 'IG02', '{}', '2026-11-27 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-70fc-83ea-29151daf2a3b', '01a29a6a-ee21-7e90-a78f-481bbdac060d', 'google_ads', 'GA01', '{}', '2026-11-28 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7271-a1db-933e9f244266', '01a29a6a-ee21-714c-b1e9-d5564d317145', 'google_maps', NULL, '{}', '2026-11-28 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee21-7040-98b7-5366a7735fec', 'referral', NULL, '{}', '2026-11-29 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-75a5-8131-23abfa63c417', '01a29a6a-ee21-7eb9-a555-bcc83861b8a3', 'ig_ads', 'IG03', '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7eac-adb6-f3069b6a1463', '01a29a6a-ee21-7cc0-a904-76905f9fd688', 'site', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-70cd-8cc4-057db300e23e', '01a29a6a-ee21-78d0-b968-60fad542ca8a', 'google_maps', NULL, '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee2d-7fba-b04e-bb138d85944f', '01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', 'ig_ads', 'IG03', '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6dfa-73e8-aab6-e836ebdbf583', '01a29add-6dea-73fd-b5e9-9733045f8e95', 'ig_ads', 'IG03', '{}', '2026-12-07 13:00:00+00', 'open', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7006-97b9-e848c938233a', '01a29add-6dea-717f-85a4-c665e3fefd5d', 'google_maps', NULL, '{}', '2026-12-07 13:00:00+00', 'open', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7720-a3e3-b2be994fce65', '01a29add-6dea-73ba-a2b2-7f1e62b3e9e1', 'partner', NULL, '{}', '2026-12-06 13:00:00+00', 'open', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-745a-aa9d-6590e6f486b9', '01a29add-6dea-7974-a7cb-123284b10d8c', 'ig_ads', 'IG03', '{}', '2026-12-05 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6dea-7a79-84b8-442c9334825d', 'referral', NULL, '{}', '2026-12-02 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6dea-7ec4-98e0-a5ebd46e185d', 'partner', NULL, '{}', '2026-12-03 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-70db-b078-374d38024536', '01a29add-6dea-7123-8d95-266584006893', 'ig_ads', NULL, '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6dea-738d-b6cd-1baa2669e9df', 'google_maps', NULL, '{}', '2026-12-02 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6dea-7696-94a7-a52ea4b29e53', 'referral', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6dea-7e90-93e5-cdee6d34eecf', 'ig_ads', NULL, '{}', '2026-11-24 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6dea-7447-874c-5a9145072af4', 'google_maps', NULL, '{}', '2026-11-25 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6dea-70ca-a04b-d82894ed102d', 'referral', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', 'ig_ads', NULL, '{}', '2026-11-27 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', 'google_maps', NULL, '{}', '2026-11-29 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', 'partner', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-72db-b772-3c18975f1f43', '01a29add-6dea-7eea-876e-62be8f3a4808', 'ig_ads', NULL, '{}', '2026-11-28 13:00:00+00', 'lost', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6dea-7f65-a546-915f3a590205', 'referral', NULL, '{}', '2026-11-29 13:00:00+00', 'lost', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6dea-748a-a52e-a550f04b6e17', 'ig_ads', NULL, '{}', '2026-11-25 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7481-8d16-9fdea09b4fb5', '01a29add-6dea-7e31-b29d-9fb99ee822b3', 'google_maps', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6dea-73d9-8745-86b0b97261ed', 'referral', NULL, '{}', '2026-11-26 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7958-8d7c-64b0f8706bbc', '01a29add-6dea-70a1-bde2-232f9f166db9', 'ig_ads', 'IG02', '{}', '2026-11-27 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-71b3-9304-fbb4144f26ec', '01a29add-6dea-7be7-94ff-f8c94bf98efe', 'google_ads', 'GA01', '{}', '2026-11-28 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-71ac-a296-58852fb28c32', '01a29add-6dea-759d-af5a-3775837c34d4', 'google_maps', NULL, '{}', '2026-11-28 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6dea-7c53-bb43-bfd059f2d00d', 'referral', NULL, '{}', '2026-11-29 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7c46-9e3b-f624fb858aff', '01a29add-6dea-7db9-9fd5-5fdb2161b346', 'ig_ads', 'IG03', '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7aca-96b3-c5809e61f4c0', '01a29add-6dea-752c-8ee3-263270da2bae', 'site', NULL, '{}', '2026-11-30 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7739-906a-d1f8777d3b39', '01a29add-6dea-7d60-9ec6-f1f0ba341e2c', 'google_maps', NULL, '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6dfa-7bf1-8abc-5521776ad669', '01a29add-6dea-7fbe-93d6-4a15e72fc5d6', 'ig_ads', 'IG03', '{}', '2026-12-01 13:00:00+00', 'converted', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3755,33 +3816,33 @@ INSERT INTO "public"."leads" ("id", "client_id", "source", "campaign_code", "utm
 --
 
 INSERT INTO "public"."ledger_entries" ("id", "type", "category", "amount_cents", "date", "method", "description", "order_id", "payment_id", "payout_id", "attachment_id", "city_id", "person_id", "created_by", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee4f-7c28-9ea6-298079a363b4', 'investment', 'tools', 65000, '2026-11-26', 'card', 'Перфоратор SDS для бетона', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7cf4-a18e-1de696af394c', 'income', 'services', 118000, '2026-11-27', 'pix', 'Оплата заказа · Rafael', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', '01a29a6a-ee48-78d3-a838-2ad262ccb034', NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7633-994d-de22d34f348a', 'expense', 'consumables', 16000, '2026-11-27', 'card', 'Дюбели Fischer и шурупы', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-742c-ba72-abb62c4f8ceb', 'income', 'services', 76000, '2026-11-28', 'pix', 'Оплата заказа · Mariana', '01a29a6a-ee32-7373-84df-edd57193c4c9', '01a29a6a-ee48-7b7e-bbfa-088bae26106a', NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7bbe-a282-0295dda9b60e', 'expense', 'fuel', 14000, '2026-11-28', 'card', 'Бензин, Блуменау — Балнеариу-Камбориу', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7b56-8488-a1b066f19ba7', 'expense', 'ads', 10000, '2026-11-29', 'card', 'Meta Ads · Блуменау, 26–29/11', NULL, NULL, NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7aec-b3ca-2c41e82dd0ae', 'income', 'services', 92000, '2026-11-30', 'pix', 'Оплата заказа · Gustavo', '01a29a6a-ee32-7001-a59d-26a38acd4004', '01a29a6a-ee48-7767-aa7d-da5918f82c07', NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7bb6-9b63-6cc6468039c4', 'income', 'services', 65000, '2026-12-01', 'pix', 'Оплата заказа · Camila', '01a29a6a-ee32-7643-ab84-10acc1888bd5', '01a29a6a-ee48-78d7-868c-49700d0abd1d', NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-7df8-b488-fff88677ebc7', 'income', 'measurementVisit', 15000, '2026-12-01', 'pix', 'Выезд на замер · Helena', '01a29a6a-ee32-76da-ad46-147046a1433e', NULL, NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-79c4-a8d6-2a11c05a4151', 'expense', 'consumables', 23000, '2026-12-01', 'card', 'Дюбели Fischer Duopower, свёрла', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee4f-759c-82ab-81cd1477eb90', 'expense', 'software', 18000, '2026-12-01', 'card', 'Google Workspace и Canva, декабрь', NULL, NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-75bb-a6ce-9d8587e3e631', 'income', 'measurementVisit', 15000, '2026-12-02', 'pix', 'Выезд на замер · Carlos', '01a29a6a-ee32-7713-85af-d902fac5c8ee', NULL, NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-710b-875d-4204a0f6da10', 'expense', 'fuel', 17000, '2026-12-02', 'card', 'Бензин, неделя', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-725e-a971-937619629c5d', 'income', 'services', 78400, '2026-12-03', 'pix', 'Оплата заказа · Eduardo', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', '01a29a6a-ee48-702e-bc60-47a9400b46ae', NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-77fd-b0b8-e74292a49802', 'expense', 'consumables', 15000, '2026-12-03', 'pix', 'Шурупы и кабель-канал', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-749f-a9eb-5575f7b9f6e8', 'income', 'services', 70000, '2026-12-04', 'pix', 'Оплата заказа · Larissa', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', '01a29a6a-ee48-7125-aab1-2eb564dd1b34', NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7f99-a40b-a48bc7e9e90d', 'income', 'services', 35000, '2026-12-04', 'pix', 'Pix без заказа · плательщик J. S.', NULL, NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7104-b1ee-f81b55e05f81', 'expense', 'protection', 12000, '2026-12-04', 'cash', 'Плёнка для пола и бахилы', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7366-9858-fd1a60490faa', 'income', 'services', 69000, '2026-12-05', 'pix', 'Оплата заказа · Fernanda', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '01a29a6a-ee48-7e07-9710-63edf97abce8', NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7afc-aa4e-39bbadf08a5b', 'expense', 'fuel', 12000, '2026-12-05', 'cash', 'Платная дорога и бензин', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-78d3-acda-d48ff4216e17', 'expense', 'tools', 18000, '2026-12-05', 'card', 'Свёрла SDS по бетону, набор', NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7a12-bc78-da488e249e70', 'income', 'services', 47600, '2026-12-06', 'pix', 'Pix без заказа · плательщик R. M.', NULL, NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-749f-908d-e56e397c1316', 'expense', 'ads', 21000, '2026-12-06', 'card', 'Meta Ads · Блуменау, неделя', NULL, NULL, NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7e92-98d1-25ec3f4eaedb', 'expense', 'ads', 24000, '2026-12-06', 'card', 'Meta Ads · Балнеариу-Камбориу, неделя', NULL, NULL, NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7bc4-acee-9740f8d9b456', 'expense', 'ads', 9000, '2026-12-06', 'card', 'Google Ads · Блуменау, неделя', NULL, NULL, NULL, NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-7a08-86c7-ce787df8422c', 'expense', 'ads', 6000, '2026-12-06', 'card', 'Google Ads · Балнеариу-Камбориу, неделя', NULL, NULL, NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee50-780f-8812-440dccaa0e5a', 'income', 'services', 98000, '2026-12-07', 'pix', 'Оплата заказа · Beatriz', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', '01a29a6a-ee48-76ea-a667-39026cd172c9', NULL, NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e1b-793a-b8e5-0080b2b12741', 'investment', 'tools', 65000, '2026-11-26', 'card', 'Перфоратор SDS для бетона', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-725a-bd1e-fd681469e665', 'income', 'services', 118000, '2026-11-27', 'pix', 'Оплата заказа · Rafael', '01a29add-6e00-79b6-a74d-79d43e255a25', '01a29add-6e14-72ef-9623-e21d9a5a5a29', NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7fb1-bce1-0b6522429474', 'expense', 'consumables', 16000, '2026-11-27', 'card', 'Дюбели Fischer и шурупы', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7ab3-a46f-6ea4e5a50d2c', 'income', 'services', 76000, '2026-11-28', 'pix', 'Оплата заказа · Mariana', '01a29add-6e00-7995-8879-fd94eff2e9cc', '01a29add-6e14-7660-bf3f-0a2ba51e1c89', NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7bee-b3e3-ffaf66dfa546', 'expense', 'fuel', 14000, '2026-11-28', 'card', 'Бензин, Блуменау — Балнеариу-Камбориу', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7f27-9e64-e226b1c273f1', 'expense', 'ads', 10000, '2026-11-29', 'card', 'Meta Ads · Блуменау, 26–29/11', NULL, NULL, NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-72ff-8cda-cef98c4684b8', 'income', 'services', 92000, '2026-11-30', 'pix', 'Оплата заказа · Gustavo', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', '01a29add-6e14-7941-99fb-1b213c6b8739', NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7b12-8cf5-9962a73733c8', 'income', 'services', 65000, '2026-12-01', 'pix', 'Оплата заказа · Camila', '01a29add-6e00-7dd3-935b-b4d562730019', '01a29add-6e14-729f-93c1-108843212f79', NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7ddb-9a8b-c6f7c1f71ec4', 'income', 'measurementVisit', 15000, '2026-12-01', 'pix', 'Выезд на замер · Helena', '01a29add-6e00-729d-bb89-10ecb99b815f', NULL, NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-73bb-8d64-e8dd12680679', 'expense', 'consumables', 23000, '2026-12-01', 'card', 'Дюбели Fischer Duopower, свёрла', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-704d-9701-0338449360a7', 'expense', 'software', 18000, '2026-12-01', 'card', 'Google Workspace и Canva, декабрь', NULL, NULL, NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7c63-856b-089e99dc9171', 'income', 'measurementVisit', 15000, '2026-12-02', 'pix', 'Выезд на замер · Carlos', '01a29add-6e00-72d4-ad27-b4ac05dbe752', NULL, NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-78b5-8b01-6662181ee1ae', 'expense', 'fuel', 17000, '2026-12-02', 'card', 'Бензин, неделя', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-70ff-b22a-e26754d7b953', 'income', 'services', 78400, '2026-12-03', 'pix', 'Оплата заказа · Eduardo', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', '01a29add-6e14-71f2-a255-abc036c8ca2a', NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7ee5-8006-6f80c982bddb', 'expense', 'consumables', 15000, '2026-12-03', 'pix', 'Шурупы и кабель-канал', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7e55-ac3c-9bfd24455b68', 'income', 'services', 70000, '2026-12-04', 'pix', 'Оплата заказа · Larissa', '01a29add-6e00-77bb-a750-fc62aacfaa9a', '01a29add-6e14-7fed-b8f8-c9784394b0e3', NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7653-a29d-784d8134c76e', 'income', 'services', 35000, '2026-12-04', 'pix', 'Pix без заказа · плательщик J. S.', NULL, NULL, NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7a93-afa3-9078063e155a', 'expense', 'protection', 12000, '2026-12-04', 'cash', 'Плёнка для пола и бахилы', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-739f-a536-8e503a683e2f', 'income', 'services', 69000, '2026-12-05', 'pix', 'Оплата заказа · Fernanda', '01a29add-6e00-7de6-b1d4-bbc541029778', '01a29add-6e14-736c-bc0b-2828a2ba5082', NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7217-a5cc-2f4991e8c6c2', 'expense', 'fuel', 12000, '2026-12-05', 'cash', 'Платная дорога и бензин', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7dc0-a47a-1a333bb055b6', 'expense', 'tools', 18000, '2026-12-05', 'card', 'Свёрла SDS по бетону, набор', NULL, NULL, NULL, NULL, NULL, '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-73c6-8ad6-ac696a1125af', 'income', 'services', 47600, '2026-12-06', 'pix', 'Pix без заказа · плательщик R. M.', NULL, NULL, NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7ee2-b5be-8fa831988341', 'expense', 'ads', 21000, '2026-12-06', 'card', 'Meta Ads · Блуменау, неделя', NULL, NULL, NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7fda-a36a-03a37e1fb158', 'expense', 'ads', 24000, '2026-12-06', 'card', 'Meta Ads · Балнеариу-Камбориу, неделя', NULL, NULL, NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-7458-922b-94a5ef6bf4c7', 'expense', 'ads', 9000, '2026-12-06', 'card', 'Google Ads · Блуменау, неделя', NULL, NULL, NULL, NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-79ea-afee-287c39db11ca', 'expense', 'ads', 6000, '2026-12-06', 'card', 'Google Ads · Балнеариу-Камбориу, неделя', NULL, NULL, NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e1b-71eb-abd3-5715bb8f2b2f', 'income', 'services', 98000, '2026-12-07', 'pix', 'Оплата заказа · Beatriz', '01a29add-6e00-731d-841e-bce21e4ee16f', '01a29add-6e14-7396-a447-895202f3ad3f', NULL, NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3789,10 +3850,10 @@ INSERT INTO "public"."ledger_entries" ("id", "type", "category", "amount_cents",
 --
 
 INSERT INTO "public"."message_queue" ("id", "client_id", "template_id", "order_id", "kind", "rendered_text", "wa_link", "status", "campaign", "opened_at", "sent_marked_at", "created_by", "created_at", "updated_at", "quote_id") VALUES
-	('01a29a6a-ee69-71d1-b525-5a61eadded89', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee68-7962-ade4-031a56907bd3', NULL, 'marketing', 'Olá, Rafael! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900002650?text=Ol%C3%A1%2C%20Rafael!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:02:00+00', '2026-12-04 13:03:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-04 13:02:00+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6a-70f2-82b8-2f5dafdd61e9', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee68-7962-ade4-031a56907bd3', NULL, 'marketing', 'Olá, Mariana! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900004127?text=Ol%C3%A1%2C%20Mariana!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:05:00+00', '2026-12-04 13:06:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-04 13:05:00+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6a-738d-b352-ab13880771b0', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee68-7962-ade4-031a56907bd3', NULL, 'marketing', 'Olá, Gustavo! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900000383?text=Ol%C3%A1%2C%20Gustavo!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:08:00+00', '2026-12-04 13:09:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-04 13:08:00+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee6a-7934-a8a3-049c6107cbd8', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee68-7962-ade4-031a56907bd3', NULL, 'marketing', 'Olá, Camila! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900005896?text=Ol%C3%A1%2C%20Camila!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'opened', 'REVISAO', '2026-12-04 13:11:00+00', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-04 13:11:00+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e2d-7b76-8fea-3d9c60418ec4', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6e2c-72f1-a2f3-5f381505d4d1', NULL, 'marketing', 'Olá, Rafael! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900002650?text=Ol%C3%A1%2C%20Rafael!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:02:00+00', '2026-12-04 13:03:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-04 13:02:00+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2e-73de-b49b-d5916ba683de', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6e2c-72f1-a2f3-5f381505d4d1', NULL, 'marketing', 'Olá, Mariana! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900004127?text=Ol%C3%A1%2C%20Mariana!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:05:00+00', '2026-12-04 13:06:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-04 13:05:00+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2e-71f4-a3e4-b644417a2630', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6e2c-72f1-a2f3-5f381505d4d1', NULL, 'marketing', 'Olá, Gustavo! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900000383?text=Ol%C3%A1%2C%20Gustavo!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'sent_marked', 'REVISAO', '2026-12-04 13:08:00+00', '2026-12-04 13:09:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-04 13:08:00+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2e-7be2-acce-ddd3d18d3a88', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6e2c-72f1-a2f3-5f381505d4d1', NULL, 'marketing', 'Olá, Camila! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', 'https://wa.me/5547900005896?text=Ol%C3%A1%2C%20Camila!%20J%C3%A1%20faz%20um%20m%C3%AAs%20da%20sua%20instala%C3%A7%C3%A3o%20com%20a%20Casa%20Prumo.%20Est%C3%A1%20tudo%20certo%20com%20as%20cortinas%20e%20os%20suportes%3F%20Se%20precisar%20de%20algum%20ajuste%2C%20%C3%A9%20s%C3%B3%20responder%20aqui.', 'opened', 'REVISAO', '2026-12-04 13:11:00+00', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-04 13:11:00+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3800,12 +3861,12 @@ INSERT INTO "public"."message_queue" ("id", "client_id", "template_id", "order_i
 --
 
 INSERT INTO "public"."message_templates" ("id", "code", "lang", "kind", "name_ru", "name_pt", "purpose_ru", "purpose_pt", "body", "variables", "promo", "active", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee67-7eaf-8391-cc6410aae464', 'ANIV', 'pt-BR', 'marketing', 'День рождения', 'Aniversário', 'Сегмент «день рождения в этом месяце»', 'Segmento «aniversário neste mês»', 'Olá, {nome}! A Casa Prumo deseja um feliz aniversário. Como presente: {promo}. Vale até o fim do mês.', '{nome,promo}', '10% de desconto na próxima instalação', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee68-7962-ade4-031a56907bd3', 'REVISAO', 'pt-BR', 'marketing', 'Проверка через месяц', 'Revisão após um mês', 'Клиенты с оплаченным заказом месяц назад', 'Clientes com pedido pago há um mês', 'Olá, {nome}! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', '{nome}', NULL, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee68-7206-a93b-441f30f66e33', 'INDICA', 'pt-BR', 'marketing', 'Приведи друга', 'Indique um amigo', 'Метки «Отзыв 5★» и «Рекомендует нас»', 'Tags «Avaliação 5★» e «Indica a gente»', 'Olá, {nome}! Obrigado por confiar na Casa Prumo. Indique um amigo e ganhe {promo}. Basta ele mencionar o seu nome no WhatsApp.', '{nome,promo}', 'R$ 50 de desconto no próximo serviço', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee68-7434-90aa-dd3b9b91ba99', 'VERAO', 'pt-BR', 'marketing', 'Летняя акция', 'Promoção de verão', 'Все клиенты с согласием', 'Todos os clientes com consentimento', 'Olá, {nome}! O verão chegou: {promo} em persianas e cortinas blackout até 31/12. Quer um orçamento sem compromisso?', '{nome,promo}', '15% de desconto', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee68-7c18-97db-af35e7a31a1d', 'RETORNO', 'pt-BR', 'service', 'Напоминание через 24 ч', 'Retorno em 24 h', NULL, NULL, 'Olá, {nome}! Tudo bem? Conseguiu ver o orçamento da Casa Prumo? Se quiser, ajusto algum item ou já reservo um horário para a instalação.', '{nome}', NULL, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee68-7954-ae75-7828ffa4f5b0', 'ULTIMO', 'pt-BR', 'service', 'Последнее напоминание через 72 ч', 'Último contato em 72 h', NULL, NULL, 'Olá, {nome}! Passando para saber se ainda tem interesse na instalação. O orçamento vale até o fim desta semana e ainda tenho horários livres. Posso reservar um para você?', '{nome}', NULL, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e2b-71b9-a694-0fafd4196d82', 'ANIV', 'pt-BR', 'marketing', 'День рождения', 'Aniversário', 'Сегмент «день рождения в этом месяце»', 'Segmento «aniversário neste mês»', 'Olá, {nome}! A Casa Prumo deseja um feliz aniversário. Como presente: {promo}. Vale até o fim do mês.', '{nome,promo}', '10% de desconto na próxima instalação', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2c-72f1-a2f3-5f381505d4d1', 'REVISAO', 'pt-BR', 'marketing', 'Проверка через месяц', 'Revisão após um mês', 'Клиенты с оплаченным заказом месяц назад', 'Clientes com pedido pago há um mês', 'Olá, {nome}! Já faz um mês da sua instalação com a Casa Prumo. Está tudo certo com as cortinas e os suportes? Se precisar de algum ajuste, é só responder aqui.', '{nome}', NULL, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2c-7d22-a4db-a58e4081f81b', 'INDICA', 'pt-BR', 'marketing', 'Приведи друга', 'Indique um amigo', 'Метки «Отзыв 5★» и «Рекомендует нас»', 'Tags «Avaliação 5★» e «Indica a gente»', 'Olá, {nome}! Obrigado por confiar na Casa Prumo. Indique um amigo e ganhe {promo}. Basta ele mencionar o seu nome no WhatsApp.', '{nome,promo}', 'R$ 50 de desconto no próximo serviço', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2c-723f-aaf2-91f22d68db32', 'VERAO', 'pt-BR', 'marketing', 'Летняя акция', 'Promoção de verão', 'Все клиенты с согласием', 'Todos os clientes com consentimento', 'Olá, {nome}! O verão chegou: {promo} em persianas e cortinas blackout até 31/12. Quer um orçamento sem compromisso?', '{nome,promo}', '15% de desconto', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2c-718e-918c-ef5b76870833', 'RETORNO', 'pt-BR', 'service', 'Напоминание через 24 ч', 'Retorno em 24 h', NULL, NULL, 'Olá, {nome}! Tudo bem? Conseguiu ver o orçamento da Casa Prumo? Se quiser, ajusto algum item ou já reservo um horário para a instalação.', '{nome}', NULL, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e2c-7f7f-a080-71a2307c0c70', 'ULTIMO', 'pt-BR', 'service', 'Последнее напоминание через 72 ч', 'Último contato em 72 h', NULL, NULL, 'Olá, {nome}! Passando para saber se ainda tem interesse na instalação. O orçamento vale até o fim desta semana e ainda tenho horários livres. Posso reservar um para você?', '{nome}', NULL, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3813,114 +3874,114 @@ INSERT INTO "public"."message_templates" ("id", "code", "lang", "kind", "name_ru
 --
 
 INSERT INTO "public"."metric_events" ("id", "ts", "stage", "channel", "campaign_code", "city_id", "client_id", "lead_id", "order_id", "value_cents", "source", "idempotency_key", "created_at") VALUES
-	('01a29a6a-ee7a-706b-8476-1e3f9a994862', '2026-12-07 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee20-7b47-b7cf-47b075a5ed2f', '01a29a6a-ee2d-7e08-b457-d3c3a977a4cb', '01a29a6a-ee32-758c-a2a5-484d1da1c788', NULL, 'job', 'lead:01a29a6a-ee2d-7e08-b457-d3c3a977a4cb:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7a-708c-a145-023d696eeaed', '2026-12-07 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-771b-b5e5-5920d3018777', '01a29a6a-ee2d-7248-80a6-829009133b24', '01a29a6a-ee32-7cb4-965f-7495b466794e', NULL, 'job', 'lead:01a29a6a-ee2d-7248-80a6-829009133b24:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7a-7bd5-976d-c83f86ac40f2', '2026-12-06 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-75de-affa-ed63e8aaa898', '01a29a6a-ee2d-7c98-8e0b-782719fa0edc', '01a29a6a-ee32-7dd1-bf92-805794b5fbe0', NULL, 'job', 'lead:01a29a6a-ee2d-7c98-8e0b-782719fa0edc:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7a-781c-b161-a4f36cd312a3', '2026-12-05 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', '01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c', '01a29a6a-ee32-7762-8aaa-34f1e9f453a4', NULL, 'job', 'lead:01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7a-739a-ba7f-1dd552aba590', '2026-12-02 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7282-9fd6-9d9ad252c424', '01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee32-7713-85af-d902fac5c8ee', NULL, 'job', 'lead:01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7801-aa3e-5528ec954e84', '2026-12-03 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', '01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee32-76da-ad46-147046a1433e', NULL, 'job', 'lead:01a29a6a-ee2d-7133-a292-721d158592cd:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7d47-a86c-2f9a3da7826d', '2026-12-01 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7474-8b79-555dc317d596', '01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', NULL, 'job', 'lead:01a29a6a-ee2d-7b07-abad-e0e0dd7411ab:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-76d5-816f-1c7c08346b9a', '2026-12-02 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7fab-a6cd-1f144434796a', '01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee32-785b-83a2-767f8409d762', NULL, 'job', 'lead:01a29a6a-ee2d-7b0d-8aba-93a63954b156:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-79ee-9b92-67c24d178abe', '2026-11-30 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', NULL, 'job', 'lead:01a29a6a-ee2d-7197-9577-9d2b00261d7e:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-75b7-b91d-1ae67f9c02ba', '2026-11-28 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7978-8e7d-1e230e8409ff', '01a29a6a-ee2d-75c0-a6be-51dc07f62a3c', '01a29a6a-ee32-7c57-a6bd-a7c75b266a00', NULL, 'job', 'lead:01a29a6a-ee2d-75c0-a6be-51dc07f62a3c:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-705f-8945-d4fc29b29251', '2026-11-24 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', NULL, 'job', 'lead:01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-75f0-9cbf-76030ebcc2af', '2026-11-25 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee32-7373-84df-edd57193c4c9', NULL, 'job', 'lead:01a29a6a-ee2d-7c82-8a98-42ea45211812:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-76e7-9203-9b716f6c808d', '2026-11-26 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', NULL, 'job', 'lead:01a29a6a-ee2d-7ba9-971e-ac89604f64f4:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7889-8d26-563bd9564e30', '2026-11-27 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee32-7643-ab84-10acc1888bd5', NULL, 'job', 'lead:01a29a6a-ee2d-7bee-a8b5-301d72e74eee:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-781d-9063-35615c442c17', '2026-11-29 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', NULL, 'job', 'lead:01a29a6a-ee2d-7a2b-b27a-e8b144c76e58:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-73f2-aff3-a79de21061b0', '2026-11-30 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', NULL, 'job', 'lead:01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7362-8703-b5cbbfe0f743', '2026-11-29 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', '01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee32-783d-8191-333013e5cb9c', NULL, 'job', 'lead:01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7354-9e21-af7fd3c58ecd', '2026-11-25 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7627-a2ff-6826dfc59c93', '01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', NULL, 'job', 'lead:01a29a6a-ee2d-724b-a465-7e0820aff1e6:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7672-8de2-ecf0dd380307', '2026-11-26 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', '01a29a6a-ee2d-70df-a1c0-114a27ee33d7', '01a29a6a-ee32-7cec-8d80-07e3458fce9a', NULL, 'job', 'lead:01a29a6a-ee2d-70df-a1c0-114a27ee33d7:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c0e-bef4-c8658e3144be', '2026-11-26 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d48-b3e6-3561297dce69', '01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', NULL, 'job', 'lead:01a29a6a-ee2d-77ae-9442-2a94915e6710:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-760b-9e77-682fefcbc921', '2026-11-27 13:00:00+00', 'dialog_started', 'ig_ads', 'IG02', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7282-adb9-29b771c7411a', '01a29a6a-ee2d-765a-9970-9e15adb5e4ef', '01a29a6a-ee32-7556-b2fa-e0150a171691', NULL, 'job', 'lead:01a29a6a-ee2d-765a-9970-9e15adb5e4ef:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c0c-81b9-a242099fc7af', '2026-11-28 13:00:00+00', 'dialog_started', 'google_ads', 'GA01', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7e90-a78f-481bbdac060d', '01a29a6a-ee2d-70fc-83ea-29151daf2a3b', '01a29a6a-ee32-70c2-9663-00fd442d402d', NULL, 'job', 'lead:01a29a6a-ee2d-70fc-83ea-29151daf2a3b:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c59-b67b-e360edd4110d', '2026-11-28 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-714c-b1e9-d5564d317145', '01a29a6a-ee2d-7271-a1db-933e9f244266', '01a29a6a-ee32-7794-a528-aaf3eff5469f', NULL, 'job', 'lead:01a29a6a-ee2d-7271-a1db-933e9f244266:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c38-8dfe-2e7280670ec1', '2026-11-29 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7040-98b7-5366a7735fec', '01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', NULL, 'job', 'lead:01a29a6a-ee2d-7178-a668-e6fa9b53ac13:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-721c-9752-51eb5d3957cc', '2026-11-30 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7eb9-a555-bcc83861b8a3', '01a29a6a-ee2d-75a5-8131-23abfa63c417', '01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', NULL, 'job', 'lead:01a29a6a-ee2d-75a5-8131-23abfa63c417:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7bbf-96a2-559ac863f3a0', '2026-11-30 13:00:00+00', 'dialog_started', 'site', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7cc0-a904-76905f9fd688', '01a29a6a-ee2d-7eac-adb6-f3069b6a1463', '01a29a6a-ee32-7d3b-a0a9-e8505def0e90', NULL, 'job', 'lead:01a29a6a-ee2d-7eac-adb6-f3069b6a1463:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7d1a-a09b-ea94fe9c5d77', '2026-12-01 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-78d0-b968-60fad542ca8a', '01a29a6a-ee2d-70cd-8cc4-057db300e23e', '01a29a6a-ee32-7450-a098-f8ef0a915420', NULL, 'job', 'lead:01a29a6a-ee2d-70cd-8cc4-057db300e23e:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-707e-a078-ea3e88e58be7', '2026-12-01 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', '01a29a6a-ee2d-7fba-b04e-bb138d85944f', '01a29a6a-ee32-7e38-a035-24a8a1f8f597', NULL, 'job', 'lead:01a29a6a-ee2d-7fba-b04e-bb138d85944f:dialog_started', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-70b8-89bc-b5cca228f9ae', '2026-12-07 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee20-7b47-b7cf-47b075a5ed2f', '01a29a6a-ee2d-7e08-b457-d3c3a977a4cb', '01a29a6a-ee32-758c-a2a5-484d1da1c788', NULL, 'job', 'lead:01a29a6a-ee2d-7e08-b457-d3c3a977a4cb:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7499-826d-f4172f8ef836', '2026-12-07 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-771b-b5e5-5920d3018777', '01a29a6a-ee2d-7248-80a6-829009133b24', '01a29a6a-ee32-7cb4-965f-7495b466794e', NULL, 'job', 'lead:01a29a6a-ee2d-7248-80a6-829009133b24:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7ddd-8d3d-8d30431648a4', '2026-12-06 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-75de-affa-ed63e8aaa898', '01a29a6a-ee2d-7c98-8e0b-782719fa0edc', '01a29a6a-ee32-7dd1-bf92-805794b5fbe0', NULL, 'job', 'lead:01a29a6a-ee2d-7c98-8e0b-782719fa0edc:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7d0e-b20c-5562205d6830', '2026-12-05 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', '01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c', '01a29a6a-ee32-7762-8aaa-34f1e9f453a4', NULL, 'job', 'lead:01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c0f-bfdd-6d4f1a89041f', '2026-12-02 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7282-9fd6-9d9ad252c424', '01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee32-7713-85af-d902fac5c8ee', NULL, 'job', 'lead:01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-79d6-b8f6-7d06dc96d0bd', '2026-12-03 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', '01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee32-76da-ad46-147046a1433e', NULL, 'job', 'lead:01a29a6a-ee2d-7133-a292-721d158592cd:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-74b5-8f77-4ee12b4a5d94', '2026-12-01 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7474-8b79-555dc317d596', '01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', NULL, 'job', 'lead:01a29a6a-ee2d-7b07-abad-e0e0dd7411ab:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7068-8a24-7a2979b513c6', '2026-12-02 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7fab-a6cd-1f144434796a', '01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee32-785b-83a2-767f8409d762', NULL, 'job', 'lead:01a29a6a-ee2d-7b0d-8aba-93a63954b156:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7f9c-9b52-44b176426098', '2026-11-30 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', NULL, 'job', 'lead:01a29a6a-ee2d-7197-9577-9d2b00261d7e:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7bfd-a418-3949c35d1664', '2026-11-28 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7978-8e7d-1e230e8409ff', '01a29a6a-ee2d-75c0-a6be-51dc07f62a3c', '01a29a6a-ee32-7c57-a6bd-a7c75b266a00', NULL, 'job', 'lead:01a29a6a-ee2d-75c0-a6be-51dc07f62a3c:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7cb2-b903-4f29224eec8e', '2026-11-24 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', NULL, 'job', 'lead:01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7ff8-8efb-c321645e639d', '2026-11-25 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee32-7373-84df-edd57193c4c9', NULL, 'job', 'lead:01a29a6a-ee2d-7c82-8a98-42ea45211812:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7042-9950-8dea78aecd94', '2026-11-26 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', NULL, 'job', 'lead:01a29a6a-ee2d-7ba9-971e-ac89604f64f4:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-78d9-82de-c7eb99879fc7', '2026-11-27 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee32-7643-ab84-10acc1888bd5', NULL, 'job', 'lead:01a29a6a-ee2d-7bee-a8b5-301d72e74eee:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7a97-85ba-6c90a8b7b879', '2026-11-29 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', NULL, 'job', 'lead:01a29a6a-ee2d-7a2b-b27a-e8b144c76e58:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7ea5-bb1d-d266ada8ac00', '2026-11-30 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', NULL, 'job', 'lead:01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7e72-9217-ee4c81b2b6f6', '2026-11-29 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', '01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee32-783d-8191-333013e5cb9c', NULL, 'job', 'lead:01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7a98-b1b8-500da43c889e', '2026-11-25 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7627-a2ff-6826dfc59c93', '01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', NULL, 'job', 'lead:01a29a6a-ee2d-724b-a465-7e0820aff1e6:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7861-af77-8dc3d9aa4ee8', '2026-11-26 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', '01a29a6a-ee2d-70df-a1c0-114a27ee33d7', '01a29a6a-ee32-7cec-8d80-07e3458fce9a', NULL, 'job', 'lead:01a29a6a-ee2d-70df-a1c0-114a27ee33d7:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c5b-9ef1-d6f76171ec12', '2026-11-26 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d48-b3e6-3561297dce69', '01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', NULL, 'job', 'lead:01a29a6a-ee2d-77ae-9442-2a94915e6710:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-73c9-86b2-8507b81c850c', '2026-11-27 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG02', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7282-adb9-29b771c7411a', '01a29a6a-ee2d-765a-9970-9e15adb5e4ef', '01a29a6a-ee32-7556-b2fa-e0150a171691', NULL, 'job', 'lead:01a29a6a-ee2d-765a-9970-9e15adb5e4ef:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7e01-bc35-8e5c44fd38f2', '2026-11-28 13:00:00+00', 'lead_qualified', 'google_ads', 'GA01', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7e90-a78f-481bbdac060d', '01a29a6a-ee2d-70fc-83ea-29151daf2a3b', '01a29a6a-ee32-70c2-9663-00fd442d402d', NULL, 'job', 'lead:01a29a6a-ee2d-70fc-83ea-29151daf2a3b:lead_qualified', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e3c-7363-b7f0-12633d01ae3d', '2026-12-07 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-73fd-b5e9-9733045f8e95', '01a29add-6dfa-73e8-aab6-e836ebdbf583', '01a29add-6e00-7e00-8031-ce865b05efc9', NULL, 'job', 'lead:01a29add-6dfa-73e8-aab6-e836ebdbf583:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7376-8da7-8fd7259c37cf', '2026-12-07 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-717f-85a4-c665e3fefd5d', '01a29add-6dfa-7006-97b9-e848c938233a', '01a29add-6e00-7ea5-a19c-fd375144301e', NULL, 'job', 'lead:01a29add-6dfa-7006-97b9-e848c938233a:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-720f-aa00-0f7713acdce8', '2026-12-06 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-73ba-a2b2-7f1e62b3e9e1', '01a29add-6dfa-7720-a3e3-b2be994fce65', '01a29add-6e00-7664-ac17-a3e3a65251cf', NULL, 'job', 'lead:01a29add-6dfa-7720-a3e3-b2be994fce65:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-79d5-a366-30cc3e044b55', '2026-12-05 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7974-a7cb-123284b10d8c', '01a29add-6dfa-745a-aa9d-6590e6f486b9', '01a29add-6e00-73b3-b120-209de13c11dc', NULL, 'job', 'lead:01a29add-6dfa-745a-aa9d-6590e6f486b9:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7f37-b472-a3c4853fa357', '2026-12-02 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7a79-84b8-442c9334825d', '01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6e00-72d4-ad27-b4ac05dbe752', NULL, 'job', 'lead:01a29add-6dfa-725d-8ed1-8cd59f5dba0c:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7dcf-80b9-db909b6bd865', '2026-12-03 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ec4-98e0-a5ebd46e185d', '01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6e00-729d-bb89-10ecb99b815f', NULL, 'job', 'lead:01a29add-6dfa-739a-a63d-9b9fa4842614:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7243-9444-6e48e30788fd', '2026-12-01 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7123-8d95-266584006893', '01a29add-6dfa-70db-b078-374d38024536', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', NULL, 'job', 'lead:01a29add-6dfa-70db-b078-374d38024536:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7114-8ba9-4cebff9ab809', '2026-12-02 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-738d-b6cd-1baa2669e9df', '01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6e00-79a5-a516-93c82c2dc7e8', NULL, 'job', 'lead:01a29add-6dfa-7875-a472-234c3639ccd9:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7905-bdef-3a39d7a36d59', '2026-11-30 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', NULL, 'job', 'lead:01a29add-6dfa-7b3a-a3f7-ceb0f195e930:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7a16-b6ce-211c2de82750', '2026-11-28 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7eea-876e-62be8f3a4808', '01a29add-6dfa-72db-b772-3c18975f1f43', '01a29add-6e00-7437-aba6-4bf1b826324e', NULL, 'job', 'lead:01a29add-6dfa-72db-b772-3c18975f1f43:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7906-8967-436d6625a15a', '2026-11-24 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6e00-79b6-a74d-79d43e255a25', NULL, 'job', 'lead:01a29add-6dfa-7433-8d2d-392e8e9f9c70:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3c-7eab-af00-f78dccca639e', '2026-11-25 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6e00-7995-8879-fd94eff2e9cc', NULL, 'job', 'lead:01a29add-6dfa-7833-be82-37fbab7eee78:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7737-9f73-aa060cbfdc45', '2026-11-26 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', NULL, 'job', 'lead:01a29add-6dfa-789a-bebf-54de978e2e1f:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7b7d-9829-494a1b9f6593', '2026-11-27 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6e00-7dd3-935b-b4d562730019', NULL, 'job', 'lead:01a29add-6dfa-79cf-a120-6f810c364a5e:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-72fe-9b5b-646c1dbd767b', '2026-11-29 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', NULL, 'job', 'lead:01a29add-6dfa-7687-bfbf-125d79e78046:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7c47-9fec-be75becb7043', '2026-11-30 13:00:00+00', 'dialog_started', 'partner', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6e00-77bb-a750-fc62aacfaa9a', NULL, 'job', 'lead:01a29add-6dfa-7153-a50a-a49a0b92515b:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7189-89fa-a46f2910793d', '2026-11-29 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7f65-a546-915f3a590205', '01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6e00-77c4-8a42-d43edd879a6c', NULL, 'job', 'lead:01a29add-6dfa-7161-8d06-d4b4cc356b12:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7780-8c1c-fceaec785693', '2026-11-25 13:00:00+00', 'dialog_started', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-748a-a52e-a550f04b6e17', '01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6e00-731d-841e-bce21e4ee16f', NULL, 'job', 'lead:01a29add-6dfa-7337-a350-ef3e09a6a55a:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7b89-bb14-aebd22595c05', '2026-11-26 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7e31-b29d-9fb99ee822b3', '01a29add-6dfa-7481-8d16-9fdea09b4fb5', '01a29add-6e00-7c83-9530-3dec9cb0f284', NULL, 'job', 'lead:01a29add-6dfa-7481-8d16-9fdea09b4fb5:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-75eb-b22c-c3835d35be68', '2026-11-26 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-73d9-8745-86b0b97261ed', '01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6e00-7214-885a-b4a842d67aaf', NULL, 'job', 'lead:01a29add-6dfa-7517-8ae0-b37706b0af56:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7bb5-8efc-2bcc05267012', '2026-11-27 13:00:00+00', 'dialog_started', 'ig_ads', 'IG02', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-70a1-bde2-232f9f166db9', '01a29add-6dfa-7958-8d7c-64b0f8706bbc', '01a29add-6e00-7ed3-a1d2-905d9905a4cb', NULL, 'job', 'lead:01a29add-6dfa-7958-8d7c-64b0f8706bbc:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-708a-bcb2-6da84ead5219', '2026-11-28 13:00:00+00', 'dialog_started', 'google_ads', 'GA01', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7be7-94ff-f8c94bf98efe', '01a29add-6dfa-71b3-9304-fbb4144f26ec', '01a29add-6e00-7e79-ac22-da5322a0a08c', NULL, 'job', 'lead:01a29add-6dfa-71b3-9304-fbb4144f26ec:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7092-a606-212a82cea619', '2026-11-28 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-759d-af5a-3775837c34d4', '01a29add-6dfa-71ac-a296-58852fb28c32', '01a29add-6e00-70e7-b0dd-7398a11e0e51', NULL, 'job', 'lead:01a29add-6dfa-71ac-a296-58852fb28c32:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-71cb-983d-256e40342e06', '2026-11-29 13:00:00+00', 'dialog_started', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7c53-bb43-bfd059f2d00d', '01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6e00-7a33-b6e0-ea66f40197ef', NULL, 'job', 'lead:01a29add-6dfa-7dd9-aa92-42fab0667e1d:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7f45-8325-b6add85ff09e', '2026-11-30 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7db9-9fd5-5fdb2161b346', '01a29add-6dfa-7c46-9e3b-f624fb858aff', '01a29add-6e00-721e-b186-c8f9ddae4e24', NULL, 'job', 'lead:01a29add-6dfa-7c46-9e3b-f624fb858aff:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7de4-aa12-d0f15a08b441', '2026-11-30 13:00:00+00', 'dialog_started', 'site', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-752c-8ee3-263270da2bae', '01a29add-6dfa-7aca-96b3-c5809e61f4c0', '01a29add-6e01-7a08-8398-c1881fdb61c0', NULL, 'job', 'lead:01a29add-6dfa-7aca-96b3-c5809e61f4c0:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-774f-bdaa-ed33a859db86', '2026-12-01 13:00:00+00', 'dialog_started', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d60-9ec6-f1f0ba341e2c', '01a29add-6dfa-7739-906a-d1f8777d3b39', '01a29add-6e01-79be-9c9b-0a8587f92966', NULL, 'job', 'lead:01a29add-6dfa-7739-906a-d1f8777d3b39:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7d62-846e-55fae3d25b40', '2026-12-01 13:00:00+00', 'dialog_started', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7fbe-93d6-4a15e72fc5d6', '01a29add-6dfa-7bf1-8abc-5521776ad669', '01a29add-6e01-72ef-8767-1b3707cba5cc', NULL, 'job', 'lead:01a29add-6dfa-7bf1-8abc-5521776ad669:dialog_started', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-74e0-bd84-3fb692e4c09f', '2026-12-07 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-73fd-b5e9-9733045f8e95', '01a29add-6dfa-73e8-aab6-e836ebdbf583', '01a29add-6e00-7e00-8031-ce865b05efc9', NULL, 'job', 'lead:01a29add-6dfa-73e8-aab6-e836ebdbf583:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-79fb-9bd9-537cead63cac', '2026-12-07 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-717f-85a4-c665e3fefd5d', '01a29add-6dfa-7006-97b9-e848c938233a', '01a29add-6e00-7ea5-a19c-fd375144301e', NULL, 'job', 'lead:01a29add-6dfa-7006-97b9-e848c938233a:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7dc4-a6da-1d468a1ca53a', '2026-12-06 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-73ba-a2b2-7f1e62b3e9e1', '01a29add-6dfa-7720-a3e3-b2be994fce65', '01a29add-6e00-7664-ac17-a3e3a65251cf', NULL, 'job', 'lead:01a29add-6dfa-7720-a3e3-b2be994fce65:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7803-88a7-ff3cb527de8d', '2026-12-05 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7974-a7cb-123284b10d8c', '01a29add-6dfa-745a-aa9d-6590e6f486b9', '01a29add-6e00-73b3-b120-209de13c11dc', NULL, 'job', 'lead:01a29add-6dfa-745a-aa9d-6590e6f486b9:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7a7d-9c91-90c4e514960b', '2026-12-02 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7a79-84b8-442c9334825d', '01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6e00-72d4-ad27-b4ac05dbe752', NULL, 'job', 'lead:01a29add-6dfa-725d-8ed1-8cd59f5dba0c:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-773c-ac02-671f13a6bc73', '2026-12-03 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ec4-98e0-a5ebd46e185d', '01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6e00-729d-bb89-10ecb99b815f', NULL, 'job', 'lead:01a29add-6dfa-739a-a63d-9b9fa4842614:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7751-846e-ebe059470109', '2026-12-01 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7123-8d95-266584006893', '01a29add-6dfa-70db-b078-374d38024536', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', NULL, 'job', 'lead:01a29add-6dfa-70db-b078-374d38024536:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7fc7-8e4d-8a45419b954c', '2026-12-02 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-738d-b6cd-1baa2669e9df', '01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6e00-79a5-a516-93c82c2dc7e8', NULL, 'job', 'lead:01a29add-6dfa-7875-a472-234c3639ccd9:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7445-95ed-9c7f9b4f9c16', '2026-11-30 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', NULL, 'job', 'lead:01a29add-6dfa-7b3a-a3f7-ceb0f195e930:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7ea6-8dcc-264e573c24cc', '2026-11-28 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7eea-876e-62be8f3a4808', '01a29add-6dfa-72db-b772-3c18975f1f43', '01a29add-6e00-7437-aba6-4bf1b826324e', NULL, 'job', 'lead:01a29add-6dfa-72db-b772-3c18975f1f43:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7914-9a41-87fb8c24a5aa', '2026-11-24 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6e00-79b6-a74d-79d43e255a25', NULL, 'job', 'lead:01a29add-6dfa-7433-8d2d-392e8e9f9c70:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7a3f-8759-774bbfa334dd', '2026-11-25 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6e00-7995-8879-fd94eff2e9cc', NULL, 'job', 'lead:01a29add-6dfa-7833-be82-37fbab7eee78:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7d78-aab9-d0db4691b646', '2026-11-26 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', NULL, 'job', 'lead:01a29add-6dfa-789a-bebf-54de978e2e1f:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-783e-8719-e67198b67cba', '2026-11-27 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6e00-7dd3-935b-b4d562730019', NULL, 'job', 'lead:01a29add-6dfa-79cf-a120-6f810c364a5e:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7b24-97a4-3705cedfa0cc', '2026-11-29 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', NULL, 'job', 'lead:01a29add-6dfa-7687-bfbf-125d79e78046:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7d9a-8de6-d2821253feb0', '2026-11-30 13:00:00+00', 'lead_qualified', 'partner', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6e00-77bb-a750-fc62aacfaa9a', NULL, 'job', 'lead:01a29add-6dfa-7153-a50a-a49a0b92515b:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7dd8-87f6-8cf1d59bc7aa', '2026-11-29 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7f65-a546-915f3a590205', '01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6e00-77c4-8a42-d43edd879a6c', NULL, 'job', 'lead:01a29add-6dfa-7161-8d06-d4b4cc356b12:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7e0a-934c-ce031e1b5dcd', '2026-11-25 13:00:00+00', 'lead_qualified', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-748a-a52e-a550f04b6e17', '01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6e00-731d-841e-bce21e4ee16f', NULL, 'job', 'lead:01a29add-6dfa-7337-a350-ef3e09a6a55a:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7aa7-a410-59ab28b3ff3b', '2026-11-26 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7e31-b29d-9fb99ee822b3', '01a29add-6dfa-7481-8d16-9fdea09b4fb5', '01a29add-6e00-7c83-9530-3dec9cb0f284', NULL, 'job', 'lead:01a29add-6dfa-7481-8d16-9fdea09b4fb5:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7eb3-a4be-1b569030708c', '2026-11-26 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-73d9-8745-86b0b97261ed', '01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6e00-7214-885a-b4a842d67aaf', NULL, 'job', 'lead:01a29add-6dfa-7517-8ae0-b37706b0af56:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7137-9555-d035d823c7be', '2026-11-27 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG02', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-70a1-bde2-232f9f166db9', '01a29add-6dfa-7958-8d7c-64b0f8706bbc', '01a29add-6e00-7ed3-a1d2-905d9905a4cb', NULL, 'job', 'lead:01a29add-6dfa-7958-8d7c-64b0f8706bbc:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7f40-8d2d-f6c92f9bef10', '2026-11-28 13:00:00+00', 'lead_qualified', 'google_ads', 'GA01', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7be7-94ff-f8c94bf98efe', '01a29add-6dfa-71b3-9304-fbb4144f26ec', '01a29add-6e00-7e79-ac22-da5322a0a08c', NULL, 'job', 'lead:01a29add-6dfa-71b3-9304-fbb4144f26ec:lead_qualified', '2026-12-21 23:08:52.55334+00');
 INSERT INTO "public"."metric_events" ("id", "ts", "stage", "channel", "campaign_code", "city_id", "client_id", "lead_id", "order_id", "value_cents", "source", "idempotency_key", "created_at") VALUES
-	('01a29a6a-ee7b-75ca-af6a-0da4f11c6e81', '2026-11-28 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-714c-b1e9-d5564d317145', '01a29a6a-ee2d-7271-a1db-933e9f244266', '01a29a6a-ee32-7794-a528-aaf3eff5469f', NULL, 'job', 'lead:01a29a6a-ee2d-7271-a1db-933e9f244266:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c66-b3b0-01cc5db7dd99', '2026-11-29 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7040-98b7-5366a7735fec', '01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', NULL, 'job', 'lead:01a29a6a-ee2d-7178-a668-e6fa9b53ac13:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7b6b-8154-61307feca69a', '2026-11-30 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7eb9-a555-bcc83861b8a3', '01a29a6a-ee2d-75a5-8131-23abfa63c417', '01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', NULL, 'job', 'lead:01a29a6a-ee2d-75a5-8131-23abfa63c417:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7821-9edd-e58afe3c47dc', '2026-11-30 13:00:00+00', 'lead_qualified', 'site', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7cc0-a904-76905f9fd688', '01a29a6a-ee2d-7eac-adb6-f3069b6a1463', '01a29a6a-ee32-7d3b-a0a9-e8505def0e90', NULL, 'job', 'lead:01a29a6a-ee2d-7eac-adb6-f3069b6a1463:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7d4f-9d6b-51cc6affac19', '2026-12-01 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-78d0-b968-60fad542ca8a', '01a29a6a-ee2d-70cd-8cc4-057db300e23e', '01a29a6a-ee32-7450-a098-f8ef0a915420', NULL, 'job', 'lead:01a29a6a-ee2d-70cd-8cc4-057db300e23e:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7fb6-a752-b982ecd27a03', '2026-12-01 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', '01a29a6a-ee2d-7fba-b04e-bb138d85944f', '01a29a6a-ee32-7e38-a035-24a8a1f8f597', NULL, 'job', 'lead:01a29a6a-ee2d-7fba-b04e-bb138d85944f:lead_qualified', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7777-86ad-64e31ca842c2', '2026-12-02 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7282-9fd6-9d9ad252c424', '01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee32-7713-85af-d902fac5c8ee', NULL, 'job', 'lead:01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7165-a7b8-45eab4d2e877', '2026-11-30 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', NULL, 'job', 'lead:01a29a6a-ee2d-7197-9577-9d2b00261d7e:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-76f6-b39e-11aa9a0cd1f7', '2026-11-26 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', NULL, 'job', 'lead:01a29a6a-ee2d-7ba9-971e-ac89604f64f4:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7406-a0c4-928e834653f3', '2026-11-29 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', '01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee32-783d-8191-333013e5cb9c', NULL, 'job', 'lead:01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-74f9-9cf0-4d4749874470', '2026-11-26 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d48-b3e6-3561297dce69', '01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', NULL, 'job', 'lead:01a29a6a-ee2d-77ae-9442-2a94915e6710:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7fcc-9079-89f286d7b9e3', '2026-11-29 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7040-98b7-5366a7735fec', '01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', NULL, 'job', 'lead:01a29a6a-ee2d-7178-a668-e6fa9b53ac13:referral_lead', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-735a-bfcd-79f988878546', '2026-12-06 13:00:00+00', 'quote_sent', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', '01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c', '01a29a6a-ee32-7762-8aaa-34f1e9f453a4', 118000, 'job', 'order:01a29a6a-ee32-7762-8aaa-34f1e9f453a4:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7e7b-88ea-b73af2dec790', '2026-12-03 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7282-9fd6-9d9ad252c424', '01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee32-7713-85af-d902fac5c8ee', 96000, 'job', 'order:01a29a6a-ee32-7713-85af-d902fac5c8ee:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-712f-9892-a031c3bb63c4', '2026-12-04 13:00:00+00', 'quote_sent', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', '01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee32-76da-ad46-147046a1433e', 165000, 'job', 'order:01a29a6a-ee32-76da-ad46-147046a1433e:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7394-898f-d7ed55ab5e6d', '2026-12-02 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7474-8b79-555dc317d596', '01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', 98000, 'job', 'order:01a29a6a-ee32-7d27-91b4-faf4bdb113f3:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7872-91ff-aaac023992e3', '2026-12-03 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7fab-a6cd-1f144434796a', '01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee32-785b-83a2-767f8409d762', 81000, 'job', 'order:01a29a6a-ee32-785b-83a2-767f8409d762:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-70ae-a277-0171064b89b7', '2026-12-01 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', 69000, 'job', 'order:01a29a6a-ee32-7aab-9552-fa24e64fb5cd:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7c50-93fa-4b3dd05f63da', '2026-11-25 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', 118000, 'job', 'order:01a29a6a-ee32-79fa-ac5e-916ea72ff618:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7e04-b17d-1764d2cf6ce8', '2026-11-26 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee32-7373-84df-edd57193c4c9', 76000, 'job', 'order:01a29a6a-ee32-7373-84df-edd57193c4c9:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7ba5-85b0-ff5e4d85d585', '2026-11-27 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', 92000, 'job', 'order:01a29a6a-ee32-7001-a59d-26a38acd4004:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7717-bb83-3fc86e2fc2a6', '2026-11-28 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee32-7643-ab84-10acc1888bd5', 65000, 'job', 'order:01a29a6a-ee32-7643-ab84-10acc1888bd5:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7b61-a078-28ed0f5ab466', '2026-11-30 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', 78400, 'job', 'order:01a29a6a-ee32-73ad-a47d-346e7c1dbd35:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-7a31-8804-c3fb5188b78d', '2026-12-01 13:00:00+00', 'quote_sent', 'partner', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', 70000, 'job', 'order:01a29a6a-ee32-7ede-b7ef-e4379bb79086:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-75d3-9aa9-1e43af825622', '2026-11-29 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7978-8e7d-1e230e8409ff', '01a29a6a-ee2d-75c0-a6be-51dc07f62a3c', '01a29a6a-ee32-7c57-a6bd-a7c75b266a00', 142000, 'job', 'order:01a29a6a-ee32-7c57-a6bd-a7c75b266a00:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7b-738f-a8a2-a53eadf6f1ef', '2026-11-30 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', '01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee32-783d-8191-333013e5cb9c', 89000, 'job', 'order:01a29a6a-ee32-783d-8191-333013e5cb9c:quote_sent', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7bd7-80ee-63d5594b6b61', '2026-12-04 13:00:00+00', 'quote_accepted', 'partner', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', '01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee32-76da-ad46-147046a1433e', 165000, 'job', 'order:01a29a6a-ee32-76da-ad46-147046a1433e:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-794b-918d-bb6a3cea7e80', '2026-12-03 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7474-8b79-555dc317d596', '01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', 98000, 'job', 'order:01a29a6a-ee32-7d27-91b4-faf4bdb113f3:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7e14-bf1e-dc95d8c7a0d5', '2026-12-04 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7fab-a6cd-1f144434796a', '01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee32-785b-83a2-767f8409d762', 81000, 'job', 'order:01a29a6a-ee32-785b-83a2-767f8409d762:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7dce-8931-1b6d05d50461', '2026-12-02 13:00:00+00', 'quote_accepted', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', 69000, 'job', 'order:01a29a6a-ee32-7aab-9552-fa24e64fb5cd:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-72cd-8c68-c5152c66f7dc', '2026-11-26 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', 118000, 'job', 'order:01a29a6a-ee32-79fa-ac5e-916ea72ff618:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7c1f-9312-86dcc24f8a80', '2026-11-27 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee32-7373-84df-edd57193c4c9', 76000, 'job', 'order:01a29a6a-ee32-7373-84df-edd57193c4c9:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-79ee-a579-22b834ddf2e6', '2026-11-28 13:00:00+00', 'quote_accepted', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', 92000, 'job', 'order:01a29a6a-ee32-7001-a59d-26a38acd4004:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7c6c-a70e-9c1696021a1c', '2026-11-29 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee32-7643-ab84-10acc1888bd5', 65000, 'job', 'order:01a29a6a-ee32-7643-ab84-10acc1888bd5:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-71a8-920f-4cc318cecc40', '2026-12-01 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', 78400, 'job', 'order:01a29a6a-ee32-73ad-a47d-346e7c1dbd35:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-73cd-8bc3-08e3d43432f6', '2026-12-02 13:00:00+00', 'quote_accepted', 'partner', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', 70000, 'job', 'order:01a29a6a-ee32-7ede-b7ef-e4379bb79086:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7795-ad00-255104e2271c', '2026-12-07 14:15:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7627-a2ff-6826dfc59c93', '01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', 98000, 'job', 'order:01a29a6a-ee32-7195-9a9a-fa256e509f4d:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7dd5-8c5c-29db954c38b6', '2026-11-26 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', '01a29a6a-ee2d-70df-a1c0-114a27ee33d7', '01a29a6a-ee32-7cec-8d80-07e3458fce9a', 84000, 'job', 'order:01a29a6a-ee32-7cec-8d80-07e3458fce9a:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7cc1-96e9-849c4719e9df', '2026-11-26 13:30:00+00', 'quote_accepted', 'referral', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d48-b3e6-3561297dce69', '01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', 45000, 'job', 'order:01a29a6a-ee32-7f4a-bb37-00d3f2435fcc:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7589-95e4-8f60b06252b9', '2026-11-27 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG02', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7282-adb9-29b771c7411a', '01a29a6a-ee2d-765a-9970-9e15adb5e4ef', '01a29a6a-ee32-7556-b2fa-e0150a171691', 62000, 'job', 'order:01a29a6a-ee32-7556-b2fa-e0150a171691:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-716b-9fa4-666cda1a73e0', '2026-11-28 13:30:00+00', 'quote_accepted', 'google_ads', 'GA01', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7e90-a78f-481bbdac060d', '01a29a6a-ee2d-70fc-83ea-29151daf2a3b', '01a29a6a-ee32-70c2-9663-00fd442d402d', 58000, 'job', 'order:01a29a6a-ee32-70c2-9663-00fd442d402d:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7c52-8dd1-d06656acc870', '2026-11-28 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-714c-b1e9-d5564d317145', '01a29a6a-ee2d-7271-a1db-933e9f244266', '01a29a6a-ee32-7794-a528-aaf3eff5469f', 74000, 'job', 'order:01a29a6a-ee32-7794-a528-aaf3eff5469f:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7831-8968-26b4315250da', '2026-11-29 13:30:00+00', 'quote_accepted', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7040-98b7-5366a7735fec', '01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', 96000, 'job', 'order:01a29a6a-ee32-736e-9b66-5b09cbb4f9cc:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7ae1-a877-1867db9d34c6', '2026-11-30 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG03', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7eb9-a555-bcc83861b8a3', '01a29a6a-ee2d-75a5-8131-23abfa63c417', '01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', 105000, 'job', 'order:01a29a6a-ee32-7d24-b1fc-3db9a9c0681b:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7253-9d31-6934bb71db1a', '2026-11-30 13:30:00+00', 'quote_accepted', 'site', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7cc0-a904-76905f9fd688', '01a29a6a-ee2d-7eac-adb6-f3069b6a1463', '01a29a6a-ee32-7d3b-a0a9-e8505def0e90', 52000, 'job', 'order:01a29a6a-ee32-7d3b-a0a9-e8505def0e90:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-70a9-bf66-3e62e439c2c4', '2026-12-01 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-78d0-b968-60fad542ca8a', '01a29a6a-ee2d-70cd-8cc4-057db300e23e', '01a29a6a-ee32-7450-a098-f8ef0a915420', 88000, 'job', 'order:01a29a6a-ee32-7450-a098-f8ef0a915420:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-74ce-a02b-d35322f24dab', '2026-12-01 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG03', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', '01a29a6a-ee2d-7fba-b04e-bb138d85944f', '01a29a6a-ee32-7e38-a035-24a8a1f8f597', 55000, 'job', 'order:01a29a6a-ee32-7e38-a035-24a8a1f8f597:quote_accepted', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-752c-b121-0a9f89ab75a3', '2026-12-05 15:00:00+00', 'paid', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', 69000, 'job', 'order:01a29a6a-ee32-7aab-9552-fa24e64fb5cd:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7d9f-a238-1ad1b6d2069d', '2026-11-27 15:00:00+00', 'paid', 'ig_ads', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', 118000, 'job', 'order:01a29a6a-ee32-79fa-ac5e-916ea72ff618:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-71a4-b676-8a1046e5f33d', '2026-11-28 15:00:00+00', 'paid', 'google_maps', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee32-7373-84df-edd57193c4c9', 76000, 'job', 'order:01a29a6a-ee32-7373-84df-edd57193c4c9:paid', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e3d-7fb1-9569-7ce77604262e', '2026-11-28 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-759d-af5a-3775837c34d4', '01a29add-6dfa-71ac-a296-58852fb28c32', '01a29add-6e00-70e7-b0dd-7398a11e0e51', NULL, 'job', 'lead:01a29add-6dfa-71ac-a296-58852fb28c32:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-74a5-bf9a-2469164ffe7f', '2026-11-29 13:00:00+00', 'lead_qualified', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7c53-bb43-bfd059f2d00d', '01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6e00-7a33-b6e0-ea66f40197ef', NULL, 'job', 'lead:01a29add-6dfa-7dd9-aa92-42fab0667e1d:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7846-a382-879ce0f67b81', '2026-11-30 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7db9-9fd5-5fdb2161b346', '01a29add-6dfa-7c46-9e3b-f624fb858aff', '01a29add-6e00-721e-b186-c8f9ddae4e24', NULL, 'job', 'lead:01a29add-6dfa-7c46-9e3b-f624fb858aff:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7626-8558-7f7b7c57f82b', '2026-11-30 13:00:00+00', 'lead_qualified', 'site', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-752c-8ee3-263270da2bae', '01a29add-6dfa-7aca-96b3-c5809e61f4c0', '01a29add-6e01-7a08-8398-c1881fdb61c0', NULL, 'job', 'lead:01a29add-6dfa-7aca-96b3-c5809e61f4c0:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7942-ada9-d33539bad90c', '2026-12-01 13:00:00+00', 'lead_qualified', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d60-9ec6-f1f0ba341e2c', '01a29add-6dfa-7739-906a-d1f8777d3b39', '01a29add-6e01-79be-9c9b-0a8587f92966', NULL, 'job', 'lead:01a29add-6dfa-7739-906a-d1f8777d3b39:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7303-b9af-e5a6d1da2317', '2026-12-01 13:00:00+00', 'lead_qualified', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7fbe-93d6-4a15e72fc5d6', '01a29add-6dfa-7bf1-8abc-5521776ad669', '01a29add-6e01-72ef-8767-1b3707cba5cc', NULL, 'job', 'lead:01a29add-6dfa-7bf1-8abc-5521776ad669:lead_qualified', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-70b0-90d9-5b183291be64', '2026-12-02 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7a79-84b8-442c9334825d', '01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6e00-72d4-ad27-b4ac05dbe752', NULL, 'job', 'lead:01a29add-6dfa-725d-8ed1-8cd59f5dba0c:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7b75-bdf3-a2246bcea459', '2026-11-30 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', NULL, 'job', 'lead:01a29add-6dfa-7b3a-a3f7-ceb0f195e930:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7eff-a3f9-a458d17b042a', '2026-11-26 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', NULL, 'job', 'lead:01a29add-6dfa-789a-bebf-54de978e2e1f:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-757a-90b8-8ebf141052ff', '2026-11-29 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7f65-a546-915f3a590205', '01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6e00-77c4-8a42-d43edd879a6c', NULL, 'job', 'lead:01a29add-6dfa-7161-8d06-d4b4cc356b12:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7f36-b0d2-401f8a0d98e1', '2026-11-26 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-73d9-8745-86b0b97261ed', '01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6e00-7214-885a-b4a842d67aaf', NULL, 'job', 'lead:01a29add-6dfa-7517-8ae0-b37706b0af56:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-77c1-9e9d-6c911bd93c3b', '2026-11-29 13:00:00+00', 'referral_lead', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7c53-bb43-bfd059f2d00d', '01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6e00-7a33-b6e0-ea66f40197ef', NULL, 'job', 'lead:01a29add-6dfa-7dd9-aa92-42fab0667e1d:referral_lead', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7dd4-8c6f-fde187c0bbee', '2026-12-06 13:00:00+00', 'quote_sent', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7974-a7cb-123284b10d8c', '01a29add-6dfa-745a-aa9d-6590e6f486b9', '01a29add-6e00-73b3-b120-209de13c11dc', 118000, 'job', 'order:01a29add-6e00-73b3-b120-209de13c11dc:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-73b9-8cd9-5e7b9280bf6c', '2026-12-03 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7a79-84b8-442c9334825d', '01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6e00-72d4-ad27-b4ac05dbe752', 96000, 'job', 'order:01a29add-6e00-72d4-ad27-b4ac05dbe752:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-729c-9acc-ab8ef8260650', '2026-12-04 13:00:00+00', 'quote_sent', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ec4-98e0-a5ebd46e185d', '01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6e00-729d-bb89-10ecb99b815f', 165000, 'job', 'order:01a29add-6e00-729d-bb89-10ecb99b815f:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7d86-8c72-f700c5fce153', '2026-12-02 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7123-8d95-266584006893', '01a29add-6dfa-70db-b078-374d38024536', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', 98000, 'job', 'order:01a29add-6e00-73fa-8d6e-41c8a0aa925d:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-732d-b34c-68bf26604d06', '2026-12-03 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-738d-b6cd-1baa2669e9df', '01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6e00-79a5-a516-93c82c2dc7e8', 81000, 'job', 'order:01a29add-6e00-79a5-a516-93c82c2dc7e8:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7644-8a2a-2e1e13697d98', '2026-12-01 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', 69000, 'job', 'order:01a29add-6e00-7de6-b1d4-bbc541029778:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-75ae-829c-57a03fc3d21f', '2026-11-25 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6e00-79b6-a74d-79d43e255a25', 118000, 'job', 'order:01a29add-6e00-79b6-a74d-79d43e255a25:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3d-7079-b52a-55766dd00323', '2026-11-26 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6e00-7995-8879-fd94eff2e9cc', 76000, 'job', 'order:01a29add-6e00-7995-8879-fd94eff2e9cc:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7a7a-b77b-db175e7d4165', '2026-11-27 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', 92000, 'job', 'order:01a29add-6e00-7435-9b5a-3a7ab8ce991c:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7177-a1f4-3c07d610b991', '2026-11-28 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6e00-7dd3-935b-b4d562730019', 65000, 'job', 'order:01a29add-6e00-7dd3-935b-b4d562730019:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7dea-9f7e-aceb1fd8546c', '2026-11-30 13:00:00+00', 'quote_sent', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', 78400, 'job', 'order:01a29add-6e00-7f4e-b9c7-1fee3770aed6:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-71e8-be97-b484c30f8880', '2026-12-01 13:00:00+00', 'quote_sent', 'partner', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6e00-77bb-a750-fc62aacfaa9a', 70000, 'job', 'order:01a29add-6e00-77bb-a750-fc62aacfaa9a:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7e7e-be66-df754a2ece5a', '2026-11-29 13:00:00+00', 'quote_sent', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7eea-876e-62be8f3a4808', '01a29add-6dfa-72db-b772-3c18975f1f43', '01a29add-6e00-7437-aba6-4bf1b826324e', 142000, 'job', 'order:01a29add-6e00-7437-aba6-4bf1b826324e:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-73b0-ab72-2a2445ed20b7', '2026-11-30 13:00:00+00', 'quote_sent', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7f65-a546-915f3a590205', '01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6e00-77c4-8a42-d43edd879a6c', 89000, 'job', 'order:01a29add-6e00-77c4-8a42-d43edd879a6c:quote_sent', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7bbc-a7ab-ab994517a00f', '2026-12-04 13:00:00+00', 'quote_accepted', 'partner', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ec4-98e0-a5ebd46e185d', '01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6e00-729d-bb89-10ecb99b815f', 165000, 'job', 'order:01a29add-6e00-729d-bb89-10ecb99b815f:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7730-ad4d-a6b13849826e', '2026-12-03 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7123-8d95-266584006893', '01a29add-6dfa-70db-b078-374d38024536', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', 98000, 'job', 'order:01a29add-6e00-73fa-8d6e-41c8a0aa925d:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7870-aaca-a7507ca90ecb', '2026-12-04 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-738d-b6cd-1baa2669e9df', '01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6e00-79a5-a516-93c82c2dc7e8', 81000, 'job', 'order:01a29add-6e00-79a5-a516-93c82c2dc7e8:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7938-b78b-7f14af075ac1', '2026-12-02 13:00:00+00', 'quote_accepted', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', 69000, 'job', 'order:01a29add-6e00-7de6-b1d4-bbc541029778:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-735a-855a-c745a911e23b', '2026-11-26 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6e00-79b6-a74d-79d43e255a25', 118000, 'job', 'order:01a29add-6e00-79b6-a74d-79d43e255a25:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-721d-b79c-7c5448242722', '2026-11-27 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6e00-7995-8879-fd94eff2e9cc', 76000, 'job', 'order:01a29add-6e00-7995-8879-fd94eff2e9cc:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7c23-84c1-c00320b9d9e7', '2026-11-28 13:00:00+00', 'quote_accepted', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', 92000, 'job', 'order:01a29add-6e00-7435-9b5a-3a7ab8ce991c:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7177-853b-4b45d846e385', '2026-11-29 13:00:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6e00-7dd3-935b-b4d562730019', 65000, 'job', 'order:01a29add-6e00-7dd3-935b-b4d562730019:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-79a7-95d3-cb028043b3bd', '2026-12-01 13:00:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', 78400, 'job', 'order:01a29add-6e00-7f4e-b9c7-1fee3770aed6:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7eb1-b61b-62a488c9361d', '2026-12-02 13:00:00+00', 'quote_accepted', 'partner', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6e00-77bb-a750-fc62aacfaa9a', 70000, 'job', 'order:01a29add-6e00-77bb-a750-fc62aacfaa9a:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7bc5-81fc-76eba09cf32f', '2026-12-07 14:15:00+00', 'quote_accepted', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-748a-a52e-a550f04b6e17', '01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6e00-731d-841e-bce21e4ee16f', 98000, 'job', 'order:01a29add-6e00-731d-841e-bce21e4ee16f:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7b5a-a177-221002fc2c2b', '2026-11-26 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7e31-b29d-9fb99ee822b3', '01a29add-6dfa-7481-8d16-9fdea09b4fb5', '01a29add-6e00-7c83-9530-3dec9cb0f284', 84000, 'job', 'order:01a29add-6e00-7c83-9530-3dec9cb0f284:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7b26-b562-f079486730cd', '2026-11-26 13:30:00+00', 'quote_accepted', 'referral', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-73d9-8745-86b0b97261ed', '01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6e00-7214-885a-b4a842d67aaf', 45000, 'job', 'order:01a29add-6e00-7214-885a-b4a842d67aaf:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7b2c-8114-12a5cbc65638', '2026-11-27 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG02', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-70a1-bde2-232f9f166db9', '01a29add-6dfa-7958-8d7c-64b0f8706bbc', '01a29add-6e00-7ed3-a1d2-905d9905a4cb', 62000, 'job', 'order:01a29add-6e00-7ed3-a1d2-905d9905a4cb:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-79b4-b0c2-d38dd5753cb0', '2026-11-28 13:30:00+00', 'quote_accepted', 'google_ads', 'GA01', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7be7-94ff-f8c94bf98efe', '01a29add-6dfa-71b3-9304-fbb4144f26ec', '01a29add-6e00-7e79-ac22-da5322a0a08c', 58000, 'job', 'order:01a29add-6e00-7e79-ac22-da5322a0a08c:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7752-a718-fb96a49efd57', '2026-11-28 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-759d-af5a-3775837c34d4', '01a29add-6dfa-71ac-a296-58852fb28c32', '01a29add-6e00-70e7-b0dd-7398a11e0e51', 74000, 'job', 'order:01a29add-6e00-70e7-b0dd-7398a11e0e51:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7f39-97ab-a8191fb59485', '2026-11-29 13:30:00+00', 'quote_accepted', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7c53-bb43-bfd059f2d00d', '01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6e00-7a33-b6e0-ea66f40197ef', 96000, 'job', 'order:01a29add-6e00-7a33-b6e0-ea66f40197ef:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7ec8-a5b6-86371f7dffca', '2026-11-30 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG03', '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7db9-9fd5-5fdb2161b346', '01a29add-6dfa-7c46-9e3b-f624fb858aff', '01a29add-6e00-721e-b186-c8f9ddae4e24', 105000, 'job', 'order:01a29add-6e00-721e-b186-c8f9ddae4e24:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-75b8-b818-ffae419f3dab', '2026-11-30 13:30:00+00', 'quote_accepted', 'site', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-752c-8ee3-263270da2bae', '01a29add-6dfa-7aca-96b3-c5809e61f4c0', '01a29add-6e01-7a08-8398-c1881fdb61c0', 52000, 'job', 'order:01a29add-6e01-7a08-8398-c1881fdb61c0:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-751b-a996-9b1fe5b0bc3e', '2026-12-01 13:30:00+00', 'quote_accepted', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d60-9ec6-f1f0ba341e2c', '01a29add-6dfa-7739-906a-d1f8777d3b39', '01a29add-6e01-79be-9c9b-0a8587f92966', 88000, 'job', 'order:01a29add-6e01-79be-9c9b-0a8587f92966:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7475-9df7-6c8ec2a5cb29', '2026-12-01 13:30:00+00', 'quote_accepted', 'ig_ads', 'IG03', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7fbe-93d6-4a15e72fc5d6', '01a29add-6dfa-7bf1-8abc-5521776ad669', '01a29add-6e01-72ef-8767-1b3707cba5cc', 55000, 'job', 'order:01a29add-6e01-72ef-8767-1b3707cba5cc:quote_accepted', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7cfa-a45d-7d2e30b7d3ec', '2026-12-05 15:00:00+00', 'paid', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', 69000, 'job', 'order:01a29add-6e00-7de6-b1d4-bbc541029778:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-714b-b392-95d5dd9fc9dc', '2026-11-27 15:00:00+00', 'paid', 'ig_ads', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6e00-79b6-a74d-79d43e255a25', 118000, 'job', 'order:01a29add-6e00-79b6-a74d-79d43e255a25:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7ad2-81bc-640e1225397e', '2026-11-28 15:00:00+00', 'paid', 'google_maps', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6e00-7995-8879-fd94eff2e9cc', 76000, 'job', 'order:01a29add-6e00-7995-8879-fd94eff2e9cc:paid', '2026-12-21 23:08:52.55334+00');
 INSERT INTO "public"."metric_events" ("id", "ts", "stage", "channel", "campaign_code", "city_id", "client_id", "lead_id", "order_id", "value_cents", "source", "idempotency_key", "created_at") VALUES
-	('01a29a6a-ee7c-726c-b910-d0e4de4100cc', '2026-11-30 15:00:00+00', 'paid', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee32-7001-a59d-26a38acd4004', 92000, 'job', 'order:01a29a6a-ee32-7001-a59d-26a38acd4004:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7eb8-bd01-aaccdb67acd8', '2026-12-01 15:00:00+00', 'paid', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee32-7643-ab84-10acc1888bd5', 65000, 'job', 'order:01a29a6a-ee32-7643-ab84-10acc1888bd5:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7474-a9ef-4671bb693cc9', '2026-12-03 15:00:00+00', 'paid', 'google_maps', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', 78400, 'job', 'order:01a29a6a-ee32-73ad-a47d-346e7c1dbd35:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-7678-b5a5-bd3baae9c7c8', '2026-12-04 15:00:00+00', 'paid', 'partner', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', 70000, 'job', 'order:01a29a6a-ee32-7ede-b7ef-e4379bb79086:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-752d-8d89-4633d7d9ee49', '2026-12-07 14:15:00+00', 'paid', 'ig_ads', NULL, '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', '01a29a6a-ee21-7627-a2ff-6826dfc59c93', '01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', 98000, 'job', 'order:01a29a6a-ee32-7195-9a9a-fa256e509f4d:paid', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee7c-72c6-8e38-daaabab62167', '2026-12-06 17:00:00+00', 'review_5star', 'referral', NULL, '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', NULL, 'job', 'order:01a29a6a-ee32-7aab-9552-fa24e64fb5cd:review_5star', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e3e-73da-b6ef-97a867959765', '2026-11-30 15:00:00+00', 'paid', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', 92000, 'job', 'order:01a29add-6e00-7435-9b5a-3a7ab8ce991c:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-70da-b494-6a690fc77bad', '2026-12-01 15:00:00+00', 'paid', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6e00-7dd3-935b-b4d562730019', 65000, 'job', 'order:01a29add-6e00-7dd3-935b-b4d562730019:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-71bd-a81a-622ddbb22c8f', '2026-12-03 15:00:00+00', 'paid', 'google_maps', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', 78400, 'job', 'order:01a29add-6e00-7f4e-b9c7-1fee3770aed6:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7801-86ef-38d2bd24ddd4', '2026-12-04 15:00:00+00', 'paid', 'partner', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6e00-77bb-a750-fc62aacfaa9a', 70000, 'job', 'order:01a29add-6e00-77bb-a750-fc62aacfaa9a:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7194-b63f-1e6b7ee31eaa', '2026-12-07 14:15:00+00', 'paid', 'ig_ads', NULL, '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', '01a29add-6dea-748a-a52e-a550f04b6e17', '01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6e00-731d-841e-bce21e4ee16f', 98000, 'job', 'order:01a29add-6e00-731d-841e-bce21e4ee16f:paid', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e3e-7ae7-bff4-f29c39880255', '2026-12-06 17:00:00+00', 'review_5star', 'referral', NULL, '01a29add-6dd0-78d4-899f-721ed5cca348', '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6e00-7de6-b1d4-bbc541029778', NULL, 'job', 'order:01a29add-6e00-7de6-b1d4-bbc541029778:review_5star', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -3940,10 +4001,10 @@ INSERT INTO "public"."metric_events" ("id", "ts", "stage", "channel", "campaign_
 --
 
 INSERT INTO "public"."objectives" ("id", "sprint_id", "position", "area_ru", "area_pt", "title_ru", "title_pt", "score_bp", "created_by", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee59-7dbe-b8c9-d25e97c928f8', '01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', 1, 'Цель 1 · Заказы', 'Meta 1 · Pedidos', '25 оплаченных заказов со средним чеком от R$ 750', '25 pedidos pagos com ticket médio a partir de R$ 750', 6400, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee59-72a6-b9be-3d06d0641f9b', '01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', 2, 'Цель 2 · Воронка', 'Meta 2 · Funil', 'Конверсия из WhatsApp в смету от 25%', 'Conversão de WhatsApp em orçamento a partir de 25%', 10000, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee59-7bd9-8d8d-779d8e38b4d9', '01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', 3, 'Цель 3 · Репутация', 'Meta 3 · Reputação', '15 отзывов 5.0 в Google и 5 партнёров', '15 avaliações 5.0 no Google e 5 parceiros', 3300, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee59-76ba-bf89-4bd126109c5c', '01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', 4, 'Цель 4 · Экономика', 'Meta 4 · Economia', 'CAC в Instagram Ads и юнит-экономика до найма', 'CAC no Instagram Ads e economia unitária antes de contratar', 1500, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e21-7642-998d-9a2810330bbb', '01a29add-6e1e-714c-89f6-859b7acdc3fd', 1, 'Цель 1 · Заказы', 'Meta 1 · Pedidos', '25 оплаченных заказов со средним чеком от R$ 750', '25 pedidos pagos com ticket médio a partir de R$ 750', 6400, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e21-7160-be59-4b6788ed7f20', '01a29add-6e1e-714c-89f6-859b7acdc3fd', 2, 'Цель 2 · Воронка', 'Meta 2 · Funil', 'Конверсия из WhatsApp в смету от 25%', 'Conversão de WhatsApp em orçamento a partir de 25%', 10000, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e21-70a7-8b52-92d6e72359d9', '01a29add-6e1e-714c-89f6-859b7acdc3fd', 3, 'Цель 3 · Репутация', 'Meta 3 · Reputação', '15 отзывов 5.0 в Google и 5 партнёров', '15 avaliações 5.0 no Google e 5 parceiros', 3300, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e21-7f49-9de3-6dda78148ba5', '01a29add-6e1e-714c-89f6-859b7acdc3fd', 4, 'Цель 4 · Экономика', 'Meta 4 · Economia', 'CAC в Instagram Ads и юнит-экономика до найма', 'CAC no Instagram Ads e economia unitária antes de contratar', 1500, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -3951,26 +4012,26 @@ INSERT INTO "public"."objectives" ("id", "sprint_id", "position", "area_ru", "ar
 --
 
 INSERT INTO "public"."order_installers" ("order_id", "user_id", "share_bp", "created_at", "updated_at") VALUES
-	('01a29a6a-ee32-7d27-91b4-faf4bdb113f3', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-785b-83a2-767f8409d762', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-79fa-ac5e-916ea72ff618', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7373-84df-edd57193c4c9', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7001-a59d-26a38acd4004', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7643-ab84-10acc1888bd5', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-73ad-a47d-346e7c1dbd35', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7ede-b7ef-e4379bb79086', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7195-9a9a-fa256e509f4d', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7cec-8d80-07e3458fce9a', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7556-b2fa-e0150a171691', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-70c2-9663-00fd442d402d', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7794-a528-aaf3eff5469f', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7d3b-a0a9-e8505def0e90', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7450-a098-f8ef0a915420', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee32-7e38-a035-24a8a1f8f597', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 10000, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e00-73fa-8d6e-41c8a0aa925d', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-79a5-a516-93c82c2dc7e8', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7de6-b1d4-bbc541029778', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-79b6-a74d-79d43e255a25', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7995-8879-fd94eff2e9cc', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7435-9b5a-3a7ab8ce991c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7dd3-935b-b4d562730019', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7f4e-b9c7-1fee3770aed6', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-77bb-a750-fc62aacfaa9a', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-731d-841e-bce21e4ee16f', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7c83-9530-3dec9cb0f284', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7214-885a-b4a842d67aaf', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7ed3-a1d2-905d9905a4cb', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7e79-ac22-da5322a0a08c', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-70e7-b0dd-7398a11e0e51', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-7a33-b6e0-ea66f40197ef', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e00-721e-b186-c8f9ddae4e24', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e01-7a08-8398-c1881fdb61c0', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e01-79be-9c9b-0a8587f92966', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e01-72ef-8767-1b3707cba5cc', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 10000, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -3984,34 +4045,34 @@ INSERT INTO "public"."order_installers" ("order_id", "user_id", "share_bp", "cre
 --
 
 INSERT INTO "public"."orders" ("id", "number", "client_id", "lead_id", "city_id", "status", "title", "scheduled_at", "final_amount_cents", "payment_method", "paid_at", "nfse_status", "review_status", "lost_reason", "margin_snapshot", "created_by", "created_at", "updated_at", "deleted_at", "paid_override_by", "paid_override_reason") VALUES
-	('01a29a6a-ee32-758c-a2a5-484d1da1c788', 150, '01a29a6a-ee20-7b47-b7cf-47b075a5ed2f', '01a29a6a-ee2d-7e08-b457-d3c3a977a4cb', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'new_lead', 'Карниз в нишу', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-07 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7cb4-965f-7495b466794e', 151, '01a29a6a-ee21-771b-b5e5-5920d3018777', '01a29a6a-ee2d-7248-80a6-829009133b24', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'new_lead', 'ТВ 65" на стену', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-07 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7dd1-bf92-805794b5fbe0', 152, '01a29a6a-ee21-75de-affa-ed63e8aaa898', '01a29a6a-ee2d-7c98-8e0b-782719fa0edc', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'new_lead', '6 рулонных штор', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-06 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7762-8aaa-34f1e9f453a4', 142, '01a29a6a-ee21-77b8-a9b9-d1f8e62c0492', '01a29a6a-ee2d-7498-b9a1-5dc3acb16b9c', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'quote_sent', '3 карниза + ТВ', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-05 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7713-85af-d902fac5c8ee', 143, '01a29a6a-ee21-7282-9fd6-9d9ad252c424', '01a29a6a-ee2d-761a-ae8e-6dfc0e8818c2', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'quote_sent', 'Сборка шкафа', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-02 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-76da-ad46-147046a1433e', 144, '01a29a6a-ee21-7906-8a6a-16a996fd9a4b', '01a29a6a-ee2d-7133-a292-721d158592cd', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'visit_scheduled', 'Электрокарниз 4 м', '2026-12-09 13:00:00+00', NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-03 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7d27-91b4-faf4bdb113f3', 145, '01a29a6a-ee21-7474-8b79-555dc317d596', '01a29a6a-ee2d-7b07-abad-e0e0dd7411ab', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', '2 карниза в нишу', '2026-12-11 12:00:00+00', 98000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-01 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-785b-83a2-767f8409d762', 146, '01a29a6a-ee21-7fab-a6cd-1f144434796a', '01a29a6a-ee2d-7b0d-8aba-93a63954b156', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'Жалюзи, 4 окна', '2026-12-11 16:30:00+00', 81000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-02 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7aab-9552-fa24e64fb5cd', 131, '01a29a6a-ee21-712a-9877-bad4f307327d', '01a29a6a-ee2d-7197-9577-9d2b00261d7e', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'paid', 'ТВ и полка', NULL, 69000, 'pix', '2026-12-05 15:00:00+00', 'not_issued', 'received', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-30 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-79fa-ac5e-916ea72ff618', 125, '01a29a6a-ee21-7591-927f-cec8ff204895', '01a29a6a-ee2d-71dc-ad6a-2d6931b4dd36', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'paid', 'Карнизы, 3 комнаты', NULL, 118000, 'pix', '2026-11-27 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-24 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7373-84df-edd57193c4c9', 126, '01a29a6a-ee21-7d42-ad7a-16cf51461e8d', '01a29a6a-ee2d-7c82-8a98-42ea45211812', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'paid', 'Рулонные шторы, 2 окна', NULL, 76000, 'pix', '2026-11-28 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-25 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7001-a59d-26a38acd4004', 127, '01a29a6a-ee21-726e-9986-0fe6283d931b', '01a29a6a-ee2d-7ba9-971e-ac89604f64f4', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'paid', 'ТВ 55" + кабель-канал', NULL, 92000, 'pix', '2026-11-30 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-26 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7643-ab84-10acc1888bd5', 128, '01a29a6a-ee21-7bdb-8052-30c9950e954a', '01a29a6a-ee2d-7bee-a8b5-301d72e74eee', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'paid', 'Сборка кровати', NULL, 65000, 'pix', '2026-12-01 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-27 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-73ad-a47d-346e7c1dbd35', 129, '01a29a6a-ee21-785a-9b5a-5a95c946450a', '01a29a6a-ee2d-7a2b-b27a-e8b144c76e58', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'paid', 'Карниз в нишу 3,5 м', NULL, 78400, 'pix', '2026-12-03 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-29 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7ede-b7ef-e4379bb79086', 130, '01a29a6a-ee21-724a-b366-8526229b8f4e', '01a29a6a-ee2d-78fd-abe2-7d37ce8f9c16', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'paid', 'Жалюзи, 3 окна', NULL, 70000, 'pix', '2026-12-04 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-30 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7c57-a6bd-a7c75b266a00', 138, '01a29a6a-ee21-7978-8e7d-1e230e8409ff', '01a29a6a-ee2d-75c0-a6be-51dc07f62a3c', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'lost', 'Карнизы, 5 комнат', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', 'too_expensive', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-28 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-783d-8191-333013e5cb9c', 139, '01a29a6a-ee21-7e8f-9a1a-dee71d83c46f', '01a29a6a-ee2d-7d9a-98a6-2b3d43c0eb22', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'lost', 'Шкаф-купе', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', 'no_reply', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-29 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7195-9a9a-fa256e509f4d', 147, '01a29a6a-ee21-7627-a2ff-6826dfc59c93', '01a29a6a-ee2d-724b-a465-7e0820aff1e6', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'paid', '2 карниза в нишу', '2026-12-07 12:00:00+00', 98000, 'pix', '2026-12-07 14:15:00+00', 'not_issued', 'sent', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-25 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7cec-8d80-07e3458fce9a', 148, '01a29a6a-ee21-75aa-ab7e-d77c7ed5d177', '01a29a6a-ee2d-70df-a1c0-114a27ee33d7', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'awaiting_payment', 'Жалюзи, 3 окна', '2026-12-07 17:00:00+00', 84000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-26 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7f4a-bb37-00d3f2435fcc', 149, '01a29a6a-ee21-7d48-b3e6-3561297dce69', '01a29a6a-ee2d-77ae-9442-2a94915e6710', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'ТВ 55" на стену', '2026-12-07 19:30:00+00', 45000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-26 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7556-b2fa-e0150a171691', 132, '01a29a6a-ee21-7282-adb9-29b771c7411a', '01a29a6a-ee2d-765a-9970-9e15adb5e4ef', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'Карниз в нишу, гостиная', '2026-12-08 12:30:00+00', 62000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-27 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-70c2-9663-00fd442d402d', 133, '01a29a6a-ee21-7e90-a78f-481bbdac060d', '01a29a6a-ee2d-70fc-83ea-29151daf2a3b', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'Жалюзи, 2 окна', '2026-12-08 18:00:00+00', 58000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-28 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7794-a528-aaf3eff5469f', 134, '01a29a6a-ee21-714c-b1e9-d5564d317145', '01a29a6a-ee2d-7271-a1db-933e9f244266', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'job_scheduled', 'Штанги для штор, 2 спальни', '2026-12-09 13:00:00+00', 74000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-28 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-736e-9b66-5b09cbb4f9cc', 135, '01a29a6a-ee21-7040-98b7-5366a7735fec', '01a29a6a-ee2d-7178-a668-e6fa9b53ac13', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'job_scheduled', 'Полки и ТВ-панель', '2026-12-09 17:30:00+00', 96000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-29 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7d24-b1fc-3db9a9c0681b', 136, '01a29a6a-ee21-7eb9-a555-bcc83861b8a3', '01a29a6a-ee2d-75a5-8131-23abfa63c417', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'job_scheduled', '3 карниза в нишу', '2026-12-10 12:00:00+00', 105000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-30 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7d3b-a0a9-e8505def0e90', 137, '01a29a6a-ee21-7cc0-a904-76905f9fd688', '01a29a6a-ee2d-7eac-adb6-f3069b6a1463', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'job_scheduled', 'Зеркало и полка в ванной', '2026-12-10 17:00:00+00', 52000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-11-30 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7450-a098-f8ef0a915420', 140, '01a29a6a-ee21-78d0-b968-60fad542ca8a', '01a29a6a-ee2d-70cd-8cc4-057db300e23e', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'Полки и ниши', '2026-12-12 12:00:00+00', 88000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-01 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL),
-	('01a29a6a-ee32-7e38-a035-24a8a1f8f597', 141, '01a29a6a-ee21-7a44-ba0f-c4cfe0e22c82', '01a29a6a-ee2d-7fba-b04e-bb138d85944f', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'job_scheduled', 'Кронштейн для ТВ 65"', '2026-12-12 17:00:00+00', 55000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-01 13:30:00+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, NULL);
+	('01a29add-6e00-7e00-8031-ce865b05efc9', 150, '01a29add-6dea-73fd-b5e9-9733045f8e95', '01a29add-6dfa-73e8-aab6-e836ebdbf583', '01a29add-6dd0-78d4-899f-721ed5cca348', 'new_lead', 'Карниз в нишу', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-07 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7ea5-a19c-fd375144301e', 151, '01a29add-6dea-717f-85a4-c665e3fefd5d', '01a29add-6dfa-7006-97b9-e848c938233a', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'new_lead', 'ТВ 65" на стену', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-07 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7664-ac17-a3e3a65251cf', 152, '01a29add-6dea-73ba-a2b2-7f1e62b3e9e1', '01a29add-6dfa-7720-a3e3-b2be994fce65', '01a29add-6dd0-78d4-899f-721ed5cca348', 'new_lead', '6 рулонных штор', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-06 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-73b3-b120-209de13c11dc', 142, '01a29add-6dea-7974-a7cb-123284b10d8c', '01a29add-6dfa-745a-aa9d-6590e6f486b9', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'quote_sent', '3 карниза + ТВ', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-05 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-72d4-ad27-b4ac05dbe752', 143, '01a29add-6dea-7a79-84b8-442c9334825d', '01a29add-6dfa-725d-8ed1-8cd59f5dba0c', '01a29add-6dd0-78d4-899f-721ed5cca348', 'quote_sent', 'Сборка шкафа', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-02 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-729d-bb89-10ecb99b815f', 144, '01a29add-6dea-7ec4-98e0-a5ebd46e185d', '01a29add-6dfa-739a-a63d-9b9fa4842614', '01a29add-6dd0-78d4-899f-721ed5cca348', 'visit_scheduled', 'Электрокарниз 4 м', '2026-12-09 13:00:00+00', NULL, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-03 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-73fa-8d6e-41c8a0aa925d', 145, '01a29add-6dea-7123-8d95-266584006893', '01a29add-6dfa-70db-b078-374d38024536', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', '2 карниза в нишу', '2026-12-11 12:00:00+00', 98000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-01 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-79a5-a516-93c82c2dc7e8', 146, '01a29add-6dea-738d-b6cd-1baa2669e9df', '01a29add-6dfa-7875-a472-234c3639ccd9', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'Жалюзи, 4 окна', '2026-12-11 16:30:00+00', 81000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-02 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7de6-b1d4-bbc541029778', 131, '01a29add-6dea-7696-94a7-a52ea4b29e53', '01a29add-6dfa-7b3a-a3f7-ceb0f195e930', '01a29add-6dd0-78d4-899f-721ed5cca348', 'paid', 'ТВ и полка', NULL, 69000, 'pix', '2026-12-05 15:00:00+00', 'not_issued', 'received', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-30 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-79b6-a74d-79d43e255a25', 125, '01a29add-6dea-7e90-93e5-cdee6d34eecf', '01a29add-6dfa-7433-8d2d-392e8e9f9c70', '01a29add-6dd0-78d4-899f-721ed5cca348', 'paid', 'Карнизы, 3 комнаты', NULL, 118000, 'pix', '2026-11-27 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-24 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7995-8879-fd94eff2e9cc', 126, '01a29add-6dea-7447-874c-5a9145072af4', '01a29add-6dfa-7833-be82-37fbab7eee78', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'paid', 'Рулонные шторы, 2 окна', NULL, 76000, 'pix', '2026-11-28 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-25 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7435-9b5a-3a7ab8ce991c', 127, '01a29add-6dea-70ca-a04b-d82894ed102d', '01a29add-6dfa-789a-bebf-54de978e2e1f', '01a29add-6dd0-78d4-899f-721ed5cca348', 'paid', 'ТВ 55" + кабель-канал', NULL, 92000, 'pix', '2026-11-30 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-26 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7dd3-935b-b4d562730019', 128, '01a29add-6dea-7d0d-9e64-8f1eff1aedcf', '01a29add-6dfa-79cf-a120-6f810c364a5e', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'paid', 'Сборка кровати', NULL, 65000, 'pix', '2026-12-01 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-27 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7f4e-b9c7-1fee3770aed6', 129, '01a29add-6dea-7ff1-9356-c9d3e0c0bff1', '01a29add-6dfa-7687-bfbf-125d79e78046', '01a29add-6dd0-78d4-899f-721ed5cca348', 'paid', 'Карниз в нишу 3,5 м', NULL, 78400, 'pix', '2026-12-03 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-29 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-77bb-a750-fc62aacfaa9a', 130, '01a29add-6dea-791b-a0af-45d2dc5a3c9e', '01a29add-6dfa-7153-a50a-a49a0b92515b', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'paid', 'Жалюзи, 3 окна', NULL, 70000, 'pix', '2026-12-04 15:00:00+00', 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-30 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7437-aba6-4bf1b826324e', 138, '01a29add-6dea-7eea-876e-62be8f3a4808', '01a29add-6dfa-72db-b772-3c18975f1f43', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'lost', 'Карнизы, 5 комнат', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', 'too_expensive', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-28 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-77c4-8a42-d43edd879a6c', 139, '01a29add-6dea-7f65-a546-915f3a590205', '01a29add-6dfa-7161-8d06-d4b4cc356b12', '01a29add-6dd0-78d4-899f-721ed5cca348', 'lost', 'Шкаф-купе', NULL, NULL, NULL, NULL, 'not_issued', 'not_yet', 'no_reply', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-29 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-731d-841e-bce21e4ee16f', 147, '01a29add-6dea-748a-a52e-a550f04b6e17', '01a29add-6dfa-7337-a350-ef3e09a6a55a', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'paid', '2 карниза в нишу', '2026-12-07 12:00:00+00', 98000, 'pix', '2026-12-07 14:15:00+00', 'not_issued', 'sent', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-25 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7c83-9530-3dec9cb0f284', 148, '01a29add-6dea-7e31-b29d-9fb99ee822b3', '01a29add-6dfa-7481-8d16-9fdea09b4fb5', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'awaiting_payment', 'Жалюзи, 3 окна', '2026-12-07 17:00:00+00', 84000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-26 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7214-885a-b4a842d67aaf', 149, '01a29add-6dea-73d9-8745-86b0b97261ed', '01a29add-6dfa-7517-8ae0-b37706b0af56', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'ТВ 55" на стену', '2026-12-07 19:30:00+00', 45000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-26 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7ed3-a1d2-905d9905a4cb', 132, '01a29add-6dea-70a1-bde2-232f9f166db9', '01a29add-6dfa-7958-8d7c-64b0f8706bbc', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'Карниз в нишу, гостиная', '2026-12-08 12:30:00+00', 62000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-27 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7e79-ac22-da5322a0a08c', 133, '01a29add-6dea-7be7-94ff-f8c94bf98efe', '01a29add-6dfa-71b3-9304-fbb4144f26ec', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'Жалюзи, 2 окна', '2026-12-08 18:00:00+00', 58000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-28 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-70e7-b0dd-7398a11e0e51', 134, '01a29add-6dea-759d-af5a-3775837c34d4', '01a29add-6dfa-71ac-a296-58852fb28c32', '01a29add-6dd0-78d4-899f-721ed5cca348', 'job_scheduled', 'Штанги для штор, 2 спальни', '2026-12-09 13:00:00+00', 74000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-28 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-7a33-b6e0-ea66f40197ef', 135, '01a29add-6dea-7c53-bb43-bfd059f2d00d', '01a29add-6dfa-7dd9-aa92-42fab0667e1d', '01a29add-6dd0-78d4-899f-721ed5cca348', 'job_scheduled', 'Полки и ТВ-панель', '2026-12-09 17:30:00+00', 96000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-29 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e00-721e-b186-c8f9ddae4e24', 136, '01a29add-6dea-7db9-9fd5-5fdb2161b346', '01a29add-6dfa-7c46-9e3b-f624fb858aff', '01a29add-6dd0-78d4-899f-721ed5cca348', 'job_scheduled', '3 карниза в нишу', '2026-12-10 12:00:00+00', 105000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-30 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e01-7a08-8398-c1881fdb61c0', 137, '01a29add-6dea-752c-8ee3-263270da2bae', '01a29add-6dfa-7aca-96b3-c5809e61f4c0', '01a29add-6dd0-78d4-899f-721ed5cca348', 'job_scheduled', 'Зеркало и полка в ванной', '2026-12-10 17:00:00+00', 52000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-11-30 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e01-79be-9c9b-0a8587f92966', 140, '01a29add-6dea-7d60-9ec6-f1f0ba341e2c', '01a29add-6dfa-7739-906a-d1f8777d3b39', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'Полки и ниши', '2026-12-12 12:00:00+00', 88000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-01 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL),
+	('01a29add-6e01-72ef-8767-1b3707cba5cc', 141, '01a29add-6dea-7fbe-93d6-4a15e72fc5d6', '01a29add-6dfa-7bf1-8abc-5521776ad669', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'job_scheduled', 'Кронштейн для ТВ 65"', '2026-12-12 17:00:00+00', 55000, NULL, NULL, 'not_issued', 'not_yet', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-01 13:30:00+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, NULL);
 
 
 --
@@ -4025,11 +4086,11 @@ INSERT INTO "public"."orders" ("id", "number", "client_id", "lead_id", "city_id"
 --
 
 INSERT INTO "public"."partners" ("id", "name", "type", "status", "city_id", "contact_name", "phone_e164", "commission_bp", "b2b_prices", "contract_since", "notes", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee18-7f9c-91dd-e85eb69c93f3', 'Studio Linha', 'designer', 'active', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Paula', '+5547300000920', 1000, true, '2026-11-20', 'Заявка #0152 на 6 рулонных штор', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee19-79e0-8340-e676c010e0cd', 'Bruna Teixeira Arquitetura', 'architect', 'active', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Bruna', '+5547900003150', 800, true, '2026-11-28', 'Замер у Helena назначен', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee19-71b6-bc07-e978482c8206', 'Cortinas Vale', 'curtainShop', 'prospect', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3', 'Rogério', '+5547300004471', 0, false, NULL, 'Встреча 10/12: показать B2B-прайс на установку карнизов', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee19-7b06-a597-0df9727dad98', 'Casa Mar Decor', 'store', 'prospect', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Simone', '+5547300002286', 0, false, NULL, 'Ждём ответа на предложение от 03/12', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee19-77cc-906c-51317a2ff353', 'Persianas Sul', 'factory', 'paused', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1', 'Márcio', '+5547300009054', 0, false, NULL, 'Пауза до февраля: фабрика пересматривает монтажных партнёров', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6de1-7cda-9b32-a19b650ffee4', 'Studio Linha', 'designer', 'active', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Paula', '+5547300000920', 1000, true, '2026-11-20', 'Заявка #0152 на 6 рулонных штор', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6de2-73f8-b9a8-223e7bb03b4c', 'Bruna Teixeira Arquitetura', 'architect', 'active', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Bruna', '+5547900003150', 800, true, '2026-11-28', 'Замер у Helena назначен', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6de2-719a-b12c-8abd396f90df', 'Cortinas Vale', 'curtainShop', 'prospect', '01a29add-6dd0-78d4-899f-721ed5cca348', 'Rogério', '+5547300004471', 0, false, NULL, 'Встреча 10/12: показать B2B-прайс на установку карнизов', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6de2-7c24-9c17-2c68d22393fe', 'Casa Mar Decor', 'store', 'prospect', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Simone', '+5547300002286', 0, false, NULL, 'Ждём ответа на предложение от 03/12', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6de2-7fe5-b373-963c62a96263', 'Persianas Sul', 'factory', 'paused', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c', 'Márcio', '+5547300009054', 0, false, NULL, 'Пауза до февраля: фабрика пересматривает монтажных партнёров', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -4037,7 +4098,7 @@ INSERT INTO "public"."partners" ("id", "name", "type", "status", "city_id", "con
 --
 
 INSERT INTO "public"."pay_models" ("id", "user_id", "type", "params", "effective_from", "created_by", "created_at") VALUES
-	('01a29a6a-ee4a-713c-87ef-272e33eeab6b', '01a29a6a-ee12-78c6-a3d2-87dde1713470', 'pct_of_job', '{"share_bp": 4000}', '2026-11-01', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e16-7700-a4a2-c52cd85f41e7', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', 'pct_of_job', '{"share_bp": 4000}', '2026-11-01', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4045,14 +4106,14 @@ INSERT INTO "public"."pay_models" ("id", "user_id", "type", "params", "effective
 --
 
 INSERT INTO "public"."payments" ("id", "order_id", "pix_charge_id", "method", "amount_cents", "status", "txid", "e2e_id", "paid_at", "payer_name_masked", "raw_ref", "recorded_by", "created_at", "updated_at") VALUES
-	('01a29a6a-ee48-7e07-9710-63edf97abce8', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '01a29a6a-ee45-7eaf-9566-950a051f4cbd', 'pix', 69000, 'confirmed', 'CPDEMO00000000000000000131', 'E00416968202612051500DEMO0000131', '2026-12-05 15:00:00+00', 'Fer***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-78d3-a838-2ad262ccb034', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', '01a29a6a-ee45-70b8-8bce-2336f334ea1c', 'pix', 118000, 'confirmed', 'CPDEMO00000000000000000125', 'E00416968202611271500DEMO0000125', '2026-11-27 15:00:00+00', 'Raf***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-7b7e-bbfa-088bae26106a', '01a29a6a-ee32-7373-84df-edd57193c4c9', '01a29a6a-ee45-7393-8847-592ecb2aa672', 'pix', 76000, 'confirmed', 'CPDEMO00000000000000000126', 'E00416968202611281500DEMO0000126', '2026-11-28 15:00:00+00', 'Mar***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-7767-aa7d-da5918f82c07', '01a29a6a-ee32-7001-a59d-26a38acd4004', '01a29a6a-ee45-74a2-80bc-9c645a8197c6', 'pix', 92000, 'confirmed', 'CPDEMO00000000000000000127', 'E00416968202611301500DEMO0000127', '2026-11-30 15:00:00+00', 'Gus***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-78d7-868c-49700d0abd1d', '01a29a6a-ee32-7643-ab84-10acc1888bd5', '01a29a6a-ee46-72e3-a5b5-afacbc0214e0', 'pix', 65000, 'confirmed', 'CPDEMO00000000000000000128', 'E00416968202612011500DEMO0000128', '2026-12-01 15:00:00+00', 'Cam***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-702e-bc60-47a9400b46ae', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', '01a29a6a-ee46-70e9-8b89-8fdbc6de5785', 'pix', 78400, 'confirmed', 'CPDEMO00000000000000000129', 'E00416968202612031500DEMO0000129', '2026-12-03 15:00:00+00', 'Edu***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-7125-aab1-2eb564dd1b34', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', '01a29a6a-ee46-758f-8e4b-457a6cc9f353', 'pix', 70000, 'confirmed', 'CPDEMO00000000000000000130', 'E00416968202612041500DEMO0000130', '2026-12-04 15:00:00+00', 'Lar***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee48-76ea-a667-39026cd172c9', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', '01a29a6a-ee46-779b-b2c8-6449a16b87e4', 'pix', 98000, 'confirmed', 'CPDEMO00000000000000000147', 'E00416968202612071415DEMO0000147', '2026-12-07 14:15:00+00', 'Bea***', NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e14-736c-bc0b-2828a2ba5082', '01a29add-6e00-7de6-b1d4-bbc541029778', '01a29add-6e11-7e24-a78b-281e9f792127', 'pix', 69000, 'confirmed', 'CPDEMO00000000000000000131', 'E00416968202612051500DEMO0000131', '2026-12-05 15:00:00+00', 'Fer***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-72ef-9623-e21d9a5a5a29', '01a29add-6e00-79b6-a74d-79d43e255a25', '01a29add-6e11-7079-b934-7f426f13ce7b', 'pix', 118000, 'confirmed', 'CPDEMO00000000000000000125', 'E00416968202611271500DEMO0000125', '2026-11-27 15:00:00+00', 'Raf***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-7660-bf3f-0a2ba51e1c89', '01a29add-6e00-7995-8879-fd94eff2e9cc', '01a29add-6e11-74bb-ad05-bb5f1bc61705', 'pix', 76000, 'confirmed', 'CPDEMO00000000000000000126', 'E00416968202611281500DEMO0000126', '2026-11-28 15:00:00+00', 'Mar***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-7941-99fb-1b213c6b8739', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', '01a29add-6e11-7178-8622-f437a614fd3a', 'pix', 92000, 'confirmed', 'CPDEMO00000000000000000127', 'E00416968202611301500DEMO0000127', '2026-11-30 15:00:00+00', 'Gus***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-729f-93c1-108843212f79', '01a29add-6e00-7dd3-935b-b4d562730019', '01a29add-6e11-71ce-8b6f-e71dccabc72f', 'pix', 65000, 'confirmed', 'CPDEMO00000000000000000128', 'E00416968202612011500DEMO0000128', '2026-12-01 15:00:00+00', 'Cam***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-71f2-a255-abc036c8ca2a', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', '01a29add-6e11-7cb5-9dde-f95028f9c21f', 'pix', 78400, 'confirmed', 'CPDEMO00000000000000000129', 'E00416968202612031500DEMO0000129', '2026-12-03 15:00:00+00', 'Edu***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-7fed-b8f8-c9784394b0e3', '01a29add-6e00-77bb-a750-fc62aacfaa9a', '01a29add-6e11-7f02-89a4-15121cf22bcb', 'pix', 70000, 'confirmed', 'CPDEMO00000000000000000130', 'E00416968202612041500DEMO0000130', '2026-12-04 15:00:00+00', 'Lar***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e14-7396-a447-895202f3ad3f', '01a29add-6e00-731d-841e-bce21e4ee16f', '01a29add-6e11-7e39-a1c6-cd1c901eca56', 'pix', 98000, 'confirmed', 'CPDEMO00000000000000000147', 'E00416968202612071415DEMO0000147', '2026-12-07 14:15:00+00', 'Bea***', NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4066,7 +4127,7 @@ INSERT INTO "public"."payments" ("id", "order_id", "pix_charge_id", "method", "a
 --
 
 INSERT INTO "public"."payouts" ("id", "user_id", "period_start", "period_end", "due_on", "amount_cents", "status", "paid_at", "method", "proof_file_id", "created_at", "updated_at") VALUES
-	('01a29a6a-ee4b-751d-912e-4fff6f9078d5', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-12-01', '2026-12-31', '2027-01-05', 242000, 'due', NULL, NULL, NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e17-70a9-85e8-a486d474f8df', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-12-01', '2026-12-31', '2027-01-05', 242000, 'due', NULL, NULL, NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4074,15 +4135,15 @@ INSERT INTO "public"."payouts" ("id", "user_id", "period_start", "period_end", "
 --
 
 INSERT INTO "public"."pix_charges" ("id", "order_id", "txid", "amount_cents", "expires_at", "status", "qr_payload", "provider", "paid_at", "created_at", "updated_at") VALUES
-	('01a29a6a-ee45-7eaf-9566-950a051f4cbd', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', 'CPDEMO00000000000000000131', 69000, '2026-12-06 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000131', 'mock', '2026-12-05 15:00:00+00', '2026-12-05 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee45-70b8-8bce-2336f334ea1c', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', 'CPDEMO00000000000000000125', 118000, '2026-11-28 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000125', 'mock', '2026-11-27 15:00:00+00', '2026-11-27 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee45-7393-8847-592ecb2aa672', '01a29a6a-ee32-7373-84df-edd57193c4c9', 'CPDEMO00000000000000000126', 76000, '2026-11-29 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000126', 'mock', '2026-11-28 15:00:00+00', '2026-11-28 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee45-74a2-80bc-9c645a8197c6', '01a29a6a-ee32-7001-a59d-26a38acd4004', 'CPDEMO00000000000000000127', 92000, '2026-12-01 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000127', 'mock', '2026-11-30 15:00:00+00', '2026-11-30 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee46-72e3-a5b5-afacbc0214e0', '01a29a6a-ee32-7643-ab84-10acc1888bd5', 'CPDEMO00000000000000000128', 65000, '2026-12-02 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000128', 'mock', '2026-12-01 15:00:00+00', '2026-12-01 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee46-70e9-8b89-8fdbc6de5785', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', 'CPDEMO00000000000000000129', 78400, '2026-12-04 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000129', 'mock', '2026-12-03 15:00:00+00', '2026-12-03 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee46-758f-8e4b-457a6cc9f353', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', 'CPDEMO00000000000000000130', 70000, '2026-12-05 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000130', 'mock', '2026-12-04 15:00:00+00', '2026-12-04 14:45:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee46-779b-b2c8-6449a16b87e4', '01a29a6a-ee32-7195-9a9a-fa256e509f4d', 'CPDEMO00000000000000000147', 98000, '2026-12-08 14:12:00+00', 'paid', '00020126demoCPDEMO00000000000000000147', 'mock', '2026-12-07 14:15:00+00', '2026-12-07 14:12:00+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee46-726a-abde-7f498d1e89f8', '01a29a6a-ee32-7cec-8d80-07e3458fce9a', 'CPDEMO00000000000000000148', 84000, '2026-12-08 19:02:00+00', 'active', '00020126demoCPDEMO00000000000000000148', 'mock', NULL, '2026-12-07 19:02:00+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e11-7e24-a78b-281e9f792127', '01a29add-6e00-7de6-b1d4-bbc541029778', 'CPDEMO00000000000000000131', 69000, '2026-12-06 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000131', 'mock', '2026-12-05 15:00:00+00', '2026-12-05 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-7079-b934-7f426f13ce7b', '01a29add-6e00-79b6-a74d-79d43e255a25', 'CPDEMO00000000000000000125', 118000, '2026-11-28 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000125', 'mock', '2026-11-27 15:00:00+00', '2026-11-27 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-74bb-ad05-bb5f1bc61705', '01a29add-6e00-7995-8879-fd94eff2e9cc', 'CPDEMO00000000000000000126', 76000, '2026-11-29 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000126', 'mock', '2026-11-28 15:00:00+00', '2026-11-28 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-7178-8622-f437a614fd3a', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', 'CPDEMO00000000000000000127', 92000, '2026-12-01 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000127', 'mock', '2026-11-30 15:00:00+00', '2026-11-30 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-71ce-8b6f-e71dccabc72f', '01a29add-6e00-7dd3-935b-b4d562730019', 'CPDEMO00000000000000000128', 65000, '2026-12-02 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000128', 'mock', '2026-12-01 15:00:00+00', '2026-12-01 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-7cb5-9dde-f95028f9c21f', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', 'CPDEMO00000000000000000129', 78400, '2026-12-04 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000129', 'mock', '2026-12-03 15:00:00+00', '2026-12-03 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-7f02-89a4-15121cf22bcb', '01a29add-6e00-77bb-a750-fc62aacfaa9a', 'CPDEMO00000000000000000130', 70000, '2026-12-05 14:45:00+00', 'paid', '00020126demoCPDEMO00000000000000000130', 'mock', '2026-12-04 15:00:00+00', '2026-12-04 14:45:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-7e39-a1c6-cd1c901eca56', '01a29add-6e00-731d-841e-bce21e4ee16f', 'CPDEMO00000000000000000147', 98000, '2026-12-08 14:12:00+00', 'paid', '00020126demoCPDEMO00000000000000000147', 'mock', '2026-12-07 14:15:00+00', '2026-12-07 14:12:00+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e11-743c-9e98-13b5918cd109', '01a29add-6e00-7c83-9530-3dec9cb0f284', 'CPDEMO00000000000000000148', 84000, '2026-12-08 19:02:00+00', 'active', '00020126demoCPDEMO00000000000000000148', 'mock', NULL, '2026-12-07 19:02:00+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4090,11 +4151,11 @@ INSERT INTO "public"."pix_charges" ("id", "order_id", "txid", "amount_cents", "e
 --
 
 INSERT INTO "public"."price_steps" ("id", "code", "name", "multiplier_bp", "active_from", "active_to", "created_at", "updated_at") VALUES
-	('01a29a6a-ee27-796f-a214-1394b977a1a5', 'base', 'Base', 10000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee27-7d34-b266-c4703150ed76', 'plus20', '+20%', 12000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee27-714f-bdec-69b51be15b0e', 'plus40', '+40%', 14000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee27-7b17-95a8-a6855c0b5409', 'plus60', '+60%', 16000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee28-7a18-a999-f7501085830f', 'b2b', 'B2B', 10000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6df4-78d6-8d64-60515fce0111', 'base', 'Base', 10000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df4-7936-90b0-1ca73351e39f', 'plus20', '+20%', 12000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df4-7841-a172-7f13f2c17e6a', 'plus40', '+40%', 14000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df4-7af5-9db7-5e5fe6310fe3', 'plus60', '+60%', 16000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df4-7524-b3b5-159ebc49e2ef', 'b2b', 'B2B', 10000, '2026-11-26 03:00:00+00', NULL, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4102,8 +4163,8 @@ INSERT INTO "public"."price_steps" ("id", "code", "name", "multiplier_bp", "acti
 --
 
 INSERT INTO "public"."quote_items" ("id", "quote_id", "position", "service_id", "qty", "unit_price_cents", "modifiers", "note", "pt_phrase", "created_at", "updated_at") VALUES
-	('01a29a6a-ee3c-7ee5-8b43-1f37fedfd549', '01a29a6a-ee3b-7af5-847c-2ef33bacc9d8', 0, '01a29a6a-ee25-76a3-9649-c9dd8b873828', 1, 38000, '{}', NULL, 'a TV 65" com cabos embutidos', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee3d-7e0f-8b68-67d041041c68', '01a29a6a-ee3b-7af5-847c-2ef33bacc9d8', 1, '01a29a6a-ee25-7a40-8348-6c64c9c74971', 1, 15000, '{}', 'sala', 'a persiana rolô da sala', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e09-78c8-b01f-48b07bda7f8a', '01a29add-6e08-7853-b51a-f88f7ae61b7a', 0, '01a29add-6df2-75ea-addd-501f5bc0eae5', 1, 38000, '{}', NULL, 'a TV 65" com cabos embutidos', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e0a-7ea4-a804-b07d65c11d6a', '01a29add-6e08-7853-b51a-f88f7ae61b7a', 1, '01a29add-6df2-79e2-83cb-33f7300f294c', 1, 15000, '{}', 'sala', 'a persiana rolô da sala', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4111,21 +4172,21 @@ INSERT INTO "public"."quote_items" ("id", "quote_id", "position", "service_id", 
 --
 
 INSERT INTO "public"."quotes" ("id", "order_id", "price_step_id", "modifiers", "subtotal_cents", "modifiers_cents", "travel_fee_cents", "total_cents", "target_ok", "sent_at", "valid_until", "response", "responded_at", "refusal_reason", "pdf_file_id", "created_by", "created_at", "updated_at", "deleted_at", "client_message", "follow_up") VALUES
-	('01a29a6a-ee39-72ac-8776-9e851161dee8', '01a29a6a-ee32-7762-8aaa-34f1e9f453a4', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 118000, 0, 0, 118000, true, '2026-12-06 13:00:00+00', '2026-12-13 13:00:00+00', NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7170-8eef-a8495e6b3d18', '01a29a6a-ee32-7713-85af-d902fac5c8ee', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{}', 96000, 0, 0, 96000, true, '2026-12-03 13:00:00+00', '2026-12-10 13:00:00+00', NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7c22-8309-1545773f2021', '01a29a6a-ee32-76da-ad46-147046a1433e', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 165000, 0, 0, 165000, true, '2026-12-04 13:00:00+00', '2026-12-11 13:00:00+00', NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7d23-ad78-67a390380b30', '01a29a6a-ee32-7d27-91b4-faf4bdb113f3', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 98000, 0, 0, 98000, true, '2026-12-02 13:00:00+00', '2026-12-09 13:00:00+00', 'accepted', '2026-12-03 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-770d-8253-a72fb6ff9439', '01a29a6a-ee32-785b-83a2-767f8409d762', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 81000, 0, 0, 81000, true, '2026-12-03 13:00:00+00', '2026-12-10 13:00:00+00', 'accepted', '2026-12-04 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7bfb-b22f-cefb43ad0a66', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 69000, 0, 0, 69000, false, '2026-12-01 13:00:00+00', '2026-12-08 13:00:00+00', 'accepted', '2026-12-02 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7296-b336-0525d674805f', '01a29a6a-ee32-79fa-ac5e-916ea72ff618', '01a29a6a-ee27-714f-bdec-69b51be15b0e', '{}', 118000, 0, 0, 118000, true, '2026-11-25 13:00:00+00', '2026-12-02 13:00:00+00', 'accepted', '2026-11-26 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7bb1-9a4c-6181edc24a2a', '01a29a6a-ee32-7373-84df-edd57193c4c9', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{}', 76000, 0, 0, 76000, true, '2026-11-26 13:00:00+00', '2026-12-03 13:00:00+00', 'accepted', '2026-11-27 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7197-b1bf-fbb0adf0db46', '01a29a6a-ee32-7001-a59d-26a38acd4004', '01a29a6a-ee27-714f-bdec-69b51be15b0e', '{}', 92000, 0, 0, 92000, true, '2026-11-27 13:00:00+00', '2026-12-04 13:00:00+00', 'accepted', '2026-11-28 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7d23-9e4e-cd9f8472e398', '01a29a6a-ee32-7643-ab84-10acc1888bd5', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{}', 65000, 0, 0, 65000, false, '2026-11-28 13:00:00+00', '2026-12-05 13:00:00+00', 'accepted', '2026-11-29 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-774b-a9e7-5f7c621e35ce', '01a29a6a-ee32-73ad-a47d-346e7c1dbd35', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{}', 78400, 0, 0, 78400, true, '2026-11-30 13:00:00+00', '2026-12-07 13:00:00+00', 'accepted', '2026-12-01 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-78ba-9efc-de7bb7c668db', '01a29a6a-ee32-7ede-b7ef-e4379bb79086', '01a29a6a-ee27-7d34-b266-c4703150ed76', '{}', 70000, 0, 0, 70000, false, '2026-12-01 13:00:00+00', '2026-12-08 13:00:00+00', 'accepted', '2026-12-02 13:00:00+00', NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7a32-bed4-48cd6b071c77', '01a29a6a-ee32-7c57-a6bd-a7c75b266a00', '01a29a6a-ee27-714f-bdec-69b51be15b0e', '{}', 142000, 0, 0, 142000, true, '2026-11-29 13:00:00+00', '2026-12-06 13:00:00+00', 'refused', '2026-11-30 13:00:00+00', 'too_expensive', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee39-7581-9a15-a8bd3e65b577', '01a29a6a-ee32-783d-8191-333013e5cb9c', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{}', 89000, 0, 0, 89000, true, '2026-11-30 13:00:00+00', '2026-12-07 13:00:00+00', 'refused', '2026-12-01 13:00:00+00', 'no_reply', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true),
-	('01a29a6a-ee3b-7af5-847c-2ef33bacc9d8', '01a29a6a-ee32-7cb4-965f-7495b466794e', '01a29a6a-ee27-796f-a214-1394b977a1a5', '{"urgent": false, "highCeiling": false, "porcelainPoints": 0}', 53000, 0, 0, 53000, false, NULL, NULL, NULL, NULL, NULL, NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL, NULL, true);
+	('01a29add-6e06-75a1-b1a5-52009b8f148f', '01a29add-6e00-73b3-b120-209de13c11dc', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 118000, 0, 0, 118000, true, '2026-12-06 13:00:00+00', '2026-12-13 13:00:00+00', NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7ff4-b067-6ae4ba44bb21', '01a29add-6e00-72d4-ad27-b4ac05dbe752', '01a29add-6df4-78d6-8d64-60515fce0111', '{}', 96000, 0, 0, 96000, true, '2026-12-03 13:00:00+00', '2026-12-10 13:00:00+00', NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7455-92bb-ad93dfece8f2', '01a29add-6e00-729d-bb89-10ecb99b815f', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 165000, 0, 0, 165000, true, '2026-12-04 13:00:00+00', '2026-12-11 13:00:00+00', NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7dc4-a943-8d70936c7fc2', '01a29add-6e00-73fa-8d6e-41c8a0aa925d', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 98000, 0, 0, 98000, true, '2026-12-02 13:00:00+00', '2026-12-09 13:00:00+00', 'accepted', '2026-12-03 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-775c-a096-87abe8448127', '01a29add-6e00-79a5-a516-93c82c2dc7e8', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 81000, 0, 0, 81000, true, '2026-12-03 13:00:00+00', '2026-12-10 13:00:00+00', 'accepted', '2026-12-04 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7f77-b2e7-2988c814768d', '01a29add-6e00-7de6-b1d4-bbc541029778', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 69000, 0, 0, 69000, false, '2026-12-01 13:00:00+00', '2026-12-08 13:00:00+00', 'accepted', '2026-12-02 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-733a-a997-bafab78c15b8', '01a29add-6e00-79b6-a74d-79d43e255a25', '01a29add-6df4-7841-a172-7f13f2c17e6a', '{}', 118000, 0, 0, 118000, true, '2026-11-25 13:00:00+00', '2026-12-02 13:00:00+00', 'accepted', '2026-11-26 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7748-9c3c-a2ab6551ca73', '01a29add-6e00-7995-8879-fd94eff2e9cc', '01a29add-6df4-78d6-8d64-60515fce0111', '{}', 76000, 0, 0, 76000, true, '2026-11-26 13:00:00+00', '2026-12-03 13:00:00+00', 'accepted', '2026-11-27 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7921-9fcd-15abb13e9f7e', '01a29add-6e00-7435-9b5a-3a7ab8ce991c', '01a29add-6df4-7841-a172-7f13f2c17e6a', '{}', 92000, 0, 0, 92000, true, '2026-11-27 13:00:00+00', '2026-12-04 13:00:00+00', 'accepted', '2026-11-28 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7ef8-805a-05a0675fb283', '01a29add-6e00-7dd3-935b-b4d562730019', '01a29add-6df4-78d6-8d64-60515fce0111', '{}', 65000, 0, 0, 65000, false, '2026-11-28 13:00:00+00', '2026-12-05 13:00:00+00', 'accepted', '2026-11-29 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-79e5-bf48-f34e8b18c8e3', '01a29add-6e00-7f4e-b9c7-1fee3770aed6', '01a29add-6df4-78d6-8d64-60515fce0111', '{}', 78400, 0, 0, 78400, true, '2026-11-30 13:00:00+00', '2026-12-07 13:00:00+00', 'accepted', '2026-12-01 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7b39-a7d7-6b2c941eb805', '01a29add-6e00-77bb-a750-fc62aacfaa9a', '01a29add-6df4-7936-90b0-1ca73351e39f', '{}', 70000, 0, 0, 70000, false, '2026-12-01 13:00:00+00', '2026-12-08 13:00:00+00', 'accepted', '2026-12-02 13:00:00+00', NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-7f7e-93c3-aafcd042484b', '01a29add-6e00-7437-aba6-4bf1b826324e', '01a29add-6df4-7841-a172-7f13f2c17e6a', '{}', 142000, 0, 0, 142000, true, '2026-11-29 13:00:00+00', '2026-12-06 13:00:00+00', 'refused', '2026-11-30 13:00:00+00', 'too_expensive', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e06-714e-a0ce-c906852155bc', '01a29add-6e00-77c4-8a42-d43edd879a6c', '01a29add-6df4-78d6-8d64-60515fce0111', '{}', 89000, 0, 0, 89000, true, '2026-11-30 13:00:00+00', '2026-12-07 13:00:00+00', 'refused', '2026-12-01 13:00:00+00', 'no_reply', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true),
+	('01a29add-6e08-7853-b51a-f88f7ae61b7a', '01a29add-6e00-7ea5-a19c-fd375144301e', '01a29add-6df4-78d6-8d64-60515fce0111', '{"urgent": false, "highCeiling": false, "porcelainPoints": 0}', 53000, 0, 0, 53000, false, NULL, NULL, NULL, NULL, NULL, NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL, NULL, true);
 
 
 --
@@ -4133,7 +4194,7 @@ INSERT INTO "public"."quotes" ("id", "order_id", "price_step_id", "modifiers", "
 --
 
 INSERT INTO "public"."review_requests" ("id", "order_id", "due_at", "status", "message_id", "sent_at", "review_received_at", "review_id", "rating", "created_at", "updated_at") VALUES
-	('01a29a6a-ee66-76d1-8b55-379cea62c590', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '2026-12-05 17:00:00+00', 'received', NULL, '2026-12-05 17:00:00+00', '2026-12-06 17:00:00+00', '01a29a6a-ee65-75d2-aae6-23eba168b55e', 5, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e29-7eb4-9cde-4c89023f6064', '01a29add-6e00-7de6-b1d4-bbc541029778', '2026-12-05 17:00:00+00', 'received', NULL, '2026-12-05 17:00:00+00', '2026-12-06 17:00:00+00', '01a29add-6e28-78e9-862a-12a946bd5514', 5, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4141,7 +4202,7 @@ INSERT INTO "public"."review_requests" ("id", "order_id", "due_at", "status", "m
 --
 
 INSERT INTO "public"."reviews" ("id", "platform", "external_id", "order_id", "client_id", "rating", "author_masked", "received_at", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee65-75d2-aae6-23eba168b55e', 'google', 'demo-review-0131', '01a29a6a-ee32-7aab-9552-fa24e64fb5cd', '01a29a6a-ee21-712a-9877-bad4f307327d', 5, 'Fer***', '2026-12-06 17:00:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e28-78e9-862a-12a946bd5514', 'google', 'demo-review-0131', '01a29add-6e00-7de6-b1d4-bbc541029778', '01a29add-6dea-7696-94a7-a52ea4b29e53', 5, 'Fer***', '2026-12-06 17:00:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -4149,72 +4210,72 @@ INSERT INTO "public"."reviews" ("id", "platform", "external_id", "order_id", "cl
 --
 
 INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit", "can_export", "updated_at") VALUES
-	('owner', 'goals', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'orders', true, true, true, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'jobs', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'finance', true, true, true, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'team', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'marketing', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'metrics', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'social', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'partners', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'mailing', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'reports', true, true, true, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'partner-panel', true, false, true, '2026-12-21 21:03:47.357286+00'),
-	('owner', 'settings', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'goals', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'orders', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'jobs', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'finance', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'team', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'marketing', true, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'metrics', true, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'social', true, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'partners', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'mailing', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'reports', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'partner-panel', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('manager', 'settings', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'goals', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'orders', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'jobs', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'finance', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'team', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'marketing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'metrics', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'social', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'partners', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'mailing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'reports', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'partner-panel', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('installer', 'settings', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'goals', true, true, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'orders', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'jobs', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'finance', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'team', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'marketing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'metrics', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'social', true, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'partners', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'mailing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'reports', false, false, false, '2026-12-21 21:03:47.357286+00');
+	('owner', 'goals', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'orders', true, true, true, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'jobs', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'finance', true, true, true, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'team', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'marketing', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'metrics', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'social', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'partners', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'mailing', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'reports', true, true, true, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'partner-panel', true, false, true, '2026-12-21 23:08:51.439362+00'),
+	('owner', 'settings', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'goals', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'orders', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'jobs', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'finance', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'team', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'marketing', true, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'metrics', true, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'social', true, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'partners', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'mailing', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'reports', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'partner-panel', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('manager', 'settings', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'goals', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'orders', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'jobs', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'finance', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'team', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'marketing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'metrics', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'social', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'partners', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'mailing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'reports', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'partner-panel', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('installer', 'settings', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'goals', true, true, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'orders', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'jobs', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'finance', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'team', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'marketing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'metrics', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'social', true, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'partners', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'mailing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'reports', false, false, false, '2026-12-21 23:08:51.439362+00');
 INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit", "can_export", "updated_at") VALUES
-	('contractor', 'partner-panel', true, false, true, '2026-12-21 21:03:47.357286+00'),
-	('contractor', 'settings', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'goals', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'orders', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'jobs', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'finance', true, false, true, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'team', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'marketing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'metrics', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'social', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'partners', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'mailing', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'reports', true, false, true, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'partner-panel', false, false, false, '2026-12-21 21:03:47.357286+00'),
-	('accountant', 'settings', false, false, false, '2026-12-21 21:03:47.357286+00');
+	('contractor', 'partner-panel', true, false, true, '2026-12-21 23:08:51.439362+00'),
+	('contractor', 'settings', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'goals', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'orders', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'jobs', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'finance', true, false, true, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'team', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'marketing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'metrics', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'social', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'partners', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'mailing', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'reports', true, false, true, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'partner-panel', false, false, false, '2026-12-21 23:08:51.439362+00'),
+	('accountant', 'settings', false, false, false, '2026-12-21 23:08:51.439362+00');
 
 
 --
@@ -4228,13 +4289,13 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 --
 
 INSERT INTO "public"."services" ("id", "code", "name_ru", "name_pt", "pt_phrase", "unit", "base_price_cents", "b2b_price_cents", "est_minutes", "consumables_est_cents", "upsell", "combo", "active", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee25-76a3-9649-c9dd8b873828', 'tv-hidden-cable', 'Монтаж ТВ со скрытой укладкой кабеля', 'Instalação de TV com cabos embutidos', 'a TV com cabos embutidos', 'piece', 38000, 32000, NULL, 1500, false, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-7a40-8348-6c64c9c74971', 'roller-blind', 'Рулонная штора', 'Persiana rolô', 'a persiana rolô', 'piece', 15000, 12000, NULL, 700, false, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-74f9-9975-6727ee2c2d68', 'curtain-rod-niche', 'Карниз в нишу', 'Trilho no cortineiro', 'o trilho no cortineiro', 'piece', 32000, 26000, NULL, 1200, false, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-73f0-8871-c1850a02e7ca', 'motorized-track', 'Электрокарниз до 4 м', 'Trilho motorizado até 4 m', 'o trilho motorizado', 'piece', 120000, 99000, NULL, 3500, false, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-735d-84b7-624dc260ed18', 'furniture-assembly', 'Сборка шкафа', 'Montagem de armário', 'o armário', 'piece', 45000, 38000, NULL, 1000, false, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-73ca-8878-48473fca695b', 'shelves-mirrors', 'Полки и зеркала, до 5 точек', 'Prateleiras e espelhos, até 5 pontos', 'as prateleiras e espelhos', 'piece', 25000, 20000, NULL, 800, true, false, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee25-700c-ae48-f08f6dddddb0', 'combo-apartamento-novo', 'Комбо Apartamento Novo', 'Combo Apartamento Novo', 'o combo Apartamento Novo (cortinas em até 4 janelas, TV e prateleiras)', 'piece', 119000, 99000, NULL, 4000, true, true, true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6df2-75ea-addd-501f5bc0eae5', 'tv-hidden-cable', 'Монтаж ТВ со скрытой укладкой кабеля', 'Instalação de TV com cabos embutidos', 'a TV com cabos embutidos', 'piece', 38000, 32000, NULL, 1500, false, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-79e2-83cb-33f7300f294c', 'roller-blind', 'Рулонная штора', 'Persiana rolô', 'a persiana rolô', 'piece', 15000, 12000, NULL, 700, false, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-70ee-bc07-552b2f670e0d', 'curtain-rod-niche', 'Карниз в нишу', 'Trilho no cortineiro', 'o trilho no cortineiro', 'piece', 32000, 26000, NULL, 1200, false, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-7224-8d5e-3a9745d4ff88', 'motorized-track', 'Электрокарниз до 4 м', 'Trilho motorizado até 4 m', 'o trilho motorizado', 'piece', 120000, 99000, NULL, 3500, false, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-76af-8bff-a7330c3770eb', 'furniture-assembly', 'Сборка шкафа', 'Montagem de armário', 'o armário', 'piece', 45000, 38000, NULL, 1000, false, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-76de-b58d-ce980b4f70b1', 'shelves-mirrors', 'Полки и зеркала, до 5 точек', 'Prateleiras e espelhos, até 5 pontos', 'as prateleiras e espelhos', 'piece', 25000, 20000, NULL, 800, true, false, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6df2-7cc5-8003-d740b0a181bc', 'combo-apartamento-novo', 'Комбо Apartamento Novo', 'Combo Apartamento Novo', 'o combo Apartamento Novo (cortinas em até 4 janelas, TV e prateleiras)', 'piece', 119000, 99000, NULL, 4000, true, true, true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -4242,9 +4303,9 @@ INSERT INTO "public"."services" ("id", "code", "name_ru", "name_pt", "pt_phrase"
 --
 
 INSERT INTO "public"."settings" ("id", "key", "value", "version", "effective_from", "created_by", "created_at") VALUES
-	('01a29a6a-ee29-777f-9aac-9d25b983e1ed', 'quote.rules', '{"urgentBp": 2500, "validityDays": 7, "highCeilingBp": 3000, "targetTicketCents": 75000, "porcelainPerPointCents": 8000}', 1, '2026-11-26 03:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee29-7cc2-87b1-f2f87995be1d', 'quote.travel_by_city', '{"blumenau": {"feeCents": 0, "costCents": 2000}, "balneario-camboriu": {"feeCents": 0, "costCents": 3500}}', 1, '2026-11-26 03:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee29-7211-ae5f-49db60fd0b8a', 'finance.opening_cash', '{"on": "2026-11-26", "cents": 344000}', 1, '2026-11-26 03:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6df6-7744-b76a-2d6e6a9a660a', 'quote.rules', '{"urgentBp": 2500, "validityDays": 7, "highCeilingBp": 3000, "targetTicketCents": 75000, "porcelainPerPointCents": 8000}', 1, '2026-11-26 03:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df6-7634-8198-41ef4bc3604c', 'quote.travel_by_city', '{"blumenau": {"feeCents": 0, "costCents": 2000}, "balneario-camboriu": {"feeCents": 0, "costCents": 3500}}', 1, '2026-11-26 03:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6df6-7250-b827-26a13911e446', 'finance.opening_cash', '{"on": "2026-11-26", "cents": 344000}', 1, '2026-11-26 03:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4252,7 +4313,7 @@ INSERT INTO "public"."settings" ("id", "key", "value", "version", "effective_fro
 --
 
 INSERT INTO "public"."sprints" ("id", "name", "starts_on", "ends_on", "omtm_metric_key", "created_at", "updated_at") VALUES
-	('01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', 'Sprint 1', '2026-11-26', '2027-01-24', 'lead_to_agreed_quote', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e1e-714c-89f6-859b7acdc3fd', 'Sprint 1', '2026-11-26', '2027-01-24', 'lead_to_agreed_quote', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4260,11 +4321,11 @@ INSERT INTO "public"."sprints" ("id", "name", "starts_on", "ends_on", "omtm_metr
 --
 
 INSERT INTO "public"."stage_cities" ("stage_id", "city_id") VALUES
-	('01a29a6a-ee55-78d9-af8c-d83c2664c6c3', '01a29a6a-ee0c-7655-a848-422fa8bfe1f3'),
-	('01a29a6a-ee55-78d9-af8c-d83c2664c6c3', '01a29a6a-ee0d-7a0c-82fb-11f1754c89f1'),
-	('01a29a6a-ee55-768f-90a4-d2eec92a5889', '01a29a6a-ee0d-748a-ac93-384750045311'),
-	('01a29a6a-ee55-768f-90a4-d2eec92a5889', '01a29a6a-ee0d-7450-8f51-b59bb7d91200'),
-	('01a29a6a-ee55-756d-bccf-3c88d5efbecd', '01a29a6a-ee0d-7b71-ae66-4826cd16e610');
+	('01a29add-6e1f-79a0-9ca8-fd18f3b3f0e0', '01a29add-6dd0-78d4-899f-721ed5cca348'),
+	('01a29add-6e1f-79a0-9ca8-fd18f3b3f0e0', '01a29add-6dd1-721e-9ea1-a2c1f23fb97c'),
+	('01a29add-6e1f-7a77-8b97-899502d909f4', '01a29add-6dd1-7da6-844f-619c5250947b'),
+	('01a29add-6e1f-7a77-8b97-899502d909f4', '01a29add-6dd1-78c0-b205-3f7507916dfa'),
+	('01a29add-6e1f-7481-ba1e-0a5c5ec434d5', '01a29add-6dd1-7de5-b527-11d1c1ae8adf');
 
 
 --
@@ -4272,9 +4333,9 @@ INSERT INTO "public"."stage_cities" ("stage_id", "city_id") VALUES
 --
 
 INSERT INTO "public"."stages" ("id", "name", "okr_set_id", "launch_rule", "created_at", "updated_at") VALUES
-	('01a29a6a-ee55-78d9-af8c-d83c2664c6c3', 'Stage 1', '01a29a6a-ee53-7fbf-8d39-b7f6fa0d6ab0', '{"rule": "launched"}', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee55-768f-90a4-d2eec92a5889', 'Stage 2', NULL, '{"rule": "okrAndProfit"}', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee55-756d-bccf-3c88d5efbecd', 'Stage 3', NULL, '{"rule": "later"}', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e1f-79a0-9ca8-fd18f3b3f0e0', 'Stage 1', '01a29add-6e1e-714c-89f6-859b7acdc3fd', '{"rule": "launched"}', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e1f-7a77-8b97-899502d909f4', 'Stage 2', NULL, '{"rule": "okrAndProfit"}', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e1f-7481-ba1e-0a5c5ec434d5', 'Stage 3', NULL, '{"rule": "later"}', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4282,11 +4343,11 @@ INSERT INTO "public"."stages" ("id", "name", "okr_set_id", "launch_rule", "creat
 --
 
 INSERT INTO "public"."stock_movements" ("id", "item_id", "qty", "reason", "job_id", "user_id", "unit_cost_cents", "note", "created_at") VALUES
-	('01a29a6a-ee70-76fc-bbca-4a880e21f797', '01a29a6a-ee6e-7822-959d-9077aadfc673', 120, 'opening', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', NULL, NULL, '2026-11-26 11:00:00+00'),
-	('01a29a6a-ee70-7bd8-b369-8d7e0f24edfb', '01a29a6a-ee6e-737c-9102-006b1c90762c', 35, 'opening', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', NULL, NULL, '2026-11-26 11:00:00+00'),
-	('01a29a6a-ee70-7691-a092-8fe964e63945', '01a29a6a-ee6e-7915-b2ae-8388e5687c92', 40, 'opening', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', NULL, NULL, '2026-11-26 11:00:00+00'),
-	('01a29a6a-ee70-7803-86a2-d8bd8b7a1474', '01a29a6a-ee6e-7377-b2f4-b02574bce945', 6, 'opening', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', NULL, NULL, '2026-11-26 11:00:00+00'),
-	('01a29a6a-ee70-723a-8c57-0e41ceaf1a68', '01a29a6a-ee6e-714b-993e-152dba1a7537', 18, 'opening', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', NULL, NULL, '2026-11-26 11:00:00+00');
+	('01a29add-6e33-754d-8054-e689f91f74c6', '01a29add-6e31-7b8c-8ca0-17a9690d9d90', 120, 'opening', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', NULL, NULL, '2026-11-26 11:00:00+00'),
+	('01a29add-6e33-730d-be3a-8b8d9319e67a', '01a29add-6e31-7309-805f-33e9463cb006', 35, 'opening', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', NULL, NULL, '2026-11-26 11:00:00+00'),
+	('01a29add-6e33-70fe-b505-470e6596a29b', '01a29add-6e32-774c-b712-b82d19095cf3', 40, 'opening', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', NULL, NULL, '2026-11-26 11:00:00+00'),
+	('01a29add-6e33-7410-abb4-bfe7a3a2c93a', '01a29add-6e32-759d-bd59-2b44a2acf3aa', 6, 'opening', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', NULL, NULL, '2026-11-26 11:00:00+00'),
+	('01a29add-6e33-7cd7-abc0-fcbffcd9dfd3', '01a29add-6e32-7ea9-b25c-ca3d44bc791c', 18, 'opening', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', NULL, NULL, '2026-11-26 11:00:00+00');
 
 
 --
@@ -4294,14 +4355,14 @@ INSERT INTO "public"."stock_movements" ("id", "item_id", "qty", "reason", "job_i
 --
 
 INSERT INTO "public"."tasks" ("id", "assignee_id", "kr_id", "title_ru", "title_pt", "due_date", "status", "source", "done_at", "created_by", "created_at", "updated_at", "deleted_at") VALUES
-	('01a29a6a-ee61-7c9f-9184-94c11b0e2130', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '01a29a6a-ee5d-7bc7-a9d9-9309252aab0d', 'Отправить портфолио 5 архитекторам', 'Enviar o portfólio para 5 arquitetos', NULL, 'in_progress', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-718e-8a2a-f11c60db5416', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '01a29a6a-ee5d-7e27-a77a-b41943d73968', 'Запустить креатив IG03', 'Lançar o criativo IG03', NULL, 'done', 'manual', '2026-12-07 14:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-72f5-ad83-58102f99bf37', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '01a29a6a-ee5d-7ec5-928c-135f547e1967', 'Попросить отзыв у 4 клиентов недели', 'Pedir avaliação a 4 clientes da semana', NULL, 'todo', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-7b8f-9a31-ff837023a4c5', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee5d-7d46-ba08-d7ee77d70256', 'Пт: 3 монтажа в Балнеариу-Камбориу', 'Sex: 3 instalações em Balneário Camboriú', NULL, 'scheduled', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-7f3b-a9a7-3e9c5b2c31ff', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '01a29a6a-ee5d-7ec5-928c-135f547e1967', 'Фото до и после на каждом заказе', 'Fotos de antes e depois em cada pedido', NULL, 'in_progress', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-7ce6-bfc8-82ea52c159c5', '01a29a6a-ee12-7711-8730-e980bc6c59ae', '01a29a6a-ee5d-7e27-a77a-b41943d73968', 'Новый креатив для IG04 в Балнеариу-Камбориу', 'Novo criativo para o IG04 em Balneário Camboriú', NULL, 'in_progress', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-7917-92a9-d8f0aa9dfbae', '01a29a6a-ee12-7711-8730-e980bc6c59ae', '01a29a6a-ee5d-7e27-a77a-b41943d73968', 'Проверить ключевые слова GA02 перед повторным запуском', 'Revisar as palavras-chave do GA02 antes de reativar', NULL, 'todo', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL),
-	('01a29a6a-ee62-7dbf-8558-9623a57177de', '01a29a6a-ee12-75d6-9d85-bc836d337cb2', '01a29a6a-ee5d-7ec5-928c-135f547e1967', 'Смонтировать Shorts к 14/12 из таймлапса #0147', 'Editar o Shorts de 14/12 com o timelapse do #0147', NULL, 'in_progress', 'manual', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', NULL);
+	('01a29add-6e25-71e4-83d2-fd87d5847593', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '01a29add-6e23-75a9-9999-2347b6cad2dd', 'Отправить портфолио 5 архитекторам', 'Enviar o portfólio para 5 arquitetos', NULL, 'in_progress', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-758b-82a1-b824e9c83e74', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '01a29add-6e23-7046-9d92-20f5c1e5f8f0', 'Запустить креатив IG03', 'Lançar o criativo IG03', NULL, 'done', 'manual', '2026-12-07 14:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-7e1c-8ce6-9c0b99f333cb', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '01a29add-6e23-7762-8806-5c66d9c41dbc', 'Попросить отзыв у 4 клиентов недели', 'Pedir avaliação a 4 clientes da semana', NULL, 'todo', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-7487-9a86-c42402c6bd55', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6e23-7f57-8a2a-c0f892572632', 'Пт: 3 монтажа в Балнеариу-Камбориу', 'Sex: 3 instalações em Balneário Camboriú', NULL, 'scheduled', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-7ac5-a95c-88320b51a88b', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '01a29add-6e23-7762-8806-5c66d9c41dbc', 'Фото до и после на каждом заказе', 'Fotos de antes e depois em cada pedido', NULL, 'in_progress', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-71ad-952a-3c4dcf09ed95', '01a29add-6dd4-767c-8b7e-fada698f6e90', '01a29add-6e23-7046-9d92-20f5c1e5f8f0', 'Новый креатив для IG04 в Балнеариу-Камбориу', 'Novo criativo para o IG04 em Balneário Camboriú', NULL, 'in_progress', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-7490-a7d1-bf89dd1a1048', '01a29add-6dd4-767c-8b7e-fada698f6e90', '01a29add-6e23-7046-9d92-20f5c1e5f8f0', 'Проверить ключевые слова GA02 перед повторным запуском', 'Revisar as palavras-chave do GA02 antes de reativar', NULL, 'todo', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL),
+	('01a29add-6e25-7f53-8571-540876a236c8', '01a29add-6dd4-7514-8586-8a5ff85d409e', '01a29add-6e23-7762-8806-5c66d9c41dbc', 'Смонтировать Shorts к 14/12 из таймлапса #0147', 'Editar o Shorts de 14/12 com o timelapse do #0147', NULL, 'in_progress', 'manual', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', NULL);
 
 
 --
@@ -4327,10 +4388,10 @@ INSERT INTO "public"."tasks" ("id", "assignee_id", "kr_id", "title_ru", "title_p
 --
 
 INSERT INTO "public"."tool_assignments" ("id", "tool_id", "user_id", "issued_at", "returned_at", "issued_by", "created_at", "updated_at") VALUES
-	('01a29a6a-ee73-757b-ad88-00acc605b053', '01a29a6a-ee72-70b8-b734-b770fc22a9bf', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-11-02 11:00:00+00', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee74-7744-8bec-afb514afa7da', '01a29a6a-ee72-78f8-84ef-2cec949276f4', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-11-02 11:00:00+00', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee74-772c-acf2-e4990648fd76', '01a29a6a-ee72-7b2d-9314-9983d7fcc3b1', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-11-16 11:00:00+00', NULL, '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee74-7c90-a701-954e6b78bba8', '01a29a6a-ee72-771b-97be-f1225b32b44c', '01a29a6a-ee12-78c6-a3d2-87dde1713470', '2026-11-20 11:00:00+00', '2026-11-27 21:00:00+00', '01a29a6a-ee11-711c-98e3-ae0413f8f091', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e36-7db2-8360-0a75c9227b0a', '01a29add-6e35-7b0d-a246-198aebdb239e', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-11-02 11:00:00+00', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e36-7e4c-9feb-8cf55377eebd', '01a29add-6e35-7213-b6bf-d031c4949799', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-11-02 11:00:00+00', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e36-7faf-adf2-d3e2476f670c', '01a29add-6e35-711f-8f04-e811aebd37e0', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-11-16 11:00:00+00', NULL, '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e36-77a0-bcf3-a176e373bcb8', '01a29add-6e35-70df-93fb-812cc6fdb518', '01a29add-6dd4-7ca8-b73a-41dbd1c07639', '2026-11-20 11:00:00+00', '2026-11-27 21:00:00+00', '01a29add-6dd3-7ead-8a36-1e03b3ef2a05', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4338,11 +4399,11 @@ INSERT INTO "public"."tool_assignments" ("id", "tool_id", "user_id", "issued_at"
 --
 
 INSERT INTO "public"."tools" ("id", "name_ru", "name_pt", "serial", "active", "created_at", "updated_at") VALUES
-	('01a29a6a-ee72-70b8-b734-b770fc22a9bf', 'Перфоратор Bosch', 'Furadeira Bosch', 'GBH-2-26-0412', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee72-78f8-84ef-2cec949276f4', 'Пылесос', 'Aspirador', 'WAP-GT30-118', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee72-7b2d-9314-9983d7fcc3b1', 'Лазерный уровень', 'Nível a laser', 'GLL-3-80-207', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee72-771b-97be-f1225b32b44c', 'Лобзик Makita', 'Serra tico-tico Makita', '4329-055', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00'),
-	('01a29a6a-ee72-7dab-ae16-c227aef5cbca', 'Стремянка, 6 ступеней', 'Escada, 6 degraus', 'ESC-06-01', true, '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00');
+	('01a29add-6e35-7b0d-a246-198aebdb239e', 'Перфоратор Bosch', 'Furadeira Bosch', 'GBH-2-26-0412', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e35-7213-b6bf-d031c4949799', 'Пылесос', 'Aspirador', 'WAP-GT30-118', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e35-711f-8f04-e811aebd37e0', 'Лазерный уровень', 'Nível a laser', 'GLL-3-80-207', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e35-70df-93fb-812cc6fdb518', 'Лобзик Makita', 'Serra tico-tico Makita', '4329-055', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00'),
+	('01a29add-6e35-70dc-8775-8e32767c9d31', 'Стремянка, 6 ступеней', 'Escada, 6 degraus', 'ESC-06-01', true, '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00');
 
 
 --
@@ -4352,22 +4413,40 @@ INSERT INTO "public"."tools" ("id", "name_ru", "name_pt", "serial", "active", "c
 
 
 --
+-- Data for Name: update_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: updater_requests; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: updater_state; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "position", "status", "locale", "totp_enabled", "last_login_at", "created_at", "updated_at", "email_verified", "image", "contractor_work") VALUES
-	('01a29a6a-ee11-711c-98e3-ae0413f8f091', 'Iurii', 'iurii@casaprumo.example', NULL, 'owner', 'Основатель, продажи и замеры', 'active', 'ru', true, '2026-12-07 11:05:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', false, NULL, '{}'),
-	('01a29a6a-ee12-78c6-a3d2-87dde1713470', 'Мастер 1', 'mestre@casaprumo.example', NULL, 'installer', 'Монтажник', 'active', 'ru', true, '2026-12-07 10:41:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', false, NULL, '{}'),
-	('01a29a6a-ee12-7711-8730-e980bc6c59ae', 'Фрилансер по рекламе', 'anuncios@agencia-exemplo.example', NULL, 'contractor', 'Реклама Meta и Google, подрядчик', 'active', 'pt-BR', true, '2026-12-05 13:20:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', false, NULL, '{ads}'),
-	('01a29a6a-ee12-75d6-9d85-bc836d337cb2', 'Фрилансер по контенту', 'videos@estudio-exemplo.example', NULL, 'contractor', 'Видео для соцсетей, подрядчик', 'active', 'pt-BR', true, '2026-12-06 19:05:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', false, NULL, '{content}'),
-	('01a29a6a-ee12-7bf5-acc5-265543781be7', 'Бухгалтер', 'contabil@escritorio-exemplo.example', NULL, 'accountant', 'Бухгалтер, внешний', 'active', 'pt-BR', true, '2026-12-01 12:30:00+00', '2026-12-21 21:03:48.728306+00', '2026-12-21 21:03:48.728306+00', false, NULL, '{}');
+	('01a29add-6dd3-7ead-8a36-1e03b3ef2a05', 'Iurii', 'iurii@casaprumo.example', NULL, 'owner', 'Основатель, продажи и замеры', 'active', 'ru', true, '2026-12-07 11:05:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', false, NULL, '{}'),
+	('01a29add-6dd4-7ca8-b73a-41dbd1c07639', 'Мастер 1', 'mestre@casaprumo.example', NULL, 'installer', 'Монтажник', 'active', 'ru', true, '2026-12-07 10:41:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', false, NULL, '{}'),
+	('01a29add-6dd4-767c-8b7e-fada698f6e90', 'Фрилансер по рекламе', 'anuncios@agencia-exemplo.example', NULL, 'contractor', 'Реклама Meta и Google, подрядчик', 'active', 'pt-BR', true, '2026-12-05 13:20:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', false, NULL, '{ads}'),
+	('01a29add-6dd4-7514-8586-8a5ff85d409e', 'Фрилансер по контенту', 'videos@estudio-exemplo.example', NULL, 'contractor', 'Видео для соцсетей, подрядчик', 'active', 'pt-BR', true, '2026-12-06 19:05:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', false, NULL, '{content}'),
+	('01a29add-6dd4-7367-b32b-d79125f138e9', 'Бухгалтер', 'contabil@escritorio-exemplo.example', NULL, 'accountant', 'Бухгалтер, внешний', 'active', 'pt-BR', true, '2026-12-01 12:30:00+00', '2026-12-21 23:08:52.55334+00', '2026-12-21 23:08:52.55334+00', false, NULL, '{}');
 
 
 --
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 26, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 27, true);
 
 
 --
@@ -4974,6 +5053,30 @@ ALTER TABLE ONLY "public"."tools"
 
 ALTER TABLE ONLY "public"."unmatched_payments"
     ADD CONSTRAINT "unmatched_payments_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: update_runs update_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."update_runs"
+    ADD CONSTRAINT "update_runs_pkey" PRIMARY KEY ("run_id");
+
+
+--
+-- Name: updater_requests updater_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."updater_requests"
+    ADD CONSTRAINT "updater_requests_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: updater_state updater_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."updater_state"
+    ADD CONSTRAINT "updater_state_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5857,6 +5960,20 @@ CREATE INDEX "unmatched_payments_open_idx" ON "public"."unmatched_payments" USIN
 --
 
 CREATE UNIQUE INDEX "unmatched_payments_payment_key" ON "public"."unmatched_payments" USING "btree" ("payment_id");
+
+
+--
+-- Name: update_runs_started; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "update_runs_started" ON "public"."update_runs" USING "btree" ("started_at");
+
+
+--
+-- Name: updater_requests_waiting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "updater_requests_waiting" ON "public"."updater_requests" USING "btree" ("requested_at") WHERE ("answered_at" IS NULL);
 
 
 --
@@ -6760,6 +6877,22 @@ ALTER TABLE ONLY "public"."unmatched_payments"
 
 
 --
+-- Name: update_runs update_runs_requested_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."update_runs"
+    ADD CONSTRAINT "update_runs_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id");
+
+
+--
+-- Name: updater_requests updater_requests_requested_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."updater_requests"
+    ADD CONSTRAINT "updater_requests_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id");
+
+
+--
 -- Name: cases; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7327,6 +7460,66 @@ CREATE POLICY "unmatched_payments_read" ON "public"."unmatched_payments" FOR SEL
 --
 
 CREATE POLICY "unmatched_payments_write" ON "public"."unmatched_payments" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: update_runs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."update_runs" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: update_runs update_runs_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "update_runs_read" ON "public"."update_runs" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: update_runs update_runs_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "update_runs_write" ON "public"."update_runs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: updater_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."updater_requests" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: updater_requests updater_requests_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "updater_requests_read" ON "public"."updater_requests" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: updater_requests updater_requests_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "updater_requests_write" ON "public"."updater_requests" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR (("public"."app_scope_role"() = 'owner'::"text") AND ("requested_by" = "public"."app_scope_user"()) AND ("sent_at" IS NULL) AND ("answered_at" IS NULL) AND ("ok" IS NULL) AND ("error_code" IS NULL) AND ("result" IS NULL))));
+
+
+--
+-- Name: updater_state; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."updater_state" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: updater_state updater_state_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "updater_state_read" ON "public"."updater_state" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: updater_state updater_state_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "updater_state_write" ON "public"."updater_state" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -7934,6 +8127,27 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."tools" TO "casaprumo_app";
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."unmatched_payments" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "update_runs"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."update_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "updater_requests"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."updater_requests" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "updater_state"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."updater_state" TO "casaprumo_app";
 
 
 --

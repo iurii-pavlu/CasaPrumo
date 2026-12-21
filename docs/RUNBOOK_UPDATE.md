@@ -71,7 +71,7 @@ The «Сервер и обновления» button (B-43b) works through a smal
 sudo sh deploy/updater/setup.sh
 ```
 
-It ends with `The updater is running`. It also adds `UPDATER_SHARED_SECRET=` to `deploy/.env` (do not change or share that line: the panel signs its commands with it). Check it at any time with `sudo sh deploy/updater/setup.sh status`, or ask it directly:
+It ends with `The updater is running`. It also adds `UPDATER_SHARED_SECRET=` to `deploy/.env` (do not change or share that line: the panel signs its commands with it). Then restart the panel's worker once, so it reads the new line: `docker compose -f deploy/compose.yml up -d worker`. Check it at any time with `sudo sh deploy/updater/setup.sh status`, or ask it directly:
 
 ```
 sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask health
