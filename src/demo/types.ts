@@ -93,6 +93,10 @@ export interface KeyResult {
   target: number;
   /** How to show the numbers. */
   unit: "count" | "percent" | "moneyCents" | "boolean";
+  /** With the database: the value is counted from the data (orders, reviews…), not typed at a check-in (B-28). */
+  bound?: boolean;
+  /** With the database: confidence 1–10 at the last check-in. */
+  confidence?: number;
 }
 
 export interface Objective {

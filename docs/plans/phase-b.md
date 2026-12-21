@@ -76,7 +76,9 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 14 | B-26a 🔍 | Review request: server | Setting `reviews.request` (delay, Google review link), request planned when an order turns paid (`onOrderPaid`), job `review_request_dispatch`, `openReviewRequest` / `markReviewReceived` / `saveReviewRules`, integration tests |
 | 14 | B-26b | Review request: screens | «Pedir avaliação» on the installer's paid screen and the owner's job card, «Отзыв получен» with stars, the delay and link in Settings → Компания, Playwright job → Pix (mocked) → paid → review request |
 | 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
-| 15 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
+| 15 | B-28 (split, 21/12/2026) | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
+| 15 | B-28a | OKRs on real data: server | KR values counted from orders, reviews and partners (`five_star_reviews` added), scores computed from the values, owner's check-in service, integration tests |
+| 15 | B-28b | OKRs on real data: screen | Goals check-in sheet saved on the server (a bound KR shows its counted value), screen refreshed from the server, Playwright |
 | 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
 | 16 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
