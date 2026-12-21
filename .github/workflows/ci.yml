@@ -539,14 +539,15 @@ jobs:
             for key in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT SECRETS_MASTER_KEY; do echo "$key=$(old "$key")"; done
           } > deploy/.env
           if grep -qx "$(grep '^POSTGRES_PASSWORD=' "$RUNNER_TEMP/old.env")" deploy/.env; then echo "the new deploy/.env must have new passwords"; exit 1; fi
-          # 5. The database, its backup helper and the file storage (no release: built here).
+          # 5. The database, its backup helper and the file storage, and the empty tables (no release: built here).
           docker compose up -d --build --wait postgres backup-agent storage
-          mark "5. database, backup helper, storage (images built)"
-          # 6. The key, only for the restore. 7. Download and decrypt (builds the panel's image).
+          docker compose run --rm --no-deps --build migrate
+          mark "5. database, backup helper, storage, migrate (images built)"
+          # 6. The key, only for the restore. 7. Download and decrypt.
           cp "$RUNNER_TEMP/owner.key" ~/owner.key && chmod 600 ~/owner.key
           sh deploy/backup.sh offsite-restore --key - < ~/owner.key | tee step7.txt
           grep -q 'file(s) decrypted' step7.txt
-          mark "6–7. offsite-restore (panel image built)"
+          mark "6–7. offsite-restore"
           # 8. Restore the database.
           timeout 900 sh deploy/restore.sh | tee step8.txt
           grep -q 'activity journal intact' step8.txt

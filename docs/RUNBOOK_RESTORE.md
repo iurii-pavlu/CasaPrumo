@@ -28,12 +28,13 @@ Copy each command whole and paste it into the PowerShell window connected to the
    Disconnect (`exit`) and connect again, so Docker works without `sudo`.
 3. **Get the panel's server files**: `git clone https://github.com/iurii-pavlu/CasaPrumo.git ~/casa-prumo && cd ~/casa-prumo`. If the `.env` copy has a `CP_APP_IMAGE=…:0.2.0@…` line, take that version's files too: `git checkout v0.2.0` (with its number).
 4. **Put `deploy/.env` in place.** With the copy: `nano deploy/.env`, paste it, save (Ctrl+O, Enter, Ctrl+X). Without it: `cp deploy/.env.example deploy/.env`, open it with `nano deploy/.env` and fill it in as its first lines say (each password with `openssl rand -hex 24`), with the kept `BACKUP_*` values and the old `SECRETS_MASTER_KEY`. (With a new `SECRETS_MASTER_KEY` nobody can pass the 2FA code: reset it for everyone, see `RUNBOOK_2FA.md`, and enter the Telegram bot token again in Settings.)
-5. **Start the database, its backup helper and the file storage.** With `CP_APP_IMAGE` and `CP_POSTGRES_IMAGE` lines in `deploy/.env` (a release):
+5. **Start the database, its backup helper and the file storage, and create the empty tables.** With `CP_APP_IMAGE` and `CP_POSTGRES_IMAGE` lines in `deploy/.env` (a release):
    ```bash
    docker compose -f deploy/compose.yml pull
    docker compose -f deploy/compose.yml up -d --no-build --wait postgres backup-agent storage
+   docker compose -f deploy/compose.yml run --rm --no-deps migrate
    ```
-   Without them (no release yet): `docker compose -f deploy/compose.yml up -d --build --wait postgres backup-agent storage` (builds the images on the server, about 10 minutes; the panel's image is built at step 7).
+   Without them (no release yet), the same without `pull` and with `--build` in place of `--no-build`: the images are built on the server (about 10 minutes).
 6. **Put the key on the server, only for the restore**: `nano ~/owner.key`, paste the `AGE-SECRET-KEY-1…` line, save, then `chmod 600 ~/owner.key`.
 7. **Download and decrypt the database backups**: `sh deploy/backup.sh offsite-restore --key - < ~/owner.key`. It ends with `Done: database …, N file(s) decrypted` and a line per backup («nothing recorded to compare: new database» is normal here). If it says there are several databases, add `--database <number>` with the one it names as the latest.
 8. **Restore the database**: `sh deploy/restore.sh`. To go back in time instead: `sh deploy/restore.sh --to-time "2026-12-20T18:30:00-03:00"` (always with the `-03:00` at the end: a time without it is refused, because the server would read it in its own time zone). The database stops, comes back with the backup, replays every change, the schema is brought up to this version, and the command ends with `Done in N s: … person(s), … order(s); activity journal intact`. If it says the journal is broken, stop and ask for help before going on. A line saying the previous WAL archive is kept in `/backups/pg-before-restore-…` is normal: it belongs to the empty database of step 5, and can be deleted later with `docker compose -f deploy/compose.yml exec postgres rm -rf /backups/pg-before-restore-…`.
