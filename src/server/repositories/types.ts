@@ -4,6 +4,7 @@
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
+import type { FridayReviewData } from "@/features/goals/friday-review-data";
 import type { OrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -53,6 +54,8 @@ export interface FinanceRepository {
 export interface GoalsRepository {
   /** The current sprint's objectives and the week's tasks (S-01). */
   load(): Promise<GoalsData>;
+  /** The Friday review of this week (S-03): KR changes and the week's tasks; owner's page. */
+  review(): Promise<FridayReviewData>;
 }
 
 export interface TeamRepository {

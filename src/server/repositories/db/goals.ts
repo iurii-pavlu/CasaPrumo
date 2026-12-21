@@ -52,7 +52,7 @@ export function initialsOf(name: string): string {
 }
 
 /** "Iurii · Владелец": the person's name and role, as the task list names people. */
-function assigneeLine(person: Person): LocalizedText {
+export function assigneeLine(person: Person): LocalizedText {
   return {
     ru: `${person.displayName.ru} · ${messages.ru.shell.roles[person.role]}`,
     "pt-BR": `${person.displayName["pt-BR"]} · ${messages["pt-BR"].shell.roles[person.role]}`,
