@@ -10,7 +10,7 @@ Every release has a number (`0.2.0`) and a page on GitHub → Releases. The page
 
 ```
 CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0@sha256:<64 characters>
-CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2-agent-1@sha256:<64 characters>
+CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2-agent-2@sha256:<64 characters>
 ```
 
 The server never builds anything: these images were built and checked by GitHub when the release was made, and the server downloads them. The long `@sha256:…` part names exactly the image that was checked, so the server gets that one even if a name is published again later: copy each line whole.
@@ -26,10 +26,10 @@ The server never builds anything: these images were built and checked by GitHub 
 3. **Check that everything is healthy now**: `docker compose -f deploy/compose.yml ps` shows every service `running`, `app` and `postgres` `(healthy)`. If something is already broken, fix that first: an update on top of a problem makes both harder to find.
 4. **Make a backup now** (a full copy of the database next to the nightly ones):
    ```
-   docker compose -f deploy/compose.yml exec -T --user postgres postgres sh -c 'wal-g backup-push "$PGDATA"'
-   docker compose -f deploy/compose.yml exec -T --user postgres postgres wal-g backup-list
+   sh deploy/backup.sh
+   sh deploy/backup.sh list
    ```
-   The list must show a backup with today's date and the current time. If the first command ends with an error, stop and do not update.
+   The first command ends with `Done: base_…` (and, with the offsite copy on, `Offsite copy OK`); the list must show a backup with today's date and the current time. If the first command ends with an error, stop and do not update.
 
 ## The update
 
