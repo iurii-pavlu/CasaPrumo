@@ -27,7 +27,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import { leadSources } from "@/demo/leads";
+import { leadSources, type LeadSource } from "@/demo/leads";
 import { parseLeadDraft, type LeadDraft, type LeadDraftErrors } from "@/features/orders/new-lead";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
@@ -58,6 +58,10 @@ export interface SavedLead {
   isNewClient: boolean;
   /** The known client gained consent to mailings with this lead. */
   consentAdded: boolean;
+  /** For the owner's Telegram message (B-31b): no name or phone. */
+  cityName: string;
+  source: LeadSource;
+  campaignCode: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -210,5 +214,8 @@ export async function intakeLead(
     clientId,
     isNewClient: Boolean(created),
     consentAdded,
+    cityName: city.name,
+    source: lead.source,
+    campaignCode: lead.campaignCode,
   };
 }

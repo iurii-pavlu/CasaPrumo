@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq, TransactionRollbackError } from "drizzle-orm";
+import { desc, eq, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import {
   TelegramError,
   TelegramMockAdapter,
 } from "@/server/telegram";
+import { notificationSamples } from "@/server/notifications/samples";
 import { runTelegramCheck, type CheckStep } from "@/server/telegram/check";
 import { FAKE_BOT_TOKEN, startUpdate } from "@/server/telegram/testing";
 import { appDatabaseUrl } from "../db/helpers";
@@ -233,7 +234,7 @@ describe("long polling", () => {
 });
 
 describe("npm run telegram:check", () => {
-  const check = (tx: DbExecutor, bot: TelegramMockAdapter, linkEmail: string | null) => {
+  const check = (tx: DbExecutor, bot: TelegramMockAdapter, linkEmail: string | null, samples = false) => {
     const steps: CheckStep[] = [];
     const info: string[] = [];
     return runTelegramCheck({
@@ -241,6 +242,7 @@ describe("npm run telegram:check", () => {
       db: tx,
       client: bot,
       linkEmail,
+      samples,
       waitMs: 5_000,
       pollSeconds: 0,
       sleep: async () => {},
@@ -284,6 +286,42 @@ describe("npm run telegram:check", () => {
       ]);
       expect(JSON.stringify(run.details)).not.toContain(FAKE_BOT_TOKEN);
       expect(bot.pendingUpdates).toBe(0);
+    }));
+
+  it("with --samples, sends one sample of every notification to the owner only, in his language", () =>
+    rolledBack(async (tx) => {
+      const bot = new TelegramMockAdapter({ log: quiet });
+      const owner = await person(tx, "active", "owner");
+      const installer = await person(tx);
+      // An employee's chat is linked too: the samples (Pix, backups, the journal) are not for them.
+      bot.pushUpdate(startUpdate({ chatId: 880_020, code: await codeFor(tx, owner.id, installer.id, bot) }));
+      const run = await check(tx, bot, owner.email, true);
+      expect(run.steps.at(-1)).toBe("PASS Образцы уведомлений");
+      expect(bot.sent.some((m) => m.chatId === 880_020 && /^\[(Exemplo|Образец)\] /.test(m.text))).toBe(
+        false,
+      );
+      const samples = bot.sent.filter((m) => m.text.startsWith("[Exemplo] "));
+      expect(samples).toHaveLength(notificationSamples().length);
+      expect(samples.every((m) => m.chatId === 880_010)).toBe(true);
+      const [entry] = await tx
+        .select({ summaryRu: auditEvents.summaryRu })
+        .from(auditEvents)
+        .where(eq(auditEvents.action, "test_message"))
+        .orderBy(desc(auditEvents.seq))
+        .limit(1);
+      expect(entry.summaryRu).toBe(
+        `Образцы уведомлений Telegram: доставлено ${samples.length} из ${samples.length} (заглушка)`,
+      );
+    }));
+
+  it("with --samples and no owner chat linked, sends no sample and says how to link the owner", () =>
+    rolledBack(async (tx) => {
+      const bot = new TelegramMockAdapter({ log: quiet });
+      const { worker: p } = await team(tx);
+      const run = await check(tx, bot, p.email, true);
+      expect(run.steps.at(-1)).toBe("FAIL Образцы уведомлений");
+      expect(run.details.at(-1)!.detail).toContain("владельца");
+      expect(bot.sent.some((m) => /^\[(Exemplo|Образец)\] /.test(m.text))).toBe(false);
     }));
 
   it("with --link, refuses an unknown e-mail and an inactive person", () =>

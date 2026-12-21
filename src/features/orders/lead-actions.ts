@@ -3,16 +3,19 @@
 /**
  * «+ Новая заявка» (B-13b): with the database the server checks the form
  * again, finds the client by phone and saves the lead and its order with the
- * journal (`intakeLead`, docs/BACKEND.md §4.1); in the demo the action answers
+ * journal (`intakeLead`, docs/BACKEND.md §4.1) and queues the owner's
+ * Telegram message (`queueNewLeadNotification`); in the demo the action answers
  * "demo" and the screen keeps the lead on this page. Only the new order's
  * number comes back.
  */
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { z } from "zod";
 import { AccessDenied, authorize, routeActor } from "@/server/access";
 import { auditContextFromRequest, withAudit } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { intakeLead, LeadIntakeError } from "@/server/leads/intake";
+import { queueNewLeadNotification } from "@/server/leads/lead-alert";
 import { appDb, dataSource } from "@/server/repositories";
 import type { LeadDraft, LeadDraftErrors } from "./new-lead";
 
@@ -54,6 +57,8 @@ export async function newLeadAction(draft: LeadDraft): Promise<NewLeadResult> {
     const saved = await withAudit(db, context, (tx, audit) =>
       intakeLead(tx, audit, viewer.personId, parsed.data),
     );
+    // The owner's Telegram «новая заявка» (B-31b), after the answer; it never fails the intake.
+    after(() => queueNewLeadNotification(db, saved));
     return { status: "ok", orderNumber: saved.orderNumber, isNewClient: saved.isNewClient };
   } catch (error) {
     if (error instanceof LeadIntakeError) {

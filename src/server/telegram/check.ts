@@ -11,7 +11,10 @@
  *      one-time link for that person, prints it, and waits until the person
  *      opens it and presses Start (it reads the update itself, or lets the
  *      running worker do it);
- *   7. the test message reaches every linked chat (journalled).
+ *   7. the test message reaches every linked chat (journalled);
+ *   8. with `--samples`, one sample of every notification the panel sends
+ *      (new lead, Pix, Pix without order, backup, new device, journal), marked
+ *      «[Образец]», reaches the owner's linked chats only (B-31b).
  * The token is never printed or logged: only `••••last4`.
  */
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
@@ -23,6 +26,8 @@ import { TelegramError } from "./errors";
 import { GrammyTelegramAdapter, type GrammyAdapterOptions } from "./grammy-adapter";
 import { newPollingState, pollTelegramOnce } from "./polling";
 import { createTelegramLink, sendTestMessageFromConsole } from "./service";
+import type { BotLocale } from "./texts";
+import { notificationSamples } from "@/server/notifications/samples";
 import type { TelegramClient, TelegramDb, TelegramTokenSource } from "./types";
 
 export type CheckStatus = "PASS" | "FAIL" | "SKIP";
@@ -42,6 +47,8 @@ export interface TelegramCheckOptions {
   dbError?: string | null;
   /** `--link <e-mail>`: make a link for this person and wait until it is opened. */
   linkEmail?: string | null;
+  /** `--samples`: also send one sample of every notification to every linked chat (B-31b). */
+  samples?: boolean;
   /** How long `--link` waits. Default 3 minutes. */
   waitMs?: number;
   /** Long-polling wait per try while `--link` waits. Default 10 s. */
@@ -283,7 +290,76 @@ export async function runTelegramCheck(options: TelegramCheckOptions): Promise<T
   } catch (error) {
     step("Тестовое сообщение", "FAIL", explain(error));
   }
+
+  // 8. Samples of every notification (--samples).
+  if (options.samples) {
+    try {
+      const sent = await sendSamples(db, client);
+      if (sent.chats === 0)
+        step(
+          "Образцы уведомлений",
+          "FAIL",
+          "образцы идут только владельцу, а его Telegram не привязан: npm run telegram:check -- --link <e-mail владельца> --samples",
+        );
+      else
+        step(
+          "Образцы уведомлений",
+          sent.failed === 0 ? "PASS" : "FAIL",
+          `${sent.events} видов × ${sent.chats} чат(ов) владельца: доставлено ${sent.delivered} из ${sent.delivered + sent.failed}${sent.failed ? `; ${explainCode(sent.firstError)}` : ""}`,
+        );
+    } catch (error) {
+      step("Образцы уведомлений", "FAIL", explain(error));
+    }
+  }
   return done();
+}
+
+/**
+ * Sends `notificationSamples()` to every linked chat in its language (a group in Russian), one
+ * message at a time 1,1 s apart per chat as the queue does, and journals one entry.
+ */
+async function sendSamples(db: TelegramDb, client: TelegramClient) {
+  // The owner's chats only: the samples show events (Pix, backups, new device, the journal) that
+  // only the owner gets, so an employee's chat or the team group never sees them.
+  const chats = await db
+    .select({ chatId: telegramRecipients.chatId, locale: users.locale })
+    .from(telegramRecipients)
+    .innerJoin(users, eq(users.id, telegramRecipients.userId))
+    .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")));
+  const samples = notificationSamples();
+  let delivered = 0;
+  let failed = 0;
+  let firstError: string | null = null;
+  for (const chat of chats) {
+    for (const [i, sample] of samples.entries()) {
+      if (i > 0 && client.provider !== "mock") await new Promise((r) => setTimeout(r, 1100));
+      try {
+        await client.sendMessage({
+          chatId: chat.chatId,
+          text: sample.text[(chat.locale as BotLocale) ?? "ru"],
+        });
+        delivered += 1;
+      } catch (error) {
+        if (!(error instanceof TelegramError)) throw error;
+        failed += 1;
+        firstError ??= error.code;
+      }
+    }
+  }
+  await withAudit(db, systemContext("system"), async (_tx, audit) => {
+    audit.record({
+      section: "settings",
+      action: "test_message",
+      entityType: "telegram_bot",
+      entityId: "telegram_bot",
+      summaryRu: `Образцы уведомлений Telegram: доставлено ${delivered} из ${delivered + failed}${client.provider === "mock" ? " (заглушка)" : ""}`,
+      diff: { events: samples.map((s) => s.event), chats: chats.length, delivered, failed },
+      ...(failed > 0 && delivered === 0
+        ? { result: "error" as const, errorCode: firstError ?? "UNKNOWN" }
+        : {}),
+    });
+  });
+  return { events: samples.length, chats: chats.length, delivered, failed, firstError };
 }
 
 interface LinkWaitOptions {
