@@ -36,7 +36,8 @@ jobs:
     permissions:
       contents: read
     env:
-      COMPOSE_FILE: deploy/compose.yml
+      # The loopback override: some runners hold 127.0.0.2:443 (.github/ci/caddy-loopback.yml).
+      COMPOSE_FILE: deploy/compose.yml:.github/ci/caddy-loopback.yml
       APP_IMAGE: casaprumo-app:dry-run
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +74,8 @@ jobs:
       packages: write # the images on ghcr.io
       checks: read # CI's result on the tagged commit
     env:
-      COMPOSE_FILE: deploy/compose.yml
+      # The loopback override: some runners hold 127.0.0.2:443 (.github/ci/caddy-loopback.yml).
+      COMPOSE_FILE: deploy/compose.yml:.github/ci/caddy-loopback.yml
     steps:
       - uses: actions/checkout@v4
         with:

@@ -18,7 +18,7 @@ import {
 } from "@/demo/settings";
 
 /** The events the server queues: the screen's, and alerts that only the owner gets. */
-export type ServerEvent = NotificationEvent | "auditChainBroken";
+export type ServerEvent = NotificationEvent | "auditChainBroken" | "serverHealth";
 
 export interface Rule {
   event: ServerEvent;
@@ -40,6 +40,15 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
+  // BACKEND §19 (B-44a): the server is short of disk, memory or processor; the owner's, urgent.
+  {
+    event: "serverHealth",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: true,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -47,7 +56,7 @@ export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
 );
 
 /** Events whose rule the owner may not switch off or delay. */
-export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set(["auditChainBroken"]);
+export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set(["auditChainBroken", "serverHealth"]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;
 

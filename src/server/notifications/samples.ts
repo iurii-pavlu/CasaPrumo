@@ -10,6 +10,7 @@ import { morningDigestText } from "@/server/digest/morning";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
 import { newLeadText } from "@/server/leads/lead-alert";
 import { pixReceivedText } from "@/server/payments/pix-alert";
+import { alertTexts as serverAlertTexts, type ServerMetricsRow } from "@/server/server-health/metrics";
 import type { BookedPix } from "@/server/payments/webhook-intake";
 import type { BotLocale } from "@/server/telegram";
 import type { ServerEvent } from "./rules";
@@ -43,6 +44,29 @@ const both = (build: (locale: BotLocale) => string | null): Record<BotLocale, st
 const SAMPLE_PREFIX: Record<BotLocale, string> = { ru: "[Образец] ", "pt-BR": "[Exemplo] " };
 
 /** Every event that has a sender in the panel today (the rest are listed in BACKEND §16.3). */
+/** A server with 9 GB of 80 GB free (B-44a, `serverHealth`). */
+const sampleServer: ServerMetricsRow = {
+  resolution: "minute",
+  ts: new Date("2026-12-21T15:00:00Z"),
+  samples: 1,
+  load1X100: 42,
+  load5X100: 40,
+  load15X100: 38,
+  cores: 4,
+  memUsedMib: 3174,
+  memTotalMib: 8192,
+  swapUsedMib: 0,
+  swapTotalMib: 2048,
+  diskUsedMib: 72_704,
+  diskTotalMib: 81_920,
+  uptimeSeconds: 86_400,
+  dbSizeMib: 120,
+  dbConnections: 8,
+  queueBacklog: 0,
+  walLagMinutes: 1,
+  backupAgeMinutes: 300,
+};
+
 export function notificationSamples(): NotificationSample[] {
   const paid = pix(
     {
@@ -158,6 +182,11 @@ export function notificationSamples(): NotificationSample[] {
           l,
         ),
       ),
+    },
+    {
+      event: "serverHealth",
+      label: "на сервере мало места (срочно)",
+      text: serverAlertTexts("disk", sampleServer),
     },
   ];
   return samples.map((s) => ({
