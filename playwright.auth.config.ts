@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = Number(process.env.AUTH_E2E_PORT ?? 3101);
 /**
  * The same build again, reading PostgreSQL (`CP_DATA_SOURCE=db`): the installer's real jobs (B-21a),
- * the quote sent by WhatsApp (B-17b; also needs S3_* for the PDF).
+ * the quote sent by WhatsApp (B-17b; also needs S3_* for the PDF), the Vercel test deployment's notice.
  */
 export const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 
@@ -65,6 +65,8 @@ export default defineConfig({
         MAIL_MOCK_DIR: "test-results/mail-outbox",
         CP_AUTH_MODE: "real",
         CP_DATA_SOURCE: "db",
+        // As Vercel sets it on the test deployment (docs/VERCEL_TEST.md): Settings shows its notice.
+        VERCEL: "1",
       },
       timeout: 60_000,
     },

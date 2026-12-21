@@ -1,0 +1,11 @@
+# CI only: Caddy of deploy/compose.yml publishes on the loopback address only.
+# Some GitHub runners run their own outbound proxy on 127.0.0.2:443, and Docker
+# cannot publish 0.0.0.0:443 next to it ("address already in use"; 21/12/2026,
+# three jobs). The CI checks call https://localhost, which is 127.0.0.1, so the
+# stack is tested the same way. A real server keeps 0.0.0.0 from compose.yml.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
