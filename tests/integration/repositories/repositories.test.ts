@@ -13,6 +13,7 @@ import { ledgerFile, packageFile } from "@/server/exports/finance";
 import { reportFile } from "@/server/exports/report";
 import { sumCents } from "@/lib/money";
 import { objectives as demoObjectives } from "@/demo/goals";
+import { krScoreBp, objectiveScoreBp } from "@/features/goals/scoring";
 import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
 import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
@@ -228,10 +229,31 @@ describe("database repositories", () => {
       expect(data.week).toEqual({ from: "2026-12-07", to: "2026-12-13" });
       expect(data.planner).toBeNull();
       expect(data.objectives.map((o) => o.title)).toEqual(demoObjectives.map((o) => o.title));
-      expect(data.objectives.map((o) => o.score)).toEqual(demoObjectives.map((o) => o.score));
-      const values = (list: typeof data.objectives) =>
-        list.flatMap((o) => o.keyResults.map((kr) => [kr.unit, kr.current, kr.target]));
-      expect(values(data.objectives)).toEqual(values(demoObjectives));
+      // B-28: KRs bound to a metric are counted from the seeded data, the others keep their values;
+      // every score is computed from the values shown.
+      const shown = data.objectives.flatMap((o) => o.keyResults);
+      const demo = demoObjectives.flatMap((o) => o.keyResults);
+      expect(shown.map((kr) => [kr.unit, kr.target])).toEqual(demo.map((kr) => [kr.unit, kr.target]));
+      shown.forEach((kr, i) => {
+        if (!kr.bound) expect(kr.current).toBe(demo[i]!.current);
+      });
+      const [paid] = (
+        await tx.execute<{ n: number }>(
+          sql`select count(*)::int as n from orders where status = 'paid' and deleted_at is null
+              and paid_at >= '2026-11-26T00:00:00-03:00' and paid_at <= '2026-12-07T20:42:00Z'`,
+        )
+      ).rows;
+      expect(shown[0]).toMatchObject({ bound: true, current: paid!.n });
+      for (const o of data.objectives) {
+        const scores = o.keyResults.map((kr) =>
+          krScoreBp(
+            kr.unit,
+            kr.unit === "percent" ? kr.current * 100 : kr.current,
+            kr.unit === "percent" ? kr.target * 100 : kr.target,
+          ),
+        );
+        expect(o.score).toBe((objectiveScoreBp(scores) ?? 0) / 10_000);
+      }
 
       expect(data.weekTasks.map((t) => t.title)).toEqual(demoWeekTasks.map((t) => t.title));
       const krIds = new Set(data.objectives.flatMap((o) => o.keyResults.map((kr) => kr.id)));

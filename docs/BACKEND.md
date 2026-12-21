@@ -143,6 +143,9 @@ Orders → Воронка (B-14): service `src/server/orders/moves.ts` (`moveOrd
 
 ---
 
+### 4.13 OKRs: scores and check-ins
+Goals (S-01) reads the current sprint's objectives and key results. **Values (B-28a):** a KR bound to a metric (`key_results.metric_binding`) shows the value counted from the data of the sprint so far (`src/server/goals/metric-values.ts`): `paid_orders` (orders paid since the sprint's first day, São Paulo midnight), `average_ticket` (their average final amount, centavos), `lead_to_agreed_quote` (agreed quotes per contact from `metric_events`, basis points, the funnel line's counts; 0 until B-34 writes events), `five_star_reviews` (5★ reviews received in the sprint, recorded by B-26), `active_partners` (partners active now); a KR with no binding keeps the value of its last check-in. **Scores** (`src/features/goals/scoring.ts`, shared by the server and the screen): a KR scores its share of the target capped at 1.0 (yes/no: 1.0 when done; a target of 0 is reached), an objective the average of its KRs, so the Phase A figures (0,64 = 7/25 and R$ 812 / R$ 750) hold. **Check-in** (`recordCheckin`, `src/server/goals/checkins.ts`): the active owner only; confidence 1–10, a comment of at most 500 characters, a whole value in the KR's stored unit (0/1 for yes/no) for a KR with no binding, while a bound KR takes the counted value whatever was typed. One transaction: the `checkins` row (history, never changed), the KR's value, score and confidence, the objective's score (every KR from its value now) and one journal entry (`goals`, `update`, entity `key_result`). The screen and its server action are B-28b.
+
 ## 5. Background jobs (pg-boss, timezone America/Sao_Paulo)
 
 Job | Schedule | Notes
