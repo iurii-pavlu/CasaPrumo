@@ -80,7 +80,13 @@ export {
   type RestoreTestOptions,
   type RestoreTestResult,
 } from "./restore-test";
-export { DockerComposeDriver, failureReason, type DockerComposeDriverOptions } from "./docker-driver";
+export {
+  DockerComposeDriver,
+  failureReason,
+  localBackupDriver,
+  type DockerComposeDriverOptions,
+} from "./docker-driver";
+export { AgentShell, type CommandShell, type ShellProcess } from "./agent-shell";
 export {
   checkBackupOverdue,
   checkWalArchiving,

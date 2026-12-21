@@ -10,7 +10,7 @@ Every release has a number (`0.2.0`) and a page on GitHub → Releases. The page
 
 ```
 CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0@sha256:<64 characters>
-CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2@sha256:<64 characters>
+CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2-agent-1@sha256:<64 characters>
 ```
 
 The server never builds anything: these images were built and checked by GitHub when the release was made, and the server downloads them. The long `@sha256:…` part names exactly the image that was checked, so the server gets that one even if a name is published again later: copy each line whole.

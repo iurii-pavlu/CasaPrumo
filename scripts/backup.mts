@@ -31,6 +31,9 @@
  *                               live one and compare them (same code as the monthly job); --from
  *                               tests a copy that offsite-restore put in /backups/<folder>
  * Reads DATABASE_URL, the BACKUP_* and S3_* variables from the environment, else from .env.
+ * On the server (deploy/compose.yml) it runs in the worker's container and reaches WAL-G and age
+ * through the backup agent (B-38a-2):
+ *   docker compose -f deploy/compose.yml exec worker node --import ./scripts/ts-paths.mts scripts/backup.mts <command>
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -42,7 +45,7 @@ import {
   businessRows,
   parseRestoreTime,
   checkRestoredBackups,
-  DockerComposeDriver,
+  localBackupDriver,
   evaluateWal,
   identityLine,
   keyFileText,
@@ -75,7 +78,7 @@ if (!url) {
 }
 
 const command = process.argv[2] ?? "now";
-const driver = new DockerComposeDriver();
+const driver = localBackupDriver();
 const size = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const manual = systemContext("system");
 const describe = (b: BaseBackup) =>

@@ -14,7 +14,10 @@
 # On the server the images come ready from ghcr.io (CP_APP_IMAGE and CP_POSTGRES_IMAGE in deploy/.env,
 # published by .github/workflows/release.yml): `docker compose -f deploy/compose.yml pull`, then
 # `up -d --no-build --wait`. Updates: docs/RUNBOOK_UPDATE.md.
-# Not yet: backups made by the worker need a server driver (B-38a-2; WAL archiving already works).
+#
+# Backups (B-38a-2): PostgreSQL archives WAL itself; the worker's backup jobs (nightly base backup,
+# offsite copy, retention, monthly restore test) run their commands through backup-agent, because
+# the worker has no Docker socket (docs/adr/0014-server-backups.md).
 
 name: casa-prumo-prod
 
@@ -68,7 +71,7 @@ services:
     build: ../docker/postgres
     # Change this tag whenever docker/postgres/Dockerfile changes (as in the root docker-compose.yml);
     # the release publishes the image under the same tag. The server sets CP_POSTGRES_IMAGE (ghcr.io).
-    image: ${CP_POSTGRES_IMAGE:-casa-prumo-postgres:17-walg-3.0.11-age-1.3.2}
+    image: ${CP_POSTGRES_IMAGE:-casa-prumo-postgres:17-walg-3.0.11-age-1.3.2-agent-1}
     restart: unless-stopped
     command:
       - postgres
@@ -89,6 +92,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - backup-data:/backups
+      # The local socket, shared with backup-agent only (local connections need no password).
+      - postgres-socket:/var/run/postgresql
     networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
@@ -96,6 +101,37 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
+    logging: *logging
+
+  # Runs WAL-G and age for the worker's backup jobs, one command per connection on a socket in the
+  # backup-agent volume, which only the worker mounts. Same image as postgres, as its postgres user,
+  # with no network at all, the database folder read-only and the backup volume. The restore test
+  # starts its scratch copy here, never in the live database's container.
+  backup-agent:
+    build: ../docker/postgres
+    image: ${CP_POSTGRES_IMAGE:-casa-prumo-postgres:17-walg-3.0.11-age-1.3.2-agent-1}
+    command: ["cp-backup-agent"]
+    user: postgres
+    restart: unless-stopped
+    network_mode: none
+    environment:
+      WALG_FILE_PREFIX: /backups/pg
+      PGHOST: /var/run/postgresql
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data:ro
+      - backup-data:/backups
+      - postgres-socket:/var/run/postgresql
+      - backup-agent:/run/cp-backup
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cp-backup-agent", "check"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     logging: *logging
 
   # S3-compatible file storage (docs/adr/0004-object-storage.md): photos, receipts, quote PDFs.
@@ -164,10 +200,15 @@ services:
       BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_AGENT_SOCKET: /run/cp-backup/agent.sock
+    volumes:
+      - backup-agent:/run/cp-backup
     depends_on:
       migrate:
         condition: service_completed_successfully
       storage:
+        condition: service_healthy
+      backup-agent:
         condition: service_healthy
     networks: [internal, web]
     # The image's check asks the panel's port, which the worker does not open.
@@ -207,5 +248,8 @@ volumes:
   storage-data:
   # Base backups and archived WAL (B-36a); the offsite copy is encrypted (B-36b).
   backup-data:
+  postgres-socket:
+  # The backup agent's socket (B-38a-2): mounted by backup-agent and the worker only.
+  backup-agent:
   caddy-data:
   caddy-config:

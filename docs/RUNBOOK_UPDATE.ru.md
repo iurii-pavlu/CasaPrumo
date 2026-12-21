@@ -10,7 +10,7 @@ English version: `RUNBOOK_UPDATE.md`. Для сервера, установле�
 
 ```
 CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0@sha256:<64 символа>
-CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2@sha256:<64 символа>
+CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2-agent-1@sha256:<64 символа>
 ```
 
 Сервер ничего не собирает сам: эти образы GitHub собрал и проверил при выпуске, а сервер их только скачивает. Длинная часть `@sha256:…` указывает ровно на проверенный образ, поэтому сервер получит именно его, даже если имя позже опубликуют заново. Копируйте каждую строку целиком.
