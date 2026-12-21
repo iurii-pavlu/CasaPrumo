@@ -10,6 +10,8 @@ import type { LocalizedText } from "./types";
 const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });
 
 export interface MailingTemplate {
+  /** The `message_templates` row, when the templates come from the database (B-35b). */
+  id?: string;
   /** Short code shown on chips and in the log, e.g. "ANIV". */
   code: string;
   name: LocalizedText;
