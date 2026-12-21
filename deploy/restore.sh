@@ -58,10 +58,12 @@ aside=$(printf '%s\n' "$fetched" | sed -n 's/^@@aside@@ //p')
 kept=$(printf '%s\n' "$fetched" | sed -n 's/^@@kept@@ //p')
 dc up -d postgres
 
-# The database replays the archived WAL. A container that keeps stopping (e.g. a --to-time after
-# the last archived change) never comes up: say why instead of waiting.
+# The database replays the archived WAL, answering read-only meanwhile, and leaves recovery once
+# promoted: wait for that, not only for it to answer, because a recovery that cannot reach its
+# target (a --to-time after the last archived change) stops the server only at the end of the
+# replay. A container that keeps stopping never comes up: say why instead of waiting.
 i=0; down=0
-until dc exec -T postgres pg_isready -q > /dev/null 2>&1; do
+until [ "$(dc exec -T --user postgres postgres psql -X -Atc 'select pg_is_in_recovery()' 2> /dev/null)" = f ]; do
   case "$(dc ps -a --format '{{.State}}' postgres)" in
     *restarting* | *exited* | *dead*) down=$((down + 1)) ;;
     *) down=0 ;;

@@ -15,11 +15,11 @@ The owner resets that person's 2FA in Settings → «Пользователи и
 
 Nobody can reset the owner from the panel, on purpose. On the server:
 
-1. Connect to the server (the install runbook `RUNBOOK_INSTALL.md`, written in B-45, shows how from Windows). On your PC: open PowerShell in the project folder.
-2. Run: `npm run auth:reset-2fa -- your@e-mail` (the install runbook says where to run it on the server).
+1. Connect to the server (`ssh`, as in the install runbook `RUNBOOK_INSTALL.md`) and go to the panel's folder (`cd ~/casa-prumo`). On your PC instead: open PowerShell in the project folder.
+2. Run on the server: `sh deploy/panel.sh reset-2fa your@e-mail` (on the PC: `npm run auth:reset-2fa -- your@e-mail`).
 3. It prints `2FA cleared for <name>; signed out on N device(s).` Sign in with your password and set up the app on the new phone. Save the new backup codes in your password manager.
 
-If the password is lost too: first `npm run auth:set-password -- your@e-mail`, then the steps above.
+If the password is lost too: first `sh deploy/panel.sh set-password your@e-mail` (on the PC: `npm run auth:set-password -- your@e-mail`), then the steps above.
 
 ## The master key (`SECRETS_MASTER_KEY`)
 
