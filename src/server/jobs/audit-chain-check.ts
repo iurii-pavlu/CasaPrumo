@@ -8,6 +8,14 @@ export type ChainBreakAlert = (
   db: DbExecutor,
 ) => Promise<void> | void;
 
+/** The urgent message, in both languages; it names the entry, never its content. */
+export function chainBreakTexts(seq: number): Record<"ru" | "pt-BR", string> {
+  return {
+    ru: `Casa Prumo: СРОЧНО. Проверка журнала действий нашла нарушенную цепочку на записи №${seq}. Записи могли изменить в обход панели. Ничего не удаляйте и проверьте журнал и бэкапы.`,
+    "pt-BR": `Casa Prumo: URGENTE. A verificação do registro de atividades encontrou a cadeia quebrada no registro nº ${seq}. Os registros podem ter sido alterados fora do painel. Não apague nada e confira o registro e os backups.`,
+  };
+}
+
 /**
  * The worker's log at error level, and an urgent Telegram message to every active owner through
  * the notification queue (B-32a, event `auditChainBroken`, which cannot be switched off or delayed
@@ -20,10 +28,7 @@ export const logChainBreak: ChainBreakAlert = async (brokenAt, db) => {
       event: "auditChainBroken",
       entityType: "audit_events",
       entityId: String(brokenAt.seq),
-      texts: {
-        ru: `Casa Prumo: СРОЧНО. Проверка журнала действий нашла нарушенную цепочку на записи №${brokenAt.seq}. Записи могли изменить в обход панели. Ничего не удаляйте и проверьте журнал и бэкапы.`,
-        "pt-BR": `Casa Prumo: URGENTE. A verificação do registro de atividades encontrou a cadeia quebrada no registro nº ${brokenAt.seq}. Os registros podem ter sido alterados fora do painel. Não apague nada e confira o registro e os backups.`,
-      },
+      texts: chainBreakTexts(brokenAt.seq),
     });
   } catch (error) {
     console.error("[notify] chain-break alert not queued:", (error as Error).name);
