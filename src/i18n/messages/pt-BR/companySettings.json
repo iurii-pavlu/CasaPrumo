@@ -35,6 +35,19 @@
     "jobs": {
       "title": "Visitas do instalador"
     },
+    "review": {
+      "label": "Avaliações",
+      "title": "Pedido de avaliação",
+      "lead": "Depois do pagamento, uma mensagem de WhatsApp com o link de avaliação do Google fica pronta para o cliente. Quem envia é o montador, o gerente ou você.",
+      "delay": "Quanto tempo depois do pagamento",
+      "minutes": "min",
+      "delayHint": "0–1440 minutos, padrão 120 (2 horas).",
+      "delayError": "Digite um número inteiro de minutos entre 0 e 1440",
+      "link": "Link de avaliação do Google",
+      "linkHint": "O link «Pedir avaliações» do perfil da empresa no Google. Sem ele a mensagem não fica pronta.",
+      "linkError": "Precisa ser um link https do Google, por exemplo https://g.page/r/…/review",
+      "saved": "Pedido de avaliação salvo"
+    },
     "save": "Salvar",
     "reset": "Voltar aos valores de demonstração",
     "readOnly": "Só o proprietário pode alterar.",
