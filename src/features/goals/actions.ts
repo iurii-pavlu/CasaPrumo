@@ -134,3 +134,65 @@ export async function setTaskStatusAction(change: z.input<typeof statusInput>): 
   if (!parsed.success) return dataSource() === "db" ? { status: "invalid" } : { status: "demo" };
   return taskWrite((tx, audit, actorId) => setTaskStatus(tx, audit, actorId, parsed.data));
 }
+
+export type ReviewCheckInsResult =
+  | { status: "ok"; count: number }
+  | { status: "invalid" | "not_found" | "demo" | "signed_out" | "forbidden" | "error" };
+
+const reviewInput = z
+  .object({
+    rows: z
+      .array(
+        z
+          .object({
+            krId: z.string().max(64),
+            value: z.int().min(0).max(MAX_KR_VALUE).nullable(),
+            confidence: z.int().min(1).max(10),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(30),
+    comment: z.string().max(MAX_COMMENT + 100),
+  })
+  .strict();
+
+/**
+ * Saves the Friday review's check-ins (B-29b, docs/BACKEND.md §4.15): one
+ * check-in per key result with the week's comment, all in one transaction,
+ * so either every KR is checked in or none.
+ */
+export async function reviewCheckInsAction(
+  review: z.input<typeof reviewInput>,
+): Promise<ReviewCheckInsResult> {
+  if (dataSource() !== "db") return { status: "demo" };
+  let viewer;
+  try {
+    viewer = await authorize("goals", "edit");
+  } catch (error) {
+    if (error instanceof AccessDenied) return { status: error.status === 401 ? "signed_out" : "forbidden" };
+    throw error;
+  }
+  if (!viewer) return { status: "signed_out" };
+  const parsed = reviewInput.safeParse(review);
+  if (!parsed.success) return { status: "invalid" };
+  const ids = parsed.data.rows.map((r) => r.krId);
+  if (new Set(ids).size !== ids.length) return { status: "invalid" };
+  try {
+    const db = await appDb();
+    const context = auditContextFromRequest(await headers(), routeActor(viewer));
+    await withAudit(db, context, async (tx, audit) => {
+      for (const row of parsed.data.rows)
+        await recordCheckin(tx, audit, viewer.personId, { ...row, comment: parsed.data.comment });
+    });
+    return { status: "ok", count: parsed.data.rows.length };
+  } catch (error) {
+    if (error instanceof CheckinError) {
+      if (error.code === "FORBIDDEN") return { status: "forbidden" };
+      if (error.code === "NOT_FOUND") return { status: "not_found" };
+      if (error.code === "INVALID") return { status: "invalid" };
+    }
+    console.error("[goals] review check-ins failed:", errorLabel(error));
+    return { status: "error" };
+  }
+}

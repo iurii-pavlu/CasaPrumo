@@ -158,6 +158,16 @@ Tasks of the week (PLANNER_DEV §5 Goals "weekly tasks per person linked to KRs"
 - **Journal:** every write is one entry in Goals (`entity_type = task`): «Задача недели «…» для <имя>, KR «…», до <дата>» or «Задача недели «…»: в работе → готово».
 - **Implementation (B-29a):** `src/server/goals/tasks.ts` (`createTask`, `setTaskStatus`, `TaskError` FORBIDDEN / NOT_FOUND / INVALID / STALE); server actions `addTaskAction`, `setTaskStatusAction` (`src/features/goals/actions.ts`, `authorize("goals", "edit")`); Goals → «Задачи недели» calls them when `GoalsData.source` is `db` and shows the signed-in person's own list even before their first task. In the demo the tasks stay on the page as in Phase A. The Friday review on the real data is B-29b.
 
+### 4.15 Friday review
+
+The owner's Friday review (docs/03_screens.md S-03, `/goals/review`, owner only) for the week holding today (Monday to Sunday, São Paulo).
+
+- **KR changes:** every key result of the current sprint at the start of the week (Monday 00:00) and now. A KR bound to a metric (§4.13) is counted from the data at both moments (0 at the start when the sprint began this week). Any other KR ends at its last check-in and starts at its last check-in before Monday; with none before Monday its start is 0 when the sprint began this week and unknown otherwise, shown as «нет отметки до недели» with no arrow.
+- **Tasks of the week:** done of all per person, the same tasks as the Goals board (§4.14).
+- **Insights and the run line** are the Planner's (Phase E, PLANNER_AGENT §4.2); with the database they are off and the card says so. The experiment card stays on the demo set, like Metrics → experiments, until Phase C.
+- **Check-ins:** one form for every KR (value, confidence) and one comment for the week; «Сохранить отметки» records one check-in per KR with that comment (§4.13 rules: owner only, a bound KR keeps its counted value) in one transaction, so either all are saved or none.
+- **Implementation (B-29b):** `loadFridayReview` (`src/server/repositories/db/friday-review.ts`), `GoalsRepository.review()`, `FridayReviewData` (`src/features/goals/friday-review-data.ts`), server action `reviewCheckInsAction` (`src/features/goals/actions.ts`). In the demo the review shows the Phase A figures and keeps nothing.
+
 ## 5. Background jobs (pg-boss, timezone America/Sao_Paulo)
 
 Job | Schedule | Notes
