@@ -81,7 +81,9 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
 | 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
-| 17 | B-39 | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
+| 17 | B-39 (split) | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
+| 17 | B-39a 🔍 | Daily journal file | Job `audit_daily_export` at 00:10: yesterday's journal (and days missed within 35) to the file storage as `.jsonl.gz` with hashes + readable `.csv`, never rewritten, journalled; integration tests |
+| 17 | B-39b 🔍 | Journal and backups screen wired | Reports → «Журнал и копии» from `audit_events` and `backup_runs` with the database, CSV download through the export service (journalled), CSV matches the database |
 | 17 | B-37a 🔍 (split, 20/12/2026) | Restore test | Automated restore test: monthly job `restore_test` and `npm run backup -- restore-test`, run in CI on the live store and on the decrypted offsite copy |
 | 17 | B-37b 🔍 (split) | Restore runbook + rehearsal | `docs/RUNBOOK_RESTORE.md` (EN and RU), rehearsal on a clean Docker host from the offsite copy (database and files), timed; repeated on the VPS after B-38 |
 | 18 | B-38a 🔍 (split) | Production stack, no server yet | Production Compose, Caddy reverse proxy with automatic TLS, GHCR images, release + deploy workflow, `docs/RUNBOOK_UPDATE.md`; tested on a local Docker host |

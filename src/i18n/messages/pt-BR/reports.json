@@ -110,7 +110,9 @@
       "nothing": "Nenhum registro com esses filtros.",
       "reset": "Limpar filtros",
       "open": "Abrir registro: {action}, {time}",
-      "footnote": "Os registros não podem ser alterados nem apagados. Telefones e documentos ficam parcialmente ocultos; senhas e chaves não são registradas. Toda noite o histórico do dia é salvo em um arquivo separado."
+      "footnote": "Os registros não podem ser alterados nem apagados. Telefones e documentos ficam parcialmente ocultos; senhas e chaves não são registradas. Toda noite o histórico do dia é salvo em um arquivo separado.",
+      "older": "São mostrados os dias dos últimos 90 dias. Os dias anteriores estão nos arquivos diários do registro no armazenamento.",
+      "downloadFailed": "Não foi possível baixar o registro. Atualize a página e tente de novo."
     },
     "filters": {
       "day": "Dia",
@@ -193,6 +195,33 @@
     "print": {
       "back": "← Voltar aos relatórios",
       "print": "Imprimir / salvar em PDF"
+    },
+    "actions": {
+      "create": "Criação",
+      "update": "Alteração",
+      "delete": "Exclusão",
+      "login": "Entrada",
+      "login_failed": "Entrada recusada",
+      "logout": "Saída",
+      "export": "Exportação",
+      "send_prepared": "Envio preparado",
+      "approve": "Aprovação",
+      "reject": "Recusa",
+      "payment_received": "Pagamento recebido",
+      "webhook_received": "Webhook",
+      "job_run": "Tarefa agendada",
+      "ai_answer": "Resposta da IA",
+      "ai_draft": "Rascunho da IA",
+      "backup": "Backup",
+      "restore_test": "Teste de restauração",
+      "audit_chain_check": "Verificação do registro"
+    },
+    "actorNames": {
+      "system": "Sistema",
+      "job": "Sistema",
+      "webhook": "Webhook",
+      "agent": "Agente de IA",
+      "removed": "Usuário removido"
     }
   }
 }

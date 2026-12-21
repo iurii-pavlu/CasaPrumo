@@ -48,7 +48,8 @@
         "wal": "Gravação contínua",
         "files": "Fotos e arquivos",
         "verify": "Verificação do backup",
-        "restore_test": "Teste de restauração"
+        "restore_test": "Teste de restauração",
+        "offsite": "Cópia fora do servidor"
       },
       "locations": {
         "primary": "Junto ao servidor",
