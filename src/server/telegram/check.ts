@@ -14,7 +14,7 @@
  *   7. the test message reaches every linked chat (journalled);
  *   8. with `--samples`, one sample of every notification the panel sends
  *      (new lead, Pix, Pix without order, backup, new device, journal), marked
- *      «[Образец]», reaches every linked chat (B-31b).
+ *      «[Образец]», reaches the owner's linked chats only (B-31b).
  * The token is never printed or logged: only `••••last4`.
  */
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
@@ -295,11 +295,18 @@ export async function runTelegramCheck(options: TelegramCheckOptions): Promise<T
   if (options.samples) {
     try {
       const sent = await sendSamples(db, client);
-      step(
-        "Образцы уведомлений",
-        sent.failed === 0 ? "PASS" : "FAIL",
-        `${sent.events} видов × ${sent.chats} чат(ов): доставлено ${sent.delivered} из ${sent.delivered + sent.failed}${sent.failed ? `; ${explainCode(sent.firstError)}` : ""}`,
-      );
+      if (sent.chats === 0)
+        step(
+          "Образцы уведомлений",
+          "FAIL",
+          "образцы идут только владельцу, а его Telegram не привязан: npm run telegram:check -- --link <e-mail владельца> --samples",
+        );
+      else
+        step(
+          "Образцы уведомлений",
+          sent.failed === 0 ? "PASS" : "FAIL",
+          `${sent.events} видов × ${sent.chats} чат(ов) владельца: доставлено ${sent.delivered} из ${sent.delivered + sent.failed}${sent.failed ? `; ${explainCode(sent.firstError)}` : ""}`,
+        );
     } catch (error) {
       step("Образцы уведомлений", "FAIL", explain(error));
     }
@@ -312,11 +319,13 @@ export async function runTelegramCheck(options: TelegramCheckOptions): Promise<T
  * message at a time 1,1 s apart per chat as the queue does, and journals one entry.
  */
 async function sendSamples(db: TelegramDb, client: TelegramClient) {
+  // The owner's chats only: the samples show events (Pix, backups, new device, the journal) that
+  // only the owner gets, so an employee's chat or the team group never sees them.
   const chats = await db
     .select({ chatId: telegramRecipients.chatId, locale: users.locale })
     .from(telegramRecipients)
-    .leftJoin(users, eq(users.id, telegramRecipients.userId))
-    .where(isNull(telegramRecipients.unlinkedAt));
+    .innerJoin(users, eq(users.id, telegramRecipients.userId))
+    .where(and(isNull(telegramRecipients.unlinkedAt), eq(users.role, "owner"), eq(users.status, "active")));
   const samples = notificationSamples();
   let delivered = 0;
   let failed = 0;
