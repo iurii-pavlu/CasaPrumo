@@ -100,6 +100,23 @@ describe("query_metrics (B-41a-3)", () => {
       expect(await ask("net_profit")).toMatchObject({ value: Number(ledger.profit), unit: "cents" });
       expect(await ask("gross_margin")).toMatchObject({ value: Number(ledger.margin), unit: "cents" });
 
+      // Counted by month: a period inside December answers for all of December and says so.
+      const december = { from: "2026-12-01", to: "2026-12-31" };
+      for (const key of ["net_profit", "gross_margin"]) {
+        const part = await ask(key, { period: { from: "2026-12-10", to: "2026-12-15" } });
+        expect(part.period).toEqual(december);
+        expect(part.value).toBe((await ask(key, { period: december })).value);
+        expect((await ask(key, { period: { from: "2026-11-20", to: "2026-12-05" } })).period).toEqual({
+          from: "2026-11-01",
+          to: "2026-12-31",
+        });
+      }
+      // Other metrics keep the dates asked for.
+      expect((await ask("leads", { period: { from: "2026-12-10", to: "2026-12-15" } })).period).toEqual({
+        from: "2026-12-10",
+        to: "2026-12-15",
+      });
+
       // Grouped by city: the groups add up to the total.
       const byCity = await ask("orders_paid", { groupBy: "city" });
       expect(byCity.groups!.reduce((s, g) => s + (g.value ?? 0), 0)).toBe(paid.n);
