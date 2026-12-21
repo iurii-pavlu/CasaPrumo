@@ -3,6 +3,7 @@
  *   npm run telegram:check                          token, Telegram, database, test message
  *   npm run telegram:check -- --link me@mail.com    also links that person's Telegram first
  *   npm run telegram:check -- --link me@mail.com --wait 300   waits up to 5 minutes for the tap
+ *   npm run telegram:check -- --samples             also sends a sample of every notification
  * Reads TELEGRAM_BOT_TOKEN (and APP_DATABASE_URL) from the environment or .env. Prints PASS /
  * FAIL / SKIP per step with what to do; exits 1 if any step failed. Never prints the token.
  * The steps: src/server/telegram/check.ts. Instructions: docs/RUNBOOK_TELEGRAM.ru.md.
@@ -14,16 +15,18 @@ import { runTelegramCheck, type CheckStep } from "@/server/telegram/check";
 if (existsSync(".env")) process.loadEnvFile(".env");
 
 const USAGE =
-  "Usage: npm run telegram:check [-- --link <e-mail>] [--wait <seconds>]\n" +
+  "Usage: npm run telegram:check [-- --link <e-mail>] [--wait <seconds>] [--samples]\n" +
   "Пример: npm run telegram:check -- --link iurii@example.com";
 
 let linkEmail: string | null = null;
 let waitSeconds = 180;
+let samples = false;
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i += 1) {
   const arg = args[i];
   if (arg === "--link" && args[i + 1]) linkEmail = args[++i];
   else if (arg === "--wait" && /^\d+$/.test(args[i + 1] ?? "")) waitSeconds = Number(args[++i]);
+  else if (arg === "--samples") samples = true;
   else if (arg === "--help" || arg === "-h") {
     console.log(USAGE);
     process.exit(0);
@@ -60,6 +63,7 @@ const result = await runTelegramCheck({
   db: reachable,
   dbError,
   linkEmail,
+  samples,
   waitMs: waitSeconds * 1000,
   report: (step) => {
     n += 1;
