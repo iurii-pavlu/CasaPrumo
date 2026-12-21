@@ -18,6 +18,20 @@ import { diffOf } from "@/server/audit/diff";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertMailingWorker, MailingError } from "./service";
 
+/**
+ * Saving a template with the values it already has: nothing to write and
+ * nothing to journal, so the caller leaves `withAudit` with this (it commits
+ * nothing without an entry) and answers "no changes".
+ */
+export class TemplateUnchanged extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(`Template ${code} has no changes`);
+    this.name = "TemplateUnchanged";
+    this.code = code;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface SavedTemplate {
@@ -57,7 +71,8 @@ async function lockedTemplate(tx: DbExecutor, id: string) {
 /**
  * Adds a template (`id` absent) or changes template `id`. Refused: INVALID
  * (the rules), CODE_TAKEN (another PT-BR template has the code), NOT_FOUND.
- * Saving the same values again changes nothing but is journalled as seen.
+ * Saving a template with the values it already has throws
+ * {@link TemplateUnchanged}: nothing is written or journalled.
  */
 export async function saveTemplate(
   tx: DbExecutor,
@@ -127,6 +142,8 @@ export async function saveTemplate(
     promo: before.promo,
     variables: before.variables,
   };
+  const diff = diffOf(old, next);
+  if (Object.keys(diff).length === 0) throw new TemplateUnchanged(before.code);
   await tx
     .update(schema.messageTemplates)
     .set({ ...next, updatedAt: now })
@@ -137,7 +154,7 @@ export async function saveTemplate(
     entityType: "message_template",
     entityId: before.id,
     summaryRu: `Шаблон рассылки ${before.code} изменён`,
-    diff: diffOf(old, next),
+    diff,
   });
   return { id: before.id, code: before.code, created: false };
 }

@@ -20,6 +20,7 @@ import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { renderTemplate } from "@/features/mailing/logic";
 import { waMeLink } from "@/features/quote/message";
+import { firstNameOf } from "@/features/reviews/review-request";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { displayPhone } from "@/server/repositories/db/shared";
@@ -114,8 +115,8 @@ async function templateOf(tx: DbExecutor, code: string) {
   return template;
 }
 
-/** The name the message greets: the client's name as kept (first name, or the company for B2B). */
-const greetingName = (name: string) => name.trim();
+/** `{nome}`: the client's first name, as the follow-ups and review requests greet. */
+const greetingName = (name: string) => firstNameOf(name);
 
 /**
  * «Подготовить чаты»: one prepared chat per consented client of `clientIds`,

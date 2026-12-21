@@ -20,7 +20,7 @@ import {
   prepareMailing,
   type MailingErrorCode,
 } from "@/server/mailing/service";
-import { saveTemplate, setTemplateActive } from "@/server/mailing/templates";
+import { saveTemplate, setTemplateActive, TemplateUnchanged } from "@/server/mailing/templates";
 import { appDb, dataSource } from "@/server/repositories";
 import type { MailingTemplate } from "@/demo/mailing";
 import type { QueueItem } from "./logic";
@@ -147,7 +147,11 @@ const draftInput = z.object({
 });
 
 export type SaveTemplateResult =
-  { status: "ok"; template: MailingTemplate; created: boolean } | Refused | Common;
+  | { status: "ok"; template: MailingTemplate; created: boolean }
+  /** The template already had these values: nothing saved, nothing journalled. */
+  | { status: "unchanged" }
+  | Refused
+  | Common;
 
 /** «Сохранить» in the template window (B-35b): a new template without `id`, or a change of `id`. */
 export async function saveTemplateAction(
@@ -160,24 +164,31 @@ export async function saveTemplateAction(
   const result = await run("save template", async (viewer) => {
     const db = await appDb();
     const context = auditContextFromRequest(await headers(), routeActor(viewer));
-    return withAudit(db, context, (tx, audit) =>
-      saveTemplate(tx, audit, viewer.personId, {
-        ...(parsedId.data !== null && { id: parsedId.data }),
-        draft: parsedDraft.data,
-      }),
-    );
+    try {
+      return await withAudit(db, context, (tx, audit) =>
+        saveTemplate(tx, audit, viewer.personId, {
+          ...(parsedId.data !== null && { id: parsedId.data }),
+          draft: parsedDraft.data,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof TemplateUnchanged) return "unchanged" as const;
+      throw error;
+    }
   });
   if (!("ok" in result)) return result;
+  if (result.ok === "unchanged") return { status: "unchanged" };
+  const saved = result.ok;
   // The values as the server cleaned them (the same rules).
   const rules = parseTemplateDraft(parsedDraft.data);
   if (!rules.ok) return { status: "invalid" };
   const v = rules.value;
   return {
     status: "ok",
-    created: result.ok.created,
+    created: saved.created,
     template: {
-      id: result.ok.id,
-      code: result.ok.code,
+      id: saved.id,
+      code: saved.code,
       name: { ru: v.nameRu, "pt-BR": v.namePt },
       purpose: { ru: v.purposeRu ?? "", "pt-BR": v.purposePt ?? "" },
       body: v.body,
