@@ -252,6 +252,13 @@ The owner asked for a complete guide to install the panel on the server and conn
 | C4 Metrics engine | metric definitions, nightly `metric_values`, small-n rule, Metrics tabs wired, threshold rules + alerts | depends on B-34 |
 | C5 AI visibility | Weekly 14-prompt check on 4 engines, runs table, card wired, readiness checklist | ⏸ API keys; cost cap |
 | C6 Contractor panel & reports | Panel wired with RLS, report builder PDF/CSV | 🔍 permissions |
+| C7 Measurements (owner, 21/12/2026) | "Замеры" screen on each order: fields by job type (curtains and blinds, TV mount, furniture assembly), photos with annotations, who measured and when; stored per client and order in the CRM and kept with the order's history, so every job has its measurements on record; installer, manager and owner see them by role (RLS as B-11). Flow (owner, 21/12/2026): on the job card the installer taps «У клиента» on meeting the client (arrival time saved; reuses the B-21a job start step), then «Произвести замеры», which opens the measurement form for that order; the form focuses each field in turn so the REEKON laser tape (T1, T1R) fills it through its Bluetooth keyboard mode, with the field's label, a photo and who/when; saved to the client and order. No SDK, no paid service. Sending a measurement straight from the tape without focusing a field needs the native app (later options below) | 🔍 permissions; works in the PWA on iPhone and Android |
+
+Later options, not scheduled (owner, 21/12/2026):
+
+- **Import from BOLDR (REEKON):** measurements exported from the BOLDR app as files, or pulled through the BOLDR MAX API / MCP into the order's "Замеры". ⏸ BOLDR MAX price and API details are not published; confirm with REEKON before planning. Works only with REEKON tapes.
+- **REEKON Bluetooth SDK:** a measurement goes straight into the app without the keyboard mode; needs the native app below.
+- **Native iOS and Android app:** a Capacitor wrapper around the same panel (the PWA stays the main app), when the team needs push notifications or Bluetooth on the phone. ⏸ Apple Developer Program $99/year, Google Play $25 once; prices to re-check when started.
 
 ## 6. Phase D — Finance & Social · Phase E — Agents (epics)
 
@@ -266,7 +273,8 @@ The owner asked for a complete guide to install the panel on the server and conn
 | E2 Installer chat | Pre-filter, deterministic chips, quotas, cheapest model | |
 | E3 Planner | Monday plan, Friday review, on-demand reports, "Discuss the numbers" chat, drafts only | reads the `v_*` views and `query_metrics` from B-41a/b (BACKEND §11.1); depends on B-41a/b and on the C–E epics that add the remaining views |
 | E4 Worker | Hourly watch rules, reminders, anomaly explanations, experiment drafts | |
-| E5 WhatsApp Cloud API ⏸ | Official adapter, templates, opt-in, inbound webhook | paid per message; never unofficial libraries |
+| E5 WhatsApp Cloud API ⏸ | Official adapter, templates, opt-in, inbound webhook. Owner, 21/12/2026: every WhatsApp Cloud API message and media file, in and out, is stored in the client's timeline from the date the number is connected; LGPD notice to the client, a retention period, role-based access to the timeline | paid per message; never unofficial libraries; retention period to be set by the owner |
+| E6 Telegram assistant 🔍 (owner, 21/12/2026) | Owner's assistant in the B-31 bot: reads the database through the B-41a/b views, prepares writes (enter data, run tasks with a report) that happen only after a Confirm button; money changes always need confirmation; answers only Telegram IDs bound by the owner (whitelist, B-31 binding code) | ⏸ LLM API key (paid) via E1; depends on B-31, B-41a/b, E1 |
 
 ---
 
