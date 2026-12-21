@@ -6,7 +6,8 @@
  */
 import { deepFreeze } from "./freeze";
 
-export type BackupKind = "full" | "wal" | "files" | "verify" | "restore_test";
+/** `offsite`: a copy sent offsite (only the database has these rows, B-36b). */
+export type BackupKind = "full" | "wal" | "files" | "verify" | "restore_test" | "offsite";
 export type BackupStatus = "ok" | "failed" | "running";
 /** `primary` = next to the VPS; `offsite` = a different provider (3-2-1). */
 export type BackupLocation = "primary" | "offsite";

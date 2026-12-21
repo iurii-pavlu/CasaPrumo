@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as schema from "@/db/schema";
 import { describe, expect, it } from "vitest";
 import { systemContext, withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
@@ -296,8 +297,24 @@ describe("review request after payment (B-26)", () => {
           ),
         ),
       ).toBe("FORBIDDEN");
+      const [manager] = await asOwner(tx, () =>
+        tx
+          .insert(schema.users)
+          .values({ name: "Gerente Teste", email: "gerente-review@test.example", role: "manager" })
+          .returning({ id: schema.users.id }),
+      );
+      expect(
+        await code(
+          withAudit(
+            tx,
+            { actorType: "user", actorId: manager.id, actorRole: "manager", channel: "web" },
+            (i, a) => saveReviewRules(i, a, manager.id, { delayMinutes: 60, googleReviewUrl: LINK }),
+          ),
+        ),
+      ).toBe("FORBIDDEN");
       for (const bad of [
         "http://g.page/r/x/review",
+        "https://sites.google.com/view/avaliacao",
         "https://g.page.evil.example/r",
         "https://example.com/review",
       ])

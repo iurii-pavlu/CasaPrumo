@@ -11,7 +11,7 @@ import { toCsv } from "@/lib/csv";
 export const actionGroups = ["changes", "payments", "logins", "ai", "system"] as const;
 export type ActionGroup = (typeof actionGroups)[number];
 
-const groupOf: Record<AuditAction, ActionGroup> = {
+const groupOf: Partial<Record<AuditAction, ActionGroup>> = {
   create: "changes",
   update: "changes",
   delete: "changes",
@@ -28,14 +28,21 @@ const groupOf: Record<AuditAction, ActionGroup> = {
   job_run: "system",
   backup: "system",
   restore_test: "system",
+  logout: "logins",
+  audit_chain_check: "system",
 };
 
+/** The filter group of an action; a code the screen does not know yet counts as a change. */
 export function actionGroup(action: AuditAction): ActionGroup {
-  return groupOf[action];
+  return groupOf[action] ?? "changes";
 }
 
 export interface JournalFilter {
-  /** YYYY-MM-DD in São Paulo time. */
+  /**
+   * YYYY-MM-DD in São Paulo time, or "all" when the events already are one
+   * day's entries as its daily file holds them (the database, B-39b), which
+   * can include an entry dated a moment before midnight.
+   */
   day: string;
   actorId: string | "all";
   section: AuditSection | "all";
@@ -45,7 +52,7 @@ export interface JournalFilter {
 /** Events of one day matching every filter, newest first. Filters combine with AND. */
 export function filterJournal(events: readonly AuditEvent[], filter: JournalFilter): AuditEvent[] {
   return events
-    .filter((e) => localDate(e.occurredAt) === filter.day)
+    .filter((e) => filter.day === "all" || localDate(e.occurredAt) === filter.day)
     .filter((e) => filter.actorId === "all" || e.actorId === filter.actorId)
     .filter((e) => filter.section === "all" || e.section === filter.section)
     .filter((e) => filter.group === "all" || actionGroup(e.action) === filter.group)

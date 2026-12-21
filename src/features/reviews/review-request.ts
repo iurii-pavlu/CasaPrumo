@@ -26,9 +26,23 @@ export const REVIEW_URL_MAX = 300;
 /**
  * Hosts a Google review link is given on (the profile's «Ask for reviews»
  * share link, a short link, a Maps or Search link). The link goes to every
- * paying client, so a typo or another site is refused rather than sent.
+ * paying client, so a typo or another site is refused rather than sent. Exact
+ * hosts, not every subdomain: `sites.google.com` or `docs.google.com` hold
+ * pages anyone can write, and `google.com/url` forwards to any site.
  */
-const GOOGLE_HOSTS = ["g.page", "goo.gl", "maps.app.goo.gl", "google.com", "google.com.br"] as const;
+const GOOGLE_HOSTS: ReadonlySet<string> = new Set([
+  "g.page",
+  "goo.gl",
+  "maps.app.goo.gl",
+  "google.com",
+  "www.google.com",
+  "search.google.com",
+  "maps.google.com",
+  "business.google.com",
+  "google.com.br",
+  "www.google.com.br",
+  "maps.google.com.br",
+]);
 
 /** True for an https link on Google's own hosts, with no spaces and within the length limit. */
 export function isGoogleReviewUrl(value: string): boolean {
@@ -40,8 +54,8 @@ export function isGoogleReviewUrl(value: string): boolean {
     return false;
   }
   if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
-  const host = url.hostname.toLowerCase();
-  return GOOGLE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  if (!GOOGLE_HOSTS.has(url.hostname.toLowerCase())) return false;
+  return !/^\/url(\/|$)/i.test(url.pathname);
 }
 
 /** A stored row holds every field, so a partial row never resets the others to defaults quietly. */

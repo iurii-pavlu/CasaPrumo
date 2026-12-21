@@ -9,6 +9,7 @@ import { canBuildReports, canSeeAiUsage, canSeeJournal } from "@/lib/permissions
 import { AiUsageTab } from "./ai-usage-tab";
 import { BuilderTab } from "./builder-tab";
 import type { ReportsData } from "./data";
+import type { JournalData } from "./journal-data";
 import { backupRunsFor, journalFor } from "./journal-access";
 import { JournalTab } from "./journal-tab";
 import { aiUsageFor } from "./report-access";
@@ -23,7 +24,7 @@ const tabKey = { journal: "journal", builder: "builder", "ai-usage": "aiUsage" }
  * The journal, backups and AI usage are owner-only; the accountant gets the
  * report builder and its exports only (docs/03_screens.md §8).
  */
-export function ReportsScreen({ data }: { data: ReportsData }) {
+export function ReportsScreen({ data, journal }: { data: ReportsData; journal: JournalData | null }) {
   const t = useTranslations("reports");
   const [role] = useDemoRole();
   const router = useRouter();
@@ -73,9 +74,15 @@ export function ReportsScreen({ data }: { data: ReportsData }) {
             ))}
           </TabsList>
         </div>
-        {allowed.includes("journal") && (
+        {allowed.includes("journal") && journal && (
           <TabsContent value="journal">
-            <JournalTab events={journalFor(role)} runs={backupRunsFor(role)} />
+            <JournalTab
+              data={
+                journal.source === "demo"
+                  ? { ...journal, events: journalFor(role), runs: backupRunsFor(role) }
+                  : journal
+              }
+            />
           </TabsContent>
         )}
         {allowed.includes("builder") && (
