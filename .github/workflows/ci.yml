@@ -873,6 +873,70 @@ jobs:
           if npm run db:seed; then echo "a second db:seed must refuse a database with data"; exit 1; fi
       - run: npm run test:integration
 
+  test-database-sql:
+    # The Vercel test deployment (docs/VERCEL_TEST.md): deploy/vercel-test/test-database.sql builds the
+    # whole database on an empty PostgreSQL 18 (Neon's version) as an owner that is no superuser,
+    # as on Neon; the app's login made as the doc says passes the app's own role check; and
+    # db:migrate finds nothing left to apply, so the file is not behind drizzle/.
+    name: Test database SQL (PostgreSQL 18, Vercel test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci-only-admin-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_admin -d postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      ADMIN_URL: postgresql://ci_admin:ci-only-admin-password@localhost:5432/postgres
+      DATABASE_URL: postgresql://neondb_owner:ci-only-owner-password@localhost:5432/neondb
+      APP_DATABASE_URL: postgresql://casaprumo_web:ci-only-app-password-0001@localhost:5432/neondb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: An owner like Neon's (no superuser) and an empty database
+        run: |
+          psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "create role neondb_owner login createrole createdb password 'ci-only-owner-password'"
+          psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "create database neondb owner neondb_owner"
+      - name: The file applies in one go and has every migration
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f deploy/vercel-test/test-database.sql > /dev/null
+          test "$(psql "$DATABASE_URL" -tAc 'select count(*) from drizzle.__drizzle_migrations')" = "$(node -p 'require("./drizzle/meta/_journal.json").entries.length')" || { echo "regenerate it: scripts/test-db-sql.mts"; exit 1; }
+      - name: The app's login as docs/VERCEL_TEST.md makes it
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create role casaprumo_web login password 'ci-only-app-password-0001' nocreatedb nocreaterole noreplication"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "grant casaprumo_app to casaprumo_web"
+      - name: The app's role check passes, and the journal stays append-only
+        run: |
+          cat > "$RUNNER_TEMP/check.mts" <<'TS'
+          import { assertAppRole, createAppDb } from "@/server/db";
+          const db = createAppDb();
+          await assertAppRole(db);
+          await db.$client.end();
+          console.log("app role ok");
+          TS
+          node --import ./scripts/ts-paths.mts "$RUNNER_TEMP/check.mts"
+          test "$(psql "$APP_DATABASE_URL" -tAc "select has_table_privilege('audit_events', 'UPDATE') or has_table_privilege('audit_events', 'DELETE')")" = f
+          test "$(psql "$DATABASE_URL" -tAc "select count(*) from users")" -ge 3
+          test "$(psql "$DATABASE_URL" -tAc "select count(*) from orders")" -ge 1
+      - name: db:migrate runs on it later (the migrations and job tables are recognised)
+        run: |
+          APP_DB_USER= npm run db:migrate | tee migrate.txt
+          grep -q "Database is up to date." migrate.txt
+          grep -q "Job tables are up to date." migrate.txt
+          test "$(psql "$DATABASE_URL" -tAc 'select count(*) from drizzle.__drizzle_migrations')" = "$(node -p 'require("./drizzle/meta/_journal.json").entries.length')"
+
   e2e-auth:
     # B-08: the real sign-in end to end (login, sign-out, password reset by the e-mailed link)
     # against PostgreSQL with the migrations and the demo seed.
