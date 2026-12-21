@@ -45,7 +45,18 @@
       },
       "toast": {
         "prepared": "Conversas preparadas: {count} · modelo {code}",
-        "opened": "Demo: o link {link} não abre. Conversa com {name} marcada como aberta."
+        "opened": "Demo: o link {link} não abre. Conversa com {name} marcada como aberta.",
+        "preparedSkipped": "Conversas preparadas: {count} · modelo {code}. Ficaram de fora {recent, plural, one {# cliente} other {# clientes}}: já receberam este modelo nos últimos 30 dias."
+      },
+      "errors": {
+        "too_many": "Segmento grande demais: no máximo 500 conversas por vez. Refine os filtros.",
+        "template_not_found": "Este modelo não está mais ativo. A página foi atualizada.",
+        "not_found": "Esta conversa não está mais na fila. A página foi atualizada.",
+        "no_consent": "{name} retirou o consentimento para mensagens de marketing; a conversa não foi aberta.",
+        "not_opened": "Abra primeiro a conversa com {name}.",
+        "signed_out": "Sua sessão terminou. Entre novamente.",
+        "forbidden": "Você não tem permissão para mensagens em massa.",
+        "error": "Não foi possível salvar. Tente de novo."
       }
     },
     "log": {

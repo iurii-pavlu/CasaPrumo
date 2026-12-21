@@ -8,6 +8,8 @@ import type { MailingLogEntry, MailingStatus, MailingTemplate } from "@/demo/mai
 import { mailingRecipients, type ClientRow } from "@/features/orders/segments";
 
 export interface QueueItem {
+  /** The `message_queue` row when the queue is kept on the server (B-35a). */
+  messageId?: string;
   clientId: string;
   firstName: string;
   phoneMasked: string;
@@ -93,4 +95,9 @@ export function sortedLog(entries: readonly MailingLogEntry[]): MailingLogEntry[
     .map((e, index) => ({ e, index }))
     .sort((a, b) => b.e.at.localeCompare(a.e.at) || b.index - a.index)
     .map(({ e }) => e);
+}
+
+/** Now in São Paulo (UTC−03:00, no summer time since 2019) as the log keeps it. */
+export function saoPauloNow(now: Date = new Date()): string {
+  return `${new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 19)}-03:00`;
 }

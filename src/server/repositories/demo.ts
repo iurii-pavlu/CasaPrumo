@@ -173,6 +173,8 @@ const mailingData: MailingData = {
   orderServices,
   templates: mailingTemplates,
   log: mailingLog,
+  onServer: false,
+  queue: [],
 };
 
 /**

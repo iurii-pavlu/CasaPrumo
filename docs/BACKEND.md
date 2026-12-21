@@ -54,6 +54,8 @@ Platform | `audit_events` (section 8) · `files` (s3_key, mime, size, entity_typ
 7. Every create/update/delete/send/approve/login/export writes an audit event in the **same transaction**.
 8. The AI never writes business records directly: only `ai_drafts`, approved by a human.
 
+- **Implementation of invariant 5 for mailing (B-35a):** `src/server/mailing/service.ts`, server actions in `src/features/mailing/actions.ts` (`authorize("mailing", "edit")`, active owner or manager checked again, own row scope). «Подготовить чаты» (`prepareMailing`) gets a template code and the segment's client ids (at most 500) and reads every client again in the same transaction (`FOR SHARE`): only `marketing_consent = true` and not erased get a chat; the rest are counted. A client who got the same template marked as sent in the last 30 days is left out and counted too. One `message_queue` row per chat (`kind = marketing`, `status = prepared`, `campaign` = template code, the PT-BR text with `{nome}` / `{promo}` filled in, the wa.me link with the full phone); every chat of one press shares `created_at`, and the screen shows the latest press of the last 14 days after a reload (`loadLatestBatch`). «Открыть чат» (`openMailingChat`) reads the consent again and refuses `NO_CONSENT` if it was withdrawn or the client erased since; otherwise it returns the link and sets `opened`. «Отправил» (`markMailingSent`) needs an opened chat. Journal: section `mailing`, `create` on the template for a press (counts only), `send_prepared` and `update` on the message; no name, phone or text. The browser never gets a full phone or a link before the chat is opened. Tests: `tests/integration/mailing/queue.test.ts`.
+
 ---
 
 ## 4. Key flows

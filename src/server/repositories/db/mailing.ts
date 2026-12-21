@@ -8,6 +8,7 @@ import * as schema from "@/db/schema";
 import type { MailingLogEntry, MailingTemplate } from "@/demo/mailing";
 import type { MailingData } from "@/features/mailing/data";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadLatestBatch } from "@/server/mailing/service";
 import { loadOrdersData } from "./orders";
 import { localInstant } from "./shared";
 
@@ -90,5 +91,7 @@ export async function loadMailingData(db: DbExecutor): Promise<MailingData> {
     orderServices,
     templates,
     log: queueRows.flatMap(logEntriesOf),
+    onServer: true,
+    queue: await loadLatestBatch(db),
   };
 }

@@ -11,6 +11,7 @@ import {
   openChat,
   queueCounters,
   renderTemplate,
+  saoPauloNow,
   sortedLog,
   waChatLink,
 } from "./logic";
@@ -107,5 +108,12 @@ describe("mailing: links and log", () => {
     const log = sortedLog([...mailingLog, opened, sent]);
     expect(log.slice(0, 2)).toEqual([sent, opened]);
     expect(log.at(-1)?.id).toBe("ml-1");
+  });
+});
+
+describe("saoPauloNow", () => {
+  it("writes the instant with the São Paulo offset, as the log keeps it", () => {
+    expect(saoPauloNow(new Date("2026-12-21T13:05:09.123Z"))).toBe("2026-12-21T10:05:09-03:00");
+    expect(saoPauloNow(new Date("2026-12-22T01:00:00Z"))).toBe("2026-12-21T22:00:00-03:00");
   });
 });
