@@ -31,8 +31,8 @@ interface Part {
   column?: string;
   /** Extra condition on the view's rows (fixed SQL). */
   where?: string;
-  /** Period column; null for a snapshot (now). */
-  period: { column: string; type: "instant" | "date" } | null;
+  /** Period column; null for a snapshot (now). A `month` column holds the first day of its month. */
+  period: { column: string; type: "instant" | "date" | "month" } | null;
   /** The view has a `city` column (slug). */
   city: boolean;
 }
@@ -189,6 +189,31 @@ export const metricDefinitions: readonly MetricDefinition[] = [
     per: { view: "v_tasks", agg: "count", period: { column: "due_date", type: "date" }, city: false },
   },
   {
+    key: "gross_margin",
+    description:
+      "Margin of the orders paid (after installers, consumables, travel and tax), centavos, by month",
+    unit: "cents",
+    value: {
+      view: "v_pnl",
+      agg: "sum",
+      column: "gross_margin_cents",
+      period: { column: "month", type: "month" },
+      city: true,
+    },
+  },
+  {
+    key: "net_profit",
+    description: "Income minus expenses of the ledger (cash basis), centavos, by month",
+    unit: "cents",
+    value: {
+      view: "v_pnl",
+      agg: "sum",
+      column: "profit_cents",
+      period: { column: "month", type: "month" },
+      city: true,
+    },
+  },
+  {
     key: "open_cases",
     description: "Service cases not resolved now",
     unit: "count",
@@ -255,6 +280,8 @@ function groupExpr(part: Part, groupBy: MetricGroupBy | undefined): SQL {
   }
   if (!part.period) throw new ReportingError("INVALID", "A metric of now cannot be grouped by time");
   const col = sql.raw(part.period.column);
+  if (part.period.type === "month" && (groupBy === "day" || groupBy === "week"))
+    throw new ReportingError("INVALID", "This metric is counted by month");
   const local = part.period.type === "instant" ? sql`(${col} at time zone 'America/Sao_Paulo')` : col;
   return groupBy === "day" ? sql`(${local})::date::text` : sql`date_trunc(${groupBy}, ${local})::date::text`;
 }
@@ -273,7 +300,10 @@ async function runPart(
     conditions.push(
       part.period.type === "instant"
         ? sql`${col} >= (${period.from}::date)::timestamp at time zone 'America/Sao_Paulo' and ${col} < (${period.to}::date + 1)::timestamp at time zone 'America/Sao_Paulo'`
-        : sql`${col} >= ${period.from}::date and ${col} < ${period.to}::date + 1`,
+        : part.period.type === "month"
+          ? // Whole months: every month the period touches.
+            sql`${col} >= date_trunc('month', ${period.from}::date)::date and ${col} <= ${period.to}::date`
+          : sql`${col} >= ${period.from}::date and ${col} < ${period.to}::date + 1`,
     );
   }
   if (city) {

@@ -142,6 +142,55 @@ export const reportingViews: readonly ReportingView[] = [
     period: "created_at",
     task: "B-41a",
   },
+  {
+    name: "v_payments",
+    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it",
+    roles: ["owner", "accountant"],
+    period: "paid_at",
+    task: "B-41b",
+  },
+  {
+    name: "v_unmatched_payments",
+    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved",
+    roles: ["owner", "accountant"],
+    period: "paid_at",
+    task: "B-41b",
+  },
+  {
+    name: "v_expenses",
+    row: "ledger expense: date, category, amount, method, order number, city (no description)",
+    roles: ["owner", "accountant"],
+    period: "date",
+    task: "B-41b",
+  },
+  {
+    name: "v_pnl",
+    row: "month × city on a cash basis: income, expenses, investments, profit, expenses by category, gross margin of the orders paid that month",
+    roles: ["owner"],
+    period: "month",
+    task: "B-41b",
+  },
+  {
+    name: "v_payroll",
+    row: "payout: person, role, pay model, period, due, amount, status, paid, method",
+    roles: ["owner"],
+    period: "period_end",
+    task: "B-41b",
+  },
+  {
+    name: "v_audit",
+    row: "journal entry: seq, time, day, actor type and role, section, action, entity type, channel, summary, result, error code (no diff or IP)",
+    roles: ["owner"],
+    period: "occurred_at",
+    task: "B-41b",
+  },
+  {
+    name: "v_backups",
+    row: "backup run or restore test: kind, started, finished, duration, size, status",
+    roles: ["owner"],
+    period: "started_at",
+    task: "B-41b",
+  },
 ];
 
 /** The PostgreSQL role an agent of `role` runs as. */
