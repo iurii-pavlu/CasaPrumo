@@ -16,7 +16,20 @@ import { loadFinanceData } from "./finance";
 import { loadSprintObjectives } from "./goals";
 import { citySlugs, displayPhone, localDate, orderNumber, typed } from "./shared";
 
-export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): Promise<PartnersData> {
+export interface PartnersLoadOptions {
+  /**
+   * The partner's commission rate is the owner's (B-42): only the owner's page
+   * carries it; anyone else gets the terms without it (`commissionBp: null`).
+   * Defaults to false, so a caller that forgets leaks nothing.
+   */
+  rates?: boolean;
+}
+
+export async function loadPartnersData(
+  db: DbExecutor,
+  now: Date = new Date(),
+  options: PartnersLoadOptions = {},
+): Promise<PartnersData> {
   const finance = await loadFinanceData(db);
   const cities = await citySlugs(db);
   const rows = await db
@@ -35,7 +48,7 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
     contract: p.contractSince
       ? {
           since: p.contractSince,
-          commissionBp: p.commissionBp,
+          commissionBp: options.rates === true ? p.commissionBp : null,
           b2bPrices: p.b2bPrices,
           note: typed(""),
         }
@@ -82,6 +95,7 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
       status: schema.partnerCommissions.status,
       method: schema.partnerCommissions.method,
       paidOn: schema.ledgerEntries.date,
+      payoutId: schema.partnerCommissions.ledgerEntryId,
     })
     .from(schema.partnerCommissions)
     .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
@@ -97,6 +111,7 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
     status: c.status,
     paidOn: c.paidOn,
     method: (c.method as CommissionMethod | null) ?? null,
+    payoutId: c.payoutId,
   }));
 
   return {

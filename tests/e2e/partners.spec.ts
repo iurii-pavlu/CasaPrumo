@@ -178,6 +178,27 @@ test("B-42b: the owner cancels an accrued commission with a reason", async ({ pa
   await expect(box.getByTestId("commissions-due")).toHaveText("R$ 0,00");
 });
 
+test("B-42b: the owner undoes a payout with a reason, and the order is due again", async ({ page }) => {
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  const row = box.getByTestId("commission-0130");
+  await box.getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  await page.getByTestId("pay-commissions").getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  await expect(row).toHaveAttribute("data-status", "paid");
+
+  await row.getByRole("button", { name: "Отменить выплату" }).click();
+  const dialog = page.getByTestId("undo-payout");
+  await expect(dialog).toContainText("Отменить выплату R$ 70,00?");
+  await expect(dialog).toContainText("Заказ #0130 снова станет к выплате");
+  await expect(dialog.getByRole("button", { name: "Отменить выплату" })).toBeDisabled();
+  await dialog.getByLabel("Причина (от 5 символов)").fill("Pix devolvido");
+  await shoot(page, "undo-payout");
+  await dialog.getByRole("button", { name: "Отменить выплату" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toHaveAttribute("data-status", "accrued");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
+});
+
 test("B-42b: the manager sees no commissions and cannot change terms", async ({ page, context }) => {
   await asRole(context, "manager");
   await openPartners(page, "/partners/studio-linha");

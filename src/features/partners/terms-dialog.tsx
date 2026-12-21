@@ -55,7 +55,9 @@ export function TermsDialog(props: Props) {
 
 function TermsForm({ contract, today, busy, onClose, onSave }: Props) {
   const t = useTranslations("partners.card.termsEdit");
-  const [commission, setCommission] = useState(contract ? percentField(contract.commissionBp) : "");
+  const [commission, setCommission] = useState(
+    contract?.commissionBp != null ? percentField(contract.commissionBp) : "",
+  );
   const [b2b, setB2b] = useState(contract?.b2bPrices ?? true);
   const [since, setSince] = useState(contract?.since ?? today);
   const bp = parseCommission(commission);

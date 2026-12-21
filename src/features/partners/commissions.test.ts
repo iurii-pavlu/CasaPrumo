@@ -6,8 +6,12 @@ import {
   commissionsOf,
   commissionTotals,
   demoCommissions,
+  MAX_PER_PAYOUT,
   payLocally,
+  payoutOf,
+  preselected,
   selectedTotal,
+  undoLocally,
   type PartnerCommission,
 } from "./commissions";
 
@@ -21,6 +25,7 @@ const c = (patch: Partial<PartnerCommission>): PartnerCommission => ({
   status: "accrued",
   paidOn: null,
   method: null,
+  payoutId: null,
   ...patch,
 });
 
@@ -73,5 +78,24 @@ describe("partner commissions on the card (B-42b)", () => {
       c({ id: "3", partnerId: "p2" }),
     ];
     expect(commissionsOf(list, "p1").map((x) => x.id)).toEqual(["2", "1"]);
+  });
+
+  it("undoes a whole payout on the page: every order it paid is due again, nothing else", () => {
+    const list = [c({ id: "a", orderNumber: "#0101" }), c({ id: "b", orderNumber: "#0100" }), c({ id: "z" })];
+    const paid = payLocally(list, new Set(["a", "b"]), "pix", "2026-12-07");
+    const payout = paid[0]!.payoutId!;
+    expect(paid[1]!.payoutId).toBe(payout);
+    expect(paid[2]!.payoutId).toBeNull();
+    expect(payoutOf(paid, payout).map((x) => x.orderNumber)).toEqual(["#0100", "#0101"]);
+    const undone = undoLocally(paid, payout);
+    expect(undone.map((x) => x.status)).toEqual(["accrued", "accrued", "accrued"]);
+    expect(undone[0]).toMatchObject({ method: null, paidOn: null, payoutId: null });
+    expect(payoutOf(undone, payout)).toEqual([]);
+  });
+
+  it("picks every accrued commission when the card opens, up to the payout limit", () => {
+    const many = Array.from({ length: MAX_PER_PAYOUT + 5 }, (_, i) => c({ id: `a${i}` }));
+    expect(preselected(many).size).toBe(MAX_PER_PAYOUT);
+    expect([...preselected([c({ id: "p", status: "paid" }), c({ id: "a" })])]).toEqual(["a"]);
   });
 });

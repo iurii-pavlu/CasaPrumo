@@ -2,7 +2,7 @@
 
 /**
  * Partners on the server (B-42b): «+ Партнёр», the owner's terms, and paying
- * or cancelling a partner's commissions. With the database each call is
+ * or cancelling a partner's commissions or undoing a payout. With the database each call is
  * saved with its journal entry by the services of B-42a
  * (`src/server/partners/*`), which check the person again; in the demo the
  * actions answer "demo" and the screen keeps the change on this page.
@@ -16,6 +16,7 @@ import {
   cancelPartnerCommission,
   CommissionError,
   payPartnerCommissions,
+  undoPartnerPayout,
   type CommissionErrorCode,
 } from "@/server/partners/commissions";
 import { createPartner } from "@/server/partners/partners";
@@ -147,6 +148,22 @@ export async function cancelCommissionAction(
     journal((tx, audit) =>
       cancelPartnerCommission(tx, audit, viewer.personId, {
         commissionId: parsed.data.id,
+        reason: parsed.data.reason,
+      }),
+    ),
+  );
+  if ("ok" in result) return { status: "ok" };
+  return result.status === "unchanged" ? { status: "error" } : result;
+}
+
+/** «Отменить выплату»: every commission of that payout is due again, its expense removed. */
+export async function undoPayoutAction(payoutId: string, reason: string): Promise<PartnerActionResult> {
+  const parsed = z.object({ id: text(64), reason: text(600) }).safeParse({ id: payoutId, reason });
+  if (!parsed.success) return { status: "invalid" };
+  const result = await act("undo payout", (viewer, journal) =>
+    journal((tx, audit) =>
+      undoPartnerPayout(tx, audit, viewer.personId, {
+        ledgerEntryId: parsed.data.id,
         reason: parsed.data.reason,
       }),
     ),

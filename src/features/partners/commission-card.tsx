@@ -14,9 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { sumCents } from "@/lib/money";
 import {
   commissionMethods,
   commissionTotals,
+  MAX_PER_PAYOUT,
+  payoutOf,
+  preselected,
   selectedTotal,
   type CommissionMethod,
   type PartnerCommission,
@@ -39,29 +43,40 @@ interface Props {
   busy: boolean;
   onPay: (request: PayRequest) => Promise<boolean>;
   onCancel: (commission: PartnerCommission, reason: string) => Promise<boolean>;
+  /** Undoes the payout `payoutId` (every commission it paid). */
+  onUndo: (payoutId: string, totalCents: number, reason: string) => Promise<boolean>;
 }
 
 /**
  * «Комиссии» on the partner card (B-42b, owner only): what is accrued (to
  * pick and pay), what was paid and when, what was cancelled. One payout pays
  * the chosen commissions with one expense in Finance; the server checks the
- * total shown here.
+ * total shown here. A payout made by mistake (or whose Pix came back) is
+ * undone as a whole, with a reason; the dialog names every order it paid.
  */
-export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Props) {
+export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUndo }: Props) {
   const t = useTranslations("partners.card.commissions");
   const tMethods = useTranslations("partners.card.commissions.methods");
   const locale = useLocale();
   const accrued = commissions.filter((c) => c.status === "accrued");
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(accrued.map((c) => c.id)));
+  const [picked, setPicked] = useState<Set<string>>(() => preselected(commissions));
   const [paying, setPaying] = useState(false);
   const [method, setMethod] = useState<CommissionMethod>("pix");
   const [paidOn, setPaidOn] = useState(today);
   const [cancelling, setCancelling] = useState<PartnerCommission | null>(null);
+  const [undoing, setUndoing] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const undoList = undoing ? payoutOf(commissions, undoing) : [];
+  const undoTotal = sumCents(undoList.map((c) => c.amountCents));
+  const closeReason = (close: () => void) => {
+    close();
+    setReason("");
+  };
   const totals = commissionTotals(commissions);
   // Only accrued ones still on the list count: a refresh may have paid or cancelled one.
   const chosen = new Set([...picked].filter((id) => accrued.some((c) => c.id === id)));
   const total = selectedTotal(commissions, chosen);
+  const overLimit = chosen.size > MAX_PER_PAYOUT;
 
   const toggle = (id: string) =>
     setPicked((set) => {
@@ -122,11 +137,23 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
                   {t("cancel")}
                 </Button>
               ) : c.status === "paid" ? (
-                <span className="text-xs text-ink-soft">
-                  {t("paidOn", {
-                    date: c.paidOn ? formatDate(c.paidOn) : "—",
-                    method: c.method ? tMethods(c.method) : "—",
-                  })}
+                <span className="flex flex-wrap items-center justify-end gap-x-2">
+                  <span className="text-xs text-ink-soft">
+                    {t("paidOn", {
+                      date: c.paidOn ? formatDate(c.paidOn) : "—",
+                      method: c.method ? tMethods(c.method) : "—",
+                    })}
+                  </span>
+                  {c.payoutId && (
+                    <Button
+                      variant="ghost"
+                      className="min-h-11"
+                      disabled={busy}
+                      onClick={() => setUndoing(c.payoutId)}
+                    >
+                      {t("undo")}
+                    </Button>
+                  )}
                 </span>
               ) : (
                 <span className="text-xs text-muted-foreground">{t("cancelled")}</span>
@@ -139,7 +166,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
       {accrued.length > 0 && (
         <Button
           className="min-h-11 font-semibold md:self-start"
-          disabled={chosen.size === 0 || busy}
+          disabled={chosen.size === 0 || overLimit || busy}
           onClick={() => {
             setPaidOn(today);
             setPaying(true);
@@ -147,6 +174,11 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
         >
           {t("pay", { total: formatMoney(total) })}
         </Button>
+      )}
+      {overLimit && (
+        <p className="text-xs text-destructive" role="alert">
+          {t("limit", { max: MAX_PER_PAYOUT })}
+        </p>
       )}
       <p className="text-xs text-muted-foreground">{t("note")}</p>
 
@@ -201,7 +233,10 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
         </DialogContent>
       </Dialog>
 
-      <Dialog open={cancelling !== null} onOpenChange={(open) => !open && setCancelling(null)}>
+      <Dialog
+        open={cancelling !== null}
+        onOpenChange={(open) => !open && closeReason(() => setCancelling(null))}
+      >
         <DialogContent data-testid="cancel-commission">
           <DialogHeader>
             <DialogTitle>
@@ -223,7 +258,11 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
             />
           </label>
           <DialogFooter>
-            <Button variant="outline" className="min-h-11" onClick={() => setCancelling(null)}>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => closeReason(() => setCancelling(null))}
+            >
               {t("back")}
             </Button>
             <Button
@@ -233,13 +272,55 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel }: Pr
               onClick={async () => {
                 if (!cancelling) return;
                 const ok = await onCancel(cancelling, reason);
-                if (ok) {
-                  setCancelling(null);
-                  setReason("");
-                }
+                if (ok) closeReason(() => setCancelling(null));
               }}
             >
               {t("cancelConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={undoing !== null} onOpenChange={(open) => !open && closeReason(() => setUndoing(null))}>
+        <DialogContent data-testid="undo-payout">
+          <DialogHeader>
+            <DialogTitle>{t("undoTitle", { total: formatMoney(undoTotal) })}</DialogTitle>
+            <DialogDescription>
+              {t("undoBody", {
+                count: undoList.length,
+                orders: undoList.map((c) => c.orderNumber).join(", "),
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <label className="flex flex-col gap-1 text-[13px]">
+            <span className="text-ink-soft">{t("reason")}</span>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              maxLength={300}
+              className="w-full rounded-md border border-input bg-card px-2 py-1.5"
+            />
+          </label>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => closeReason(() => setUndoing(null))}
+            >
+              {t("back")}
+            </Button>
+            <Button
+              variant="destructive"
+              className="min-h-11"
+              disabled={busy || reason.trim().length < 5 || undoList.length === 0}
+              onClick={async () => {
+                if (!undoing) return;
+                const ok = await onUndo(undoing, undoTotal, reason);
+                if (ok) closeReason(() => setUndoing(null));
+              }}
+            >
+              {t("undoConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>

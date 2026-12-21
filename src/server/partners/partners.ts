@@ -66,9 +66,7 @@ export async function createPartner(
   const [same] = await tx
     .select({ id: schema.partners.id })
     .from(schema.partners)
-    .where(
-      and(sql`lower(${schema.partners.name}) = ${name.toLowerCase()}`, isNull(schema.partners.deletedAt)),
-    );
+    .where(and(sql`lower(${schema.partners.name}) = lower(${name})`, isNull(schema.partners.deletedAt)));
   if (same) throw new CommissionError("DUPLICATE", "A partner with this name exists");
 
   const note = form.note.trim();

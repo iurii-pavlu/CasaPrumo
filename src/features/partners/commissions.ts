@@ -23,6 +23,8 @@ export interface PartnerCommission {
   /** São Paulo day of the payout (its ledger expense), when paid. */
   paidOn: string | null;
   method: CommissionMethod | null;
+  /** The payout that paid it (its ledger expense), when paid: one payout may pay several. */
+  payoutId: string | null;
 }
 
 export interface CommissionTotals {
@@ -67,18 +69,20 @@ export function demoCommissions(
     const partner = byId.get(clientPartner[o.clientId] ?? "");
     if (!partner || partner.status !== "active" || !partner.contract) return [];
     if (o.status !== "paid" || o.amountCents === null || !o.paidAt) return [];
-    if (partner.contract.since > o.paidAt || partner.contract.commissionBp <= 0) return [];
+    const rateBp = partner.contract.commissionBp;
+    if (partner.contract.since > o.paidAt || rateBp === null || rateBp <= 0) return [];
     return [
       {
         id: `pc-${o.number.slice(1)}`,
         partnerId: partner.id,
         orderNumber: o.number,
         baseCents: o.amountCents,
-        rateBp: partner.contract.commissionBp,
-        amountCents: percentOf(o.amountCents, partner.contract.commissionBp),
+        rateBp,
+        amountCents: percentOf(o.amountCents, rateBp),
         status: "accrued" as const,
         paidOn: null,
         method: null,
+        payoutId: null,
       },
     ];
   });
@@ -91,8 +95,38 @@ export function payLocally(
   method: CommissionMethod,
   paidOn: string,
 ): PartnerCommission[] {
+  const payoutId = `demo-payout-${[...ids].sort().join("-")}`;
   return list.map((c) =>
-    c.status === "accrued" && ids.has(c.id) ? { ...c, status: "paid", method, paidOn } : c,
+    c.status === "accrued" && ids.has(c.id) ? { ...c, status: "paid", method, paidOn, payoutId } : c,
+  );
+}
+
+/** The commissions one payout paid (the undo dialog names every order of it). */
+export function payoutOf(list: readonly PartnerCommission[], payoutId: string): PartnerCommission[] {
+  return list
+    .filter((c) => c.status === "paid" && c.payoutId === payoutId)
+    .sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
+}
+
+/** The demo's undo of a payout: every commission it paid is due again (B-42a `undoPartnerPayout`). */
+export function undoLocally(list: readonly PartnerCommission[], payoutId: string): PartnerCommission[] {
+  return list.map((c) =>
+    c.status === "paid" && c.payoutId === payoutId
+      ? { ...c, status: "accrued", method: null, paidOn: null, payoutId: null }
+      : c,
+  );
+}
+
+/** At most this many commissions in one payout (the server's limit, B-42a). */
+export const MAX_PER_PAYOUT = 200;
+
+/** The accrued commissions picked when the card opens: all of them, up to the payout limit. */
+export function preselected(list: readonly PartnerCommission[]): Set<string> {
+  return new Set(
+    list
+      .filter((c) => c.status === "accrued")
+      .slice(0, MAX_PER_PAYOUT)
+      .map((c) => c.id),
   );
 }
 

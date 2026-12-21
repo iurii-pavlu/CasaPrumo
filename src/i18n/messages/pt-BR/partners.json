@@ -90,7 +90,7 @@
         "cancelled": "cancelada",
         "paidOn": "paga em {date} · {method}",
         "pay": "Pagar {total}",
-        "note": "O pagamento entra em «Finanças» como uma despesa (categoria «Repasses»). Só o proprietário vê.",
+        "note": "O pagamento entra em «Finanças» como uma despesa (categoria «Repasses a instaladores e parceiros»). Só o proprietário vê.",
         "payTitle": "Pagar {total}?",
         "payBody": "{count, plural, one {# comissão será marcada} other {# comissões serão marcadas}} como paga, e uma despesa deste valor entra em «Finanças».",
         "method": "Forma de pagamento",
@@ -108,7 +108,13 @@
           "transfer": "Transferência",
           "cash": "Dinheiro",
           "card": "Cartão"
-        }
+        },
+        "undo": "Desfazer pagamento",
+        "undoTitle": "Desfazer o pagamento de {total}?",
+        "undoBody": "{count, plural, one {O pedido {orders} volta a ficar a pagar} other {Os pedidos {orders} voltam a ficar a pagar}}, e a despesa em «Finanças» é removida. Por exemplo, o Pix voltou ou os pedidos errados foram marcados. O motivo fica no registro.",
+        "undoConfirm": "Desfazer pagamento",
+        "toastUndone": "Pagamento de {total} desfeito",
+        "limit": "Dá para pagar no máximo {max} pedidos de uma vez."
       },
       "termsEdit": {
         "open": "Alterar condições",
@@ -136,7 +142,8 @@
       "nothing_to_pay": "Nada a pagar: o total é 0.",
       "signed_out": "Sua sessão terminou. Entre novamente.",
       "forbidden": "Só o proprietário pode fazer isso.",
-      "error": "Não foi possível salvar. Tente de novo."
+      "error": "Não foi possível salvar. Tente de novo.",
+      "network": "Sem conexão com o servidor. A página foi atualizada: confira se foi salvo."
     }
   }
 }

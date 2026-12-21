@@ -42,7 +42,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const [role] = useDemoRole();
   const router = useRouter();
   const [city] = useCityFilter();
-  const { partners, add } = usePartners(data.partners);
+  const { partners, add } = usePartners(data.partners, { local: !data.onServer });
   const [formOpen, setFormOpen] = useState(false);
 
   const all = partnerRows(partners, data.orders, data.ledger, data.clientPartner);
@@ -53,23 +53,33 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const target = data.partnersTarget;
   const cityLabel = city === "all" ? t("allCities") : tCities(city);
 
-  const save = async (form: NewPartnerForm) => {
+  /** True when the partner was added (the sheet then closes; otherwise it stays open with the form). */
+  const save = async (form: NewPartnerForm): Promise<boolean> => {
     if (data.onServer) {
       // B-42b: saved on the server with its journal entry; the list reloads from it.
-      const result = await createPartnerAction(form);
+      let result: Awaited<ReturnType<typeof createPartnerAction>>;
+      try {
+        result = await createPartnerAction(form);
+      } catch {
+        // The request may or may not have reached the server: reload and say so.
+        toast.error(t("serverErrors.network"));
+        router.refresh();
+        return false;
+      }
       if (result.status === "ok") {
         toast(t("form.saved", { name: form.name.trim() }));
         router.refresh();
-        return;
+        return true;
       }
       if (result.status !== "demo") {
         toast.error(t(`serverErrors.${result.status}`));
-        return;
+        return false;
       }
     }
     const partner = addPartner(role, form, partners, company.today);
     add(partner);
     toast(t("form.saved", { name: partner.name }));
+    return true;
   };
 
   const columns: Column<PartnerRow>[] = [
@@ -201,7 +211,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
           onOpenChange={setFormOpen}
           defaultCityId={city === "all" ? "blumenau" : city}
           canSetTerms={canEditPartnerTerms(role)}
-          onSave={(form) => void save(form)}
+          onSave={save}
           onServer={data.onServer}
         />
       </div>

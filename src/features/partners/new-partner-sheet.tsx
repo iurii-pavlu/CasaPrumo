@@ -16,7 +16,8 @@ interface Props {
   defaultCityId: CityId;
   /** Owner only: commission and B2B prices (`canEditPartnerTerms`). */
   canSetTerms: boolean;
-  onSave: (form: NewPartnerForm) => void;
+  /** Resolves true when the partner was saved: only then does the sheet close and clear. */
+  onSave: (form: NewPartnerForm) => Promise<boolean>;
   /** Saved on the server (B-42b): the "this browser only" hint goes. */
   onServer?: boolean;
 }
@@ -63,13 +64,19 @@ export function NewPartnerSheet({
     onOpenChange(next);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const found = validatePartner(form);
     setErrors(found);
     if (found.length) return;
-    onSave(canSetTerms ? form : { ...form, commission: "" });
-    close(false);
+    setSaving(true);
+    try {
+      if (await onSave(canSetTerms ? form : { ...form, commission: "" })) close(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const errorText = (k: NewPartnerError) =>
@@ -85,7 +92,7 @@ export function NewPartnerSheet({
     <Drawer open={open} onOpenChange={close} title={t("title")} description={t("description")}>
       <form
         className="flex flex-col gap-3 text-[13px]"
-        onSubmit={submit}
+        onSubmit={(e) => void submit(e)}
         noValidate
         data-testid="new-partner-form"
       >
@@ -197,7 +204,7 @@ export function NewPartnerSheet({
         </label>
 
         {!onServer && <p className="text-xs text-muted-foreground">{t("prospectHint")}</p>}
-        <Button type="submit" size="touch">
+        <Button type="submit" size="touch" disabled={saving}>
           {t("save")}
         </Button>
       </form>

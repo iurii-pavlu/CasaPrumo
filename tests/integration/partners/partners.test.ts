@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
-import { rowScopeOf, setRowScope } from "@/server/access/rows";
+import { rowScopeOf } from "@/server/access/rows";
 import type { NewPartnerForm } from "@/features/partners/logic";
 import { CommissionError } from "@/server/partners/commissions";
 import { createPartner } from "@/server/partners/partners";
-import { loadPartnersData } from "@/server/repositories/db/partners";
+import { dbRepositories } from "@/server/repositories/db";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld } from "../installer/world";
 
@@ -154,8 +154,10 @@ describe("partners on the server (B-42b)", () => {
             values (${partner!.id}, ${w.orderA}, 45000, 1000, 4500, 'paid', now(), 'pix', ${entry!.id})`,
       );
 
-      await setRowScope(tx, rowScopeOf({ role: "owner", personId: owner }));
-      const forOwner = await loadPartnersData(tx);
+      const forOwner = await dbRepositories(
+        tx,
+        rowScopeOf({ role: "owner", personId: owner }),
+      ).partners.load();
       expect(forOwner.onServer).toBe(true);
       expect(forOwner.today).toBe(localDate(new Date()));
       expect(forOwner.commissions).toEqual([
@@ -165,13 +167,19 @@ describe("partners on the server (B-42b)", () => {
           status: "paid",
           paidOn: "2026-12-10",
           method: "pix",
+          payoutId: entry!.id,
         }),
       ]);
+      expect(forOwner.partners.find((p) => p.id === partner!.id)?.contract?.commissionBp).toBe(1000);
       expect(forOwner.commissions[0]!.orderNumber).toMatch(/^#\d{4}$/);
 
-      await setRowScope(tx, rowScopeOf({ role: "manager", personId: manager }));
-      const forManager = await loadPartnersData(tx);
-      expect(forManager.partners.some((p) => p.id === partner!.id)).toBe(true);
+      const forManager = await dbRepositories(
+        tx,
+        rowScopeOf({ role: "manager", personId: manager }),
+      ).partners.load();
+      // The manager sees the partner and its terms, but not the rate (the owner's, B-42).
+      const managersView = forManager.partners.find((p) => p.id === partner!.id);
+      expect(managersView?.contract).toMatchObject({ since: "2026-01-01", commissionBp: null });
       expect(forManager.commissions).toEqual([]);
     });
   });

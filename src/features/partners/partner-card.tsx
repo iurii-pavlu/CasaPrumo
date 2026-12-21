@@ -18,9 +18,14 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canEditPartnerTerms } from "@/lib/permissions";
 import type { PartnerContract } from "@/demo/partners";
-import { cancelCommissionAction, payCommissionsAction, setPartnerTermsAction } from "./actions";
+import {
+  cancelCommissionAction,
+  payCommissionsAction,
+  setPartnerTermsAction,
+  undoPayoutAction,
+} from "./actions";
 import { CommissionCard, type PayRequest } from "./commission-card";
-import { cancelLocally, commissionsOf, payLocally, type PartnerCommission } from "./commissions";
+import { cancelLocally, commissionsOf, payLocally, undoLocally, type PartnerCommission } from "./commissions";
 import { TermsDialog, type TermsValue } from "./terms-dialog";
 import type { PartnersData } from "./data";
 import { commissionText, partnerRows } from "./logic";
@@ -60,7 +65,7 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   const tCities = useTranslations("cities");
   const tStatus = useTranslations("orders.status");
   const locale = useLocale() as Locale;
-  const { partners } = usePartners(data.partners);
+  const { partners } = usePartners(data.partners, { local: !data.onServer });
   const found = partners.find((p) => p.id === id);
   const [role] = useDemoRole();
   const router = useRouter();
@@ -99,18 +104,35 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
     toast.error(tPartners(`serverErrors.${status}` as "serverErrors.error"));
     if (status === "stale" || status === "not_accrued" || status === "not_found") router.refresh();
   };
+  /**
+   * Calls the server; a dropped connection (the request may or may not have
+   * been saved) says so and reloads the page from the server, never a silent
+   * failure. Null then.
+   */
+  const server = async <T,>(call: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await call();
+    } catch {
+      toast.error(tPartners("serverErrors.network"));
+      router.refresh();
+      return null;
+    }
+  };
 
   const pay = async (request: PayRequest): Promise<boolean> => {
     setBusy(true);
     try {
       if (data.onServer) {
-        const result = await payCommissionsAction({
-          partnerId: partner.id,
-          commissionIds: request.ids,
-          expectedTotalCents: request.totalCents,
-          method: request.method,
-          paidOn: request.paidOn,
-        });
+        const result = await server(() =>
+          payCommissionsAction({
+            partnerId: partner.id,
+            commissionIds: request.ids,
+            expectedTotalCents: request.totalCents,
+            method: request.method,
+            paidOn: request.paidOn,
+          }),
+        );
+        if (!result) return false;
         if (result.status === "ok") {
           toast(t("commissions.toastPaid", { total: formatMoney(request.totalCents) }));
           router.refresh();
@@ -132,7 +154,8 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
     setBusy(true);
     try {
       if (data.onServer) {
-        const result = await cancelCommissionAction(commission.id, reason);
+        const result = await server(() => cancelCommissionAction(commission.id, reason));
+        if (!result) return false;
         if (result.status === "ok") {
           toast(t("commissions.toastCancelled", { number: commission.orderNumber }));
           router.refresh();
@@ -150,11 +173,35 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
       setBusy(false);
     }
   };
+  const undo = async (payoutId: string, totalCents: number, reason: string): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() => undoPayoutAction(payoutId, reason));
+        if (!result) return false;
+        if (result.status === "ok") {
+          toast(t("commissions.toastUndone", { total: formatMoney(totalCents) }));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalCommissions((list) => undoLocally(list, payoutId));
+      toast(t("commissions.toastUndone", { total: formatMoney(totalCents) }));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
   const saveTerms = async (terms: TermsValue | null) => {
     setBusy(true);
     try {
       if (data.onServer) {
-        const result = await setPartnerTermsAction(partner.id, terms);
+        const result = await server(() => setPartnerTermsAction(partner.id, terms));
+        if (!result) return;
         if (result.status === "ok" || result.status === "unchanged") {
           toast(t(result.status === "ok" ? "termsEdit.saved" : "termsEdit.unchanged"));
           setEditingTerms(false);
@@ -245,6 +292,7 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                 busy={busy}
                 onPay={pay}
                 onCancel={cancel}
+                onUndo={undo}
               />
             )}
           </div>
