@@ -45,14 +45,16 @@ services:
   app:
     <<: *svc
     image: ${{CP_APP_IMAGE:-{IMAGE}}}
+  # As on the server, the worker and Caddy have no health check of their own (the panel's image has
+  # one that deploy/compose.yml turns off for the worker; busybox has none to turn off).
   worker:
-    <<: *svc
-    healthcheck:
-      disable: true
+    image: {IMAGE}
+    command: ["sleep", "3600"]
+    restart: unless-stopped
   caddy:
-    <<: *svc
-    healthcheck:
-      disable: true
+    image: {IMAGE}
+    command: ["sleep", "3600"]
+    restart: unless-stopped
   migrate:
     image: {IMAGE}
     command: ["sh", "-c", "sleep ${{MIGRATE_SLEEP:-0}}; exit ${{MIGRATE_EXIT:-0}}"]
