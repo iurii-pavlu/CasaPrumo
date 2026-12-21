@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
@@ -39,6 +40,8 @@ import {
   type CompanySaveActionResult,
 } from "./actions";
 import { useServerCompanySettings } from "./company-settings-context";
+import { saveReviewRulesAction } from "@/features/reviews/actions";
+import type { ReviewRules } from "@/features/reviews/review-request";
 import { useCompanySettings } from "./use-company-settings";
 
 const fieldClass =
@@ -71,7 +74,7 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
  * are shown from the demo seed; their editors come with Phase B, where every
  * change is versioned with `effective_from`.
  */
-export function CompanyTab() {
+export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules | null }) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
@@ -145,6 +148,9 @@ export function CompanyTab() {
                 if (result.ok) apply(result.settings, result.changes);
               }}
             />
+            {reviewRules && (
+              <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
+            )}
             <LegalCard />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
@@ -358,6 +364,102 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
             {t("quote.openQuote")}
           </Link>
         </p>
+      </form>
+    </Card>
+  );
+}
+
+/**
+ * «Просьба об отзыве» (B-26b, BACKEND §4.4), with the database only: how long
+ * after the payment the request is due and the company's Google review link
+ * that goes to the client. Saved by the owner as the next version of
+ * `reviews.request`, journalled.
+ */
+function ReviewRequestCard({ rules, canEdit }: { rules: ReviewRules; canEdit: boolean }) {
+  const t = useTranslations("companySettings");
+  const router = useRouter();
+  const [delay, setDelay] = useState(String(rules.delayMinutes));
+  const [link, setLink] = useState(rules.googleReviewUrl);
+  const [invalid, setInvalid] = useState<"delay" | "link" | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await saveReviewRulesAction({ delay, link });
+      if (result.status === "ok") {
+        toast.success(t("review.saved"));
+        router.refresh();
+      } else if (result.status === "unchanged") toast(t("unchanged"));
+      else if (result.status === "invalid") setInvalid(result.field);
+      else toast.error(t(`saveFailed.${result.status === "not_found" ? "error" : result.status}`));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="gap-4 p-4" data-testid="company-review-request">
+      <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+        <div className="flex flex-col gap-1">
+          <CardLabel>{t("review.label")}</CardLabel>
+          <SectionTitle>{t("review.title")}</SectionTitle>
+          <p className="text-[13px] text-muted-foreground">{t("review.lead")}</p>
+        </div>
+        <label className={labelClass}>
+          {t("review.delay")}
+          <span className="flex items-center gap-2">
+            <input
+              className={fieldClass}
+              inputMode="numeric"
+              value={delay}
+              disabled={!canEdit}
+              aria-invalid={invalid === "delay" || undefined}
+              onChange={(e) => {
+                setDelay(e.target.value);
+                if (invalid === "delay") setInvalid(null);
+              }}
+              data-testid="review-delay"
+            />
+            <span className="text-sm whitespace-nowrap text-muted-foreground">{t("review.minutes")}</span>
+          </span>
+          <span className="text-[12px] font-normal text-muted-foreground">{t("review.delayHint")}</span>
+          {invalid === "delay" && (
+            <span className="text-[12.5px] font-normal text-destructive">{t("review.delayError")}</span>
+          )}
+        </label>
+        <label className={labelClass}>
+          {t("review.link")}
+          <input
+            className={fieldClass}
+            type="url"
+            inputMode="url"
+            placeholder="https://g.page/r/…/review"
+            value={link}
+            disabled={!canEdit}
+            aria-invalid={invalid === "link" || undefined}
+            onChange={(e) => {
+              setLink(e.target.value);
+              if (invalid === "link") setInvalid(null);
+            }}
+            data-testid="review-link"
+          />
+          <span className="text-[12px] font-normal text-muted-foreground">{t("review.linkHint")}</span>
+          {invalid === "link" && (
+            <span className="text-[12.5px] font-normal text-destructive">{t("review.linkError")}</span>
+          )}
+        </label>
+        {canEdit ? (
+          <div>
+            <Button type="submit" className="min-h-11" disabled={saving} data-testid="review-save">
+              {t("save")}
+            </Button>
+          </div>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{t("readOnly")}</p>
+        )}
       </form>
     </Card>
   );
