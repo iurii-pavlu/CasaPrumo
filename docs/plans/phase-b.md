@@ -79,6 +79,8 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 14 | B-26a 🔍 | Review request: server | Setting `reviews.request` (delay, Google review link), request planned when an order turns paid (`onOrderPaid`), job `review_request_dispatch`, `openReviewRequest` / `markReviewReceived` / `saveReviewRules`, integration tests |
 | 14 | B-26b | Review request: screens | «Pedir avaliação» on the installer's paid screen and the owner's job card, «Отзыв получен» with stars, the delay and link in Settings → Компания, Playwright job → Pix (mocked) → paid → review request |
 | 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
+| 14 | B-42a 🔍 | Partner commissions: server | Accrual on a paid order, payout with one ledger expense, cancel with a reason, owner-only terms with journal (app + database trigger), migration 0025, integration tests |
+| 14 | B-42b 🔍 | Partner commissions: screens | Partner card: commissions accrued and paid, «Выплатить» and cancel; «+ Партнёр» and terms editing saved on the server |
 | 15 | B-28 (split, 21/12/2026) | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
 | 15 | B-28a | OKRs on real data: server | KR values counted from orders, reviews and partners (`five_star_reviews` added), scores computed from the values, owner's check-in service, integration tests |
 | 15 | B-28b | OKRs on real data: screen | Goals check-in sheet saved on the server (a bound KR shows its counted value), screen refreshed from the server, Playwright |
@@ -185,6 +187,7 @@ The owner asked for a complete guide, at the end of the work, to install the pan
 
 ## 7. Gaps found during Phase B work (no task yet)
 
+- **The margin of an order does not count a partner's commission (B-42).** `computeMargin` (§4.5) counts installer pay, materials and travel; an order brought by a partner also costs the commission accrued on it. The P&L counts it once paid (a `payouts` expense). Adding it to the margin needs the margin engine and the snapshot of B-19b.
 - **Mailing chats and later client changes (B-35 review).** A prepared marketing chat keeps the wa.me link (with the phone) and the text it was prepared with. When a client phone change and the LGPD deletion of a client land, build the wa.me link at «Открыть чат» from the client's current phone instead of the stored one, and clear `rendered_text` / `wa_link` of the client's queued messages on deletion. Today an erased client's chat is already refused at opening (`NO_CONSENT`).
 - **Case answer times have no Settings screen (B-20).** The 24 h / 72 h answer times live in the setting `cases.rules` (BACKEND §4.11); there is no field for them in Settings yet, so changing them means a new settings row. Fits a small Settings task next to the other rule editors.
 - **Client consent before a job photo goes on social media.** Not part of B-20: cases store no photos (the client sends them on WhatsApp), and no Phase B screen puts a job photo into a post. The consent flag (BACKEND §10) becomes a gate for the first feature that picks a job photo for a social post (social APIs, Phase C/D5); it needs a column and a check there, decided with that task.
