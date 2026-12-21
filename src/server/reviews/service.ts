@@ -35,6 +35,7 @@ import { waMeLink } from "@/features/quote/message";
 import { withAudit } from "@/server/audit";
 import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditContext, AuditEventInput, AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { recordOrderStep } from "@/server/metrics/events";
 import { settingAt } from "@/server/quotes/rules";
 import { localInstant, orderNumber } from "@/server/repositories/db/shared";
 
@@ -671,6 +672,8 @@ export async function markReviewReceived(
     summaryRu: `Отзыв по заказу ${label} получен: ${rating}★`,
     diff: { before: { status: request.status }, after: { status: "received", rating, reviewId: review.id } },
   });
+  // A 5★ review is a funnel step (B-34).
+  if (rating === 5) await recordOrderStep(tx, order.id, "review_5star", now);
   return { orderNumber: label, reviewId: review.id, rating };
 }
 

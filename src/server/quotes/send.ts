@@ -26,6 +26,7 @@ import { WORKING_HOURS_KEY } from "@/features/orders/follow-up-schedule";
 import { withAudit } from "@/server/audit/journal";
 import { FollowUpError, planFollowUps } from "@/server/follow-ups/service";
 import type { AuditContext } from "@/server/audit/types";
+import { recordOrderStep } from "@/server/metrics/events";
 import { localDate } from "@/server/repositories/db/shared";
 import { QuoteError } from "./errors";
 import { loadQuotePdfSource, orderLabel } from "./pdf/data";
@@ -182,6 +183,8 @@ export async function sendQuote(
         .where(and(eq(orders.id, order.id), eq(orders.status, "new_lead")))
         .returning({ status: orders.status });
       const statusAfter = moved[0]?.status ?? order.status;
+      // The order's first quote sent is its funnel step (B-34); a later quote is not counted again.
+      await recordOrderStep(tx, order.id, "quote_sent", now);
       const [chat] = await tx
         .insert(messageQueue)
         .values({

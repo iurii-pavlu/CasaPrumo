@@ -22,14 +22,16 @@
  * - The journal names the order, the city, the source and the campaign code;
  *   the client's name, phone and task text stay out of it (they are personal
  *   data and stay in their own rows).
- * Not here: the Telegram "new lead" message (notification rules, B-32) and
- * the funnel event (`metric_events`, B-34).
+ * - The lead's funnel steps (`dialog_started`, `lead_qualified`, a referral's
+ *   `referral_lead`; B-34, `src/server/metrics/events.ts`), in a savepoint.
+ * Not here: the Telegram "new lead" message (notification rules, B-32).
  */
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { leadSources, type LeadSource } from "@/demo/leads";
 import { parseLeadDraft, type LeadDraft, type LeadDraftErrors } from "@/features/orders/new-lead";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
+import { recordLeadSteps } from "@/server/metrics/events";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { orderNumber } from "@/server/repositories/db/shared";
 
@@ -206,6 +208,7 @@ export async function intakeLead(
     summaryRu: `Новый заказ ${label} из заявки (${sourceRu}), ${city.name}${created ? "" : ", клиент уже был в базе"}`,
     diff: { after: { status: "new_lead", leadId: leadRow.id, clientId, cityId: city.id } },
   });
+  await recordLeadSteps(tx, leadRow.id);
 
   return {
     orderId: order.id,
