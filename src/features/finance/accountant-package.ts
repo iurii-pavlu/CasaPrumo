@@ -1,6 +1,6 @@
 /**
  * «Пакет бухгалтеру» (S-14, A-24b; docs/BACKEND.md §4.8): the month's
- * revenue with NFS-e numbers, expenses with receipts and installer payouts,
+ * revenue with NFS-e numbers, expenses with receipts and payouts (installers' pay and partner commissions, B-42),
  * built on day 3 of the next month as a draft that the owner approves before
  * it is emailed. Pure functions over ledger-shaped rows, reused in Phase B.
  *
@@ -43,7 +43,7 @@ export interface PackageContent {
   income: PackageIncome[];
   /** Expenses (without payouts) and investments, with or without a receipt. */
   expenses: LedgerEntry[];
-  /** Installer payouts paid in the month (ledger expenses of category "payouts"). */
+  /** Payouts paid in the month: installers' pay and partner commissions (ledger expenses of category "payouts"). */
   payouts: LedgerEntry[];
   totals: { incomeCents: number; expenseCents: number; investmentCents: number; payoutsCents: number };
   /** What the accountant will ask about; zero everywhere means ready to send. */
