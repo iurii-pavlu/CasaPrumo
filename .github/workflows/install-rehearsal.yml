@@ -253,8 +253,11 @@ jobs:
             sleep 2
           done
           test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
-          sh deploy/backup.sh status | tee "$OUT"
+          # The B2 stand-in takes a few seconds to answer again after its own restart.
+          for i in $(seq 1 20); do sh deploy/backup.sh status > "$OUT" 2>&1 && break; sleep 3; done
+          cat "$OUT"
           expect "WAL archiving OK"
+          expect "Offsite copy ON"
           echo "| restart | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
 
       - name: Timings
