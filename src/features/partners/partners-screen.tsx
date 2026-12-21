@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 import type { PartnersData } from "./data";
 import { NewPartnerSheet } from "./new-partner-sheet";
 import { PartnerStatusChip } from "./parts";
+import { createPartnerAction } from "./actions";
 import { usePartners } from "./use-partners";
 
 /** Partners B2B (S-19): KR strip, partner table, "+ Партнёр". */
@@ -38,6 +40,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const tCities = useTranslations("cities");
   const locale = useLocale();
   const [role] = useDemoRole();
+  const router = useRouter();
   const [city] = useCityFilter();
   const { partners, add } = usePartners(data.partners);
   const [formOpen, setFormOpen] = useState(false);
@@ -50,7 +53,20 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const target = data.partnersTarget;
   const cityLabel = city === "all" ? t("allCities") : tCities(city);
 
-  const save = (form: NewPartnerForm) => {
+  const save = async (form: NewPartnerForm) => {
+    if (data.onServer) {
+      // B-42b: saved on the server with its journal entry; the list reloads from it.
+      const result = await createPartnerAction(form);
+      if (result.status === "ok") {
+        toast(t("form.saved", { name: form.name.trim() }));
+        router.refresh();
+        return;
+      }
+      if (result.status !== "demo") {
+        toast.error(t(`serverErrors.${result.status}`));
+        return;
+      }
+    }
     const partner = addPartner(role, form, partners, company.today);
     add(partner);
     toast(t("form.saved", { name: partner.name }));
@@ -185,7 +201,8 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
           onOpenChange={setFormOpen}
           defaultCityId={city === "all" ? "blumenau" : city}
           canSetTerms={canEditPartnerTerms(role)}
-          onSave={save}
+          onSave={(form) => void save(form)}
+          onServer={data.onServer}
         />
       </div>
     </ScreenState>

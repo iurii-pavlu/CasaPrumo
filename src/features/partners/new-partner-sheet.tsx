@@ -17,6 +17,8 @@ interface Props {
   /** Owner only: commission and B2B prices (`canEditPartnerTerms`). */
   canSetTerms: boolean;
   onSave: (form: NewPartnerForm) => void;
+  /** Saved on the server (B-42b): the "this browser only" hint goes. */
+  onServer?: boolean;
 }
 
 const activeCities = cities.filter((c) => c.status === "active").map((c) => c.id);
@@ -34,7 +36,14 @@ const emptyForm = (cityId: CityId): NewPartnerForm => ({
 const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-[13px] md:min-h-9";
 
 /** "+ Партнёр" (S-19): a new partner enters as a prospect. */
-export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms, onSave }: Props) {
+export function NewPartnerSheet({
+  open,
+  onOpenChange,
+  defaultCityId,
+  canSetTerms,
+  onSave,
+  onServer = false,
+}: Props) {
   const t = useTranslations("partners.form");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
@@ -187,7 +196,7 @@ export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms
           />
         </label>
 
-        <p className="text-xs text-muted-foreground">{t("prospectHint")}</p>
+        {!onServer && <p className="text-xs text-muted-foreground">{t("prospectHint")}</p>}
         <Button type="submit" size="touch">
           {t("save")}
         </Button>
