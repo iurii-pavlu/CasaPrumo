@@ -13,9 +13,10 @@
 -- requester's scope. A requester sees in a view only the rows the screens would show them.
 --
 -- The scope lives in two settings, so an agent query must not be able to change them:
--- set_config() is taken from PUBLIC and given to casaprumo_app only. Where the migrating role
--- may not do that (a managed database whose owner is not a superuser), the REVOKE only warns and
--- runSqlReadonly refuses to run (it checks that the agent roles cannot call set_config()).
+-- set_config() is taken from PUBLIC and given to casaprumo_app only, and so are the advisory lock
+-- functions and pg_notify(). Where the migrating role may not do that (a managed database whose
+-- owner is not a superuser), the REVOKE only warns and runSqlReadonly refuses to run (it checks
+-- that the agent roles can call none of them). Every view is a security barrier.
 
 DO $$
 DECLARE
@@ -49,9 +50,26 @@ GRANT USAGE, CREATE ON SCHEMA reporting TO casaprumo_reporting;
 GRANT USAGE ON SCHEMA reporting TO casaprumo_agent_owner, casaprumo_agent_manager, casaprumo_agent_installer,
   casaprumo_agent_contractor, casaprumo_agent_accountant;
 --> statement-breakpoint
-REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
---> statement-breakpoint
-GRANT EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) TO casaprumo_app;
+-- Functions an agent query must not call, taken from PUBLIC and given to casaprumo_app only:
+-- set_config() would change the query's own scope; an advisory lock (a session-level one outlives
+-- the transaction on the pooled connection) would hold the journal's or the ledger's lock and stall
+-- every audited write; pg_notify() would wake the app's listeners.
+DO $$
+DECLARE
+  f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+    WHERE p.pronamespace = 'pg_catalog'::regnamespace
+      AND p.proname IN ('set_config', 'pg_notify', 'pg_advisory_lock', 'pg_advisory_lock_shared',
+        'pg_try_advisory_lock', 'pg_try_advisory_lock_shared', 'pg_advisory_xact_lock',
+        'pg_advisory_xact_lock_shared', 'pg_try_advisory_xact_lock', 'pg_try_advisory_xact_lock_shared')
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO casaprumo_app', f);
+  END LOOP;
+END
+$$;
 --> statement-breakpoint
 -- Lead: when it came, from where, its city and status, and how long until the first quote was sent.
 CREATE VIEW reporting.v_leads AS
@@ -214,3 +232,14 @@ GRANT SELECT ON reporting.v_leads, reporting.v_follow_ups, reporting.v_clients_a
   TO casaprumo_agent_owner, casaprumo_agent_manager;
 --> statement-breakpoint
 GRANT SELECT ON reporting.v_orders TO casaprumo_agent_owner, casaprumo_agent_manager, casaprumo_agent_installer;
+--> statement-breakpoint
+-- A condition of the agent's query is never evaluated on rows the view itself leaves out.
+DO $$
+DECLARE
+  v record;
+BEGIN
+  FOR v IN SELECT viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
+    EXECUTE format('ALTER VIEW reporting.%I SET (security_barrier = true)', v.viewname);
+  END LOOP;
+END
+$$;
