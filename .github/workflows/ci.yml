@@ -441,7 +441,7 @@ jobs:
       - name: "Old server: the stack, data, a backup, changes after it, everything offsite"
         run: |
           set -euo pipefail
-          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          export COMPOSE_FILE="deploy/compose.yml:.github/ci/caddy-loopback.yml:$HOME/ci-offsite.yml"
           newenv() {
             {
               echo CP_DOMAIN=localhost
@@ -511,7 +511,7 @@ jobs:
       - name: The old server is gone
         run: |
           set -euo pipefail
-          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          export COMPOSE_FILE="deploy/compose.yml:.github/ci/caddy-loopback.yml:$HOME/ci-offsite.yml"
           images=$(docker compose config --images | grep casa-prumo | sort -u)
           docker compose down -v --remove-orphans
           docker image rm $images
@@ -520,7 +520,7 @@ jobs:
       - name: "New server: RUNBOOK_RESTORE.md steps 4–13, timed"
         run: |
           set -euo pipefail
-          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          export COMPOSE_FILE="deploy/compose.yml:.github/ci/caddy-loopback.yml:$HOME/ci-offsite.yml"
           start=$(date +%s); last=$start
           times="$RUNNER_TEMP/times.md"
           printf '| Step | Time |\n| --- | --- |\n' > "$times"
@@ -629,13 +629,13 @@ jobs:
           cat "$times"
       - if: failure() || cancelled()
         run: |
-          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          export COMPOSE_FILE="deploy/compose.yml:.github/ci/caddy-loopback.yml:$HOME/ci-offsite.yml"
           docker compose logs || true
           docker logs offsite-s3 2>&1 | tail -n 50 || true
           docker logs offsite-tls 2>&1 | tail -n 50 || true
       - if: always()
         run: |
-          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          export COMPOSE_FILE="deploy/compose.yml:.github/ci/caddy-loopback.yml:$HOME/ci-offsite.yml"
           docker compose down -v || true
           docker rm -f offsite-s3 offsite-tls || true
           docker network rm offsite || true
@@ -647,7 +647,7 @@ jobs:
     name: Production stack (Docker Compose, Caddy, health)
     runs-on: ubuntu-latest
     env:
-      COMPOSE_FILE: deploy/compose.yml
+      COMPOSE_FILE: deploy/compose.yml:.github/ci/caddy-loopback.yml
     steps:
       - uses: actions/checkout@v4
       - name: CI-only settings for the stack, and a .env with a marker the image must never contain
