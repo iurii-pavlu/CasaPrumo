@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test } from "../e2e/fixtures";
 import { E2E_PASSWORD } from "./global-setup";
 import { passSecondFactor } from "./two-factor";
@@ -12,6 +13,14 @@ const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const OWNER = "iurii@casaprumo.example";
 
 test.use({ baseURL: `http://localhost:${DB_PORT}` });
+
+test.beforeAll(() => {
+  // sign-in.spec.ts gives the owner a new password by the reset link; back to the known one.
+  execFileSync(process.execPath, ["--import", "./scripts/ts-paths.mts", "scripts/set-password.mts", OWNER], {
+    input: `${E2E_PASSWORD}\n`,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+});
 
 test("owner: Settings on the test deployment says what is not available", async ({ page, context }, info) => {
   test.skip(info.project.name !== "desktop-1440", "signs in as the owner once; 390 px is taken below");
