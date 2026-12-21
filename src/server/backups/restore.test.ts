@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recoveryTargetTime } from "./docker-driver";
 import { backupForRestore, parseRestoreTime } from "./restore";
 import type { BaseBackup } from "./types";
 
@@ -44,5 +45,13 @@ describe("the moment of a point-in-time restore (B-37b)", () => {
   it("refuses a bare local time, a date alone and nonsense", () => {
     for (const text of ["2026-12-20T18:30:00", "2026-12-20", "ontem 18:30", "2026-13-40T99:00:00Z"])
       expect(() => parseRestoreTime(text)).toThrow("not a time with its offset");
+  });
+});
+
+describe("recovery_target_time as PostgreSQL takes it (B-37b)", () => {
+  it("writes UTC with a numeric offset, never Z", () => {
+    expect(recoveryTargetTime(parseRestoreTime("2026-12-20T21:11:34-03:00"))).toBe(
+      "2026-12-21 00:11:34.000+00",
+    );
   });
 });

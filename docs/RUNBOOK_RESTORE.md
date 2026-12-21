@@ -42,8 +42,8 @@ What comes back: the database with every change up to the last archived one (or 
 - `There is no base backup in /backups/offsite-restore`: step 7 did not run or found nothing; check the `BACKUP_S3_*` values in `.env`.
 - `does not open the offsite backups`: the key is not the right one; take the other key from the password manager.
 - `This database already holds … person(s)`: the restore would replace data. On a new server this means step 5 or 11 ran a seed or a sign-in; add `--replace` only if you are sure. With `--replace` the database being replaced is not deleted: it is moved to `/backups/database-before-restore-…` (the command prints the name), and the restore is refused before anything changes if the backup volume has no room for it. Delete that folder only once the restored panel is checked: `docker compose exec postgres rm -rf /backups/database-before-restore-…`.
-- `--to-time` and the database does not start (`recovery ended before configured recovery target was reached` in `docker compose logs postgres`): the time is after the last archived change. Run step 8 again with an earlier time or without `--to-time`.
-- The database does not start for another reason: `docker compose logs postgres` shows why; the backups in `/backups/offsite-restore` are untouched, so step 8 can be repeated.
+- `--to-time` and the database does not start (`recovery ended before configured recovery target was reached` in `docker compose logs postgres`): the time is after the last archived change. Run step 8 again with `--replace` and an earlier time, or without `--to-time`.
+- The database does not start for another reason: `docker compose logs postgres` shows why; the backups in `/backups/offsite-restore` are untouched, so step 8 can be repeated. When a database that does not start is in the way, the command says `The database does not answer`: repeat it with `--replace` (the broken folder is kept in `/backups/database-before-restore-…`, not deleted).
 
 ## Rehearsal
 

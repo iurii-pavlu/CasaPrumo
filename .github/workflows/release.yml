@@ -1,0 +1,209 @@
+name: Release
+
+# B-38a-3: a version tag (vX.Y.Z) publishes the server images to GitHub Container Registry, checks
+# that the published images start and answer, and creates the GitHub Release with the CHANGELOG
+# section and the image lines pinned by digest. The server never builds: it pulls these images
+# (docs/RUNBOOK_UPDATE.md). On a pull request that changes this workflow, the Dockerfile or deploy/,
+# a separate read-only job builds and starts the images the same way: nothing is published.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - .dockerignore
+      - deploy/**
+      - docker/postgres/**
+      - .github/scripts/release-smoke.sh
+
+# Read-only by default: a pull request's dry run gets no write access. Only the tag job below
+# may write (the release and the images).
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    # A pull request: build both images and start them as the server would; nothing is published.
+    if: github.event_name == 'pull_request'
+    name: Build and start the images (dry run)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      COMPOSE_FILE: deploy/compose.yml
+      APP_IMAGE: casaprumo-app:dry-run
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Postgres image tag from deploy/compose.yml
+        run: |
+          pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
+          test -n "$pgtag"
+          echo "PG_IMAGE=casaprumo-postgres:$pgtag" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.APP_IMAGE }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/postgres
+          load: true
+          tags: ${{ env.PG_IMAGE }}
+      - name: The images start as on the server and answer
+        run: bash .github/scripts/release-smoke.sh "$APP_IMAGE" "$PG_IMAGE" local
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
+  release:
+    # A version tag: checks, then publishes the images and the GitHub Release.
+    if: github.event_name == 'push'
+    name: Publish images and release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub Release
+      packages: write # the images on ghcr.io
+      checks: read # CI's result on the tagged commit
+    env:
+      COMPOSE_FILE: deploy/compose.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version, image names and tags
+        id: names
+        run: |
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          # Checked before the tag name goes anywhere else, so no other character can reach a script.
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag is not vX.Y.Z"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
+          pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
+          test -n "$pgtag"
+          {
+            echo "version=$version"
+            echo "app=ghcr.io/$owner/casaprumo-app:$version"
+            echo "postgres=ghcr.io/$owner/casaprumo-postgres:$pgtag"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: The tag matches package.json and CHANGELOG, and is on main
+        env:
+          VERSION: ${{ steps.names.outputs.version }}
+        run: |
+          test "$(node -p 'require("./package.json").version')" = "$VERSION" || { echo "package.json has another version"; exit 1; }
+          grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "CHANGELOG.md has no section [$VERSION]"; exit 1; }
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "the tagged commit is not on main"; exit 1; }
+
+      - name: CI passed on the tagged commit (waits while it still runs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          required=(
+            "Typecheck, lint, format, unit tests"
+            "Dev services (Docker Compose)"
+            "Database migrations and integration tests"
+            "Playwright real sign-in (390 px and 1440 px)"
+            "Playwright smoke (390 px and 1440 px)"
+            "Production stack (Docker Compose, Caddy, health)"
+          )
+          for _ in $(seq 1 90); do
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+              --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv' > runs.tsv
+            waiting=0
+            for name in "${required[@]}"; do
+              line="$(grep -F "$name"$'\t' runs.tsv | head -n 1 || true)"
+              status="$(echo "$line" | cut -f2)"; conclusion="$(echo "$line" | cut -f3)"
+              if [ "$status" != completed ]; then waiting=1; continue; fi
+              [ "$conclusion" = success ] || { echo "CI job «$name» ended $conclusion on $GITHUB_SHA"; exit 1; }
+            done
+            [ "$waiting" = 0 ] && { echo "CI passed on $GITHUB_SHA"; exit 0; }
+            sleep 30
+          done
+          echo "CI did not finish on $GITHUB_SHA within 45 minutes"; exit 1
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Panel, worker and migrations image
+        id: app
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.names.outputs.app }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.names.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=Casa Prumo panel
+
+      - name: PostgreSQL with WAL-G and age image
+        id: postgres
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/postgres
+          push: true
+          tags: ${{ steps.names.outputs.postgres }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=Casa Prumo PostgreSQL
+
+      - name: Image lines pinned by digest
+        id: pinned
+        env:
+          APP: ${{ steps.names.outputs.app }}
+          APP_DIGEST: ${{ steps.app.outputs.digest }}
+          PG: ${{ steps.names.outputs.postgres }}
+          PG_DIGEST: ${{ steps.postgres.outputs.digest }}
+        run: |
+          # A tag on ghcr.io can be pushed again (the postgres tag is, by every release); the digest
+          # names exactly the image this release built and checked, so the server runs that one.
+          [[ "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$PG_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image digest"; exit 1; }
+          { echo "app=$APP@$APP_DIGEST"; echo "postgres=$PG@$PG_DIGEST"; } | tee -a "$GITHUB_OUTPUT"
+
+      - name: The published images, pulled by digest, start as on the server and answer
+        env:
+          APP_LINE: ${{ steps.pinned.outputs.app }}
+          PG_LINE: ${{ steps.pinned.outputs.postgres }}
+        run: bash .github/scripts/release-smoke.sh "$APP_LINE" "$PG_LINE" pull
+
+      - name: GitHub Release with the CHANGELOG section and the image lines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.names.outputs.version }}
+          APP_LINE: ${{ steps.pinned.outputs.app }}
+          PG_LINE: ${{ steps.pinned.outputs.postgres }}
+        run: |
+          awk -v v="## [$VERSION]" 'index($0, v) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Images"
+            echo
+            echo "Set these in the server's \`deploy/.env\` (docs/RUNBOOK_UPDATE.md); each names its image by digest:"
+            echo
+            echo '```'
+            echo "CP_APP_IMAGE=$APP_LINE"
+            echo "CP_POSTGRES_IMAGE=$PG_LINE"
+            echo '```'
+          } >> notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="Casa Prumo $VERSION" \
+            -F body=@notes.md --jq .html_url
+
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
