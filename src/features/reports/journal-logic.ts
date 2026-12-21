@@ -38,7 +38,11 @@ export function actionGroup(action: AuditAction): ActionGroup {
 }
 
 export interface JournalFilter {
-  /** YYYY-MM-DD in São Paulo time. */
+  /**
+   * YYYY-MM-DD in São Paulo time, or "all" when the events already are one
+   * day's entries as its daily file holds them (the database, B-39b), which
+   * can include an entry dated a moment before midnight.
+   */
   day: string;
   actorId: string | "all";
   section: AuditSection | "all";
@@ -48,7 +52,7 @@ export interface JournalFilter {
 /** Events of one day matching every filter, newest first. Filters combine with AND. */
 export function filterJournal(events: readonly AuditEvent[], filter: JournalFilter): AuditEvent[] {
   return events
-    .filter((e) => localDate(e.occurredAt) === filter.day)
+    .filter((e) => filter.day === "all" || localDate(e.occurredAt) === filter.day)
     .filter((e) => filter.actorId === "all" || e.actorId === filter.actorId)
     .filter((e) => filter.section === "all" || e.section === filter.section)
     .filter((e) => filter.group === "all" || actionGroup(e.action) === filter.group)

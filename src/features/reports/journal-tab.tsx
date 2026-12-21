@@ -76,8 +76,10 @@ export function JournalTab({ data }: { data: JournalData }) {
     setFilter(initial);
   }
 
-  const dayEvents = filterJournal(events, { ...initial, day: filter.day });
-  const rows = filterJournal(events, filter);
+  // The database sends one day's entries as its daily file holds them (B-39b); the demo every day.
+  const listDay = data.source === "db" ? "all" : filter.day;
+  const dayEvents = filterJournal(events, { ...initial, day: listDay });
+  const rows = filterJournal(events, { ...filter, day: listDay });
   const filtered = filter.actorId !== "all" || filter.section !== "all" || filter.group !== "all";
   const open = events.find((e) => e.id === openId);
   const set = (patch: Partial<JournalFilter>) => setFilter((f) => ({ ...f, ...patch }));

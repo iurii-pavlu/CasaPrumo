@@ -92,6 +92,15 @@ describe("Журнал и копии from the database (B-39b)", () => {
         },
       );
 
+      // Dated 23:59 on the 10th but written after the 11th began (a transaction across midnight):
+      // the 11th's daily file holds it, so the 11th shows it and the 10th does not.
+      await recordAuditEvent(tx, ctx, {
+        section: "orders",
+        action: "update",
+        summaryRu: "Запись через полночь",
+        occurredAt: new Date("2031-03-11T02:59:00Z"),
+      });
+
       const day10 = await loadJournal(tx, "2031-03-10", NOW);
       expect(day10.day).toBe("2031-03-10");
       expect(day10.days.slice(0, 2)).toEqual(["2031-03-11", "2031-03-10"]);
@@ -108,6 +117,8 @@ describe("Журнал и копии from the database (B-39b)", () => {
 
       const fallback = await loadJournal(tx, "2031-02-01", NOW);
       expect(fallback.day).toBe("2031-03-11");
+      expect(fallback.events.map((e) => e.details.ru)).toEqual(["Проверка цепочки", "Запись через полночь"]);
+      expect(journalFile(fallback, "ru").rowCount).toBe(2);
       expect(fallback.events[0]).toMatchObject({
         actorName: { ru: "Система" },
         actionLabel: { ru: "Проверка журнала" },

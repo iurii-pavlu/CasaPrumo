@@ -39,10 +39,13 @@ async function entriesBefore(seq: number, day: string): Promise<number> {
   await db.connect();
   try {
     const { rows } = await db.query<{ n: number }>(
+      // The day as its daily file holds it (B-39a): from the day's first entry on, so an entry
+      // dated a moment before midnight but written after it counts on this day.
       `select count(*)::int as n from audit_events
         where seq < $1
-          and occurred_at >= ($2::date)::timestamp at time zone 'America/Sao_Paulo'
-          and occurred_at < ($2::date + 1)::timestamp at time zone 'America/Sao_Paulo'`,
+          and seq >= (select min(seq) from audit_events
+                       where occurred_at >= ($2::date)::timestamp at time zone 'America/Sao_Paulo'
+                         and occurred_at < ($2::date + 1)::timestamp at time zone 'America/Sao_Paulo')`,
       [seq, day],
     );
     return rows[0]!.n;

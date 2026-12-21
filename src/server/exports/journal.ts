@@ -13,7 +13,9 @@ import type { ExportFile } from "@/server/audit/export";
 
 export function journalFile(data: JournalData, locale: Locale): ExportFile<string> & { fileName: string } {
   const t = createTranslator({ locale, messages: messages[locale], namespace: "reports" });
-  const events = filterJournal(data.events, { day: data.day, actorId: "all", section: "all", group: "all" });
+  // The database sends the day's entries as its daily file holds them (B-39a, `dayView`).
+  const day = data.source === "db" ? "all" : data.day;
+  const events = filterJournal(data.events, { day, actorId: "all", section: "all", group: "all" });
   return {
     content: journalCsv(events, locale, {
       headers: [

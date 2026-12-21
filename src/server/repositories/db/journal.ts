@@ -96,6 +96,19 @@ export function toAuditEvent(entry: JournalFileEntry, names: ReadonlyMap<string,
   };
 }
 
+/**
+ * The entries a day shows: its daily file's run of the chain (B-39a) from the
+ * day's first entry on. The run ends before the next day's first entry, so an
+ * entry dated a moment before midnight but written after the day began (a
+ * transaction that straddled midnight) shows on the day its file holds it,
+ * never on neither. Entries of earlier days not yet in a file sit before the
+ * day's first entry and stay on their own day.
+ */
+export function dayView(entries: readonly JournalFileEntry[], day: string): JournalFileEntry[] {
+  const first = entries.find((e) => saoPauloDay(new Date(e.occurred_at)) === day);
+  return first ? entries.filter((e) => e.seq >= first.seq) : [];
+}
+
 /** Days with entries in the last {@link JOURNAL_DAYS_BACK} days, newest first. */
 async function journalDays(db: DbExecutor, today: string): Promise<string[]> {
   const { rows } = await db.execute<{ day: string }>(sql`
@@ -171,7 +184,8 @@ async function loadRuns(db: DbExecutor, now: Date): Promise<BackupRun[]> {
  * The journal tab's data: the asked day when it has entries or is today,
  * else the newest day with entries (or today when the journal is empty). A
  * day older than the list is shown too when it has entries, so its CSV is
- * the day's entries and not an empty file.
+ * the day's entries and not an empty file. The entries are {@link dayView}:
+ * the screen and the CSV show them all, not filtered again by date.
  */
 export async function loadJournal(
   db: DbExecutor,
@@ -185,12 +199,10 @@ export async function loadJournal(
   if (askedDay && (days.includes(askedDay) || askedDay === today)) day = askedDay;
   else if (askedDay && askedDay < today) {
     // A day before the list (a link, or the export of an older day) still shows when it has entries.
-    const older = await journalDayEntries(db, askedDay);
-    // The day's run of the chain can hold unfiled entries of earlier days; only its own count.
-    if (older.some((e) => saoPauloDay(new Date(e.occurred_at)) === askedDay))
-      [day, entries] = [askedDay, older];
+    const older = dayView(await journalDayEntries(db, askedDay), askedDay);
+    if (older.length > 0) [day, entries] = [askedDay, older];
   }
-  entries ??= await journalDayEntries(db, day);
+  entries ??= dayView(await journalDayEntries(db, day), day);
   const userIds = [
     ...new Set(entries.filter((e) => e.actor_type === "user" && e.actor_id).map((e) => e.actor_id!)),
   ];
