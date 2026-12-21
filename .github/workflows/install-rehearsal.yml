@@ -66,6 +66,8 @@ jobs:
         ports: ["5000:5000"]
     env:
       INSTALL_EMAIL: dono@ensaio.example
+      # The commit under test (on a pull request, the merge commit actions/checkout checks out).
+      CI_REV: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - name: The English and Russian runbooks have the same steps and commands
@@ -87,7 +89,6 @@ jobs:
           pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
           test -n "$pgtag"
           echo "pg=$pgtag" >> "$GITHUB_OUTPUT"
-          echo "CI_REV=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "| Step | Time | Result |" > "$RUNNER_TEMP/timings.md"
           echo "| --- | --- | --- |" >> "$RUNNER_TEMP/timings.md"
       - uses: docker/setup-buildx-action@v3
