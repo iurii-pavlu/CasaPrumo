@@ -202,6 +202,31 @@ jobs:
             echo "CP_POSTGRES_IMAGE=$PG_LINE"
             echo '```'
           } >> notes.md
+          # For the updater on the server (deploy/updater, B-43): the migrations this release adds
+          # since the previous tag, and whether the server should restart (a line «Reboot: yes» in
+          # the CHANGELOG section). Read by the agent, shown in Settings → Server and updates.
+          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)"
+          git show "$GITHUB_SHA:drizzle/meta/_journal.json" > journal-new.json
+          if [ -n "$previous" ]; then git show "$previous:drizzle/meta/_journal.json" > journal-old.json; else echo '{"entries":[]}' > journal-old.json; fi
+          migrations="$(node -e '
+            const tags = (f) => require("./" + f).entries.map((e) => e.tag);
+            const old = new Set(tags("journal-old.json"));
+            process.stdout.write(tags("journal-new.json").filter((t) => !old.has(t)).join(","));
+          ')"
+          [[ "$migrations" =~ ^[A-Za-z0-9_,]*$ ]] || { echo "unexpected migration names"; exit 1; }
+          reboot=no
+          grep -qiE '^Reboot: *yes' notes.md && reboot=yes
+          {
+            echo
+            echo "### For the updater"
+            echo
+            echo "Read by the panel's updater (docs/RUNBOOK_UPDATE.md); by hand, nothing to do with these lines."
+            echo
+            echo '```'
+            echo "CP_MIGRATIONS=$migrations"
+            echo "CP_REQUIRES_REBOOT=$reboot"
+            echo '```'
+          } >> notes.md
           gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="Casa Prumo $VERSION" \
             -F body=@notes.md --jq .html_url
 

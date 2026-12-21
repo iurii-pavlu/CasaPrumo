@@ -461,6 +461,8 @@ Goal: the owner presses **Check for updates** in the web panel; if a new release
 
 `RUNBOOK_UPDATE.md` describes the same steps for manual use over SSH if the panel is unavailable.
 
+- **Implementation (B-43a, the agent):** `deploy/updater/casaprumo-updater.py` (Python 3 standard library, systemd unit `casaprumo-updater.service`, installed by `sudo sh deploy/updater/setup.sh`), docs/adr/0015-updater-agent.md. Socket `/run/casaprumo-updater/agent.sock` (root, group 1000 = the worker's user, 0660); each request is one JSON line signed with HMAC-SHA256 of command, time, nonce and arguments with `UPDATER_SHARED_SECRET`, refused if older or newer than 60 s or replayed. Commands `check`, `install`, `rollback`, `reboot`, `health` and `status` (the run step by step and the last 50 runs, in `/var/lib/casaprumo-updater/state.json`; log `/var/log/casaprumo-updater.log`). Install takes the image lines pinned by digest from the release page (`release.yml` also writes `CP_MIGRATIONS=` and `CP_REQUIRES_REBOOT=`), and stops with nothing changed if the backup, its verify, the files copy, the tag or an image digest fails. Rollback restores the previous tag and image lines and leaves the database as it is (the migrations are backward-compatible for one release); it reports `migrated: true` instead of restoring the backup by itself, because a restore loses what was entered since. One run at a time; a run left running by a crash is marked failed at start. The panel's side is B-43b; a real install and rollback in CI is B-43c.
+
 ---
 
 ## 19. Server health monitoring

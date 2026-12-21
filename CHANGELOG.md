@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Added
+
+- B-43a: the first part of updates from the panel. A small service for the server, the updater agent, which the «Сервер и обновления» button will use: it checks GitHub for a new version and installs it in order (a fresh backup and its check, the images checked against the release page, the database changes, the restart, five minutes of health) and goes back to the previous version by itself if the new one fails; it also restarts the server when you ask. It stops before changing anything if the backup or an image check fails. It never restores the database by itself (that would lose what was entered since the backup): it tells you, and you decide. Nothing changes on the screens yet (B-43b). On the server: one command, `sudo sh deploy/updater/setup.sh`, in `docs/RUNBOOK_UPDATE.md`. Developers: `deploy/updater` (Python 3 standard library, systemd), docs/adr/0015-updater-agent.md, BACKEND.md §18 «Implementation (B-43a)»; `release.yml` adds `CP_MIGRATIONS=` and `CP_REQUIRES_REBOOT=` to the release page; CI job «Updater agent (tests and systemd install)».
+
 ### Changed
 
 - CI: the release check («Build and start the images (dry run)») now really uses the loopback override of #140/#142: its start script set the compose files itself and dropped the override, so a GitHub runner with its own proxy on 127.0.0.2:443 could still fail it with «address already in use» (seen once on 21/12/2026). No change for the business or for a real server. Developers: `.github/scripts/release-smoke.sh` keeps `COMPOSE_FILE` from the workflow.

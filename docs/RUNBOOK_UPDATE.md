@@ -63,9 +63,25 @@ The server never builds anything: these images were built and checked by GitHub 
 
 **`pull` says `denied` or `unauthorized`.** The images on GitHub are private. Make them public once (the code is public too, and the images hold no password: CI checks this on every change): GitHub → your profile → Packages → `casaprumo-app` → Package settings → Change visibility → Public, and the same for `casaprumo-postgres`. Then repeat step 7.
 
+## The updater agent (once per server)
+
+The «Сервер и обновления» button (B-43b) works through a small service on the server, the updater agent (`deploy/updater`, docs/adr/0015-updater-agent.md). Install it once, after the panel itself (`RUNBOOK_INSTALL.md`), from the panel's folder:
+
+```
+sudo sh deploy/updater/setup.sh
+```
+
+It ends with `The updater is running`. It also adds `UPDATER_SHARED_SECRET=` to `deploy/.env` (do not change or share that line: the panel signs its commands with it). Check it at any time with `sudo sh deploy/updater/setup.sh status`, or ask it directly:
+
+```
+sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask health
+```
+
+which answers with the running version, the containers and whether the server asks for a restart. If a release page says «Updater changed», run `sudo sh deploy/updater/setup.sh` again after the update (it keeps the secret). `sudo sh deploy/updater/setup.sh remove` takes it away; the steps above still work without it.
+
 ## Making a release (developer)
 
-1. In a pull request: set the new version in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`), and in `CHANGELOG.md` rename `## [Unreleased]` to `## [0.2.0] - <date>`, with a new empty `## [Unreleased]` above it. Say in the section whether there is a migration and which `deploy/.env` lines are new.
+1. In a pull request: set the new version in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`), and in `CHANGELOG.md` rename `## [Unreleased]` to `## [0.2.0] - <date>`, with a new empty `## [Unreleased]` above it. Say in the section whether there is a migration and which `deploy/.env` lines are new. Add a line `Reboot: yes` if the server should restart after this version, and «Updater changed» if `deploy/updater` changed.
 2. After the merge, tag the merge commit on main and push the tag: `git tag v0.2.0 <commit> && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section and the two lines for `deploy/.env`, each pinned by its image digest. A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
+3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section and the two lines for `deploy/.env`, each pinned by its image digest, and two lines for the updater agent: the migrations the release adds (`CP_MIGRATIONS=`) and whether to restart (`CP_REQUIRES_REBOOT=`). A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
 4. The first time only: make both packages public (above).
