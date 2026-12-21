@@ -6,6 +6,7 @@
  */
 import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
+import { morningDigestText } from "@/server/digest/morning";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
 import { newLeadText } from "@/server/leads/lead-alert";
 import { pixReceivedText } from "@/server/payments/pix-alert";
@@ -138,6 +139,26 @@ export function notificationSamples(): NotificationSample[] {
       ),
     },
     { event: "auditChainBroken", label: "журнал действий нарушен (срочно)", text: chainBreakTexts(1234) },
+    {
+      event: "morningDigest",
+      label: "утренняя сводка",
+      text: both((l) =>
+        morningDigestText(
+          {
+            day: "2026-12-21",
+            jobs: [
+              { installer: "Mestre Exemplo", items: [{ time: "09:00", order: "#0142", city: "Blumenau" }] },
+            ],
+            yesterday: { incomeCents: 45_000, payments: 1, paymentsCents: 45_000, unmatchedOpen: 0 },
+            quotesWaiting: { count: 2, cents: 340_000 },
+            followUpsDue: 1,
+            cases: { open: 0, overdue: 0 },
+            risks: [{ kind: "unpaid", order: "#0139", hoursSinceFinish: 30 }],
+          },
+          l,
+        ),
+      ),
+    },
   ];
   return samples.map((s) => ({
     ...s,

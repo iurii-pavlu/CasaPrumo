@@ -11,6 +11,7 @@ import {
   restoreTest,
 } from "./backups";
 import { marginRecalc } from "./margin";
+import { morningDigest } from "./morning-digest";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
 import { reviewRequestDispatch } from "./review-requests";
@@ -34,6 +35,7 @@ export const jobs: readonly JobDefinition[] = [
   pixReconcile,
   notificationDispatch,
   reviewRequestDispatch,
+  morningDigest,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

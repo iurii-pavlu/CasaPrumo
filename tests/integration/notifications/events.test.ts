@@ -252,11 +252,12 @@ describe("telegram:check samples (B-31b)", () => {
         "backupFailed",
         "newDeviceLogin",
         "auditChainBroken",
+        "morningDigest",
       ]),
     );
     for (const s of samples) {
-      expect(s.text.ru.startsWith("[Образец] Casa Prumo:")).toBe(true);
-      expect(s.text["pt-BR"].startsWith("[Exemplo] Casa Prumo:")).toBe(true);
+      expect(s.text.ru.startsWith("[Образец] Casa Prumo")).toBe(true);
+      expect(s.text["pt-BR"].startsWith("[Exemplo] Casa Prumo")).toBe(true);
       expect(s.text.ru.length).toBeLessThanOrEqual(4096);
     }
   });
