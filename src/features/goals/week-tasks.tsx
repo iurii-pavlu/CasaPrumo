@@ -25,22 +25,25 @@ interface Props {
   tasks: WeekTask[];
   keyResults: KeyResult[];
   onToggle: (id: string) => void;
-  onAdd: (assigneeId: string, title: string, krId: string) => void;
+  onAdd: (assigneeId: string, title: string, krId: string) => void | Promise<boolean>;
   /** Planner links for the owner (S-02, S-03); null hides them. */
   planner: { pending: number; review: boolean } | null;
+  /** The person looking: their own list shows even with no task yet, so they can add the first one. */
+  selfId?: string;
 }
 
 /** "ЗАДАЧИ НЕДЕЛИ · 07–13/12": tasks per person with the KR they move. */
-export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner }: Props) {
+export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner, selfId }: Props) {
   const t = useTranslations("goals.tasks");
   const { week: planningWeek } = useGoalsData();
   const range = `${formatDate(planningWeek.from).slice(0, 2)}–${formatDate(planningWeek.to).slice(0, 5)}`;
   const groups = groupByAssignee(tasks);
+  if (selfId && !groups.some((g) => g.assigneeId === selfId)) groups.push({ assigneeId: selfId, tasks: [] });
 
   return (
     <Card className="gap-4 p-4" data-testid="week-tasks">
       <CardLabel>{t("label", { range })}</CardLabel>
-      {groups.length === 0 && <p className="text-[13px] text-muted-foreground">{t("none")}</p>}
+      {tasks.length === 0 && <p className="text-[13px] text-muted-foreground">{t("none")}</p>}
       <div className="grid gap-5 md:grid-cols-2">
         {groups.map((g) => (
           <PersonTasks
@@ -90,7 +93,7 @@ function PersonTasks({
   tasks: WeekTask[];
   keyResults: KeyResult[];
   onToggle: (id: string) => void;
-  onAdd: (assigneeId: string, title: string, krId: string) => void;
+  onAdd: (assigneeId: string, title: string, krId: string) => void | Promise<boolean>;
 }) {
   const t = useTranslations("goals.tasks");
   const locale = useLocale() as Locale;
@@ -98,6 +101,7 @@ function PersonTasks({
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [krId, setKrId] = useState(keyResults[0]?.id ?? "");
+  const [saving, setSaving] = useState(false);
   const person = assigneeLines[assigneeId]?.[locale] ?? assigneeId;
 
   return (
@@ -140,10 +144,18 @@ function PersonTasks({
       {adding ? (
         <form
           className="flex flex-col gap-2"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!title.trim()) return;
-            onAdd(assigneeId, title.trim(), krId);
+            if (!title.trim() || saving) return;
+            setSaving(true);
+            let saved: boolean | void;
+            try {
+              saved = await onAdd(assigneeId, title.trim(), krId);
+            } finally {
+              setSaving(false);
+            }
+            // A failed save keeps the form, so nothing typed is lost.
+            if (saved === false) return;
             setTitle("");
             setAdding(false);
           }}
@@ -153,6 +165,7 @@ function PersonTasks({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={t("newPlaceholder")}
+            maxLength={200}
             aria-label={t("newTitle")}
             className="min-h-11 rounded-md border border-input bg-card px-2"
           />
@@ -169,7 +182,12 @@ function PersonTasks({
             ))}
           </select>
           <div className="flex gap-2">
-            <Button type="submit" disabled={!title.trim()} className="min-h-11">
+            <Button
+              type="submit"
+              disabled={!title.trim() || saving}
+              className="min-h-11"
+              data-testid="task-add-save"
+            >
               {t("add")}
             </Button>
             <Button type="button" variant="outline" onClick={() => setAdding(false)} className="min-h-11">
@@ -181,6 +199,7 @@ function PersonTasks({
         <button
           type="button"
           onClick={() => setAdding(true)}
+          data-testid={`task-add-${assigneeId}`}
           className="flex min-h-11 items-center gap-1.5 self-start text-primary hover:underline"
         >
           <Plus className="size-4" aria-hidden="true" />

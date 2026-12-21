@@ -3,8 +3,9 @@
  * results and the week's tasks, in the shapes the Phase A Goals screen reads
  * (`GoalsData`), and the overview cards (`goals-overview.ts`, B-06c).
  * Key results bound to a metric are counted from the data and every score is
- * computed from the values (B-28); task writes come with B-29; the Planner
- * stays off (`planner: null`) until Phase E.
+ * computed from the values (B-28); tasks are written by
+ * `src/server/goals/tasks.ts` (B-29a); the Planner stays off (`planner: null`)
+ * until Phase E.
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";

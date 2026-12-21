@@ -86,7 +86,16 @@
       "plannerNote": "O Planner prepara o plano às segundas, 07:30",
       "plannerPending": "{count, plural, one {# pendente} other {# pendentes}}",
       "review": "Revisão de sexta",
-      "fromPlanner": "Planner"
+      "fromPlanner": "Planner",
+      "errors": {
+        "invalid": "Não foi possível salvar a tarefa: confira o título.",
+        "not_found": "Tarefa, pessoa ou KR não encontrados. A lista foi atualizada.",
+        "stale": "A tarefa já foi alterada em outro dispositivo. A lista foi atualizada.",
+        "forbidden": "Você não tem permissão para mudar esta tarefa.",
+        "signed_out": "Entre de novo para salvar a tarefa.",
+        "demo": "Na demo a tarefa fica só nesta página.",
+        "error": "Não foi possível salvar a tarefa. Tente de novo."
+      }
     },
     "planner": {
       "back": "Metas",
