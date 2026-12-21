@@ -9,6 +9,7 @@
  */
 import { canEditSettings } from "@/lib/permissions";
 import type { Role } from "@/demo/types";
+import type { ServerHealthNow } from "./server-health-data";
 import {
   healthAlerts,
   nightRebootAt,
@@ -244,4 +245,38 @@ export function healthTiles(h: ServerHealth): HealthTile[] {
     { id: "disk", percent: clamp(disk), tone: diskFree < healthAlerts.diskFreeMinPercent ? "bad" : "normal" },
     { id: "latency", percent: clamp(h.p95Ms / 10), tone: latencyTone },
   ];
+}
+
+/**
+ * The live numbers (B-44b) in the shape the meters read; null when the server
+ * has not sent processor, memory and disk yet. The response time is not
+ * measured yet, so it is 0 here and the screen says so.
+ */
+export function liveHealth(now: ServerHealthNow | null): ServerHealth | null {
+  if (!now) return null;
+  const { cpuLoad, cores, memoryUsedMiB, memoryTotalMiB, diskUsedMiB, diskTotalMiB } = now;
+  if (
+    cpuLoad === null ||
+    !cores ||
+    memoryUsedMiB === null ||
+    !memoryTotalMiB ||
+    diskUsedMiB === null ||
+    !diskTotalMiB
+  )
+    return null;
+  return {
+    cpuLoad,
+    cores,
+    memoryUsedMiB,
+    memoryTotalMiB,
+    diskUsedGb: Math.round(diskUsedMiB / 1024),
+    diskTotalGb: Math.round(diskTotalMiB / 1024),
+    p95Ms: 0,
+    errorRateBp: 0,
+  };
+}
+
+/** Whole days since the server started, from its uptime in seconds. */
+export function uptimeDaysOf(seconds: number | null): number | null {
+  return seconds === null ? null : Math.floor(seconds / 86_400);
 }
