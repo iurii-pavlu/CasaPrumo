@@ -78,6 +78,12 @@ describe("reporting views for the agents (B-41a)", () => {
       );
       expect(owners.map((o) => o.viewname)).toEqual(reportingViews.map((v) => v.name).sort());
       expect(new Set(owners.map((o) => o.viewowner))).toEqual(new Set(["casaprumo_reporting"]));
+      const barriers = await rows<{ n: number }>(
+        tx,
+        sql`select count(*)::int as n from pg_class c join pg_namespace s on s.oid = c.relnamespace
+            where s.nspname = 'reporting' and c.relkind = 'v' and not ('security_barrier=true' = any(coalesce(c.reloptions, '{}')))`,
+      );
+      expect(barriers[0]!.n).toBe(0);
       // No view returns contact data.
       const columns = await rows<{ column_name: string }>(
         tx,
@@ -187,12 +193,38 @@ describe("reporting views for the agents (B-41a)", () => {
         await code(ask(tx, owner, "with d as (delete from reporting.v_orders returning 1) select * from d")),
       ).toBe("NOT_ALLOWED");
       expect(await code(ask(tx, owner, "select 1; select 2"))).toBe("INVALID");
+      // No lock and no notification: a session lock would outlive the transaction on the pooled
+      // connection and stall every journaled write.
+      for (const call of [
+        "pg_advisory_lock(4242031215)",
+        "pg_advisory_lock(1, 2)",
+        "pg_try_advisory_lock(1)",
+        "pg_advisory_lock_shared(1)",
+        "pg_advisory_xact_lock(1)",
+        "pg_try_advisory_xact_lock_shared(1)",
+        "pg_notify('casaprumo', 'x')",
+      ])
+        expect([call, await code(ask(tx, owner, `select ${call} from reporting.v_orders limit 1`))]).toEqual([
+          call,
+          "NOT_ALLOWED",
+        ]);
+      const [locks] = await rows<{ n: number }>(
+        tx,
+        sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
+      );
+      expect(locks!.n).toBe(0);
       expect(await code(ask(tx, owner, "select pg_sleep(2)", undefined))).toBe("ran"); // under the 5 s default
       expect(await code(runSqlReadonly(inside(tx), owner, "select pg_sleep(1)", { timeoutMs: 200 }))).toBe(
         "TIMEOUT",
       );
       expect(await code(ask(tx, owner, "  -- a comment\nselect 1 as one; "))).toBe("ran");
       expect(await code(ask(tx, owner, "select 1 as one -- trailing comment"))).toBe("ran");
+
+      // The answer is bounded in bytes too.
+      expect(await code(ask(tx, owner, "select repeat('x', 300000) as big"))).toBe("TOO_LARGE");
+      const sized = await ask(tx, owner, "select repeat('x', 100000) as big from generate_series(1, 5)");
+      expect(sized.rows).toHaveLength(2);
+      expect(sized.truncated).toBe(true);
 
       const truncated = await ask(tx, owner, "select order_number from reporting.v_orders", 3);
       expect(truncated.rows).toHaveLength(3);
