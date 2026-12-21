@@ -52,9 +52,9 @@ export function commandArgs(command: UpdaterCommand, input: Record<string, unkno
   }
   if (command === "reboot") {
     const at = input.at;
-    if (at === "now") return { at };
+    if (at === "now" || at === "cancel") return { at };
     if (typeof at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)$/.test(at))
-      throw new UpdaterError("INVALID", 'The time is "now" or an ISO time with its offset');
+      throw new UpdaterError("INVALID", 'The time is "now", "cancel" or an ISO time with its offset');
     return { at };
   }
   return {};
@@ -106,7 +106,9 @@ export async function requestUpdaterCommand(
         : command === "rollback"
           ? "Запрошен возврат к прошлой версии панели (пароль и 2FA подтверждены)"
           : command === "reboot"
-            ? `Запрошена перезагрузка сервера ${args.at === "now" ? "сейчас" : `на ${args.at}`} (пароль и 2FA подтверждены)`
+            ? args.at === "cancel"
+              ? "Запрошена отмена запланированной перезагрузки сервера (пароль и 2FA подтверждены)"
+              : `Запрошена перезагрузка сервера ${args.at === "now" ? "сейчас" : `на ${args.at}`} (пароль и 2FA подтверждены)`
             : "Запрошена проверка обновлений",
     diff: { after: { command, ...args } },
   });
@@ -245,7 +247,9 @@ export interface Finished {
   seconds: number | null;
   outcome: "done" | "rolled_back" | "aborted" | "failed" | "scheduled";
   message: string | null;
-  migrated: boolean;
+  /** The database changed (true), did not (false), or the agent could not tell (null). */
+  migrated: boolean | null;
+  beforeMigrationAt: Date | null;
   requiresReboot: boolean;
   steps: unknown[];
 }
@@ -263,7 +267,8 @@ function finishedOf(run: AgentRun, steps: unknown[] = []): Finished | null {
     seconds: run.seconds ?? null,
     outcome: run.outcome,
     message: run.message ?? null,
-    migrated: run.migrated ?? false,
+    migrated: run.migrated ?? null,
+    beforeMigrationAt: run.beforeMigrationAt ? new Date(run.beforeMigrationAt) : null,
     requiresReboot: run.requiresReboot ?? false,
     steps,
   };
@@ -297,13 +302,20 @@ export function runTexts(run: Finished): {
               "pt-BR": `Casa Prumo: o painel voltou para a versão ${v}.`,
             },
     };
-  const database = run.migrated
-    ? {
-        ru: " База уже изменена новой версией: прошлая версия работает на ней, но решите, нужно ли восстановление (RUNBOOK_RESTORE).",
-        "pt-BR":
-          " O banco já foi alterado pela nova versão: a versão anterior funciona nele, mas decida se é preciso restaurar (RUNBOOK_RESTORE).",
-      }
-    : { ru: "", "pt-BR": "" };
+  const database =
+    run.migrated === true
+      ? {
+          ru: " База уже изменена новой версией: прошлая версия работает на ней и всё внесённое сохранено. Восстановление базы панель сама не делает; если оно нужно, решите вы (RUNBOOK_RESTORE).",
+          "pt-BR":
+            " O banco já foi alterado pela nova versão: a versão anterior funciona nele e tudo o que foi lançado está salvo. O painel não restaura o banco sozinho; se for preciso, a decisão é sua (RUNBOOK_RESTORE).",
+        }
+      : run.migrated === null
+        ? {
+            ru: " Не удалось узнать, успела ли новая версия изменить базу. Панель не восстанавливает базу сама: проверьте Настройки → Сервер и обновления.",
+            "pt-BR":
+              " Não foi possível saber se a nova versão chegou a alterar o banco. O painel não restaura o banco sozinho: veja Configurações → Servidor e atualizações.",
+          }
+        : { ru: "", "pt-BR": "" };
   if (run.outcome === "rolled_back")
     return {
       event: "serverUpdateFailed",
@@ -342,7 +354,15 @@ function runSummary(run: Finished): string {
     failed: "завершилась ошибкой",
     scheduled: "запланирована",
   }[run.outcome];
-  return `${what}: ${outcome}${run.migrated && run.outcome !== "done" ? "; база уже изменена новой версией" : ""}${run.message ? ` (${run.message})` : ""}`;
+  const database =
+    run.outcome === "done" || run.outcome === "scheduled"
+      ? ""
+      : run.migrated === true
+        ? "; база уже изменена новой версией, автоматически не восстанавливается"
+        : run.migrated === null
+          ? "; изменена ли база, неизвестно"
+          : "";
+  return `${what}: ${outcome}${database}${run.message ? ` (${run.message})` : ""}`;
 }
 
 /**
@@ -386,6 +406,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
         outcome: "scheduled",
         message: entry.at === "now" ? "сейчас" : `на ${entry.at}`,
         migrated: false,
+        beforeMigrationAt: null,
         requiresReboot: false,
         steps: [],
       });
@@ -419,6 +440,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
           outcome: run.outcome,
           message: run.message?.slice(0, 2000) ?? null,
           migrated: run.migrated,
+          beforeMigrationAt: run.beforeMigrationAt,
           requiresReboot: run.requiresReboot,
           steps: run.steps,
         })
@@ -447,6 +469,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
           from: run.fromVersion,
           outcome: run.outcome,
           migrated: run.migrated,
+          beforeMigrationAt: run.beforeMigrationAt?.toISOString() ?? null,
           seconds: run.seconds,
         },
       },
@@ -485,7 +508,7 @@ export async function dailyUpdateCheck(db: DbExecutor, ask: AskAgent, now: Date 
     return true;
   });
   if (!announce) return { checked: true, announced: null };
-  const migrations = check.latest.migrations?.length ?? 0;
+  const migrations = check.migrationsSinceCurrent?.length ?? check.latest.migrations?.length ?? 0;
   await queueNotification(
     db,
     {

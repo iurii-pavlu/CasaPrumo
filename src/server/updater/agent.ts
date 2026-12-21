@@ -136,6 +136,8 @@ export const runSchema = z.object({
   message: z.string().max(2000).nullable().optional(),
   migrated: z.boolean().nullable().optional(),
   requiresReboot: z.boolean().nullable().optional(),
+  beforeMigrationAt: isoOrNull,
+  migrations: z.array(z.string().max(80)).max(200).nullable().optional(),
   steps: z.array(stepSchema).max(10).optional(),
 });
 export type AgentRun = z.infer<typeof runSchema>;
@@ -162,7 +164,11 @@ export type AgentStatus = z.infer<typeof statusSchema>;
 
 export const healthSchema = z.object({
   agentVersion: z.string().max(10),
+  /** The running container's version, else what deploy/.env names. */
   version: z.string().max(20).nullable(),
+  runningVersion: z.string().max(20).nullable().optional(),
+  configuredVersion: z.string().max(20).nullable().optional(),
+  containersError: z.string().max(1000).nullable().optional(),
   containers: z
     .array(
       z.object({
@@ -173,7 +179,11 @@ export const healthSchema = z.object({
     )
     .max(30),
   certificate: z.object({ domain: z.string().max(253), notAfter: z.string().max(40).nullable() }).nullable(),
-  reboot: z.object({ required: z.boolean(), packages: z.array(z.string().max(100)).max(50) }),
+  reboot: z.object({
+    required: z.boolean(),
+    packages: z.array(z.string().max(100)).max(50),
+    scheduledFor: z.string().max(40).nullable().optional(),
+  }),
   busy: z.boolean(),
 });
 export type AgentHealth = z.infer<typeof healthSchema>;
@@ -181,6 +191,13 @@ export type AgentHealth = z.infer<typeof healthSchema>;
 export const checkSchema = z.object({
   current: z.string().max(20).nullable(),
   updateAvailable: z.boolean(),
+  /** The release to install next: the latest, unless one in between changes the database. */
+  next: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .nullable()
+    .optional(),
+  migrationsSinceCurrent: z.array(z.string().max(80)).max(200).nullable().optional(),
   checkedAt: z.string().max(40),
   latest: z.object({
     version: z.string().regex(/^\d+\.\d+\.\d+$/),

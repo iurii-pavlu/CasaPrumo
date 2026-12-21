@@ -61,8 +61,13 @@ export const updateRuns = pgTable(
     /** `done`, `rolled_back`, `aborted`, `failed`, `scheduled` (a reboot). */
     outcome: text("outcome").notNull(),
     message: text("message"),
-    /** The migrations of the new version ran before a rollback: the database is the new one. */
-    migrated: boolean("migrated").notNull().default(false),
+    /**
+     * Whether the run changed the database (the agent reads it from the database itself): true, false,
+     * or null when it could not tell. After a rollback, true means the previous version runs on the new schema.
+     */
+    migrated: boolean("migrated"),
+    /** Just before the migrations started: the moment to restore to, if the owner decides to. */
+    beforeMigrationAt: instant("before_migration_at"),
     requiresReboot: boolean("requires_reboot").notNull().default(false),
     /** The agent's steps: `[{ step, status, seconds, detail }]`. */
     steps: jsonb("steps").notNull().default([]),

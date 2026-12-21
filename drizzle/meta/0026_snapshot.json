@@ -1,5 +1,5 @@
 {
-  "id": "632a7273-8e8e-4d53-aefd-722bd7de05be",
+  "id": "c435700b-bc90-4aa2-8a4e-7b485b806cb5",
   "prevId": "2cf9d81e-4814-437d-a8da-5ca017864058",
   "version": "7",
   "dialect": "postgresql",
@@ -8782,8 +8782,13 @@
           "name": "migrated",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
+        },
+        "before_migration_at": {
+          "name": "before_migration_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "requires_reboot": {
           "name": "requires_reboot",

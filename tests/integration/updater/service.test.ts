@@ -74,7 +74,6 @@ const run = (patch: Record<string, unknown> = {}) => ({
   seconds: 420,
   outcome: "done",
   message: "Updated to 0.4.0",
-  migrated: false,
   requiresReboot: false,
   ...patch,
 });
@@ -232,6 +231,7 @@ describe("updater sync and night check (B-43b)", () => {
           from: "0.4.0",
           outcome: "rolled_back",
           migrated: true,
+          beforeMigrationAt: "2026-12-22T07:21:00+00:00",
           message: "app unhealthy",
         }),
         {
@@ -246,7 +246,12 @@ describe("updater sync and night check (B-43b)", () => {
       const { agent } = fakeAgent({
         status: {
           ok: true,
-          result: { busy: false, run: history[1], history, previous: { version: "0.3.2", lines: {} } },
+          result: {
+            busy: false,
+            run: history[1],
+            history,
+            previous: { version: "0.3.2", replacedBy: "0.4.0" },
+          },
         },
         health: { ok: true, result: health },
       });
@@ -256,11 +261,18 @@ describe("updater sync and night check (B-43b)", () => {
         run_id: string;
         outcome: string;
         requested_by: string | null;
-        migrated: boolean;
-      }>(tx, sql`select run_id, outcome, requested_by, migrated from update_runs order by started_at`);
+        migrated: boolean | null;
+        before_migration_at: string | null;
+      }>(
+        tx,
+        sql`select run_id, outcome, requested_by, migrated, before_migration_at from update_runs order by started_at`,
+      );
       expect(runs.map((r) => r.outcome)).toEqual(["done", "rolled_back", "scheduled"]);
       expect(runs[0]!.requested_by).toBe(owner.id);
       expect(runs[1]!.migrated).toBe(true);
+      expect(new Date(runs[1]!.before_migration_at!).toISOString()).toBe("2026-12-22T07:21:00.000Z");
+      // A run that does not say leaves it unknown.
+      expect(runs[0]!.migrated).toBeNull();
       const journal = await rows<{ action: string; result: string; summary_ru: string }>(
         tx,
         sql`select action, result, summary_ru from audit_events where entity_type = 'update_run' order by seq`,
@@ -270,7 +282,9 @@ describe("updater sync and night check (B-43b)", () => {
         ["update_install", "error"],
         ["server_reboot", "ok"],
       ]);
-      expect(journal[1]!.summary_ru).toContain("база уже изменена");
+      expect(journal[1]!.summary_ru).toContain(
+        "база уже изменена новой версией, автоматически не восстанавливается",
+      );
       const told = await rows<{ event_type: string; urgent: boolean }>(
         tx,
         sql`select event_type, urgent from notification_outbox where entity_type = 'update_run' order by created_at, event_type`,

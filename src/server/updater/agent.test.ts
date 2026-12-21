@@ -157,6 +157,7 @@ describe("commandArgs", () => {
   it("keeps only checked arguments", () => {
     expect(commandArgs("install", { version: "1.2.3", extra: "x" })).toEqual({ version: "1.2.3" });
     expect(commandArgs("reboot", { at: "now" })).toEqual({ at: "now" });
+    expect(commandArgs("reboot", { at: "cancel" })).toEqual({ at: "cancel" });
     expect(commandArgs("reboot", { at: "2026-12-22T04:15:00-03:00" })).toEqual({
       at: "2026-12-22T04:15:00-03:00",
     });
@@ -182,7 +183,8 @@ describe("runTexts", () => {
     endedAt: new Date(),
     seconds: 420,
     message: null,
-    migrated: false,
+    migrated: false as boolean | null,
+    beforeMigrationAt: null,
     requiresReboot: false,
     steps: [],
   };
@@ -194,7 +196,12 @@ describe("runTexts", () => {
     const rolled = runTexts({ ...base, outcome: "rolled_back", migrated: true });
     expect(rolled.event).toBe("serverUpdateFailed");
     expect(rolled.texts.ru).toContain("База уже изменена");
+    expect(rolled.texts.ru).toContain("сама не делает");
     expect(rolled.texts["pt-BR"]).toContain("O banco já foi alterado");
+    expect(runTexts({ ...base, outcome: "rolled_back", migrated: null }).texts.ru).toContain(
+      "Не удалось узнать",
+    );
+    expect(runTexts({ ...base, outcome: "rolled_back", migrated: false }).texts.ru).not.toContain("баз");
     expect(runTexts({ ...base, outcome: "aborted" }).texts.ru).toContain("до изменений");
     expect(runTexts({ ...base, outcome: "failed" }).texts.ru).toContain("Проверьте её сейчас");
     expect(runTexts({ ...base, kind: "reboot", outcome: "scheduled" }).event).toBe("serverUpdate");
