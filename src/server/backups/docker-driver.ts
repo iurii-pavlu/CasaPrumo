@@ -287,7 +287,7 @@ export class DockerComposeDriver
     }
     // Recovery: the server answers read-only while it replays, and leaves recovery once promoted;
     // cp-restore-settle then removes the recovery settings and sets the owner login's password.
-    await this.waitHealthy(signal);
+    await this.waitPromoted(signal);
     await this.exec(["cp-restore-settle"], signal);
     const logs = await this.docker(
       ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
@@ -301,12 +301,17 @@ export class DockerComposeDriver
     };
   }
 
-  /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */
-  private async waitHealthy(signal?: AbortSignal): Promise<void> {
+  /**
+   * Waits until the restored PostgreSQL has replayed the WAL and left recovery (up to 50 minutes).
+   * Taking connections is not enough: it answers read-only while it replays, and a recovery that
+   * cannot reach its target stops the server only at the end of the replay.
+   */
+  private async waitPromoted(signal?: AbortSignal): Promise<void> {
     let down = 0;
     for (let i = 0; i < 1500; i += 1) {
       try {
-        await this.exec(["pg_isready", "-q"], signal);
+        const inRecovery = await this.exec(["psql", "-X", "-Atc", "select pg_is_in_recovery()"], signal);
+        if (inRecovery.trim() !== "f") throw new Error("still in recovery");
         return;
       } catch (error) {
         if (signal?.aborted) throw error;
