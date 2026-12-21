@@ -169,6 +169,13 @@
       "when": 1797884334158,
       "tag": "0023_reporting_views",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797884856328,
+      "tag": "0024_reporting_views_part_2",
+      "breakpoints": true
     }
   ]
 }
