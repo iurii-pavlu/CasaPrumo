@@ -1,4 +1,5 @@
 import { auditChainCheck } from "./audit-chain-check";
+import { auditDailyExport } from "./journal-file";
 import {
   backupFiles,
   backupNightly,
@@ -20,6 +21,7 @@ import type { JobDefinition } from "./types";
 export const jobs: readonly JobDefinition[] = [
   sampleNoop,
   auditChainCheck,
+  auditDailyExport,
   backupNightly,
   backupWalCheck,
   backupOverdueCheck,
