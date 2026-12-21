@@ -176,7 +176,7 @@ describe("daily journal file (B-39a)", () => {
       ).toEqual([{ day: "2031-03-10", status: "written", entries: 3 }]);
 
       // Work that started at 23:59 on 10/03 commits after that file was written: dated 10/03.
-      vi.setSystemTime(new Date("2031-03-11T03:15:00Z"));
+      vi.setSystemTime(new Date("2031-03-11T12:05:00Z"));
       await record("2031-03-11T02:59:30Z", "Поздняя запись");
       await record("2031-03-11T12:00:00Z", "Запись 11/03");
 
