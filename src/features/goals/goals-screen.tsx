@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
@@ -10,6 +11,7 @@ import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
 import { canApprovePlannerDrafts, canSeeCash, canSeeFridayReview } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { checkInAction } from "./actions";
 import { CheckInSheet, type CheckIn } from "./checkin-sheet";
 import { CitiesSheet } from "./cities-sheet";
 import type { GoalsData } from "./data";
@@ -38,7 +40,15 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const [role] = useDemoRole();
   const viewer = useDemoViewer();
   const [plainView] = usePlainView();
+  const router = useRouter();
+  const onServer = data.source === "db";
   const [objectives, setObjectives] = useState<Objective[]>(() => structuredClone([...data.objectives]));
+  // A new answer from the server (after a check-in, another device) replaces the values on the page.
+  const [loaded, setLoaded] = useState(data.objectives);
+  if (loaded !== data.objectives) {
+    setLoaded(data.objectives);
+    setObjectives(structuredClone([...data.objectives]));
+  }
   const [tasks, setTasks] = useState<WeekTask[]>(() => [...data.weekTasks]);
   const [checkInKr, setCheckInKr] = useState<KeyResult | null>(null);
   const [citiesOpen, setCitiesOpen] = useState(false);
@@ -57,7 +67,26 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const score = averageScore(objectives.map((o) => o.score));
   const keyResults = objectives.flatMap((o) => o.keyResults);
 
-  const saveCheckIn = (c: CheckIn) => {
+  const saveCheckIn = async (c: CheckIn) => {
+    if (onServer) {
+      const kr = keyResults.find((k) => k.id === c.krId);
+      // The server keeps percents in basis points (31% = 3100); a bound KR's value is counted there.
+      const value = !kr || kr.bound ? null : kr.unit === "percent" ? Math.round(c.value * 100) : c.value;
+      const result = await checkInAction({
+        krId: c.krId,
+        value,
+        confidence: c.confidence,
+        comment: c.comment,
+      });
+      if (result.status !== "ok") {
+        toast.error(t(`checkIn.errors.${result.status}`));
+        return;
+      }
+      setCheckInKr(null);
+      toast(t("checkIn.saved"));
+      router.refresh();
+      return;
+    }
     setObjectives((list) =>
       list.map((o) => ({
         ...o,

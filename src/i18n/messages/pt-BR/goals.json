@@ -53,7 +53,16 @@
       "comment": "Comentário",
       "commentPlaceholder": "O que ajudou ou atrapalha",
       "save": "Salvar",
-      "saved": "Check-in salvo"
+      "saved": "Check-in salvo",
+      "bound": "O valor é calculado sozinho a partir dos dados do painel (pedidos, avaliações, parceiros). Marque a confiança e o comentário.",
+      "errors": {
+        "invalid": "Confira o valor: precisa ser um número inteiro a partir de zero.",
+        "not_found": "Este resultado-chave não foi mais encontrado. Atualize a página.",
+        "forbidden": "Só o dono pode registrar o progresso.",
+        "signed_out": "Entre para salvar o registro.",
+        "demo": "O modo demonstração está aberto: o registro não foi salvo.",
+        "error": "Não foi possível salvar o registro. Tente de novo."
+      }
     },
     "tasks": {
       "label": "Tarefas da semana · {range}",
