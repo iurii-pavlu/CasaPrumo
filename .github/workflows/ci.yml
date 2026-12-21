@@ -519,6 +519,15 @@ jobs:
           # The scratch copy and the key are gone from the agent's container.
           test -z "$(docker compose exec -T backup-agent sh -c 'ls -d /var/lib/postgresql/casa-prumo-restore-test.* /dev/shm/casa-prumo-restore.* 2> /dev/null' || true)"
           docker compose logs backup-agent | tail -n 20
+      - name: "The first owner (owner:create): made once, refused the second time"
+        run: |
+          set -euo pipefail
+          echo "ci-owner-password-$(openssl rand -hex 8)" | sh deploy/panel.sh owner-create dono@ci.example "Dono do CI" | tee owner.txt
+          grep -q 'Owner created: Dono do CI <dono@ci.example>' owner.txt
+          if echo "another-password-123" | sh deploy/panel.sh owner-create outro@ci.example "Outro Dono" > again.txt 2>&1; then cat again.txt; echo "a second owner must be refused"; exit 1; fi
+          grep -q 'An owner already exists' again.txt
+          docker compose exec -T postgres psql -U casaprumo -d casaprumo -tAc "select role || ' ' || status from users" | tee users.txt
+          test "$(cat users.txt)" = "owner active"
       - name: The panel answers through Caddy over HTTPS, plain http redirects
         run: |
           test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}'
