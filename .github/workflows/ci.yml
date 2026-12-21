@@ -240,6 +240,166 @@ jobs:
       - if: always()
         run: node scripts/db.mts down
 
+  restore-rehearsal:
+    # B-37b: docs/RUNBOOK_RESTORE.md on a clean machine. An "old server" makes a backup, changes
+    # data after it, copies everything offsite and is destroyed (volumes, .env, node_modules, the
+    # database image); then the runbook's steps 3–11, timed, with a NEW .env (new passwords: the
+    # harder case of step 4). The job checks that everything came back and the panel answers.
+    name: Restore rehearsal on a clean machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: "Old server: data, a backup, changes after it, everything offsite"
+        run: |
+          set -euo pipefail
+          # The offsite provider (stands in for Backblaze B2): a container of its own that outlives the old server.
+          docker run -d --name offsite -p 127.0.0.1:8334:8333 -e AWS_ACCESS_KEY_ID=offsite-key -e AWS_SECRET_ACCESS_KEY=offsite-secret-0123456789 -e S3_BUCKET=casa-prumo-offsite chrislusf/seaweedfs:4.58 mini -dir=/data
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8334/healthz && break; sleep 2; done
+          node scripts/db.mts up
+          npm ci
+          npm run db:migrate
+          npm run db:seed
+          setenv() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
+          docker compose exec -T postgres age-keygen > "$RUNNER_TEMP/owner.key" 2> /dev/null
+          setenv BACKUP_S3_ENDPOINT http://127.0.0.1:8334
+          setenv BACKUP_S3_BUCKET casa-prumo-offsite
+          setenv BACKUP_S3_ACCESS_KEY_ID offsite-key
+          setenv BACKUP_S3_SECRET_ACCESS_KEY offsite-secret-0123456789
+          setenv BACKUP_AGE_RECIPIENT "$(grep -m 1 -o 'age1[0-9a-z]*' "$RUNNER_TEMP/owner.key")"
+          set -a; . ./.env; set +a
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          npm run backup | tee backup.txt
+          grep -q 'Complete offsite now: base_' backup.txt
+          # A moment after the base backup and before the next change: the point-in-time restore goes back to it.
+          sleep 2; date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/before-change.txt"; sleep 2
+          # Work after the base backup: it can come back only through the archived WAL.
+          psql_live "insert into settings (key, value, version) values ('ci.after_backup', '{}', 1)" > /dev/null
+          # A photo in the file storage, copied offsite at night.
+          head -c 200000 /dev/urandom > "$RUNNER_TEMP/photo.webp"
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -T "$RUNNER_TEMP/photo.webp" "$S3_ENDPOINT/$S3_BUCKET/jobs/rehearsal/photo.webp"
+          npm run backup -- files | tee files.txt
+          grep -q 'File copy OK' files.txt
+          # What must come back, and the old .env (the owner's password manager).
+          psql_live "select json_build_object('users', (select count(*) from users), 'clients', (select count(*) from clients), 'leads', (select count(*) from leads), 'orders', (select count(*) from orders), 'quotes', (select count(*) from quotes), 'jobs', (select count(*) from jobs), 'payments', (select count(*) from payments), 'ledger_entries', (select count(*) from ledger_entries), 'payout_accruals', (select count(*) from payout_accruals), 'settings', (select count(*) from settings))::text" > "$RUNNER_TEMP/rows-before.json"
+          psql_live "select seq || ' ' || hash from audit_events order by seq desc limit 1" > "$RUNNER_TEMP/head-before.txt"
+          cat "$RUNNER_TEMP/rows-before.json" "$RUNNER_TEMP/head-before.txt"
+          grep -q '"orders" : [1-9]' "$RUNNER_TEMP/rows-before.json"
+          # The last minutes reach the offsite copy too: the current WAL file is closed, archived and copied.
+          before=$(psql_live "select archived_count from pg_stat_archiver")
+          psql_live "select pg_switch_wal()" > /dev/null
+          for i in $(seq 1 30); do
+            n=$(psql_live "select archived_count from pg_stat_archiver")
+            [ "$n" -gt "$before" ] && break
+            sleep 2
+          done
+          test "$n" -gt "$before"
+          npm run backup -- offsite
+          cp .env "$RUNNER_TEMP/old.env"
+      - name: The old server is gone
+        run: |
+          set -euo pipefail
+          image=$(docker compose config --images | grep postgres)
+          docker compose down -v --remove-orphans
+          docker image rm "$image"
+          git clean -ffdx -q
+          test ! -e .env && test ! -d node_modules
+      - name: "New server: RUNBOOK_RESTORE.md steps 3–11, timed"
+        run: |
+          set -euo pipefail
+          start=$(date +%s); last=$start
+          times="$RUNNER_TEMP/times.md"
+          printf '| Step | Time |\n| --- | --- |\n' > "$times"
+          mark() { now=$(date +%s); echo "| $1 | $((now - last)) s |" >> "$times"; last=$now; }
+          setenv() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
+          old() { grep -m 1 "^$1=" "$RUNNER_TEMP/old.env" | cut -d= -f2-; }
+          # 3. The code.
+          npm ci
+          mark "3. npm ci"
+          # 4. A new .env (new database passwords), then the values kept in the password manager.
+          node scripts/db.mts up
+          for key in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT SECRETS_MASTER_KEY; do setenv "$key" "$(old "$key")"; done
+          if grep -qx "$(grep '^POSTGRES_PASSWORD=' "$RUNNER_TEMP/old.env")" .env; then echo "the new .env must have new passwords"; exit 1; fi
+          mark "4. .env (new, database image built)"
+          # 5. Database and storage.
+          npm run db:up
+          npm run db:migrate
+          mark "5. db:up, db:migrate"
+          # 6. The key, only for the restore.
+          cp "$RUNNER_TEMP/owner.key" ~/owner.key && chmod 600 ~/owner.key
+          # 7. Download and decrypt.
+          npm run backup -- offsite-restore --key ~/owner.key | tee step7.txt
+          grep -q 'file(s) decrypted' step7.txt
+          mark "6–7. offsite-restore"
+          # 8. Restore the database.
+          npm run backup -- restore | tee step8.txt
+          grep -q 'activity journal intact' step8.txt
+          mark "8. restore"
+          # 9. Restore the files.
+          npm run backup -- files-restore --key ~/owner.key | tee step9.txt
+          grep -q 'file(s) decrypted' step9.txt
+          mark "9. files-restore"
+          # 10. Remove the key.
+          shred -u ~/owner.key
+          test ! -e ~/owner.key
+          # 11. The panel.
+          npm run build
+          CP_DATA_SOURCE=db CP_AUTH_MODE=real nohup npm run start -- --port 3200 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:3200/login && break; sleep 2; done
+          curl -fsS -o /dev/null http://127.0.0.1:3200/login && echo "panel answers: ok"
+          mark "10–11. build, panel answers"
+          total=$(( $(date +%s) - start ))
+          echo "| **Total (steps 3–11)** | **$((total / 60)) min $((total % 60)) s** |" >> "$times"
+          # Everything came back.
+          set -a; . ./.env; set +a
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          psql_live "select json_build_object('users', (select count(*) from users), 'clients', (select count(*) from clients), 'leads', (select count(*) from leads), 'orders', (select count(*) from orders), 'quotes', (select count(*) from quotes), 'jobs', (select count(*) from jobs), 'payments', (select count(*) from payments), 'ledger_entries', (select count(*) from ledger_entries), 'payout_accruals', (select count(*) from payout_accruals), 'settings', (select count(*) from settings))::text" > rows-after.json
+          expect() { got=$(psql_live "$2"); if [ "$got" = "$3" ]; then echo "$1: ok"; else echo "$1: expected $3, got $got"; exit 1; fi; }
+          echo "rows before: $(cat "$RUNNER_TEMP/rows-before.json")"
+          echo "rows after:  $(cat rows-after.json)"
+          diff "$RUNNER_TEMP/rows-before.json" rows-after.json && echo "row counts: ok"
+          expect "row written after the backup" "select count(*) from settings where key = 'ci.after_backup'" 1
+          read -r seq hash < "$RUNNER_TEMP/head-before.txt"
+          expect "journal entry $seq identical" "select hash from audit_events where seq = $seq" "$hash"
+          expect "restore in the journal" "select count(*) from audit_events where action = 'restore' and result = 'ok'" 1
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" -o photo.webp "$S3_ENDPOINT/$S3_BUCKET/jobs/rehearsal/photo.webp"
+          cmp photo.webp "$RUNNER_TEMP/photo.webp" && echo "photo: ok"
+          # 12. The new server's own backup restores too.
+          npm run backup
+          npm run backup -- restore-test | tee step12.txt
+          grep -q ': OK in' step12.txt
+          # Back in time over a database with data: refused without --replace, a bare local time
+          # refused, and with --replace the replaced database is kept, not deleted.
+          if npm run backup -- restore > refused.txt 2>&1; then cat refused.txt; echo "a restore over data must need --replace"; exit 1; fi
+          grep -q 'already holds' refused.txt
+          if npm run backup -- restore --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
+          grep -q 'not a time with its offset' bare.txt
+          timeout 600 npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
+          grep -q 'activity journal intact' pitr.txt
+          kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
+          test -n "$kept"
+          docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
+          expect "row written after the chosen moment is gone" "select count(*) from settings where key = 'ci.after_backup'" 0
+          {
+            echo "### Restore rehearsal (docs/RUNBOOK_RESTORE.md)"
+            echo
+            cat "$times"
+            echo
+            echo "Rows before and after: $(cat rows-after.json)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$times"
+      - if: failure() || cancelled()
+        run: |
+          docker compose logs || true
+          docker logs offsite || true
+          cat "$RUNNER_TEMP/app.log" || true
+      - if: always()
+        run: |
+          node scripts/db.mts down || true
+          docker rm -f offsite || true
   production-stack:
     # B-38a: the server's stack (deploy/compose.yml) from a clean checkout: the image builds without
     # any secret in it, migrations run before the app, the panel answers through Caddy over HTTPS,

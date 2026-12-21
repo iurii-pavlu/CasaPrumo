@@ -42,6 +42,11 @@ export interface DockerComposeDriverOptions {
   prefix?: string;
 }
 
+/** `recovery_target_time` for an instant: UTC with a numeric offset, e.g. `2026-12-21 00:11:34.000+00`. */
+export function recoveryTargetTime(at: Date): string {
+  return at.toISOString().replace("T", " ").replace("Z", "+00");
+}
+
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
 
@@ -196,6 +201,147 @@ export class DockerComposeDriver
     if (!output) throw new Error("The restored database printed no snapshot");
     const replayed = Number(/@@replayed@@ (\d+)/.exec(stdout)?.[1] ?? 0);
     return { output, replayedWal: replayed };
+  }
+
+  /**
+   * Replaces this machine's database with a base backup of `store` (B-37b, docs/RUNBOOK_RESTORE.md):
+   * the database container is stopped; a one-off container of the same image, on the same
+   * volumes, empties the data folder, runs `wal-g backup-fetch` and sets archive recovery from
+   * `store` (to its end, or to `targetTime`); the container starts again, replays the WAL and is
+   * promoted. The settings for the recovery are then removed again, and the owner login gets the
+   * password of this machine's `.env` (the backup holds the old one). This machine's own WAL
+   * archive, which belongs to the database being replaced, is moved aside first (not deleted), so
+   * the offsite copy never mixes the two. With `keepOld` (the database being replaced holds
+   * people or orders) its data folder is moved to `/backups/database-before-restore-<time>`
+   * instead of being deleted, and the restore is refused before anything changes when the backup
+   * volume has no room for it. Values reach the scripts only as positional arguments.
+   * Resolves with the number of WAL files replayed and the folders the old archive and the old
+   * database went to.
+   */
+  async restoreDatabase(
+    store: string,
+    backup: string,
+    targetTime: Date | null,
+    signal?: AbortSignal,
+    options: { keepOld?: boolean } = {},
+  ): Promise<{ replayedWal: number; archiveAside: string | null; databaseAside: string | null }> {
+    if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
+    // PostgreSQL refuses "…Z" in recovery_target_time (it reads Z as a zone abbreviation): UTC as "+00".
+    const target = targetTime ? recoveryTargetTime(targetTime) : "";
+    await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
+    const fetch = [
+      "set -eu",
+      'data="$1"; store="$2"; backup="$3"; target="$4"; own="$5"; keep="$6"',
+      "stamp=$(date -u +%Y%m%d%H%M%S)",
+      // A database that holds the business's data is kept, never deleted: checked before anything moves.
+      'if [ "$keep" = 1 ]; then',
+      `  need=$(du -sk "$data" | awk '{print $1}'); free=$(df -Pk /backups | awk 'NR==2 {print $4}')`,
+      '  if [ "$free" -le "$need" ]; then echo "not enough space on the backup volume to keep the database being replaced: $((free / 1024)) MB free, $((need / 1024)) MB needed" >&2; exit 1; fi',
+      "fi",
+      // This machine's own WAL archive belongs to the database being replaced (on a new server, the
+      // empty one `db:up` made): kept aside, never mixed with the restored database's archive.
+      'if [ "$store" != "$own" ] && [ -n "$(ls -A "$own" 2>/dev/null)" ]; then aside="$own-before-restore-$stamp"; mv "$own" "$aside"; mkdir -p "$own"; echo "@@aside@@ $aside"; fi',
+      'if [ "$keep" = 1 ]; then',
+      '  old="/backups/database-before-restore-$stamp"; mkdir -m 700 "$old"',
+      '  for f in "$data"/* "$data"/.[!.]*; do [ -e "$f" ] || continue; mv "$f" "$old/"; done',
+      '  echo "@@kept@@ $old"',
+      "else",
+      '  find "$data" -mindepth 1 -delete',
+      "fi",
+      'WALG_FILE_PREFIX="$store" wal-g backup-fetch "$data" "$backup"',
+      'touch "$data/recovery.signal"',
+      `printf "restore_command = 'WALG_FILE_PREFIX=%s wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" "$store" >> "$data/postgresql.auto.conf"`,
+      `if [ -n "$target" ]; then printf "recovery_target_time = '%s'\\nrecovery_target_action = 'promote'\\n" "$target" >> "$data/postgresql.auto.conf"; fi`,
+      'chmod 700 "$data"',
+    ].join("\n");
+    let fetched = "";
+    try {
+      fetched = await this.docker(
+        [
+          "compose",
+          "run",
+          "--rm",
+          "--no-deps",
+          "-T",
+          "--user",
+          "postgres",
+          "--entrypoint",
+          "sh",
+          this.service,
+          "-c",
+          fetch,
+          "sh",
+          this.dataDir,
+          checkedRoot(store),
+          backup,
+          target,
+          checkedRoot(this.prefix),
+          options.keepOld ? "1" : "",
+        ],
+        ["wal-g", "backup-fetch"],
+        signal,
+      );
+    } finally {
+      // Whatever happened, the database container runs again (on a failed fetch it may refuse to start: the runbook says what next).
+      await this.docker(["compose", "up", "-d", this.service], ["docker", "compose up"], signal);
+    }
+    // Recovery: the server answers read-only while it replays, and leaves recovery once promoted.
+    const wait = [
+      'i=0; until [ "$(psql -X -Atc "select pg_is_in_recovery()" 2>/dev/null)" = "f" ]; do i=$((i + 1)); if [ "$i" -gt 3000 ]; then echo "recovery did not finish in 50 minutes" >&2; exit 1; fi; sleep 1; done',
+      "psql -X -v ON_ERROR_STOP=1 -q -c 'alter system reset restore_command' -c 'alter system reset recovery_target_timeline' -c 'alter system reset recovery_target_time' -c 'alter system reset recovery_target_action' -c 'select pg_reload_conf()' > /dev/null",
+      `printf "alter role :\\"u\\" password :'pw';\\n" | psql -X -v ON_ERROR_STOP=1 -q -v u="$POSTGRES_USER" -v pw="$POSTGRES_PASSWORD" -d postgres`,
+    ].join("\n");
+    await this.waitHealthy(signal);
+    await this.exec(["sh", "-c", wait], signal);
+    const logs = await this.docker(
+      ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
+      ["docker", "compose logs"],
+      signal,
+    );
+    return {
+      replayedWal: (logs.match(/restored log file/g) ?? []).length,
+      archiveAside: /@@aside@@ (\S+)/.exec(fetched)?.[1] ?? null,
+      databaseAside: /@@kept@@ (\S+)/.exec(fetched)?.[1] ?? null,
+    };
+  }
+
+  /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */
+  private async waitHealthy(signal?: AbortSignal): Promise<void> {
+    let down = 0;
+    for (let i = 0; i < 1500; i += 1) {
+      try {
+        await this.exec(["pg_isready", "-q"], signal);
+        return;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A container that keeps stopping (PostgreSQL refused to start, e.g. the recovery target
+        // cannot be reached) never comes up: say why at once instead of waiting 50 minutes.
+        const state = await this.docker(
+          ["compose", "ps", "-a", "--format", "{{.State}}", this.service],
+          ["docker", "compose ps"],
+          signal,
+        ).catch(() => "");
+        down = /restarting|exited|dead/.test(state) ? down + 1 : 0;
+        if (down >= 5) {
+          const logs = await this.docker(
+            ["compose", "logs", "--no-log-prefix", "--tail", "15", this.service],
+            ["docker", "compose logs"],
+            signal,
+          ).catch(() => "");
+          const fatal = logs
+            .split("\n")
+            .filter((line) => /FATAL|PANIC|ERROR/.test(line))
+            .slice(-3)
+            .join(" | ")
+            .slice(0, MAX_DETAIL);
+          throw new Error(
+            `The database does not start after the restore${fatal ? `: ${fatal}` : ""}. See \`docker compose logs postgres\`.`,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+    throw new Error("The database did not start after the restore: see `docker compose logs postgres`");
   }
 
   async systemIdentifier(signal?: AbortSignal): Promise<string> {
@@ -392,7 +538,12 @@ export class DockerComposeDriver
 
   /** `docker compose exec -T --user postgres <service> <command…>`; resolves with stdout. */
   private exec(command: string[], signal?: AbortSignal): Promise<string> {
-    const args = this.execArgs(command);
+    return this.docker(this.execArgs(command), command, signal);
+  }
+
+  /** `docker <args…>`; resolves with stdout. `label` names the command in an error. */
+  private docker(args: string[], label: string[], signal?: AbortSignal): Promise<string> {
+    const command = label;
     return new Promise((resolve, reject) => {
       execFile(
         "docker",
