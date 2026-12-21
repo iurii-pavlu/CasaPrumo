@@ -172,6 +172,7 @@ const mailingData: MailingData = {
   clientRecords,
   orderServices,
   templates: mailingTemplates,
+  archived: [],
   log: mailingLog,
   onServer: false,
   queue: [],

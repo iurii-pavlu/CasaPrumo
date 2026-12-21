@@ -20,8 +20,11 @@ import {
   prepareMailing,
   type MailingErrorCode,
 } from "@/server/mailing/service";
+import { saveTemplate, setTemplateActive } from "@/server/mailing/templates";
 import { appDb, dataSource } from "@/server/repositories";
+import type { MailingTemplate } from "@/demo/mailing";
 import type { QueueItem } from "./logic";
+import { parseTemplateDraft, type TemplateDraft } from "./template-rules";
 
 type Common = { status: "demo" | "signed_out" | "forbidden" | "error" };
 type Refused = { status: Exclude<Lowercase<MailingErrorCode>, "forbidden"> };
@@ -129,6 +132,72 @@ export async function markMailingSentAction(id: string): Promise<MarkMailingSent
     const db = await appDb();
     const context = auditContextFromRequest(await headers(), routeActor(viewer));
     return withAudit(db, context, (tx, audit) => markMailingSent(tx, audit, viewer.personId, parsed.data));
+  });
+  return "ok" in result ? { status: "ok" } : result;
+}
+
+const draftInput = z.object({
+  code: z.string().max(40),
+  nameRu: z.string().max(200),
+  namePt: z.string().max(200),
+  purposeRu: z.string().max(400),
+  purposePt: z.string().max(400),
+  body: z.string().max(4000),
+  promo: z.string().max(400),
+});
+
+export type SaveTemplateResult =
+  { status: "ok"; template: MailingTemplate; created: boolean } | Refused | Common;
+
+/** «Сохранить» in the template window (B-35b): a new template without `id`, or a change of `id`. */
+export async function saveTemplateAction(
+  id: string | null,
+  draft: TemplateDraft,
+): Promise<SaveTemplateResult> {
+  const parsedDraft = draftInput.safeParse(draft);
+  const parsedId = z.string().max(64).nullable().safeParse(id);
+  if (!parsedDraft.success || !parsedId.success) return { status: "invalid" };
+  const result = await run("save template", async (viewer) => {
+    const db = await appDb();
+    const context = auditContextFromRequest(await headers(), routeActor(viewer));
+    return withAudit(db, context, (tx, audit) =>
+      saveTemplate(tx, audit, viewer.personId, {
+        ...(parsedId.data !== null && { id: parsedId.data }),
+        draft: parsedDraft.data,
+      }),
+    );
+  });
+  if (!("ok" in result)) return result;
+  // The values as the server cleaned them (the same rules).
+  const rules = parseTemplateDraft(parsedDraft.data);
+  if (!rules.ok) return { status: "invalid" };
+  const v = rules.value;
+  return {
+    status: "ok",
+    created: result.ok.created,
+    template: {
+      id: result.ok.id,
+      code: result.ok.code,
+      name: { ru: v.nameRu, "pt-BR": v.namePt },
+      purpose: { ru: v.purposeRu ?? "", "pt-BR": v.purposePt ?? "" },
+      body: v.body,
+      ...(v.promo !== null && { promo: v.promo }),
+    },
+  };
+}
+
+export type TemplateArchiveResult = { status: "ok" } | Refused | Common;
+
+/** «В архив» (`active` false) or «Вернуть» (`active` true) on template `id` (B-35b). */
+export async function setTemplateActiveAction(id: string, active: boolean): Promise<TemplateArchiveResult> {
+  const parsed = z.object({ id: z.string().max(64), active: z.boolean() }).safeParse({ id, active });
+  if (!parsed.success) return { status: "error" };
+  const result = await run("archive template", async (viewer) => {
+    const db = await appDb();
+    const context = auditContextFromRequest(await headers(), routeActor(viewer));
+    return withAudit(db, context, (tx, audit) =>
+      setTemplateActive(tx, audit, viewer.personId, parsed.data.id, parsed.data.active),
+    );
   });
   return "ok" in result ? { status: "ok" } : result;
 }
