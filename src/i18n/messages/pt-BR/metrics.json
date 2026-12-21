@@ -22,13 +22,15 @@
     "omtm": {
       "label": "Métrica principal do sprint · OKR 2",
       "title": "Pedido → orçamento aprovado",
-      "change": "+{pp} p.p. sobre a semana passada",
+      "change": "{pp} p.p. sobre a semana passada",
       "sub": "{agreed} de {leads} pedidos em 7 dias · meta {target}% · alerta abaixo de {alert}%",
       "byChannel": "Por canal",
-      "chartLabel": "Fração de orçamentos aprovados nos últimos 7 dias móveis, 26/11–07/12",
+      "chartLabel": "Fração de orçamentos aprovados nos últimos 7 dias móveis, {from}–{to}",
       "chartCaption": "Linha: fração de orçamentos aprovados em 7 dias móveis. Tracejado verde: meta; vermelho: limite de alerta.",
       "date": "Data",
-      "share": "Fração"
+      "share": "Fração",
+      "fewData": "poucos dados: menos de {min} pedidos",
+      "noLeads": "Nenhum pedido em 7 dias"
     },
     "channelsShort": {
       "metaWhatsapp": "Meta Ads → WhatsApp",

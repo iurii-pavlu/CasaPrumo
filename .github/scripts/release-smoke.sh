@@ -8,7 +8,8 @@ set -euo pipefail
 app_image="$1"
 pg_image="$2"
 mode="$3"
-export COMPOSE_FILE=deploy/compose.yml
+# The workflow adds the CI loopback override (.github/ci/caddy-loopback.yml) through COMPOSE_FILE.
+export COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose.yml}"
 {
   echo CP_DOMAIN=localhost
   echo "CP_APP_IMAGE=$app_image"

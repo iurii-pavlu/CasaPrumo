@@ -378,6 +378,52 @@ describe("database repositories", () => {
         paid: 5,
         reviews: 1,
       });
+      // The OMTM card and the channels are counted from the same stream (B-34b).
+      const seededData = await loadMetricsData(tx, now);
+      expect(seededData.omtm).toEqual({
+        agreed: 9,
+        leads: 10,
+        targetPercent: 25,
+        alertBelowPercent: 20,
+        changeVsLastWeekPp: 23,
+      });
+      expect(seededData.omtmTrend.map((p) => p.percent)).toEqual([
+        50, 63, 73, 71, 67, 75, 85, 83, 94, 86, 83, 90,
+      ]);
+      expect(seededData.omtmTrend.map((p) => p.date)).toEqual([
+        "2026-11-26",
+        "2026-11-27",
+        "2026-11-28",
+        "2026-11-29",
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+        "2026-12-05",
+        "2026-12-06",
+        "2026-12-07",
+      ]);
+      // By lead source; ad spend comes with Phase C.
+      expect(
+        seededData.channels.map((c) => [
+          c.channel,
+          c.dialogs,
+          c.leads,
+          c.agreed,
+          c.paid,
+          c.revenueCents,
+          c.spendCents,
+        ]),
+      ).toEqual([
+        ["metaWhatsapp", 4, 4, 3, 2, 163_000, null],
+        ["instagramBot", 0, 0, 0, 0, 0, null],
+        ["googleAds", 0, 0, 0, 0, 0, null],
+        ["googleMaps", 3, 3, 3, 1, 78_400, null],
+        ["referrals", 1, 1, 1, 1, 69_000, null],
+        ["aiAssistants", 0, 0, 0, 0, 0, null],
+        ["partnersB2b", 2, 2, 2, 1, 70_000, null],
+      ]);
       await tx.delete(schema.metricEvents);
       expect((await loadMetricsData(tx, now)).funnel).toEqual({
         dialogs: 0,

@@ -38,6 +38,9 @@ export function pct(n: number, d: number): number | null {
   return d > 0 ? Math.round((n / d) * 100) : null;
 }
 
+/** Below this many in the denominator a share is grey with "few data" (BACKEND §20.1, `min_n`). */
+export const MIN_N = 10;
+
 /** Below this many leads a channel's share is shown as counts only (mockup: "0 из 2", "1 из 1"). */
 export const MIN_N_CHANNEL = 3;
 
