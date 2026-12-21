@@ -6,6 +6,7 @@
 import type { ClientRecord, ServiceKind } from "@/demo/clients";
 import type { MailingLogEntry, MailingTemplate } from "@/demo/mailing";
 import type { Client, Order } from "@/demo/types";
+import type { QueueItem } from "./logic";
 
 export interface MailingData {
   clients: readonly Client[];
@@ -18,4 +19,11 @@ export interface MailingData {
   templates: readonly MailingTemplate[];
   /** Chats opened and messages marked as sent. */
   log: readonly MailingLogEntry[];
+  /**
+   * True when the queue is saved on the server (B-35a): «Подготовить чаты»,
+   * «Открыть чат» and «Отправил» call the server actions. False in the demo.
+   */
+  onServer: boolean;
+  /** The latest prepared batch kept on the server (empty in the demo). */
+  queue: readonly QueueItem[];
 }
