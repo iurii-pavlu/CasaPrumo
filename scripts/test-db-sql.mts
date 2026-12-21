@@ -62,16 +62,44 @@ const header = `-- Casa Prumo: test database for the Vercel test deployment (doc
 
 BEGIN;
 
--- The group role of the app (drizzle/0002); the dump grants to it but does not create roles.
+-- The group roles of the app (drizzle/0002) and of the agents' reporting views (drizzle/0023);
+-- the dump grants to them but does not create roles or memberships.
 DO $$
+DECLARE
+  r text;
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'casaprumo_app') THEN
     CREATE ROLE casaprumo_app NOLOGIN;
   END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'casaprumo_reporting') THEN
+    CREATE ROLE casaprumo_reporting NOLOGIN;
+  END IF;
+  FOREACH r IN ARRAY ARRAY['owner', 'manager', 'installer', 'contractor', 'accountant'] LOOP
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'casaprumo_agent_' || r) THEN
+      EXECUTE format('CREATE ROLE %I NOLOGIN', 'casaprumo_agent_' || r);
+    END IF;
+    EXECUTE format('GRANT %I TO casaprumo_app', 'casaprumo_agent_' || r);
+  END LOOP;
+END
+$$;
+GRANT casaprumo_app TO casaprumo_reporting;
+GRANT casaprumo_reporting TO CURRENT_USER;
+`;
+
+// The views of the agents belong to casaprumo_reporting (drizzle/0023), so the tables' row-level
+// security applies to them; --no-owner leaves them to whoever applies the file.
+const footer = `-- The agents' reporting views read the tables as casaprumo_reporting (drizzle/0023).
+DO $$
+DECLARE
+  v record;
+BEGIN
+  FOR v IN SELECT schemaname, viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
+    EXECUTE format('ALTER VIEW %I.%I OWNER TO casaprumo_reporting', v.schemaname, v.viewname);
+  END LOOP;
 END
 $$;
 `;
 
 mkdirSync(dirname(OUT), { recursive: true });
-writeFileSync(OUT, `${header}\n${body}\n\nCOMMIT;\n`, "utf8");
+writeFileSync(OUT, `${header}\n${body}\n\n${footer}\nCOMMIT;\n`, "utf8");
 console.log(`Wrote ${OUT}.`);
