@@ -5,6 +5,7 @@ import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
 import { systemContext } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
+import { moveOrder } from "@/server/orders/moves";
 import { bookPix } from "@/server/payments/booking";
 import { recordManualPayment } from "@/server/payments/manual";
 import {
@@ -567,6 +568,105 @@ describe("partner commissions (B-42)", () => {
       );
       expect(again.ledgerEntryId).not.toBe(payout.ledgerEntryId);
       expect((await commissionsOf(tx, w.orderA))[0]).toMatchObject({ status: "paid", method: "transfer" });
+    });
+  });
+
+  it("counts on the money received: a hand-marked paid order with less received earns a share of what came in, an overpayment nothing extra", async () => {
+    // The owner's decision (21/12/2026): the commission is a share of the money the order received.
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await readyToFinish(tx, w.installerA, w.jobA);
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+      const ownerCtx = { actorType: "user", actorId: owner, actorRole: "owner", channel: "web" } as const;
+      // R$ 200,00 of R$ 450,00 received by transfer, then the owner marks the order paid by hand.
+      const part = await withAudit(tx, ownerCtx, (inner, audit) =>
+        recordManualPayment(inner, audit, pix, owner, {
+          orderId: w.orderA,
+          draft: { method: "transfer", amount: "200", date: localDate(new Date()), note: "" },
+          expectedDueCents: 45_000,
+        }),
+      );
+      expect(part.orderStatus).toBe("partially_paid");
+      expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+      const [order] = await rows<{ number: number }>(
+        tx,
+        sql`select number from orders where id = ${w.orderA}`,
+      );
+      const label = `#${String(order!.number).padStart(4, "0")}`;
+      const moved = await withAudit(tx, ownerCtx, (inner, audit) =>
+        moveOrder(inner, audit, pix, owner, {
+          orderNumber: label,
+          draft: { from: "job_scheduled", to: "paid", overrideReason: "Cliente pagou o resto em dinheiro" },
+        }),
+      );
+      expect(moved).toMatchObject({ overridden: true });
+      expect(moved.paid?.commission).toMatchObject({ accrued: true, amountCents: 2_000 });
+      const [accrued] = await commissionsOf(tx, w.orderA);
+      expect(Number(accrued!.base_cents)).toBe(20_000);
+      expect(Number(accrued!.amount_cents)).toBe(2_000);
+      const [entry] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${accrued!.id} order by seq limit 1`,
+      );
+      expect(entry!.summary_ru).toMatch(
+        /^Комиссия партнёру «Estúdio Teste» за заказ #\d{4}: R\$ 20,00 \(10% от полученных R\$ 200,00 из R\$ 450,00\)$/,
+      );
+      await tx.execute(sql`set constraints all immediate`);
+    });
+
+    // Marked paid with nothing received: nothing accrued, and the journal says why.
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await readyToFinish(tx, w.installerA, w.jobA);
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+      const [order] = await rows<{ number: number }>(
+        tx,
+        sql`select number from orders where id = ${w.orderA}`,
+      );
+      const moved = await withAudit(
+        tx,
+        { actorType: "user", actorId: owner, actorRole: "owner", channel: "web" },
+        (inner, audit) =>
+          moveOrder(inner, audit, pix, owner, {
+            orderNumber: `#${String(order!.number).padStart(4, "0")}`,
+            draft: { from: "job_scheduled", to: "paid", overrideReason: "Pagamento conferido depois" },
+          }),
+      );
+      expect(moved.paid?.commission).toEqual({ accrued: false, reason: "not_received" });
+      expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+      const [note] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${w.orderA} and section = 'partners'`,
+      );
+      expect(note!.summary_ru).toMatch(
+        /не начислена: по заказу не получено ни одного подтверждённого платежа$/,
+      );
+      await tx.execute(sql`set constraints all immediate`);
+    });
+
+    // A Pix of R$ 500,00 on a R$ 450,00 order: the commission counts the order's amount only.
+    await inWorld(async (tx, w) => {
+      await partnerOf(tx, w.orderB);
+      const pix = bank();
+      await readyToFinish(tx, w.installerB, w.jobB);
+      await run(tx, w.installerB, w.jobB, { type: "finish" }, undefined, pix);
+      const [charge] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderB} and status = 'active'`,
+      );
+      const received = pix.simulatePayment({ txid: charge!.txid, amountCents: 50_000 }).pix;
+      const booked = await bookPix(tx, systemContext("webhook"), received, {
+        provider: "mock",
+        source: "webhook",
+      });
+      expect(booked).toMatchObject({ kind: "booked", orderStatus: "paid" });
+      const [accrued] = await commissionsOf(tx, w.orderB);
+      expect(Number(accrued!.base_cents)).toBe(45_000);
+      expect(Number(accrued!.amount_cents)).toBe(4_500);
     });
   });
 });

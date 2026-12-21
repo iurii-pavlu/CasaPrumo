@@ -25,7 +25,7 @@
  * (row security lets only the owner and the server write the table). Every
  * write has its journal entry in the same transaction (invariant 7).
  */
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
@@ -91,6 +91,7 @@ export type AccrualOutcome =
         | "no_terms"
         | "terms_later"
         | "zero_rate"
+        | "not_received"
         | "zero_amount"
         | "already_accrued";
     };
@@ -101,6 +102,7 @@ const NOT_ACCRUED_RU = {
   no_terms: () => "у партнёра нет условий договора",
   terms_later: (p: { since: string | null }) => `условия действуют только с ${ruDay(p.since ?? "")}`,
   zero_rate: () => "ставка комиссии 0%",
+  not_received: () => "по заказу не получено ни одного подтверждённого платежа",
   zero_amount: () => "комиссия меньше R$ 0,01",
 } as const;
 
@@ -108,10 +110,14 @@ const NOT_ACCRUED_RU = {
  * Accrues the commission of a paid order, if its client was brought by a
  * partner with terms. Call inside the transaction that made the order paid,
  * with the order row locked and the `system` row scope (`onOrderPaid`).
+ * The base is the money the order actually received (its confirmed
+ * payments, the owner's decision of 21/12/2026), at most the order's final
+ * amount: an overpayment earns nothing extra, and an order the owner marked
+ * paid by hand with less received earns the partner a share of what came in.
  * Journals what it accrues, and once, on the order, why a partner's client
  * earned the partner nothing (paused or prospect partner, no terms, terms
- * that start after the payment day, a 0 % rate or a commission under one
- * centavo), so the owner sees it.
+ * that start after the payment day, a 0 % rate, no money received or a
+ * commission under one centavo), so the owner sees it.
  */
 export async function accruePartnerCommission(
   tx: DbExecutor,
@@ -132,7 +138,13 @@ export async function accruePartnerCommission(
     .innerJoin(schema.partners, eq(schema.partners.id, schema.clients.partnerId))
     .where(eq(schema.orders.id, order.id));
   if (!row || row.partnerDeleted) return { accrued: false, reason: "no_partner" };
-  const base = order.finalAmountCents ?? 0;
+  const [money] = await tx
+    .select({ received: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text` })
+    .from(schema.payments)
+    .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
+  const receivedCents = Number(money?.received ?? 0);
+  const finalCents = order.finalAmountCents ?? 0;
+  const base = Math.min(receivedCents, finalCents);
   const amount = commissionCents(base, row.commissionBp);
   const paidDay = localDate(order.paidAt ?? new Date());
   const skipped: keyof typeof NOT_ACCRUED_RU | null =
@@ -144,9 +156,11 @@ export async function accruePartnerCommission(
           ? "terms_later"
           : row.commissionBp <= 0
             ? "zero_rate"
-            : amount <= 0
-              ? "zero_amount"
-              : null;
+            : base <= 0
+              ? "not_received"
+              : amount <= 0
+                ? "zero_amount"
+                : null;
   if (skipped) {
     audit.record({
       section: "partners",
@@ -162,6 +176,8 @@ export async function accruePartnerCommission(
           contractSince: row.contractSince,
           rateBp: row.commissionBp,
           paidDay,
+          receivedCents,
+          finalAmountCents: finalCents,
         },
       },
     });
@@ -185,7 +201,7 @@ export async function accruePartnerCommission(
     action: "create",
     entityType: "partner_commission",
     entityId: inserted.id,
-    summaryRu: `Комиссия партнёру «${row.name}» за заказ ${orderNumber(order.number)}: ${formatMoney(amount)} (${rateText(row.commissionBp)} от ${formatMoney(base)})`,
+    summaryRu: `Комиссия партнёру «${row.name}» за заказ ${orderNumber(order.number)}: ${formatMoney(amount)} (${rateText(row.commissionBp)} от ${base < finalCents ? `полученных ${formatMoney(base)} из ${formatMoney(finalCents)}` : formatMoney(base)})`,
     diff: {
       after: {
         partnerId: row.partnerId,
@@ -194,6 +210,8 @@ export async function accruePartnerCommission(
         rateBp: row.commissionBp,
         amountCents: amount,
         status: "accrued",
+        receivedCents,
+        finalAmountCents: finalCents,
       },
     },
   });
