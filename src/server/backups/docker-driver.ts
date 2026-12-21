@@ -237,8 +237,9 @@ export class DockerComposeDriver
    * the offsite copy never mixes the two. With `keepOld` (the database being replaced holds
    * people or orders) its data folder is moved to `/backups/database-before-restore-<time>`
    * instead of being deleted, and the restore is refused before anything changes when the backup
-   * volume has no room for it. Values reach the scripts only as positional arguments.
-   * Resolves with the number of WAL files replayed and the folders the old archive and the old
+   * volume has no room for it. The two scripts are `cp-restore-fetch` and `cp-restore-settle` of
+   * the database image (docker/postgres/scripts), the same ones deploy/restore.sh runs on the
+   * server (B-38a-2); values reach them only as positional arguments. Resolves with the number of WAL files replayed and the folders the old archive and the old
    * database went to.
    */
   async restoreDatabase(
@@ -256,31 +257,6 @@ export class DockerComposeDriver
     // PostgreSQL refuses "…Z" in recovery_target_time (it reads Z as a zone abbreviation): UTC as "+00".
     const target = targetTime ? recoveryTargetTime(targetTime) : "";
     await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
-    const fetch = [
-      "set -eu",
-      'data="$1"; store="$2"; backup="$3"; target="$4"; own="$5"; keep="$6"',
-      "stamp=$(date -u +%Y%m%d%H%M%S)",
-      // A database that holds the business's data is kept, never deleted: checked before anything moves.
-      'if [ "$keep" = 1 ]; then',
-      `  need=$(du -sk "$data" | awk '{print $1}'); free=$(df -Pk /backups | awk 'NR==2 {print $4}')`,
-      '  if [ "$free" -le "$need" ]; then echo "not enough space on the backup volume to keep the database being replaced: $((free / 1024)) MB free, $((need / 1024)) MB needed" >&2; exit 1; fi',
-      "fi",
-      // This machine's own WAL archive belongs to the database being replaced (on a new server, the
-      // empty one `db:up` made): kept aside, never mixed with the restored database's archive.
-      'if [ "$store" != "$own" ] && [ -n "$(ls -A "$own" 2>/dev/null)" ]; then aside="$own-before-restore-$stamp"; mv "$own" "$aside"; mkdir -p "$own"; echo "@@aside@@ $aside"; fi',
-      'if [ "$keep" = 1 ]; then',
-      '  old="/backups/database-before-restore-$stamp"; mkdir -m 700 "$old"',
-      '  for f in "$data"/* "$data"/.[!.]*; do [ -e "$f" ] || continue; mv "$f" "$old/"; done',
-      '  echo "@@kept@@ $old"',
-      "else",
-      '  find "$data" -mindepth 1 -delete',
-      "fi",
-      'WALG_FILE_PREFIX="$store" wal-g backup-fetch "$data" "$backup"',
-      'touch "$data/recovery.signal"',
-      `printf "restore_command = 'WALG_FILE_PREFIX=%s wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" "$store" >> "$data/postgresql.auto.conf"`,
-      `if [ -n "$target" ]; then printf "recovery_target_time = '%s'\\nrecovery_target_action = 'promote'\\n" "$target" >> "$data/postgresql.auto.conf"; fi`,
-      'chmod 700 "$data"',
-    ].join("\n");
     let fetched = "";
     try {
       fetched = await this.docker(
@@ -293,11 +269,8 @@ export class DockerComposeDriver
           "--user",
           "postgres",
           "--entrypoint",
-          "sh",
+          "cp-restore-fetch",
           this.service,
-          "-c",
-          fetch,
-          "sh",
           this.dataDir,
           checkedRoot(store),
           backup,
@@ -312,14 +285,10 @@ export class DockerComposeDriver
       // Whatever happened, the database container runs again (on a failed fetch it may refuse to start: the runbook says what next).
       await this.docker(["compose", "up", "-d", this.service], ["docker", "compose up"], signal);
     }
-    // Recovery: the server answers read-only while it replays, and leaves recovery once promoted.
-    const wait = [
-      'i=0; until [ "$(psql -X -Atc "select pg_is_in_recovery()" 2>/dev/null)" = "f" ]; do i=$((i + 1)); if [ "$i" -gt 3000 ]; then echo "recovery did not finish in 50 minutes" >&2; exit 1; fi; sleep 1; done',
-      "psql -X -v ON_ERROR_STOP=1 -q -c 'alter system reset restore_command' -c 'alter system reset recovery_target_timeline' -c 'alter system reset recovery_target_time' -c 'alter system reset recovery_target_action' -c 'select pg_reload_conf()' > /dev/null",
-      `printf "alter role :\\"u\\" password :'pw';\\n" | psql -X -v ON_ERROR_STOP=1 -q -v u="$POSTGRES_USER" -v pw="$POSTGRES_PASSWORD" -d postgres`,
-    ].join("\n");
+    // Recovery: the server answers read-only while it replays, and leaves recovery once promoted;
+    // cp-restore-settle then removes the recovery settings and sets the owner login's password.
     await this.waitHealthy(signal);
-    await this.exec(["sh", "-c", wait], signal);
+    await this.exec(["cp-restore-settle"], signal);
     const logs = await this.docker(
       ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
       ["docker", "compose logs"],
@@ -585,7 +554,7 @@ export class DockerComposeDriver
 
   /** `docker <args…>`; resolves with stdout. `label` names the command in an error. */
   private docker(args: string[], label: string[], signal?: AbortSignal): Promise<string> {
-    const command = label;
+    const name = label.slice(0, 2).filter(Boolean).join(" ");
     return new Promise((resolve, reject) => {
       execFile(
         "docker",
@@ -599,12 +568,8 @@ export class DockerComposeDriver
               new Error("Docker is not installed or not on PATH: backups need Docker Desktop running"),
             );
           if (code === "ABORT_ERR" || error.name === "AbortError")
-            return reject(new Error(`${command[0]} ${command[1]} was stopped (timeout or worker stop)`));
-          reject(
-            new Error(
-              `${command[0]} ${command[1]} failed: ${failureReason(stderr || stdout || error.message)}`,
-            ),
-          );
+            return reject(new Error(`${name} was stopped (timeout or worker stop)`));
+          reject(new Error(`${name} failed: ${failureReason(stderr || stdout || error.message)}`));
         },
       );
     });

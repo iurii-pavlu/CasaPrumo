@@ -84,6 +84,7 @@ export {
   DockerComposeDriver,
   failureReason,
   localBackupDriver,
+  recoveryTargetTime,
   type DockerComposeDriverOptions,
 } from "./docker-driver";
 export { AgentShell, type CommandShell, type ShellProcess } from "./agent-shell";
