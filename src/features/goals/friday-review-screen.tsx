@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowDown, ArrowRight, ArrowUp, FlaskConical } from "lucide-react";
 import { toast } from "sonner";
@@ -10,79 +11,72 @@ import { StatusChip, type StatusTone } from "@/components/blocks/status-chip";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { company } from "@/demo/company";
-import { objectives } from "@/demo/goals";
-import { fridayReview, type KrWeekValues } from "@/demo/goals-planner";
 import { krShortLabels } from "@/demo/goals-week";
 import { experimentOfWeek } from "@/demo/metrics";
-import { orders } from "@/demo/orders";
 import type { KeyResult } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { canSeeFridayReview } from "@/lib/permissions";
+import { reviewCheckInsAction } from "./actions";
+import type { FridayReviewData, ReviewKrValues } from "./friday-review-data";
 import { parseCheckInValue } from "./logic";
 import {
   deltaTone,
   formatKrAmount,
   formatKrChange,
-  orderKrWeekValues,
   reviewCheckInAudit,
   type DeltaTone,
 } from "./planner-logic";
 import { BackToGoals, OwnerOnly, RunModelLine, useRunDay } from "./planner-shared";
 
-const keyResults = objectives.flatMap((o) => o.keyResults);
-
 const toneChip: Record<DeltaTone, StatusTone> = { up: "green", down: "red", flat: "neutral" };
 const toneIcon = { up: ArrowUp, down: ArrowDown, flat: ArrowRight } as const;
 
-/** Week values of every KR: orders-derived for kr1/kr2, stored for the rest. */
-function weekValues(): Record<string, KrWeekValues> {
-  const fromOrders = orderKrWeekValues(
-    orders,
-    company.sprint.startDate,
-    fridayReview.week,
-    fridayReview.run.ranAt.slice(0, 10),
-  );
-  return { ...fromOrders, ...fridayReview.krValues };
-}
-
-/** Friday review (S-03, GUESS): KR deltas, 3 insights, one experiment, check-ins in one list. Owner only. */
-export function FridayReviewScreen() {
+/**
+ * Friday review (S-03, GUESS): KR changes over the week, the week's tasks, the
+ * Planner's 3 insights (Phase E), one experiment, check-ins in one list. Owner only.
+ */
+export function FridayReviewScreen({ data }: { data: FridayReviewData }) {
   const t = useTranslations("goals.review");
   const [role] = useDemoRole();
   const runDay = useRunDay();
 
   if (!canSeeFridayReview(role)) return <OwnerOnly text={t("ownerOnly")} />;
 
-  const { run, week, insights } = fridayReview;
+  const { week, planner } = data;
   const range = `${formatDate(week.from).slice(0, 5)}–${formatDate(week.to).slice(0, 5)}`;
-  const values = weekValues();
 
   return (
     <ScreenState
       skeleton={<SkeletonBlock className="h-96" />}
-      empty={{ text: t("empty", { next: runDay(run.nextRunAt) }) }}
+      empty={{ text: planner ? t("empty", { next: runDay(planner.run.nextRunAt) }) : t("emptyLive") }}
     >
       <div className="flex flex-col gap-4" data-testid="friday-review">
         <div className="flex flex-col gap-2">
           <BackToGoals />
           <h1 className="text-xl font-bold">{t("title", { range })}</h1>
-          <p className="flex flex-wrap gap-x-1.5 text-sm text-ink-soft">
-            <span>{t("preparedAt", { when: runDay(run.ranAt) })}</span>
-            <span aria-hidden="true">·</span>
-            <RunModelLine run={run} />
-            <span aria-hidden="true">·</span>
-            <span>{t("next", { when: runDay(run.nextRunAt) })}</span>
-          </p>
+          {planner ? (
+            <p className="flex flex-wrap gap-x-1.5 text-sm text-ink-soft">
+              <span>{t("preparedAt", { when: runDay(planner.run.ranAt) })}</span>
+              <span aria-hidden="true">·</span>
+              <RunModelLine run={planner.run} />
+              <span aria-hidden="true">·</span>
+              <span>{t("next", { when: runDay(planner.run.nextRunAt) })}</span>
+            </p>
+          ) : (
+            <p className="text-sm text-ink-soft" data-testid="review-live">
+              {t("live")}
+            </p>
+          )}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <KrDeltas values={values} />
-          <Insights insights={insights} />
+          <KrDeltas keyResults={data.keyResults} values={data.values} />
+          <Insights insights={planner?.insights ?? null} />
         </div>
+        <WeekTasksCard tasks={data.tasks} />
         <ExperimentCard />
-        <CheckInList />
+        <CheckInList keyResults={data.keyResults} onServer={data.source === "db"} />
       </div>
     </ScreenState>
   );
@@ -93,7 +87,13 @@ function useYesNo() {
   return { yes: tKr("yes"), no: tKr("no") };
 }
 
-function KrDeltas({ values }: { values: Record<string, KrWeekValues> }) {
+function KrDeltas({
+  keyResults,
+  values,
+}: {
+  keyResults: readonly KeyResult[];
+  values: Readonly<Record<string, ReviewKrValues>>;
+}) {
   const t = useTranslations("goals.review");
   const locale = useLocale() as Locale;
   const yesNo = useYesNo();
@@ -102,8 +102,28 @@ function KrDeltas({ values }: { values: Record<string, KrWeekValues> }) {
       <CardLabel>{t("deltasLabel")}</CardLabel>
       <ul className="flex flex-col divide-y divide-border text-[13px]">
         {keyResults.map((kr) => {
-          const v = values[kr.id];
-          if (!v) return null;
+          const known = values[kr.id];
+          if (!known) return null;
+          if (known.start === null)
+            return (
+              <li
+                key={kr.id}
+                className="flex items-center justify-between gap-3 py-2"
+                data-testid={`delta-${kr.id}`}
+              >
+                <span className="flex min-w-0 flex-col">
+                  <span>{kr.label[locale]}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {t("nowOf", {
+                      to: formatKrAmount(kr.unit, known.end, yesNo),
+                      target: formatKrAmount(kr.unit, kr.target, yesNo),
+                    })}
+                  </span>
+                </span>
+                <StatusChip tone="neutral">{t("noStart")}</StatusChip>
+              </li>
+            );
+          const v = { start: known.start, end: known.end };
           const tone = deltaTone(v);
           const Icon = toneIcon[tone];
           const change = formatKrChange(kr.unit, v);
@@ -139,14 +159,15 @@ function KrDeltas({ values }: { values: Record<string, KrWeekValues> }) {
   );
 }
 
-function Insights({ insights }: { insights: typeof fridayReview.insights }) {
+function Insights({ insights }: { insights: NonNullable<FridayReviewData["planner"]>["insights"] | null }) {
   const t = useTranslations("goals.review");
   const locale = useLocale() as Locale;
   return (
     <Card className="gap-3 p-4" data-testid="review-insights">
       <CardLabel>{t("insightsLabel")}</CardLabel>
+      {insights === null && <p className="text-[13px] text-muted-foreground">{t("insightsOff")}</p>}
       <ol className="flex flex-col gap-3 text-[13px]">
-        {insights.map((insight, i) => (
+        {(insights ?? []).map((insight, i) => (
           <li key={insight.id} className="flex flex-col gap-1" data-testid={`insight-${insight.id}`}>
             <span className="font-semibold">
               {i + 1}. {insight.fact[locale]}
@@ -159,6 +180,35 @@ function Insights({ insights }: { insights: typeof fridayReview.insights }) {
           </li>
         ))}
       </ol>
+    </Card>
+  );
+}
+
+/** The week's tasks: done of all, per person (the same tasks as the Goals board). */
+function WeekTasksCard({ tasks }: { tasks: FridayReviewData["tasks"] }) {
+  const t = useTranslations("goals.review");
+  const locale = useLocale() as Locale;
+  return (
+    <Card className="gap-3 p-4" data-testid="review-tasks">
+      <CardLabel>{t("tasksLabel")}</CardLabel>
+      {tasks.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t("tasksNone")}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border text-[13px]">
+          {tasks.map((p) => (
+            <li
+              key={p.assigneeId}
+              className="flex items-center justify-between gap-3 py-2"
+              data-testid={`review-tasks-${p.assigneeId}`}
+            >
+              <span>{p.line[locale]}</span>
+              <StatusChip tone={p.total > 0 && p.done === p.total ? "green" : "neutral"}>
+                {t("tasksDone", { done: p.done, total: p.total })}
+              </StatusChip>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
@@ -197,41 +247,80 @@ function initialValue(kr: KeyResult): string {
   return kr.unit === "moneyCents" ? String(kr.current / 100) : String(kr.current);
 }
 
-/** Check-in for every KR in one form (`create_okr_checkin_draft`, PLANNER_AGENT §4.2). */
-function CheckInList() {
+/**
+ * Check-in for every KR in one form (`create_okr_checkin_draft`, PLANNER_AGENT §4.2).
+ * With the database all of them are saved on the server in one go (B-29b); a
+ * KR counted from the data shows that value and saves only its confidence.
+ */
+function CheckInList({ keyResults, onServer }: { keyResults: readonly KeyResult[]; onServer: boolean }) {
   const t = useTranslations("goals.review");
   const [role] = useDemoRole();
+  const router = useRouter();
   const tCheck = useTranslations("goals.checkIn");
   const locale = useLocale() as Locale;
+  const yesNo = useYesNo();
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
-    Object.fromEntries(keyResults.map((kr) => [kr.id, { value: initialValue(kr), confidence: 7 }])),
+    Object.fromEntries(
+      keyResults.map((kr) => [kr.id, { value: initialValue(kr), confidence: kr.confidence ?? 7 }]),
+    ),
   );
   const [comment, setComment] = useState("");
-  const invalid = keyResults.some((kr) => parseCheckInValue(kr, rows[kr.id].value) === null);
+  const [saving, setSaving] = useState(false);
+  const invalid = keyResults.some((kr) => !kr.bound && parseCheckInValue(kr, rows[kr.id].value) === null);
+
+  const save = async () => {
+    if (!onServer) {
+      // Owner-only check and journal entries, as in Phase A; the demo keeps nothing.
+      const audit = reviewCheckInAudit(
+        role,
+        keyResults.map((kr) => kr.id),
+      );
+      toast(t("checkInsSaved", { count: audit.length }));
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await reviewCheckInsAction({
+        rows: keyResults.map((kr) => {
+          const typed = kr.bound ? null : parseCheckInValue(kr, rows[kr.id].value);
+          // The server keeps percents in basis points (31% = 3100).
+          const value = typed === null ? null : kr.unit === "percent" ? Math.round(typed * 100) : typed;
+          return { krId: kr.id, value, confidence: rows[kr.id].confidence };
+        }),
+        comment,
+      });
+      if (result.status !== "ok") {
+        toast.error(tCheck(`errors.${result.status}`));
+        return;
+      }
+      toast(t("checkInsSaved", { count: result.count }));
+      setComment("");
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  };
   const update = (id: string, patch: Partial<RowState>) =>
     setRows((r) => ({ ...r, [id]: { ...r[id], ...patch } }));
 
   return (
     <Card className="gap-3 p-4" data-testid="review-checkins">
       <CardLabel>{t("checkInsLabel")}</CardLabel>
-      <p className="text-[13px] text-muted-foreground">{t("checkInsNote")}</p>
+      <p className="text-[13px] text-muted-foreground">
+        {onServer ? t("checkInsNoteLive") : t("checkInsNote")}
+      </p>
       <form
         className="flex flex-col gap-3 text-[13px]"
         onSubmit={(e) => {
           e.preventDefault();
-          if (invalid) return;
-          // Owner-only check and journal entries; Phase B writes the `checkins` rows with them.
-          const audit = reviewCheckInAudit(
-            role,
-            keyResults.map((kr) => kr.id),
-          );
-          toast(t("checkInsSaved", { count: audit.length }));
+          if (invalid || saving) return;
+          void save();
         }}
       >
         <ul className="flex flex-col divide-y divide-border">
           {keyResults.map((kr) => {
             const row = rows[kr.id];
-            const bad = parseCheckInValue(kr, row.value) === null;
+            const bad = !kr.bound && parseCheckInValue(kr, row.value) === null;
             return (
               <li
                 key={kr.id}
@@ -239,7 +328,15 @@ function CheckInList() {
                 data-testid={`checkin-${kr.id}`}
               >
                 <span>{kr.label[locale]}</span>
-                {kr.unit === "boolean" ? (
+                {kr.bound ? (
+                  <span
+                    className="flex min-h-11 flex-col justify-center"
+                    data-testid={`checkin-bound-${kr.id}`}
+                  >
+                    <span className="tabular-nums">{formatKrAmount(kr.unit, kr.current, yesNo)}</span>
+                    <span className="text-xs text-muted-foreground">{t("boundValue")}</span>
+                  </span>
+                ) : kr.unit === "boolean" ? (
                   <label className="flex min-h-11 items-center gap-2">
                     <input
                       type="checkbox"
@@ -291,7 +388,12 @@ function CheckInList() {
             className="rounded-md border border-input bg-card p-2"
           />
         </label>
-        <Button type="submit" disabled={invalid} className="min-h-11 self-start font-semibold">
+        <Button
+          type="submit"
+          disabled={invalid || saving}
+          className="min-h-11 self-start font-semibold"
+          data-testid="review-save"
+        >
           {t("saveCheckIns")}
         </Button>
       </form>
