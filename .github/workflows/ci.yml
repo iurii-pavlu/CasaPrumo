@@ -952,9 +952,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Tests (Python of Ubuntu 24.04, standard library only)
+      - name: Tests (Python of Ubuntu 24.04, standard library only), also against the real Docker CLI
+        env:
+          CP_UPDATER_REAL_DOCKER: "1"
         run: |
           python3 --version
+          docker compose version
           python3 -W error::ResourceWarning -m unittest discover -s deploy/updater -v
       - name: Install with systemd as on the server
         run: |
@@ -965,13 +968,14 @@ jobs:
           test "$(sudo stat -c '%a %u %g' /run/casaprumo-updater/agent.sock)" = "660 0 1000"
           test "$(sudo stat -c '%a %u %g' /run/casaprumo-updater)" = "750 0 1000"
           test "$(sudo stat -c '%a %u' /etc/casaprumo-updater/config)" = "600 0"
+          test -f /etc/logrotate.d/casaprumo-updater
           grep -qE '^UPDATER_SHARED_SECRET=[0-9a-f]{64}$' deploy/.env
           test "$(stat -c '%a %U' deploy/.env)" = "600 $(id -un)"
       - name: Signed commands reach it; a wrong signature does not
         run: |
           agent=/usr/local/lib/casaprumo-updater/casaprumo-updater.py
           sudo python3 "$agent" ask health | tee health.json
-          grep -q '"version": "0.1.0"' health.json
+          grep -q '"configuredVersion": "0.1.0"' health.json
           sudo python3 "$agent" ask status
           if sudo python3 "$agent" ask install '{"version": "nope"}'; then exit 1; fi
           sudo sed 's/^SHARED_SECRET=.*/SHARED_SECRET=wrong-wrong-wrong-wrong-wrong-wrong/' /etc/casaprumo-updater/config > wrong.conf

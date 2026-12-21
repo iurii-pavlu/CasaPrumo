@@ -55,11 +55,13 @@ The server never builds anything: these images were built and checked by GitHub 
 
 ## If something goes wrong
 
-**Step 8 stops with `migrate` failed.** The new version did not start and the old one is already stopped, so the panel is down. The schema changes of a release run in one transaction, so a failure leaves the tables as they were. Put back the two lines you noted in step 2 in `deploy/.env`, run `git checkout <the old tag>`, then steps 7 and 8 again: the old version comes back. Send `docker compose -f deploy/compose.yml logs migrate` to the developer.
+**Step 8 stops with `migrate` failed.** The new version did not start and the old one is already stopped, so the panel is down. The schema changes of a release run in one transaction, so a failure in them leaves the tables as they were (a failure after them, while setting up the app's login or the job queue, leaves the new schema; the previous version works on it too). Put back the two lines you noted in step 2 in `deploy/.env`, run `git checkout <the old tag>`, then steps 7 and 8 again: the old version comes back. Send `docker compose -f deploy/compose.yml logs migrate` to the developer.
 
-**The new version starts but misbehaves.**
-- If the release page says «No migration»: go back exactly as above (old lines in `deploy/.env`, `git checkout` of the old tag, steps 7 and 8). Nothing is lost.
-- If the release had a migration: the database has already changed, and the old version may not work on it. Do not go back on your own. Either wait for a fixed version from the developer (usually the better way), or restore the backup from step 4 with `RUNBOOK_RESTORE.md` (B-37b). A restore loses everything entered after step 4, so write down what was entered in between.
+**The new version starts but misbehaves.** Go back exactly as above (old lines in `deploy/.env`, `git checkout` of the old tag, steps 7 and 8). Every release's database changes only add to the schema, so the previous version works on the database the new one left (docs/BACKEND.md §18 «Migrations»); nothing entered is lost. The updater in the panel does the same by itself when the new version is unhealthy. Restore the backup from step 4 (`RUNBOOK_RESTORE.md`, to the moment just before the update with `--to-time`) only if the new version damaged data, and only after writing down what was entered since: a restore loses it. Send `docker compose -f deploy/compose.yml logs --tail 200 app worker` to the developer either way.
+
+**The panel says an update rolled back, and the database had already changed.** Nothing to do at once: the previous version runs, with everything entered. Tell the developer; a fixed version follows. The panel never restores the database by itself.
+
+**Neither version starts.** The worker cannot send Telegram then: the outside uptime monitor (Settings → Server, B-44b) is what tells you. Follow «Step 8 stops with `migrate` failed» above, and send the logs to the developer.
 
 **`pull` says `denied` or `unauthorized`.** The images on GitHub are private. Make them public once (the code is public too, and the images hold no password: CI checks this on every change): GitHub → your profile → Packages → `casaprumo-app` → Package settings → Change visibility → Public, and the same for `casaprumo-postgres`. Then repeat step 7.
 

@@ -27,7 +27,7 @@ case "${1:-install}" in
     ;;
   remove)
     systemctl disable --now casaprumo-updater 2>/dev/null || true
-    rm -f "$unit" "$lib/casaprumo-updater.py"
+    rm -f "$unit" "$lib/casaprumo-updater.py" /etc/logrotate.d/casaprumo-updater
     systemctl daemon-reload
     echo "Removed. The settings in $etc and the history in /var/lib/casaprumo-updater are kept."
     exit 0
@@ -38,6 +38,13 @@ case "${1:-install}" in
     exit 1
     ;;
 esac
+
+# Never restart the agent in the middle of an install or a rollback: it would leave it half done.
+if [ -f "$etc/config" ] && [ -f "$lib/casaprumo-updater.py" ] &&
+  python3 "$lib/casaprumo-updater.py" busy "$etc/config" 2>/dev/null; then
+  echo "An update is running now (see Settings → Server and updates). Run this again when it has finished." >&2
+  exit 1
+fi
 
 [ -f "$panel/deploy/compose.yml" ] || { echo "Run it from the panel's folder (deploy/compose.yml not found)." >&2; exit 1; }
 [ -f "$panel/deploy/.env" ] || { echo "deploy/.env is missing: install the panel first (docs/RUNBOOK_INSTALL.md)." >&2; exit 1; }
@@ -67,23 +74,47 @@ CONFIG
   umask 022
   echo "Made $etc/config with a new shared secret."
 else
-  secret=$(sed -n 's/^SHARED_SECRET=//p' "$etc/config")
   sed -i "s#^PANEL_DIR=.*#PANEL_DIR=$panel#" "$etc/config"
   echo "Kept $etc/config and its shared secret."
 fi
 
-# The same secret for the panel's worker, in deploy/.env (its owner and mode are kept).
-env="$panel/deploy/.env"
-if grep -q '^UPDATER_SHARED_SECRET=' "$env"; then
-  current=$(sed -n 's/^UPDATER_SHARED_SECRET=//p' "$env")
-  if [ "$current" != "$secret" ]; then
-    sed -i "s#^UPDATER_SHARED_SECRET=.*#UPDATER_SHARED_SECRET=$secret#" "$env"
-    echo "Updated UPDATER_SHARED_SECRET in deploy/.env."
-  fi
-else
-  printf '\n# The updater agent (deploy/updater/setup.sh); the same value is in %s/config.\nUPDATER_SHARED_SECRET=%s\n' "$etc" "$secret" >> "$env"
-  echo "Added UPDATER_SHARED_SECRET to deploy/.env."
-fi
+# The same secret for the panel's worker, in deploy/.env (its owner and mode are kept). Python reads
+# it from the config file itself, so the secret never appears on a command line (the process list).
+python3 - "$etc/config" "$panel/deploy/.env" <<'PY'
+import os, sys
+config, env = sys.argv[1], sys.argv[2]
+secret = next(l.split("=", 1)[1].strip() for l in open(config) if l.startswith("SHARED_SECRET="))
+st = os.stat(env)
+lines = open(env).read().split("\n")
+found = [i for i, l in enumerate(lines) if l.startswith("UPDATER_SHARED_SECRET=")]
+if found and all(lines[i] == f"UPDATER_SHARED_SECRET={secret}" for i in found) and len(found) == 1:
+    sys.exit(0)
+lines = [l for l in lines if not l.startswith(("UPDATER_SHARED_SECRET=", "# The updater agent (deploy/updater/setup.sh)"))]
+while lines and lines[-1] == "":
+    lines.pop()
+lines += ["", f"# The updater agent (deploy/updater/setup.sh); the same value is in {config}.", f"UPDATER_SHARED_SECRET={secret}"]
+tmp = env + ".setup.tmp"
+with open(tmp, "w") as f:
+    f.write("\n".join(lines) + "\n")
+    f.flush()
+    os.fsync(f.fileno())
+os.chmod(tmp, st.st_mode & 0o777)
+os.chown(tmp, st.st_uid, st.st_gid)
+os.replace(tmp, env)
+print("Wrote UPDATER_SHARED_SECRET to deploy/.env.")
+PY
+
+# Its log, rotated weekly, kept 8 weeks.
+cat > /etc/logrotate.d/casaprumo-updater <<'ROTATE'
+/var/log/casaprumo-updater.log {
+  weekly
+  rotate 8
+  compress
+  missingok
+  notifempty
+  copytruncate
+}
+ROTATE
 
 install -m 0644 "$here/casaprumo-updater.service" "$unit"
 systemctl daemon-reload

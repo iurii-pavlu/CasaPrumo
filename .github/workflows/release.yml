@@ -116,6 +116,9 @@ jobs:
             "Playwright real sign-in (390 px and 1440 px)"
             "Playwright smoke (390 px and 1440 px)"
             "Production stack (Docker Compose, Caddy, health)"
+            "Restore rehearsal with the PC commands"
+            "Restore rehearsal on a clean server"
+            "Updater agent (tests and systemd install)"
           )
           for _ in $(seq 1 90); do
             gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
@@ -215,7 +218,7 @@ jobs:
           ')"
           [[ "$migrations" =~ ^[A-Za-z0-9_,]*$ ]] || { echo "unexpected migration names"; exit 1; }
           reboot=no
-          grep -qiE '^Reboot: *yes' notes.md && reboot=yes
+          grep -qiE '^[-*]? *Reboot: *yes' notes.md && reboot=yes
           {
             echo
             echo "### For the updater"

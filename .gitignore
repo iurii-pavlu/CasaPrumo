@@ -47,3 +47,6 @@ next-env.d.ts
 /playwright-report/
 /mail-outbox/
 /inter-mock/
+
+# Python bytecode (deploy/updater)
+__pycache__/
