@@ -89,6 +89,34 @@ describe("query_metrics (B-41a-3)", () => {
       );
       expect(await ask("active_partners")).toMatchObject({ value: partners.n, period: null });
 
+      const ledger = await one<{ profit: string; margin: string }>(
+        tx,
+        sql`select
+              (select coalesce(sum(case when type = 'income' then amount_cents when type = 'expense' then -amount_cents else 0 end), 0)
+                 from ledger_entries where deleted_at is null and date between '2026-01-01' and '2026-12-31') as profit,
+              (select coalesce(sum(margin_cents), 0) from order_margins
+                 where paid_at >= '2026-01-01T03:00:00Z' and paid_at < '2027-01-01T03:00:00Z') as margin`,
+      );
+      expect(await ask("net_profit")).toMatchObject({ value: Number(ledger.profit), unit: "cents" });
+      expect(await ask("gross_margin")).toMatchObject({ value: Number(ledger.margin), unit: "cents" });
+
+      // Counted by month: a period inside December answers for all of December and says so.
+      const december = { from: "2026-12-01", to: "2026-12-31" };
+      for (const key of ["net_profit", "gross_margin"]) {
+        const part = await ask(key, { period: { from: "2026-12-10", to: "2026-12-15" } });
+        expect(part.period).toEqual(december);
+        expect(part.value).toBe((await ask(key, { period: december })).value);
+        expect((await ask(key, { period: { from: "2026-11-20", to: "2026-12-05" } })).period).toEqual({
+          from: "2026-11-01",
+          to: "2026-12-31",
+        });
+      }
+      // Other metrics keep the dates asked for.
+      expect((await ask("leads", { period: { from: "2026-12-10", to: "2026-12-15" } })).period).toEqual({
+        from: "2026-12-10",
+        to: "2026-12-15",
+      });
+
       // Grouped by city: the groups add up to the total.
       const byCity = await ask("orders_paid", { groupBy: "city" });
       expect(byCity.groups!.reduce((s, g) => s + (g.value ?? 0), 0)).toBe(paid.n);
@@ -120,7 +148,10 @@ describe("query_metrics (B-41a-3)", () => {
       );
       expect(own.value).toBe(mine.n);
 
-      expect(await code(queryMetrics(inside(tx), owner, { metric: "net_profit" }, NOW))).toBe("INVALID");
+      expect(await code(queryMetrics(inside(tx), owner, { metric: "cac" }, NOW))).toBe("INVALID");
+      expect(
+        await code(queryMetrics(inside(tx), owner, { metric: "net_profit", groupBy: "week" }, NOW)),
+      ).toBe("INVALID");
       expect(
         await code(
           queryMetrics(

@@ -176,6 +176,13 @@
       "when": 1797884856328,
       "tag": "0024_reporting_views_part_2",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797885952502,
+      "tag": "0025_reporting_money_views",
+      "breakpoints": true
     }
   ]
 }

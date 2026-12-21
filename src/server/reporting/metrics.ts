@@ -31,8 +31,8 @@ interface Part {
   column?: string;
   /** Extra condition on the view's rows (fixed SQL). */
   where?: string;
-  /** Period column; null for a snapshot (now). */
-  period: { column: string; type: "instant" | "date" } | null;
+  /** Period column; null for a snapshot (now). A `month` column holds the first day of its month. */
+  period: { column: string; type: "instant" | "date" | "month" } | null;
   /** The view has a `city` column (slug). */
   city: boolean;
 }
@@ -189,6 +189,31 @@ export const metricDefinitions: readonly MetricDefinition[] = [
     per: { view: "v_tasks", agg: "count", period: { column: "due_date", type: "date" }, city: false },
   },
   {
+    key: "gross_margin",
+    description:
+      "Margin of the orders paid (after installers, consumables, travel and tax), centavos, by month",
+    unit: "cents",
+    value: {
+      view: "v_pnl",
+      agg: "sum",
+      column: "gross_margin_cents",
+      period: { column: "month", type: "month" },
+      city: true,
+    },
+  },
+  {
+    key: "net_profit",
+    description: "Income minus expenses of the ledger (cash basis), centavos, by month",
+    unit: "cents",
+    value: {
+      view: "v_pnl",
+      agg: "sum",
+      column: "profit_cents",
+      period: { column: "month", type: "month" },
+      city: true,
+    },
+  },
+  {
     key: "open_cases",
     description: "Service cases not resolved now",
     unit: "count",
@@ -229,6 +254,20 @@ function isoDay(d: Date): string {
   return new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/**
+ * The whole months a period touches: from the first day of `from`'s month to the
+ * last day of `to`'s month. A metric counted by month answers for these dates,
+ * so the answer names the period it really covers.
+ */
+export function wholeMonths(period: { from: string; to: string }): { from: string; to: string } {
+  const [y, m] = period.to.split("-").map(Number) as [number, number];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    from: `${period.from.slice(0, 7)}-01`,
+    to: `${period.to.slice(0, 7)}-${String(last).padStart(2, "0")}`,
+  };
+}
+
 /** The metric's definition, or INVALID naming the known ones. */
 export function metricOf(key: string): MetricDefinition {
   const found = metricDefinitions.find((m) => m.key === key);
@@ -255,6 +294,8 @@ function groupExpr(part: Part, groupBy: MetricGroupBy | undefined): SQL {
   }
   if (!part.period) throw new ReportingError("INVALID", "A metric of now cannot be grouped by time");
   const col = sql.raw(part.period.column);
+  if (part.period.type === "month" && (groupBy === "day" || groupBy === "week"))
+    throw new ReportingError("INVALID", "This metric is counted by month");
   const local = part.period.type === "instant" ? sql`(${col} at time zone 'America/Sao_Paulo')` : col;
   return groupBy === "day" ? sql`(${local})::date::text` : sql`date_trunc(${groupBy}, ${local})::date::text`;
 }
@@ -273,7 +314,10 @@ async function runPart(
     conditions.push(
       part.period.type === "instant"
         ? sql`${col} >= (${period.from}::date)::timestamp at time zone 'America/Sao_Paulo' and ${col} < (${period.to}::date + 1)::timestamp at time zone 'America/Sao_Paulo'`
-        : sql`${col} >= ${period.from}::date and ${col} < ${period.to}::date + 1`,
+        : part.period.type === "month"
+          ? // `period` is already whole months here (see `wholeMonths`).
+            sql`${col} >= ${period.from}::date and ${col} <= ${period.to}::date`
+          : sql`${col} >= ${period.from}::date and ${col} < ${period.to}::date + 1`,
     );
   }
   if (city) {
@@ -319,6 +363,8 @@ export async function queryMetrics(
   };
   if (!DATE.test(period.from) || !DATE.test(period.to) || period.from > period.to)
     throw new ReportingError("INVALID", "The period is two dates YYYY-MM-DD, from not after to");
+  // A metric counted by month covers whole months; the answer says so.
+  const counted = def.value.period?.type === "month" ? wholeMonths(period) : period;
   const city = request.filters?.city;
   if (city !== undefined && !CITY.test(city)) throw new ReportingError("INVALID", "Unknown city");
   const groupBy = request.groupBy;
@@ -328,14 +374,14 @@ export async function queryMetrics(
   return asAgent(db, personId, 5000, async (tx, role) => {
     if (!metricRoles(def).includes(role))
       throw new ReportingError("NOT_ALLOWED", `The metric "${def.key}" is not available to this role`);
-    const values = await runPart(tx, def.value, period, city, groupBy);
-    const pers = def.per ? await runPart(tx, def.per, period, city, groupBy) : undefined;
+    const values = await runPart(tx, def.value, counted, city, groupBy);
+    const pers = def.per ? await runPart(tx, def.per, counted, city, groupBy) : undefined;
     const total = (m: Map<string, { v: number; n: number }>) =>
       [...m.values()].reduce((a, b) => ({ v: a.v + b.v, n: a.n + b.n }), { v: 0, n: 0 });
     const answer: MetricAnswer = {
       metric: def.key,
       unit: def.unit,
-      period: def.value.period ? period : null,
+      period: def.value.period ? counted : null,
       ...valueOf(def, total(values), pers ? total(pers) : undefined),
     };
     if (groupBy) {

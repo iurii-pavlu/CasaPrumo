@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { metricDefinitions, metricOf, metricRoles } from "./metrics";
+import { metricDefinitions, metricOf, metricRoles, wholeMonths } from "./metrics";
 import { reportingViews } from "./registry";
 import { ReportingError } from "./run-sql";
 
@@ -18,5 +18,26 @@ describe("metric registry (B-41a-3)", () => {
   it("an unknown metric names the known ones", () => {
     expect(() => metricOf("cac")).toThrow(ReportingError);
     expect(() => metricOf("cac")).toThrow(/leads, quotes_sent/);
+  });
+});
+
+describe("wholeMonths (B-41b)", () => {
+  it("widens a period to the months it touches", () => {
+    expect(wholeMonths({ from: "2026-12-10", to: "2026-12-15" })).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
+    expect(wholeMonths({ from: "2026-11-20", to: "2027-02-03" })).toEqual({
+      from: "2026-11-01",
+      to: "2027-02-28",
+    });
+    expect(wholeMonths({ from: "2028-02-01", to: "2028-02-29" })).toEqual({
+      from: "2028-02-01",
+      to: "2028-02-29",
+    });
+    expect(wholeMonths({ from: "2026-04-01", to: "2026-04-30" })).toEqual({
+      from: "2026-04-01",
+      to: "2026-04-30",
+    });
   });
 });

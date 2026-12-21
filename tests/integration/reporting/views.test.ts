@@ -89,7 +89,23 @@ describe("reporting views for the agents (B-41a)", () => {
         tx,
         sql`select column_name from information_schema.columns where table_schema = 'reporting'`,
       );
-      for (const forbidden of ["phone_e164", "email", "address", "name", "notes", "title"])
+      for (const forbidden of [
+        "phone_e164",
+        "email",
+        "address",
+        "name",
+        "notes",
+        "title",
+        "description",
+        "diff",
+        "ip",
+        "user_agent",
+        "txid",
+        "e2e_id",
+        "location",
+        "error",
+        "s3_key",
+      ])
         expect(columns.map((c) => c.column_name)).not.toContain(forbidden);
     });
   });
@@ -327,6 +343,54 @@ describe("reporting views for the agents (B-41a)", () => {
       ).toBeGreaterThan(0);
       const tasks = await one(w.installerA, "select count(*)::int as n from reporting.v_tasks");
       expect(tasks[0]!.n).toBe(await n(`tasks where deleted_at is null and assignee_id = '${w.installerA}'`));
+    });
+  });
+  it("money views: the ledger's totals, the owner's and the accountant's reading (B-41b)", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const accountant = await personOf(tx, "accountant");
+      const q = async (person: string, text: string) => (await ask(tx, person, text, 1000)).rows;
+
+      const [ledger] = await rows<{ income: string; expense: string; investment: string }>(
+        tx,
+        sql`select coalesce(sum(amount_cents) filter (where type = 'income'), 0) as income,
+                   coalesce(sum(amount_cents) filter (where type = 'expense'), 0) as expense,
+                   coalesce(sum(amount_cents) filter (where type = 'investment'), 0) as investment
+            from ledger_entries where deleted_at is null`,
+      );
+      const [pnl] = await q(
+        owner,
+        "select sum(income_cents)::bigint as income, sum(expense_cents)::bigint as expense, sum(investment_cents)::bigint as investment, sum(profit_cents)::bigint as profit from reporting.v_pnl",
+      );
+      expect([String(pnl!.income), String(pnl!.expense), String(pnl!.investment)]).toEqual([
+        String(ledger!.income),
+        String(ledger!.expense),
+        String(ledger!.investment),
+      ]);
+      expect(Number(pnl!.profit)).toBe(Number(ledger!.income) - Number(ledger!.expense));
+      const [margins] = await rows<{ s: string }>(
+        tx,
+        sql`select coalesce(sum(margin_cents), 0) as s from order_margins`,
+      );
+      const [gross] = await q(owner, "select sum(gross_margin_cents)::bigint as s from reporting.v_pnl");
+      expect(String(gross!.s)).toBe(String(margins!.s));
+
+      const [expenses] = await q(owner, "select sum(amount_cents)::bigint as s from reporting.v_expenses");
+      expect(String(expenses!.s)).toBe(String(ledger!.expense));
+      const [payments] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from payments`);
+      expect((await q(owner, "select count(*)::int as n from reporting.v_payments"))[0]!.n).toBe(payments!.n);
+      const [payouts] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from payouts`);
+      expect((await q(owner, "select count(*)::int as n from reporting.v_payroll"))[0]!.n).toBe(payouts!.n);
+
+      // The accountant reads the payments and expenses, not the P&L, payroll or journal.
+      expect((await q(accountant, "select count(*)::int as n from reporting.v_payments"))[0]!.n).toBe(
+        payments!.n,
+      );
+      for (const view of ["v_pnl", "v_payroll", "v_audit", "v_backups"])
+        expect([view, await code(ask(tx, accountant, `select 1 from reporting.${view}`))]).toEqual([
+          view,
+          "NOT_ALLOWED",
+        ]);
     });
   });
 });
