@@ -6,8 +6,8 @@
 #     deploy/compose.yml plus a CI-only override (the worker joins the stand-in for Backblaze B2
 #     and trusts its certificate authority); deploy/*.sh read COMPOSE_FILE the same way;
 #   - the repository URL becomes this checkout, and the release tag becomes the commit under test;
-#   - <your e-mail> and <Your full name> become the rehearsal's owner, and the server user `casa`
-#     (made in step 9, B-46b) is the runner's own user.
+#   - <your e-mail> and <Your full name> become the rehearsal's owner, <server IP> the throwaway
+#     server's address (B-46b), and in the first job the server user `casa` is the runner's own user.
 # What a person does by hand (nano, the hosting and Backblaze pages, the PowerShell checks from
 # Windows, the browser) is done by the workflow's own commands, each named after its step.
 set -euo pipefail
@@ -24,7 +24,8 @@ rb() {
     -e "s#git checkout v0\.2\.0#git checkout $CI_REV#g" \
     -e "s#<your e-mail>#$INSTALL_EMAIL#g" \
     -e 's#<Your full name>#Dono do Ensaio#g' \
-    -e "s#usermod -aG docker casa#usermod -aG docker $USER#g"
+    -e "s#usermod -aG docker casa#usermod -aG docker ${USER:-$(id -un)}#g" \
+    -e "s#<server IP>#${SERVER_IP:-<server IP>}#g"
 }
 
 # run <step> [<n>]: shows the block, runs it (standard input passes through), keeps its output in
@@ -35,6 +36,18 @@ run() {
   printf '\n── RUNBOOK_INSTALL.md step %s ──\n%s\n' "$1${2:+ (block $2)}" "$code"
   started=$SECONDS
   bash -euo pipefail -c "$code" 2>&1 | tee "$OUT" || status=$?
+  echo "| $1${2:+.$2} | $((SECONDS - started)) s | $([ "$status" = 0 ] && echo ok || echo "exit $status") |" >> "$RUNNER_TEMP/timings.md"
+  return "$status"
+}
+
+# run_on <user> <step> [<n>]: like run, on the throwaway server over SSH as that user (B-46b).
+run_on() {
+  local user="$1" code started status=0
+  shift
+  code="$(rb "$@")"
+  printf '\n── RUNBOOK_INSTALL.md step %s, on the server as %s ──\n%s\n' "$1${2:+ (block $2)}" "$user" "$code"
+  started=$SECONDS
+  printf '%s\n' "$code" | ssh -o BatchMode=yes "$user@$SERVER_IP" 'bash -euo pipefail -s' 2>&1 | tee "$OUT" || status=$?
   echo "| $1${2:+.$2} | $((SECONDS - started)) s | $([ "$status" = 0 ] && echo ok || echo "exit $status") |" >> "$RUNNER_TEMP/timings.md"
   return "$status"
 }

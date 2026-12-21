@@ -4,7 +4,7 @@ Russian version: `RUNBOOK_INSTALL.ru.md` (same steps, same numbers). This guide 
 
 Plan about 3 hours for the first install, in a quiet moment: most of it is waiting (server creation, DNS, downloads). Do the steps in order and do not skip the checks: each one catches a problem while it is still easy to fix.
 
-CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal», steps 15–30, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–30 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
+CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal»: steps 3–14 on a fresh Ubuntu 24.04 server, steps 15–30 on a clean machine, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–30 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
 
 Related guides: updating to a new version `RUNBOOK_UPDATE.md`, bringing the panel back on a new server `RUNBOOK_RESTORE.md`, a lost phone or password `RUNBOOK_2FA.md`.
 
