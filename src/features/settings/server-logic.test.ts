@@ -9,11 +9,13 @@ import {
   compareVersions,
   expectedInstallMinutes,
   healthTiles,
+  liveHealth,
   newestRelease,
   rollbackToPrevious,
   runMinutes,
   scheduleReboot,
   uptimeDays,
+  uptimeDaysOf,
 } from "./server-logic";
 
 const now = "2026-12-07T17:42:00-03:00";
@@ -183,5 +185,46 @@ describe("health thresholds (BACKEND §19)", () => {
       tone: "bad",
       percent: 100,
     });
+  });
+});
+
+describe("live server health (B-44b)", () => {
+  const full = {
+    cpuLoad: 0.42,
+    cores: 4,
+    memoryUsedMiB: 3174,
+    memoryTotalMiB: 8192,
+    diskUsedMiB: 19_456,
+    diskTotalMiB: 81_920,
+    uptimeSeconds: 3 * 86_400 + 100,
+    dbSizeMiB: 120,
+    dbConnections: 8,
+    queue: 0,
+    walLagMinutes: 1,
+    backupAgeMinutes: 300,
+  };
+
+  it("feeds the meters from the recorded numbers, disk in whole GB", () => {
+    expect(liveHealth(full)).toEqual({
+      cpuLoad: 0.42,
+      cores: 4,
+      memoryUsedMiB: 3174,
+      memoryTotalMiB: 8192,
+      diskUsedGb: 19,
+      diskTotalGb: 80,
+      p95Ms: 0,
+      errorRateBp: 0,
+    });
+  });
+
+  it("has nothing to show without processor, memory or disk", () => {
+    expect(liveHealth(null)).toBeNull();
+    expect(liveHealth({ ...full, cores: null })).toBeNull();
+    expect(liveHealth({ ...full, diskTotalMiB: 0 })).toBeNull();
+  });
+
+  it("counts whole days of uptime", () => {
+    expect(uptimeDaysOf(full.uptimeSeconds)).toBe(3);
+    expect(uptimeDaysOf(null)).toBeNull();
   });
 });

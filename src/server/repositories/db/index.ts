@@ -13,6 +13,7 @@ import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
 import { loadFridayReview } from "./friday-review";
+import { loadServerHealth } from "./server-health";
 import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
@@ -85,6 +86,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
       priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
       reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
+      serverHealth: () => read("settings", (tx) => loadServerHealth(tx)),
     },
   };
 }
