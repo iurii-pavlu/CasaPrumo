@@ -113,21 +113,21 @@ const PG_ERRORS: Record<string, ReportingErrorCode> = {
   "0A000": "NOT_ALLOWED", // feature_not_supported (e.g. a data-changing WITH in a subquery)
 };
 
-/**
- * Runs the agent's query for `personId`, in its own transaction on `db` (a
- * pool connection as the app's login, a member of casaprumo_app).
- */
-export async function runSqlReadonly(
-  db: { transaction: <T>(fn: (tx: DbExecutor) => Promise<T>) => Promise<T> },
-  personId: string,
-  query: string,
-  options: ReadonlyOptions = {},
-): Promise<ReadonlyResult> {
-  const text = checkQuery(query);
-  const maxRows = clamp(options.maxRows, 1, 1000, 200);
-  const timeoutMs = clamp(options.timeoutMs, 100, 30_000, 5000);
-  if (!UUID.test(personId)) throw new ReportingError("FORBIDDEN", "Unknown person");
+export type AgentDb = { transaction: <T>(fn: (tx: DbExecutor) => Promise<T>) => Promise<T> };
 
+/**
+ * Runs `fn` for `personId` in its own read-only transaction on `db` (a pool
+ * connection as the app's login, a member of casaprumo_app): the person's row
+ * scope, the statement timeout and their agent role are set first. Errors of
+ * PostgreSQL come back as `ReportingError`.
+ */
+export async function asAgent<T>(
+  db: AgentDb,
+  personId: string,
+  timeoutMs: number,
+  fn: (tx: DbExecutor, role: Role) => Promise<T>,
+): Promise<T> {
+  if (!UUID.test(personId)) throw new ReportingError("FORBIDDEN", "Unknown person");
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`set transaction read only`);
@@ -142,16 +142,7 @@ export async function runSqlReadonly(
       await setRowScope(tx, rowScopeOf({ role, personId }));
       await tx.execute(sql`select set_config('statement_timeout', ${String(timeoutMs)}, true)`);
       await tx.execute(sql.raw(`set local role ${agentRoleOf(role)}`));
-      // A bound parameter makes PostgreSQL take exactly one statement (extended protocol); the
-      // newline keeps a trailing line comment of the query from swallowing the bracket.
-      const { rows, fields } = (await tx.execute(
-        sql`select * from (${sql.raw(text)}\n) as agent_query limit ${maxRows + 1}`,
-      )) as unknown as { rows: Record<string, unknown>[]; fields?: { name: string }[] };
-      return {
-        columns: (fields ?? []).map((f) => f.name),
-        rows: rows.slice(0, maxRows),
-        truncated: rows.length > maxRows,
-      };
+      return fn(tx, role);
     });
   } catch (error) {
     if (error instanceof ReportingError) throw error;
@@ -160,6 +151,30 @@ export async function runSqlReadonly(
     const code: ReportingErrorCode = (pg.code ? PG_ERRORS[pg.code] : undefined) ?? "INVALID";
     throw new ReportingError(code, pg.message ?? "The query failed");
   }
+}
+
+/** Runs the agent's query for `personId` (see the file's header). */
+export async function runSqlReadonly(
+  db: AgentDb,
+  personId: string,
+  query: string,
+  options: ReadonlyOptions = {},
+): Promise<ReadonlyResult> {
+  const text = checkQuery(query);
+  const maxRows = clamp(options.maxRows, 1, 1000, 200);
+  const timeoutMs = clamp(options.timeoutMs, 100, 30_000, 5000);
+  return asAgent(db, personId, timeoutMs, async (tx) => {
+    // A bound parameter makes PostgreSQL take exactly one statement (extended protocol); the
+    // newline keeps a trailing line comment of the query from swallowing the bracket.
+    const { rows, fields } = (await tx.execute(
+      sql`select * from (${sql.raw(text)}\n) as agent_query limit ${maxRows + 1}`,
+    )) as unknown as { rows: Record<string, unknown>[]; fields?: { name: string }[] };
+    return {
+      columns: (fields ?? []).map((f) => f.name),
+      rows: rows.slice(0, maxRows),
+      truncated: rows.length > maxRows,
+    };
+  });
 }
 
 /** The views this person's role may read, for the agent's prompt. */
