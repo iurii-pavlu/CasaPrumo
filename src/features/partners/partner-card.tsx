@@ -17,10 +17,12 @@ import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canEditPartnerTerms } from "@/lib/permissions";
-import type { PartnerContract } from "@/demo/partners";
+import type { PartnerContract, PartnerStatus } from "@/demo/partners";
 import {
   cancelCommissionAction,
   payCommissionsAction,
+  setClientPartnerAction,
+  setPartnerStatusAction,
   setPartnerTermsAction,
   undoPayoutAction,
 } from "./actions";
@@ -29,6 +31,7 @@ import { cancelLocally, commissionsOf, payLocally, undoLocally, type PartnerComm
 import { TermsDialog, type TermsValue } from "./terms-dialog";
 import type { PartnersData } from "./data";
 import { commissionText, partnerRows } from "./logic";
+import { PartnerClientsCard, StatusControl } from "./owner-links";
 import { PartnerStatusChip } from "./parts";
 import { usePartners } from "./use-partners";
 
@@ -73,10 +76,19 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   // The demo keeps changes on this page; with the database the page reloads from the server.
   const [localCommissions, setLocalCommissions] = useState<readonly PartnerCommission[]>(data.commissions);
   const [localContract, setLocalContract] = useState<PartnerContract | null | undefined>(undefined);
+  const [localStatus, setLocalStatus] = useState<PartnerStatus | undefined>(undefined);
+  const [localLinks, setLocalLinks] = useState<Readonly<Record<string, string>>>(data.clientPartner);
   const [editingTerms, setEditingTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const partner =
-    found && !data.onServer && localContract !== undefined ? { ...found, contract: localContract } : found;
+    found && !data.onServer
+      ? {
+          ...found,
+          ...(localContract !== undefined && { contract: localContract }),
+          ...(localStatus !== undefined && { status: localStatus }),
+        }
+      : found;
+  const clientPartner = data.onServer ? data.clientPartner : localLinks;
   const today = data.today;
 
   const skeleton = (
@@ -98,7 +110,7 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
     );
   }
 
-  const [row] = partnerRows([partner], data.orders, data.ledger, data.clientPartner);
+  const [row] = partnerRows([partner], data.orders, data.ledger, clientPartner);
   const commissions = commissionsOf(data.onServer ? data.commissions : localCommissions, partner.id);
   const refused = (status: string) => {
     toast.error(tPartners(`serverErrors.${status}` as "serverErrors.error"));
@@ -196,6 +208,58 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
       setBusy(false);
     }
   };
+  const saveStatus = async (status: PartnerStatus): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() => setPartnerStatusAction(partner.id, status));
+        if (!result) return false;
+        if (result.status === "ok" || result.status === "unchanged") {
+          toast(t(result.status === "ok" ? "statusEdit.saved" : "statusEdit.unchanged"));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalStatus(status);
+      toast(t("statusEdit.saved"));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const link = async (clientId: string, partnerId: string | null): Promise<boolean> => {
+    setBusy(true);
+    const done = partnerId ? "clientsEdit.linked" : "clientsEdit.unlinked";
+    try {
+      if (data.onServer) {
+        const result = await server(() => setClientPartnerAction(clientId, partnerId));
+        if (!result) return false;
+        if (result.status === "ok" || result.status === "unchanged") {
+          toast(t(result.status === "ok" ? done : "clientsEdit.unchanged"));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalLinks((links) => {
+        const next = { ...links };
+        if (partnerId) next[clientId] = partnerId;
+        else delete next[clientId];
+        return next;
+      });
+      toast(t(done));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
   const saveTerms = async (terms: TermsValue | null) => {
     setBusy(true);
     try {
@@ -243,6 +307,9 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
             {tTypes(partner.type)}
             {partner.cityId && ` · ${tCities(partner.cityId)}`}
           </p>
+          {isOwner && (
+            <StatusControl key={partner.status} status={partner.status} busy={busy} onSave={saveStatus} />
+          )}
         </div>
 
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-3">
@@ -293,6 +360,16 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                 onPay={pay}
                 onCancel={cancel}
                 onUndo={undo}
+              />
+            )}
+            {isOwner && (
+              <PartnerClientsCard
+                partner={partner}
+                partners={partners}
+                clients={data.clients}
+                clientPartner={clientPartner}
+                busy={busy}
+                onLink={link}
               />
             )}
           </div>

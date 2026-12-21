@@ -190,6 +190,13 @@
       "when": 1797893568149,
       "tag": "0026_partner_commission_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797896301386,
+      "tag": "0027_partner_status_client_links",
+      "breakpoints": true
     }
   ]
 }
