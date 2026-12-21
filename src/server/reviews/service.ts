@@ -450,7 +450,9 @@ export async function openReviewRequest(
       "FORBIDDEN",
       "Only the owner, a manager or the order's installer asks for a review",
     );
-  // The installer's own job is checked above in their own name; the writes then run as the server.
+  // An installer's own job is checked in code (`targetOrderId`: another person's job or order is
+  // NOT_FOUND), because the reads and writes after it run as the server: the installer has no
+  // right on these tables.
   await setRowScope(
     tx,
     isStaff(actor.role) ? rowScopeOf({ role: actor.role, personId: actorId }) : systemScope,
