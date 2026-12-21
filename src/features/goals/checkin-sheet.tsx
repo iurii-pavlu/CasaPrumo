@@ -18,7 +18,7 @@ export interface CheckIn {
 interface Props {
   kr: KeyResult | null;
   onClose: () => void;
-  onSave: (checkIn: CheckIn) => void;
+  onSave: (checkIn: CheckIn) => void | Promise<void>;
 }
 
 /** Weekly KR check-in: new value, confidence 1–10 and a comment (S-01, GUESS). */
@@ -52,26 +52,36 @@ function CheckInForm({
 }: {
   kr: KeyResult;
   current: string;
-  onSave: (c: CheckIn) => void;
+  onSave: (c: CheckIn) => void | Promise<void>;
 }) {
   const t = useTranslations("goals.checkIn");
   const initial = kr.unit === "moneyCents" ? String(kr.current / 100) : String(kr.current);
   const [value, setValue] = useState(initial);
-  const [confidence, setConfidence] = useState(7);
+  const [confidence, setConfidence] = useState(kr.confidence ?? 7);
+  const [saving, setSaving] = useState(false);
   const [comment, setComment] = useState("");
   const parsed = parseCheckInValue(kr, value);
 
   return (
     <form
       className="flex flex-col gap-4 text-[13px]"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (parsed === null) return;
-        onSave({ krId: kr.id, value: parsed, confidence, comment });
+        if (saving || (parsed === null && !kr.bound)) return;
+        setSaving(true);
+        try {
+          await onSave({ krId: kr.id, value: kr.bound ? kr.current : (parsed ?? 0), confidence, comment });
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <p className="text-ink-soft">{t("now", { value: current })}</p>
-      {kr.unit === "boolean" ? (
+      {kr.bound ? (
+        <p className="rounded-md bg-surface p-2 text-ink-soft" data-testid="checkin-bound">
+          {t("bound")}
+        </p>
+      ) : kr.unit === "boolean" ? (
         <label className="flex min-h-11 items-center gap-2">
           <input
             type="checkbox"
@@ -115,7 +125,12 @@ function CheckInForm({
           className="rounded-md border border-input bg-card p-2"
         />
       </label>
-      <Button type="submit" disabled={parsed === null} className="min-h-11 font-semibold">
+      <Button
+        type="submit"
+        disabled={saving || (parsed === null && !kr.bound)}
+        className="min-h-11 font-semibold"
+        data-testid="checkin-save"
+      >
         {t("save")}
       </Button>
     </form>
