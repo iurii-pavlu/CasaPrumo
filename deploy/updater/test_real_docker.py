@@ -42,15 +42,22 @@ services:
   postgres: *svc
   backup-agent: *svc
   storage: *svc
+  # As on the server: the panel and the worker start only after migrate ended well.
   app:
     <<: *svc
     image: ${{CP_APP_IMAGE:-{IMAGE}}}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
   # As on the server, the worker and Caddy have no health check of their own (the panel's image has
   # one that deploy/compose.yml turns off for the worker; busybox has none to turn off).
   worker:
     image: {IMAGE}
     command: ["sleep", "3600"]
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
   caddy:
     image: {IMAGE}
     command: ["sleep", "3600"]
