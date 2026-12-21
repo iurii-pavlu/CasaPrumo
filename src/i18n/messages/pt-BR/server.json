@@ -78,7 +78,11 @@
       "diskSub": "Usado {used} de {total} GB",
       "latency": "Resposta do site",
       "latencyValue": "{ms} ms",
-      "latencySub": "95% das requisições mais rápidas · erros {rate}%"
+      "latencySub": "95% das requisições mais rápidas · erros {rate}%",
+      "noData": "sem dados",
+      "noDataSub": "O servidor ainda não enviou este número",
+      "latencyNone": "não medido",
+      "latencyNoneSub": "O tempo de resposta virá com os dados do proxy"
     },
     "services": {
       "title": "Serviços",
@@ -128,6 +132,28 @@
     },
     "alerts": "Os alertas chegam no Telegram: disco abaixo de 15%, memória acima de 90% por mais de 10 minutos, serviço reiniciando sem parar, site sem resposta. Um vigia externo verifica o site a cada minuto de outro servidor.",
     "demo": "Protótipo: os botões mostram como vai funcionar. Nada é executado no servidor, as mudanças ficam nesta tela.",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "live": {
+      "none": "O servidor ainda não enviou dados. Eles chegam a cada minuto quando as tarefas em segundo plano (worker) estão rodando no servidor.",
+      "stale": "Últimos dados de {time}. Parece que as tarefas em segundo plano (worker) pararam: os números abaixo não estão atualizando.",
+      "at": "Dados de {time}"
+    },
+    "day": {
+      "title": "Nas últimas 24 horas",
+      "cpu": "Processador",
+      "memory": "Memória",
+      "disk": "Disco",
+      "now": "agora {value}%",
+      "empty": "Ainda não há dados das últimas 24 horas."
+    },
+    "incident": {
+      "last": "Último incidente: {kind}, {when}",
+      "none": "Nenhum incidente nos últimos 30 dias",
+      "kinds": {
+        "disk": "pouco espaço em disco",
+        "memory": "memória ocupada",
+        "load": "processador sobrecarregado"
+      }
+    }
   }
 }

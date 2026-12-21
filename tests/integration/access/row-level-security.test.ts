@@ -44,6 +44,7 @@ const RLS_TABLES = [
   "quotes",
   "review_requests",
   "reviews",
+  "server_metrics",
   "stock_movements",
   "tasks",
   "tool_assignments",

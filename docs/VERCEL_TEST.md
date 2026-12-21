@@ -21,7 +21,7 @@ Not available on Vercel, and why:
 | Background jobs: Telegram messages, reminders, review requests, Pix reconciliation, nightly journal file, margin recompute | no worker process (`npm run worker`) | jobs are never run; nothing is sent |
 | Photos, quote PDFs, receipts | no file storage (`S3_*`) | answers «file storage is not set up» |
 | E-mail (password reset, invitations) | no mailbox (`SMTP_*`) | held, never sent; copy invitation links from Settings → Users |
-| Backups, restore test, updates | no Docker, no backup helper, no updater agent | Settings → «Сервер и обновления» and «Резервные копии» show the example and a notice |
+| Backups, restore test, updates | no Docker, no backup helper, no updater agent | Settings → «Резервные копии» and the updates on «Сервер и обновления» show the example and a notice; the server health there says «нет данных» (the worker records it, B-44) |
 | Pix webhook | `INTER_WEBHOOK_SECRET` not set | every webhook is refused |
 
 Settings shows a notice saying this on every tab (`isTestDeployment`: `VERCEL=1` with
