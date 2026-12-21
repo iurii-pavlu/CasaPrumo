@@ -1,14 +1,17 @@
 /**
  * WAL-G and age inside the `postgres` service of docker-compose.yml, reached with
  * `docker compose exec` (B-36a, B-36b). This is how the worker on the owner's PC (Windows, macOS
- * or Linux, Docker Desktop) makes, lists and encrypts backups; the server's way is chosen at
- * B-38a. Every command is an argument list; the few `sh -c` scripts are fixed text and get their
- * values only as positional arguments, after checking them. Everything runs as the container's
- * `postgres` user, which owns the backup volume.
+ * or Linux, Docker Desktop) makes, lists and encrypts backups. On the server (B-38a-2) the same
+ * commands go to the backup agent instead (`shell`, `AgentShell`; docs/adr/0014-server-backups.md),
+ * because the worker there has no Docker socket; `localBackupDriver()` picks the way from the
+ * environment. Every command is an argument list; the few `sh -c` scripts are fixed text and get
+ * their values only as positional arguments, after checking them. Everything runs as the
+ * container's `postgres` user, which owns the backup volume.
  */
 import { execFile, spawn } from "node:child_process";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { AgentShell, type CommandShell, type ShellProcess } from "./agent-shell";
 import { AGE_IDENTITY, AGE_RECIPIENT } from "./age";
 import {
   BASE_BACKUP_FOLDER,
@@ -40,10 +43,33 @@ export interface DockerComposeDriverOptions {
   dataDir?: string;
   /** `WALG_FILE_PREFIX` inside the container (docker-compose.yml). */
   prefix?: string;
+  /**
+   * Where the commands run instead of `docker compose exec`: the server's backup agent. Without
+   * Docker, replacing the database (`restoreDatabase`) is refused; the server's runbook does it.
+   */
+  shell?: CommandShell;
+}
+
+/**
+ * The driver for this machine: the backup agent when `BACKUP_AGENT_SOCKET` names its socket (the
+ * worker in deploy/compose.yml), else `docker compose exec` (the PC).
+ */
+export function localBackupDriver(
+  env: Record<string, string | undefined> = process.env,
+): DockerComposeDriver {
+  const socket = env.BACKUP_AGENT_SOCKET?.trim();
+  return new DockerComposeDriver(socket ? { shell: new AgentShell(socket) } : {});
+}
+
+/** `recovery_target_time` for an instant: UTC with a numeric offset, e.g. `2026-12-21 00:11:34.000+00`. */
+export function recoveryTargetTime(at: Date): string {
+  return at.toISOString().replace("T", " ").replace("Z", "+00");
 }
 
 /** Longest output kept from a failed command, for the error and `backup_runs.error`. */
 const MAX_DETAIL = 600;
+/** Most output a command may print (as `maxBuffer` for `docker compose exec`). */
+const MAX_OUTPUT = 16 * 1024 * 1024;
 
 export class DockerComposeDriver
   implements BackupDriver, OffsiteDriver, RetentionDriver, FilesCryptoDriver, RestoreTestDriver
@@ -52,6 +78,7 @@ export class DockerComposeDriver
   private readonly cwd: string;
   private readonly service: string;
   private readonly dataDir: string;
+  private readonly shell: CommandShell | null;
   readonly prefix: string;
   readonly baseBackupRoot: string;
 
@@ -61,6 +88,7 @@ export class DockerComposeDriver
     this.dataDir = options.dataDir ?? "/var/lib/postgresql/data";
     this.prefix = options.prefix ?? "/backups/pg";
     this.baseBackupRoot = `${this.prefix}/${BASE_BACKUP_FOLDER}`;
+    this.shell = options.shell ?? null;
   }
 
   async pushBase(userData: BackupUserData, signal?: AbortSignal): Promise<void> {
@@ -196,6 +224,120 @@ export class DockerComposeDriver
     if (!output) throw new Error("The restored database printed no snapshot");
     const replayed = Number(/@@replayed@@ (\d+)/.exec(stdout)?.[1] ?? 0);
     return { output, replayedWal: replayed };
+  }
+
+  /**
+   * Replaces this machine's database with a base backup of `store` (B-37b, docs/RUNBOOK_RESTORE.md):
+   * the database container is stopped; a one-off container of the same image, on the same
+   * volumes, empties the data folder, runs `wal-g backup-fetch` and sets archive recovery from
+   * `store` (to its end, or to `targetTime`); the container starts again, replays the WAL and is
+   * promoted. The settings for the recovery are then removed again, and the owner login gets the
+   * password of this machine's `.env` (the backup holds the old one). This machine's own WAL
+   * archive, which belongs to the database being replaced, is moved aside first (not deleted), so
+   * the offsite copy never mixes the two. With `keepOld` (the database being replaced holds
+   * people or orders) its data folder is moved to `/backups/database-before-restore-<time>`
+   * instead of being deleted, and the restore is refused before anything changes when the backup
+   * volume has no room for it. The two scripts are `cp-restore-fetch` and `cp-restore-settle` of
+   * the database image (docker/postgres/scripts), the same ones deploy/restore.sh runs on the
+   * server (B-38a-2); values reach them only as positional arguments. Resolves with the number of WAL files replayed and the folders the old archive and the old
+   * database went to.
+   */
+  async restoreDatabase(
+    store: string,
+    backup: string,
+    targetTime: Date | null,
+    signal?: AbortSignal,
+    options: { keepOld?: boolean } = {},
+  ): Promise<{ replayedWal: number; archiveAside: string | null; databaseAside: string | null }> {
+    if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
+    if (this.shell)
+      throw new Error(
+        "This machine has no Docker for the worker: replace the database as docs/RUNBOOK_RESTORE.md says for the server",
+      );
+    // PostgreSQL refuses "…Z" in recovery_target_time (it reads Z as a zone abbreviation): UTC as "+00".
+    const target = targetTime ? recoveryTargetTime(targetTime) : "";
+    await this.docker(["compose", "stop", this.service], ["docker", "compose stop"], signal);
+    let fetched = "";
+    try {
+      fetched = await this.docker(
+        [
+          "compose",
+          "run",
+          "--rm",
+          "--no-deps",
+          "-T",
+          "--user",
+          "postgres",
+          "--entrypoint",
+          "cp-restore-fetch",
+          this.service,
+          this.dataDir,
+          checkedRoot(store),
+          backup,
+          target,
+          checkedRoot(this.prefix),
+          options.keepOld ? "1" : "",
+        ],
+        ["wal-g", "backup-fetch"],
+        signal,
+      );
+    } finally {
+      // Whatever happened, the database container runs again (on a failed fetch it may refuse to start: the runbook says what next).
+      await this.docker(["compose", "up", "-d", this.service], ["docker", "compose up"], signal);
+    }
+    // Recovery: the server answers read-only while it replays, and leaves recovery once promoted;
+    // cp-restore-settle then removes the recovery settings and sets the owner login's password.
+    await this.waitHealthy(signal);
+    await this.exec(["cp-restore-settle"], signal);
+    const logs = await this.docker(
+      ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
+      ["docker", "compose logs"],
+      signal,
+    );
+    return {
+      replayedWal: (logs.match(/restored log file/g) ?? []).length,
+      archiveAside: /@@aside@@ (\S+)/.exec(fetched)?.[1] ?? null,
+      databaseAside: /@@kept@@ (\S+)/.exec(fetched)?.[1] ?? null,
+    };
+  }
+
+  /** Waits until the database container runs and its PostgreSQL takes connections (up to 50 minutes). */
+  private async waitHealthy(signal?: AbortSignal): Promise<void> {
+    let down = 0;
+    for (let i = 0; i < 1500; i += 1) {
+      try {
+        await this.exec(["pg_isready", "-q"], signal);
+        return;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A container that keeps stopping (PostgreSQL refused to start, e.g. the recovery target
+        // cannot be reached) never comes up: say why at once instead of waiting 50 minutes.
+        const state = await this.docker(
+          ["compose", "ps", "-a", "--format", "{{.State}}", this.service],
+          ["docker", "compose ps"],
+          signal,
+        ).catch(() => "");
+        down = /restarting|exited|dead/.test(state) ? down + 1 : 0;
+        if (down >= 5) {
+          const logs = await this.docker(
+            ["compose", "logs", "--no-log-prefix", "--tail", "15", this.service],
+            ["docker", "compose logs"],
+            signal,
+          ).catch(() => "");
+          const fatal = logs
+            .split("\n")
+            .filter((line) => /FATAL|PANIC|ERROR/.test(line))
+            .slice(-3)
+            .join(" | ")
+            .slice(0, MAX_DETAIL);
+          throw new Error(
+            `The database does not start after the restore${fatal ? `: ${fatal}` : ""}. See \`docker compose logs postgres\`.`,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+    throw new Error("The database did not start after the restore: see `docker compose logs postgres`");
   }
 
   async systemIdentifier(signal?: AbortSignal): Promise<string> {
@@ -366,8 +508,12 @@ export class DockerComposeDriver
     };
   }
 
-  /** `docker compose exec -T --user postgres <service> <command…>` with stdin, stdout and stderr as pipes. */
-  private spawn(command: string[], signal?: AbortSignal) {
+  /**
+   * `docker compose exec -T --user postgres <service> <command…>` (or the agent) with stdin,
+   * stdout and stderr as pipes.
+   */
+  private spawn(command: string[], signal?: AbortSignal): ShellProcess {
+    if (this.shell) return this.shell.spawn(command, signal);
     return spawn("docker", this.execArgs(command), {
       cwd: this.cwd,
       signal,
@@ -390,14 +536,30 @@ export class DockerComposeDriver
     return stdout;
   }
 
-  /** `docker compose exec -T --user postgres <service> <command…>`; resolves with stdout. */
-  private exec(command: string[], signal?: AbortSignal): Promise<string> {
-    const args = this.execArgs(command);
+  /** `docker compose exec -T --user postgres <service> <command…>` (or the agent); resolves with stdout. */
+  private async exec(command: string[], signal?: AbortSignal): Promise<string> {
+    if (!this.shell) return this.docker(this.execArgs(command), command, signal);
+    const child = this.shell.spawn(command, signal);
+    child.stdin.end();
+    let stdout = "";
+    let tooLong = false;
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      if (stdout.length + chunk.length > MAX_OUTPUT) tooLong = true;
+      else stdout += chunk;
+    });
+    await exitOf(child, `${command[0]} ${command[1] ?? ""}`.trim());
+    if (tooLong) throw new Error(`${command[0]} printed more than ${MAX_OUTPUT} bytes`);
+    return stdout;
+  }
+
+  /** `docker <args…>`; resolves with stdout. `label` names the command in an error. */
+  private docker(args: string[], label: string[], signal?: AbortSignal): Promise<string> {
+    const name = label.slice(0, 2).filter(Boolean).join(" ");
     return new Promise((resolve, reject) => {
       execFile(
         "docker",
         args,
-        { cwd: this.cwd, signal, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+        { cwd: this.cwd, signal, maxBuffer: MAX_OUTPUT, windowsHide: true },
         (error, stdout, stderr) => {
           if (!error) return resolve(stdout);
           const code = (error as NodeJS.ErrnoException).code;
@@ -406,12 +568,8 @@ export class DockerComposeDriver
               new Error("Docker is not installed or not on PATH: backups need Docker Desktop running"),
             );
           if (code === "ABORT_ERR" || error.name === "AbortError")
-            return reject(new Error(`${command[0]} ${command[1]} was stopped (timeout or worker stop)`));
-          reject(
-            new Error(
-              `${command[0]} ${command[1]} failed: ${failureReason(stderr || stdout || error.message)}`,
-            ),
-          );
+            return reject(new Error(`${name} was stopped (timeout or worker stop)`));
+          reject(new Error(`${name} failed: ${failureReason(stderr || stdout || error.message)}`));
         },
       );
     });
@@ -424,8 +582,8 @@ function checkedRoot(root: string): string {
   return root;
 }
 
-/** Resolves when the spawned `docker compose exec` exits with 0; rejects with its stderr otherwise. */
-function exitOf(child: ReturnType<typeof spawn>, label: string): Promise<void> {
+/** Resolves when the spawned command exits with 0; rejects with its stderr otherwise. */
+function exitOf(child: ShellProcess, label: string): Promise<void> {
   let stderr = "";
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
     if (stderr.length < 8192) stderr += chunk;

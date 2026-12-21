@@ -20,19 +20,33 @@
  *   npm run backup -- files-restore --key <age key file> [--to-bucket <bucket>] [--from <bucket>]
  *                               decrypt the offsite copy of the files into the storage (S3_BUCKET,
  *                               or another bucket of the same storage); only files missing there
+ *   npm run backup -- restore [--from <folder>] [--to-time <ISO time>] [--replace]
+ *                               replace THIS machine's database with a base backup of
+ *                               /backups/<folder> (default offsite-restore, filled by offsite-restore),
+ *                               replaying its WAL to the end or to --to-time; then migrations, the
+ *                               journal check and a journal entry (docs/RUNBOOK_RESTORE.md). Refuses
+ *                               a database that holds people or orders unless --replace
  *   npm run backup -- restore-test [--from <folder>]
  *                               restore the newest base backup into a scratch database next to the
  *                               live one and compare them (same code as the monthly job); --from
  *                               tests a copy that offsite-restore put in /backups/<folder>
  * Reads DATABASE_URL, the BACKUP_* and S3_* variables from the environment, else from .env.
+ * On the server (deploy/compose.yml) it runs in the worker's container and reaches WAL-G and age
+ * through the backup agent (B-38a-2):
+ *   docker compose -f deploy/compose.yml exec worker node --import ./scripts/ts-paths.mts scripts/backup.mts <command>
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createDb } from "@/db/client";
-import { systemContext } from "@/server/audit";
+import { recordAuditEvent, systemContext, verifyAuditChain } from "@/server/audit";
 import {
+  backupForRestore,
+  businessRows,
+  parseRestoreTime,
   checkRestoredBackups,
-  DockerComposeDriver,
+  localBackupDriver,
+  recoveryTargetTime,
   evaluateWal,
   identityLine,
   keyFileText,
@@ -65,7 +79,7 @@ if (!url) {
 }
 
 const command = process.argv[2] ?? "now";
-const driver = new DockerComposeDriver();
+const driver = localBackupDriver();
 const size = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const manual = systemContext("system");
 const describe = (b: BaseBackup) =>
@@ -84,10 +98,118 @@ function offsiteLine(result: OffsiteCopyResult): string {
   return parts.join(" ");
 }
 
+/** The owner's age key file, or `-` for standard input (the server: `… --key - < ~/owner.key`). */
+function readKey(path: string): Buffer {
+  return path === "-" ? readFileSync(0) : readFileSync(path);
+}
+
+interface RestorePlan {
+  store: string;
+  at: Date | null;
+  backup: BaseBackup;
+  holdsData: boolean;
+}
+
+/**
+ * Which base backup a restore uses, and whether it may go ahead (B-37b): the newest of the store,
+ * or the newest that finished before --to-time; refused over a database with people or orders
+ * unless --replace (that database is then kept, not deleted).
+ */
+async function planRestore(args: string[]): Promise<RestorePlan> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      from: { type: "string", default: "offsite-restore" },
+      "to-time": { type: "string" },
+      replace: { type: "boolean", default: false },
+    },
+  });
+  const store = `/backups/${values.from}`;
+  const at = values["to-time"] ? parseRestoreTime(values["to-time"]) : null;
+  if (at && at.getTime() > Date.now())
+    throw new Error(`--to-time ${values["to-time"]} is in the future: pick a moment before the mistake.`);
+  const list = await driver.listBaseAt(store);
+  const backup = backupForRestore(list, at);
+  if (!backup)
+    throw new Error(
+      list.length === 0
+        ? `There is no base backup in ${store}: run the offsite-restore step first (docs/RUNBOOK_RESTORE.md).`
+        : `No base backup in ${store} finished before ${at?.toISOString()}.`,
+    );
+  // A database that does not answer (a restore before this one failed to start) cannot be
+  // counted: it is replaced only with --replace, and its folder is then kept, never deleted.
+  const rows = await businessRows(db).catch((error: unknown) => {
+    if (!values.replace)
+      throw new Error(
+        `The database does not answer (${error instanceof Error ? error.message : String(error)}). If a restore before this one failed, run the same command with --replace: the current data folder is kept aside, not deleted.`,
+      );
+    return null;
+  });
+  const holdsData = rows === null || rows.users > 0 || rows.orders > 0;
+  if (rows && holdsData && !values.replace)
+    throw new Error(
+      `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
+    );
+  return { store, at, backup: backup, holdsData };
+}
+
+function announceRestore(plan: RestorePlan): void {
+  console.log(
+    `Restoring ${plan.backup.name} (finished ${plan.backup.finishTime.toISOString()}) from ${plan.store}${plan.at ? `, replaying changes up to ${plan.at.toISOString()}` : ", replaying every archived change"}. The database stops for this.`,
+  );
+}
+
+/** After the database came back and the migrations ran: the journal check, its entry, the result. */
+async function recordRestore(done: {
+  backup: string;
+  store: string;
+  at: Date | null;
+  replayedWal: number;
+  seconds: number;
+  archiveAside: string | null;
+  databaseAside: string | null;
+  next: string;
+}): Promise<void> {
+  if (done.databaseAside)
+    console.log(
+      `The database that was replaced is kept in ${done.databaseAside} on the backup volume; delete it once the restored one is checked.`,
+    );
+  if (done.archiveAside)
+    console.log(
+      `This machine's previous WAL archive (of the database that was replaced) is kept in ${done.archiveAside} on the backup volume; delete it once the new backups run.`,
+    );
+  const { backup, store, at, replayedWal, seconds } = done;
+  const chain = await verifyAuditChain(db);
+  await recordAuditEvent(db, manual, {
+    section: "reports",
+    action: "restore",
+    entityType: "backup",
+    entityId: backup,
+    summaryRu: chain.ok
+      ? `База восстановлена из бэкапа ${backup}${at ? ` на ${at.toISOString()}` : ""}: журнал цел (${chain.rows} записей), ${seconds} с`
+      : `База восстановлена из бэкапа ${backup}, но журнал повреждён на записи ${chain.brokenAt.seq}`,
+    diff: {
+      after: { backup, store, at: at?.toISOString() ?? null, replayedWal, seconds, chain },
+    },
+    ...(chain.ok ? {} : { result: "error" as const, errorCode: "AUDIT_CHAIN_BROKEN" }),
+  });
+  const counts = await businessRows(db);
+  if (chain.ok)
+    console.log(
+      `Done in ${seconds} s: ${counts.users} person(s), ${counts.orders} order(s); activity journal intact (${chain.rows} entries, newest ${chain.headSeq ?? "none"}).\nNext: ${done.next}`,
+    );
+  else {
+    console.log(
+      `Restored, but the activity journal is BROKEN at entry ${chain.brokenAt.seq} (${chain.brokenAt.reason}).`,
+    );
+    process.exitCode = 1;
+  }
+}
+
 const db = createDb(url, 1);
 try {
   if (command === "now") {
-    console.log("Making a base backup (WAL-G in the postgres container)…");
+    console.log("Making a base backup (WAL-G next to the database)…");
     const result = await runBaseBackup(db, {
       driver,
       source: "manual",
@@ -142,7 +264,7 @@ try {
     const settings = readOffsiteSettings(process.env, { forRestore: true });
     if (!settings)
       throw new Error("Fill in the BACKUP_S3_* variables in .env first: they say where the offsite copy is");
-    const identity = identityLine(keyFileText(readFileSync(values.key)));
+    const identity = identityLine(keyFileText(readKey(values.key)));
     const root = values.to ? `/backups/${values.to}` : RESTORE_ROOT;
     const store = new S3OffsiteStore(settings);
     console.log(
@@ -207,7 +329,7 @@ try {
     const storage = s3SettingsFromEnv();
     if (!storage)
       throw new Error("Fill in the S3_* variables in .env first: they say where to restore the files");
-    const identity = identityLine(keyFileText(readFileSync(values.key)));
+    const identity = identityLine(keyFileText(readKey(values.key)));
     const store = new S3OffsiteStore(settings);
     const target = storageBucket(storage, values["to-bucket"] ?? storage.bucket);
     console.log(`Restoring files from ${store.label} into ${target.label} (only files missing there)…`);
@@ -233,6 +355,69 @@ try {
     console.log(
       `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there.`,
     );
+  } else if (command === "restore") {
+    // The PC (docker compose exec): every step here. The server runs the same steps from
+    // deploy/restore.sh, with restore-plan and restore-record below (B-38a-2).
+    const plan = await planRestore(process.argv.slice(3));
+    // The database restarts: the pool's idle connection dies with it, and the pool opens a new one.
+    db.$client.on("error", () => {});
+    announceRestore(plan);
+    const started = Date.now();
+    const { replayedWal, archiveAside, databaseAside } = await driver.restoreDatabase(
+      plan.store,
+      plan.backup.name,
+      plan.at,
+      undefined,
+      { keepOld: plan.holdsData },
+    );
+    console.log(
+      `Database restored: ${replayedWal} WAL file(s) replayed. Bringing the schema up to this version…`,
+    );
+    execFileSync(process.execPath, ["scripts/migrate.mts"], { stdio: "inherit" });
+    await recordRestore({
+      backup: plan.backup.name,
+      store: plan.store,
+      at: plan.at,
+      replayedWal,
+      seconds: Math.round((Date.now() - started) / 1000),
+      archiveAside,
+      databaseAside,
+      next: "npm run backup -- files-restore --key <file>, then start the app and the worker (docs/RUNBOOK_RESTORE.md).",
+    });
+  } else if (command === "restore-plan") {
+    // deploy/restore.sh, before it stops the database: the checks, then the plan as @@ lines.
+    const plan = await planRestore(process.argv.slice(3));
+    announceRestore(plan);
+    console.log(`@@backup@@ ${plan.backup.name}`);
+    console.log(`@@store@@ ${plan.store}`);
+    console.log(`@@target@@ ${plan.at ? recoveryTargetTime(plan.at) : ""}`);
+    console.log(`@@at@@ ${plan.at?.toISOString() ?? ""}`);
+    console.log(`@@keep@@ ${plan.holdsData ? "1" : ""}`);
+  } else if (command === "restore-record") {
+    // deploy/restore.sh, after the database came back and the migrations ran.
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: {
+        backup: { type: "string" },
+        from: { type: "string" },
+        at: { type: "string", default: "" },
+        replayed: { type: "string", default: "0" },
+        seconds: { type: "string", default: "0" },
+        "archive-aside": { type: "string", default: "" },
+        "database-aside": { type: "string", default: "" },
+      },
+    });
+    if (!values.backup || !values.from) throw new Error("restore-record needs --backup and --from");
+    await recordRestore({
+      backup: values.backup,
+      store: values.from,
+      at: values.at ? new Date(values.at) : null,
+      replayedWal: Number(values.replayed) || 0,
+      seconds: Number(values.seconds) || 0,
+      archiveAside: values["archive-aside"] || null,
+      databaseAside: values["database-aside"] || null,
+      next: "sh deploy/backup.sh files-restore --key - < ~/owner.key, then start the panel (docs/RUNBOOK_RESTORE.md).",
+    });
   } else if (command === "restore-test") {
     const { values } = parseArgs({ args: process.argv.slice(3), options: { from: { type: "string" } } });
     const store = values.from ? `/backups/${values.from}` : undefined;
@@ -282,7 +467,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore-test [--from <folder>]]",
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore [--from <folder>] [--to-time <time>] [--replace] | restore-test [--from <folder>]]",
     );
     process.exitCode = 1;
   }

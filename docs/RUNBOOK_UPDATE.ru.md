@@ -10,7 +10,7 @@ English version: `RUNBOOK_UPDATE.md`. Для сервера, установле�
 
 ```
 CP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.2.0@sha256:<64 символа>
-CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2@sha256:<64 символа>
+CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.2-agent-2@sha256:<64 символа>
 ```
 
 Сервер ничего не собирает сам: эти образы GitHub собрал и проверил при выпуске, а сервер их только скачивает. Длинная часть `@sha256:…` указывает ровно на проверенный образ, поэтому сервер получит именно его, даже если имя позже опубликуют заново. Копируйте каждую строку целиком.
@@ -26,10 +26,10 @@ CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.
 3. **Проверьте, что сейчас всё здорово**: `docker compose -f deploy/compose.yml ps` показывает у всех служб `running`, у `app` и `postgres` `(healthy)`. Если что-то уже сломано, сначала разберитесь с этим: обновление поверх проблемы усложняет поиск обеих.
 4. **Сделайте резервную копию прямо сейчас** (полная копия базы рядом с ночными):
    ```
-   docker compose -f deploy/compose.yml exec -T --user postgres postgres sh -c 'wal-g backup-push "$PGDATA"'
-   docker compose -f deploy/compose.yml exec -T --user postgres postgres wal-g backup-list
+   sh deploy/backup.sh
+   sh deploy/backup.sh list
    ```
-   В списке должна быть копия с сегодняшней датой и текущим временем. Если первая команда закончилась ошибкой, остановитесь и не обновляйте.
+   Первая команда заканчивается строкой `Done: base_…` (а если включена копия в облако, ещё `Offsite copy OK`); в списке должна быть копия с сегодняшней датой и текущим временем. Если первая команда закончилась ошибкой, остановитесь и не обновляйте.
 
 ## Обновление
 

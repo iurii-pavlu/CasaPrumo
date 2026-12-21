@@ -66,6 +66,7 @@ export {
   type RetentionResult,
   type StoreOutcome,
 } from "./retention";
+export { backupForRestore, businessRows, parseRestoreTime } from "./restore";
 export {
   compareRestore,
   isFirstSunday,
@@ -79,7 +80,14 @@ export {
   type RestoreTestOptions,
   type RestoreTestResult,
 } from "./restore-test";
-export { DockerComposeDriver, failureReason, type DockerComposeDriverOptions } from "./docker-driver";
+export {
+  DockerComposeDriver,
+  failureReason,
+  localBackupDriver,
+  recoveryTargetTime,
+  type DockerComposeDriverOptions,
+} from "./docker-driver";
+export { AgentShell, type CommandShell, type ShellProcess } from "./agent-shell";
 export {
   checkBackupOverdue,
   checkWalArchiving,

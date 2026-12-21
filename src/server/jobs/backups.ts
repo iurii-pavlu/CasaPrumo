@@ -1,7 +1,7 @@
 import {
   checkBackupOverdue,
   checkWalArchiving,
-  DockerComposeDriver,
+  localBackupDriver,
   runBaseBackup,
   runBackupRetention,
   runBackupVerify,
@@ -48,7 +48,7 @@ export function backupNightlyJob(deps: BackupJobDeps = {}): JobDefinition {
     timeoutSeconds: 2 * 3600,
     async run({ db, attempt, signal }) {
       await runBaseBackup(db, {
-        driver: deps.driver ?? new DockerComposeDriver(),
+        driver: deps.driver ?? localBackupDriver(),
         source: "schedule",
         attempt,
         alertOnFailure: attempt > retryLimit,
@@ -105,7 +105,7 @@ export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
     timeoutSeconds: 3 * 3600,
     async run({ db, signal }) {
       const result = await runOffsiteCopy(db, {
-        driver: deps.driver ?? new DockerComposeDriver(),
+        driver: deps.driver ?? localBackupDriver(),
         store: deps.store,
         env: deps.env,
         signal,
@@ -149,7 +149,7 @@ export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
     timeoutSeconds: 3600,
     async run({ db, signal }) {
       await runBackupVerify(db, {
-        driver: deps.driver ?? new DockerComposeDriver(),
+        driver: deps.driver ?? localBackupDriver(),
         store: deps.store,
         env: deps.env,
         signal,
@@ -174,7 +174,7 @@ export function backupRetentionJob(deps: BackupJobDeps = {}): JobDefinition {
     timeoutSeconds: 3600,
     async run({ db, signal }) {
       await runBackupRetention(db, {
-        driver: deps.retentionDriver ?? new DockerComposeDriver(),
+        driver: deps.retentionDriver ?? localBackupDriver(),
         store: deps.store,
         env: deps.env,
         signal,
@@ -203,7 +203,7 @@ export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
     timeoutSeconds: 3 * 3600,
     async run({ db, signal }) {
       const result = await runFilesCopy(db, {
-        driver: deps.filesDriver ?? new DockerComposeDriver(),
+        driver: deps.filesDriver ?? localBackupDriver(),
         store: deps.store,
         source: deps.source,
         env: deps.env,
@@ -254,7 +254,7 @@ export function restoreTestJob(deps: BackupJobDeps & { now?: () => Date } = {}):
       const now = deps.now ?? (() => new Date());
       if (!isFirstSunday(localDay(now(), JOBS_TIME_ZONE))) return;
       await runRestoreTest(db, {
-        driver: deps.restoreDriver ?? new DockerComposeDriver(),
+        driver: deps.restoreDriver ?? localBackupDriver(),
         signal,
       });
     },
