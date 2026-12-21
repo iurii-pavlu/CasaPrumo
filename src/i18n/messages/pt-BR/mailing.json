@@ -16,7 +16,13 @@
       "vars": "'{nome}' — nome do cliente · '{promo}' — «{promo}»",
       "varsNoPromo": "'{nome}' — nome do cliente",
       "preview": "Como o cliente vê ({name})",
-      "use": "Usar na fila"
+      "use": "Usar na fila",
+      "new": "Novo modelo",
+      "edit": "Editar",
+      "archive": "Arquivar",
+      "restore": "Restaurar",
+      "archivedLabel": "Arquivados",
+      "empty": "Ainda não há modelos de mensagem. Adicione o primeiro."
     },
     "queue": {
       "segmentFromClients": "Segmento de «Clientes»",
@@ -45,7 +51,20 @@
       },
       "toast": {
         "prepared": "Conversas preparadas: {count} · modelo {code}",
-        "opened": "Demo: o link {link} não abre. Conversa com {name} marcada como aberta."
+        "opened": "Demo: o link {link} não abre. Conversa com {name} marcada como aberta.",
+        "preparedSkipped": "Conversas preparadas: {count} · modelo {code}. Ficaram de fora {recent, plural, one {# cliente} other {# clientes}}: já receberam este modelo nos últimos 30 dias."
+      },
+      "errors": {
+        "too_many": "Segmento grande demais: no máximo 500 conversas por vez. Refine os filtros.",
+        "template_not_found": "Este modelo não está mais ativo. A página foi atualizada.",
+        "not_found": "Esta conversa não está mais na fila. A página foi atualizada.",
+        "no_consent": "{name} retirou o consentimento para mensagens de marketing; a conversa não foi aberta.",
+        "not_opened": "Abra primeiro a conversa com {name}.",
+        "signed_out": "Sua sessão terminou. Entre novamente.",
+        "forbidden": "Você não tem permissão para mensagens em massa.",
+        "error": "Não foi possível salvar. Tente de novo.",
+        "invalid": "Verifique os campos do modelo.",
+        "code_taken": "Já existe um modelo com este código (talvez arquivado)."
       }
     },
     "log": {
@@ -60,6 +79,38 @@
       "action": {
         "opened": "conversa aberta",
         "sent_marked": "marcada como enviada"
+      }
+    },
+    "edit": {
+      "titleNew": "Novo modelo",
+      "titleEdit": "Modelo {code}",
+      "lead": "O texto para o cliente é sempre em português (PT-BR). Os nomes só você vê.",
+      "code": "Código",
+      "codeHint": "2 a 20 caracteres: letras maiúsculas sem acento, números, «_». Ex.: VERAO. Não muda depois de salvo.",
+      "nameRu": "Nome (RU)",
+      "namePt": "Nome (PT-BR)",
+      "purposeRu": "Quando usar (RU)",
+      "purposePt": "Quando usar (PT-BR)",
+      "body": "Texto para o cliente (PT-BR)",
+      "bodyHint": "'{nome}' é o nome do cliente, '{promo}' é a oferta. Outras variáveis não são aceitas.",
+      "promo": "Oferta para '{promo}' (PT-BR)",
+      "preview": "Como o cliente verá ({name})",
+      "preparedKeep": "As conversas já preparadas mantêm o texto anterior.",
+      "cancel": "Cancelar",
+      "save": "Salvar",
+      "problem": {
+        "required": "Preencha este campo",
+        "tooLong": "No máximo {max} caracteres",
+        "tooShort": "Texto curto demais",
+        "codeFormat": "2 a 20 caracteres: A–Z, 0–9, «_»",
+        "unknownVariable": "Variável desconhecida: {names}. Só '{nome}' e '{promo}'."
+      },
+      "toast": {
+        "created": "Modelo {code} adicionado",
+        "saved": "Modelo {code} salvo",
+        "archived": "Modelo {code} arquivado",
+        "restored": "Modelo {code} de volta à lista",
+        "unchanged": "Nenhuma alteração no modelo {code}"
       }
     }
   }
