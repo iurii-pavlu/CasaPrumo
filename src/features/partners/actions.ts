@@ -16,6 +16,7 @@ import { errorLabel } from "@/server/auth";
 import {
   cancelPartnerCommission,
   CommissionError,
+  correctPartnerCommission,
   payPartnerCommissions,
   undoPartnerPayout,
   type CommissionErrorCode,
@@ -218,4 +219,27 @@ export async function setClientPartnerAction(
     }),
   );
   return "ok" in result ? { status: "ok" } : result;
+}
+
+/** The owner's correction of an order's commission (cents plus or minus), with a reason. */
+export async function correctCommissionAction(
+  commissionId: string,
+  amountCents: number,
+  reason: string,
+): Promise<PartnerActionResult> {
+  const parsed = z
+    .object({ id: text(64), amount: z.number().int(), reason: text(600) })
+    .safeParse({ id: commissionId, amount: amountCents, reason });
+  if (!parsed.success) return { status: "invalid" };
+  const result = await act("correct", (viewer, journal) =>
+    journal((tx, audit) =>
+      correctPartnerCommission(tx, audit, viewer.personId, {
+        commissionId: parsed.data.id,
+        amountCents: parsed.data.amount,
+        reason: parsed.data.reason,
+      }),
+    ),
+  );
+  if ("ok" in result) return { status: "ok" };
+  return result.status === "unchanged" ? { status: "error" } : result;
 }

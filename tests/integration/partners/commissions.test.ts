@@ -12,6 +12,7 @@ import {
   accruePartnerCommission,
   cancelPartnerCommission,
   CommissionError,
+  correctPartnerCommission,
   payPartnerCommissions,
   undoPartnerPayout,
 } from "@/server/partners/commissions";
@@ -667,6 +668,123 @@ describe("partner commissions (B-42)", () => {
       const [accrued] = await commissionsOf(tx, w.orderB);
       expect(Number(accrued!.base_cents)).toBe(45_000);
       expect(Number(accrued!.amount_cents)).toBe(4_500);
+    });
+  });
+
+  it("the owner corrects a commission with a reason, before and after a payout, never rewriting a paid row", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "manager");
+      const partner = await partnerOf(tx, w.orderA);
+      await payOrderA(tx, w, owner);
+      const [accrual] = await commissionsOf(tx, w.orderA);
+      const correct = (amountCents: number, reason = "Acordo com o parceiro", actor = owner) =>
+        as(tx, actor, actor === owner ? "owner" : "manager", (i, a) =>
+          correctPartnerCommission(i, a, actor, { commissionId: accrual!.id, amountCents, reason }),
+        );
+
+      expect(await code(correct(1_000, "Acordo", manager))).toBe("FORBIDDEN");
+      expect(await code(correct(0))).toBe("INVALID");
+      expect(await code(correct(1_000, "ok"))).toBe("INVALID");
+      // R$ 45,00 accrued: a correction may not take the order below zero.
+      expect(await code(correct(-4_501))).toBe("INVALID");
+
+      // Before the payout: +R$ 10,00 and −R$ 5,00, each its own row.
+      expect(await correct(1_000)).toMatchObject({ orderTotalCents: 5_500 });
+      expect(await correct(-500, "Desconto combinado")).toMatchObject({ orderTotalCents: 5_000 });
+      const rowsBefore = await rows<{
+        id: string;
+        kind: string;
+        amount_cents: string;
+        status: string;
+        reason: string | null;
+      }>(
+        tx,
+        sql`select id, kind, amount_cents, status, reason from partner_commissions where order_id = ${w.orderA} order by created_at, amount_cents desc`,
+      );
+      expect(rowsBefore.map((r) => [r.kind, Number(r.amount_cents), r.status])).toEqual([
+        ["accrual", 4_500, "accrued"],
+        ["correction", 1_000, "accrued"],
+        ["correction", -500, "accrued"],
+      ]);
+      const [journal] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${rowsBefore[2]!.id}`,
+      );
+      expect(journal!.summary_ru).toMatch(
+        /^Корректировка комиссии партнёру «Estúdio Teste» за заказ #\d{4}: −R\$ 5,00, итого по заказу R\$ 50,00; причина: Desconto combinado$/,
+      );
+
+      // The accrual cannot be cancelled while corrections count; a cancel may not leave it negative.
+      expect(
+        await code(
+          as(tx, owner, "owner", (i, a) =>
+            cancelPartnerCommission(i, a, owner, { commissionId: accrual!.id, reason: "Pedido devolvido" }),
+          ),
+        ),
+      ).toBe("INVALID");
+
+      // One payout pays the net R$ 50,00, naming the order once.
+      const payout = await as(tx, owner, "owner", (i, a) =>
+        payPartnerCommissions(i, a, owner, {
+          partnerId: partner,
+          commissionIds: rowsBefore.map((r) => r.id),
+          expectedTotalCents: 5_000,
+          method: "pix",
+          paidOn: localDate(new Date()),
+        }),
+      );
+      expect(payout).toMatchObject({ totalCents: 5_000, count: 3 });
+      const [entry] = await rows<{ amount_cents: string; description: string }>(
+        tx,
+        sql`select amount_cents, description from ledger_entries where id = ${payout.ledgerEntryId}`,
+      );
+      expect(Number(entry!.amount_cents)).toBe(5_000);
+      expect(entry!.description).toMatch(/^Комиссия партнёру «Estúdio Teste»: #\d{4}$/);
+
+      // After the payout: a correction is a new accrued row; the paid ones stay as they are.
+      expect(await correct(-2_000, "Cliente devolveu uma persiana")).toMatchObject({
+        orderTotalCents: 3_000,
+      });
+      const after = await rows<{ kind: string; amount_cents: string; status: string }>(
+        tx,
+        sql`select kind, amount_cents, status from partner_commissions where order_id = ${w.orderA} order by created_at, amount_cents desc`,
+      );
+      expect(after.map((r) => [r.kind, Number(r.amount_cents), r.status])).toEqual([
+        ["accrual", 4_500, "paid"],
+        ["correction", 1_000, "paid"],
+        ["correction", -500, "paid"],
+        ["correction", -2_000, "accrued"],
+      ]);
+      // A negative balance alone is not paid out: it waits to be netted against a later commission.
+      const [owed] = await rows<{ id: string }>(
+        tx,
+        sql`select id from partner_commissions where order_id = ${w.orderA} and status = 'accrued'`,
+      );
+      expect(
+        await code(
+          as(tx, owner, "owner", (i, a) =>
+            payPartnerCommissions(i, a, owner, {
+              partnerId: partner,
+              commissionIds: [owed!.id],
+              expectedTotalCents: 0,
+              method: "pix",
+              paidOn: localDate(new Date()),
+            }),
+          ),
+        ),
+      ).toBe("STALE");
+      // The correction itself can be cancelled with a reason.
+      await as(tx, owner, "owner", (i, a) =>
+        cancelPartnerCommission(i, a, owner, { commissionId: owed!.id, reason: "Lançado por engano" }),
+      );
+      const [cancelled] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${owed!.id} order by seq desc limit 1`,
+      );
+      expect(cancelled!.summary_ru).toMatch(
+        /^Корректировка комиссии партнёру «Estúdio Teste» за заказ #\d{4} \(−R\$ 20,00\) отменена: Lançado por engano$/,
+      );
     });
   });
 });

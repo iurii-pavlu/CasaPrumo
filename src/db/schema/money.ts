@@ -32,6 +32,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
 import {
+  commissionKind,
   commissionStatus,
   ledgerCategory,
   ledgerType,
@@ -324,6 +325,14 @@ export const partnerCommissions = pgTable(
     rateBp: integer("rate_bp").notNull(),
     amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
     status: commissionStatus("status").notNull().default("accrued"),
+    /**
+     * `accrual` (one per order, when it is paid) or the owner's `correction`
+     * (B-42d): a row of its own, plus or minus, with a reason, paid in a
+     * later payout; a paid row is never rewritten.
+     */
+    kind: commissionKind("kind").notNull().default("accrual"),
+    /** The owner's reason, for a correction (5–300 characters). */
+    reason: text("reason"),
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
@@ -343,11 +352,16 @@ export const partnerCommissions = pgTable(
     // One live commission per order; a cancelled one can be replaced.
     uniqueIndex("partner_commissions_one_per_order")
       .on(t.orderId)
-      .where(sql`${t.status} <> 'cancelled'`),
+      .where(sql`${t.status} <> 'cancelled' and ${t.kind} = 'accrual'`),
     index("partner_commissions_partner_idx").on(t.partnerId, t.status),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),
-    check("partner_commissions_amount", sql`${t.amountCents} >= 0`),
+    // An accrual is never negative; a correction is never zero and has its reason.
+    check(
+      "partner_commissions_amount",
+      sql`case when ${t.kind} = 'accrual' then ${t.amountCents} >= 0 and ${t.reason} is null
+               else ${t.amountCents} <> 0 and ${t.reason} is not null end`,
+    ),
     check(
       "partner_commissions_paid",
       sql`(${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.status} <> 'paid' or ${t.method} is not null)`,

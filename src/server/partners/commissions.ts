@@ -25,7 +25,7 @@
  * (row security lets only the owner and the server write the table). Every
  * write has its journal entry in the same transaction (invariant 7).
  */
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
@@ -54,6 +54,8 @@ export const REASON_MIN = 5;
 export const REASON_MAX = 300;
 /** Commissions one payout may cover. */
 export const MAX_PER_PAYOUT = 200;
+/** The largest correction the owner types at once: R$ 1.000.000,00. */
+export const MAX_CORRECTION_CENTS = 100_000_000;
 
 const METHODS = ["pix", "cash", "card", "transfer"] as const;
 export type CommissionMethod = (typeof METHODS)[number];
@@ -305,7 +307,8 @@ export async function payPartnerCommissions(
     throw new CommissionError("STALE", "The commissions add up to another total than the screen showed");
   if (total <= 0) throw new CommissionError("NOTHING_TO_PAY", "These commissions add up to 0");
 
-  const orders = rows.map((r) => orderNumber(r.orderNumber));
+  // A correction pays with its order: name each order once.
+  const orders = [...new Set(rows.map((r) => orderNumber(r.orderNumber)))];
   // The P&L city: the orders' own when they share one, else the partner's.
   const cities = new Set(rows.map((r) => r.orderCityId));
   const cityId = cities.size === 1 ? rows[0]!.orderCityId : partner.cityId;
@@ -375,6 +378,8 @@ export async function cancelPartnerCommission(
     .select({
       id: schema.partnerCommissions.id,
       status: schema.partnerCommissions.status,
+      kind: schema.partnerCommissions.kind,
+      orderId: schema.partnerCommissions.orderId,
       amountCents: schema.partnerCommissions.amountCents,
       partnerName: schema.partners.name,
       orderNumber: schema.orders.number,
@@ -387,6 +392,11 @@ export async function cancelPartnerCommission(
   if (!row) throw new CommissionError("NOT_FOUND", "No such commission");
   if (row.status !== "accrued")
     throw new CommissionError("NOT_ACCRUED", "Only an accrued commission is cancelled");
+  const live = await liveRowsOf(tx, row.orderId);
+  if (row.kind === "accrual" && live.some((r) => r.kind === "correction"))
+    throw new CommissionError("INVALID", "Cancel the order's corrections first");
+  if (sumCents(live.filter((r) => r.id !== row.id).map((r) => r.amountCents)) < 0)
+    throw new CommissionError("INVALID", "The order's commission would become negative");
   await tx
     .update(schema.partnerCommissions)
     .set({ status: "cancelled", updatedAt: now })
@@ -396,7 +406,7 @@ export async function cancelPartnerCommission(
     action: "update",
     entityType: "partner_commission",
     entityId: row.id,
-    summaryRu: `Комиссия партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${formatMoney(row.amountCents)}) отменена: ${reason}`,
+    summaryRu: `${row.kind === "correction" ? "Корректировка комиссии" : "Комиссия"} партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${signedMoney(row.amountCents, row.kind)}) отменена: ${reason}`,
     diff: { before: { status: "accrued" }, after: { status: "cancelled", reason } },
   });
 }
@@ -462,7 +472,7 @@ export async function undoPartnerPayout(
     .set({ deletedAt: now, updatedAt: now })
     .where(eq(schema.ledgerEntries.id, entry.id));
 
-  const orders = rows.map((r) => orderNumber(r.orderNumber));
+  const orders = [...new Set(rows.map((r) => orderNumber(r.orderNumber)))];
   const total = sumCents(rows.map((r) => r.amountCents));
   audit.record({
     section: "partners",
@@ -487,4 +497,113 @@ export async function undoPartnerPayout(
     },
   });
   return { count: rows.length, totalCents: total };
+}
+
+/** The order's commission rows still counting (accrued or paid), locked: corrections and cancels serialise. */
+async function liveRowsOf(tx: DbExecutor, orderId: string) {
+  return tx
+    .select({
+      id: schema.partnerCommissions.id,
+      kind: schema.partnerCommissions.kind,
+      amountCents: schema.partnerCommissions.amountCents,
+    })
+    .from(schema.partnerCommissions)
+    .where(
+      and(eq(schema.partnerCommissions.orderId, orderId), ne(schema.partnerCommissions.status, "cancelled")),
+    )
+    .orderBy(asc(schema.partnerCommissions.createdAt))
+    .for("update");
+}
+
+/** "+R$ 10,00" / "−R$ 10,00" for a correction, the plain amount for an accrual. */
+function signedMoney(cents: number, kind: "accrual" | "correction"): string {
+  if (kind === "accrual") return formatMoney(cents);
+  return `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents))}`;
+}
+
+/**
+ * The owner's correction of an order's partner commission (B-42d), plus or
+ * minus, with a reason: a row of its own (`kind` correction, accrued), paid
+ * with the next payout like any commission; the accrual and any paid row are
+ * never rewritten. `commissionId` names the order's accrual (accrued or
+ * paid). The order's commission (its accrual and corrections still counting)
+ * may not become negative. Refused: FORBIDDEN, NOT_FOUND, INVALID (zero, too
+ * large, a reason of other than 5–300 characters, the total below zero),
+ * NOT_ACCRUED (the accrual was cancelled). Journal: section partners,
+ * `create` on the correction, with the amount, the order's new total and
+ * the reason.
+ */
+export async function correctPartnerCommission(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  request: { commissionId: string; amountCents: number; reason: string },
+  now: Date = new Date(),
+): Promise<{ correctionId: string; orderTotalCents: number }> {
+  await assertOwner(tx, actorId);
+  const reason = request.reason.replace(/\s+/g, " ").trim();
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX)
+    throw new CommissionError("INVALID", `The reason takes ${REASON_MIN}–${REASON_MAX} characters`);
+  const amount = request.amountCents;
+  if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > MAX_CORRECTION_CENTS)
+    throw new CommissionError("INVALID", "The correction is a non-zero amount up to R$ 1.000.000,00");
+  if (!UUID.test(request.commissionId)) throw new CommissionError("NOT_FOUND", "No such commission");
+  const [target] = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      partnerId: schema.partnerCommissions.partnerId,
+      orderId: schema.partnerCommissions.orderId,
+      kind: schema.partnerCommissions.kind,
+      status: schema.partnerCommissions.status,
+      baseCents: schema.partnerCommissions.baseCents,
+      rateBp: schema.partnerCommissions.rateBp,
+      partnerName: schema.partners.name,
+      orderNumber: schema.orders.number,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
+    .where(eq(schema.partnerCommissions.id, request.commissionId))
+    .for("update", { of: schema.partnerCommissions });
+  if (!target || target.kind !== "accrual") throw new CommissionError("NOT_FOUND", "No such commission");
+  if (target.status === "cancelled")
+    throw new CommissionError("NOT_ACCRUED", "A cancelled commission is not corrected");
+  const live = await liveRowsOf(tx, target.orderId);
+  const total = sumCents([...live.map((r) => r.amountCents), amount]);
+  if (total < 0) throw new CommissionError("INVALID", "The order's commission would become negative");
+
+  const [inserted] = await tx
+    .insert(schema.partnerCommissions)
+    .values({
+      partnerId: target.partnerId,
+      orderId: target.orderId,
+      baseCents: target.baseCents,
+      rateBp: target.rateBp,
+      amountCents: amount,
+      status: "accrued",
+      kind: "correction",
+      reason,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: schema.partnerCommissions.id });
+  audit.record({
+    section: "partners",
+    action: "create",
+    entityType: "partner_commission",
+    entityId: inserted!.id,
+    summaryRu: `Корректировка комиссии партнёру «${target.partnerName}» за заказ ${orderNumber(target.orderNumber)}: ${signedMoney(amount, "correction")}, итого по заказу ${formatMoney(total)}; причина: ${reason}`,
+    diff: {
+      after: {
+        partnerId: target.partnerId,
+        orderId: target.orderId,
+        correctsId: target.id,
+        amountCents: amount,
+        orderTotalCents: total,
+        reason,
+        status: "accrued",
+      },
+    },
+  });
+  return { correctionId: inserted!.id, orderTotalCents: total };
 }

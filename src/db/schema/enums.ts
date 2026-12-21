@@ -198,6 +198,11 @@ export const payoutStatus = pgEnum("payout_status", ["due", "paid"]);
 
 /** Partner commission on a paid order (accrual logic in B-42). */
 export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", "cancelled"]);
+/**
+ * What a `partner_commissions` row is (B-42d): the commission accrued when
+ * the order was paid, or the owner's correction (plus or minus) on it.
+ */
+export const commissionKind = pgEnum("commission_kind", ["accrual", "correction"]);
 
 // ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
 // Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.
