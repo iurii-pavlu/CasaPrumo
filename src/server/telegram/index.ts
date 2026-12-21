@@ -1,8 +1,8 @@
 /**
  * Telegram bot (B-30, docs/BACKEND.md §16.2): grammY adapter and its mock
  * behind one interface, the write-only token, deep-link linking and the test
- * message. Next: the bot on the owner's PC with long polling (B-31),
- * notification rules and the send queue (B-32).
+ * message; long polling in the worker and `npm run telegram:check` (B-31).
+ * Notification rules and the send queue: src/server/notifications (B-32).
  */
 export {
   readTelegramEnv,
@@ -23,7 +23,24 @@ export {
   MAX_MESSAGE_LENGTH,
   TELEGRAM_TOKEN_PATTERN,
 } from "./format";
-export { GrammyTelegramAdapter, toTelegramError, type GrammyAdapterOptions } from "./grammy-adapter";
+export {
+  GrammyTelegramAdapter,
+  MAX_POLL_TIMEOUT_SECONDS,
+  toTelegramError,
+  type GrammyAdapterOptions,
+} from "./grammy-adapter";
+export {
+  jsonLog,
+  MAX_UPDATE_ATTEMPTS,
+  newPollingState,
+  pollTelegramOnce,
+  runTelegramPolling,
+  type PollingLog,
+  type PollingState,
+  type PollOnceOptions,
+  type PollOnceResult,
+  type TelegramPollingOptions,
+} from "./polling";
 export {
   MOCK_BOT,
   TelegramMockAdapter,
@@ -36,12 +53,17 @@ export {
   LinkRefused,
   linkChatFromStart,
   processTelegramUpdate,
+  STRANGER_JOURNAL_PER_HOUR,
+  STRANGER_QUIET_MS,
+  strangerChatKey,
   saveBotToken,
   sendTestMessage,
+  sendTestMessageFromConsole,
   testBotConnection,
   unlinkTelegramRecipient,
   type BotConnectionTest,
   type LinkedChat,
+  type MemberMessageHandler,
   type ProcessedUpdate,
   type ProcessUpdateOptions,
   type SavedBotToken,
@@ -52,5 +74,11 @@ export {
   type TestMessageResult,
 } from "./service";
 export { botText, localeFromTelegram, type BotLocale, type BotTextKey } from "./texts";
-export { parseStartCommand, type StartCommand, type TelegramChatType } from "./updates";
+export {
+  parseIncomingMessage,
+  parseStartCommand,
+  type IncomingMessage,
+  type StartCommand,
+  type TelegramChatType,
+} from "./updates";
 export type * from "./types";

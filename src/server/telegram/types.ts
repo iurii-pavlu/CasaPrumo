@@ -29,10 +29,35 @@ export interface SentMessage {
   messageId: number;
 }
 
+/** One incoming update: its id and the untrusted body, read only by `processTelegramUpdate`. */
+export interface TelegramUpdate {
+  updateId: number;
+  raw: unknown;
+}
+
+export interface GetUpdatesInput {
+  /** Confirms every update below it (Bot API `offset`). */
+  offset?: number;
+  /** Long-polling wait, 0–50 s. */
+  timeoutSeconds: number;
+  /** Stops the wait (shutdown). */
+  signal?: AbortSignal;
+}
+
+export interface TelegramWebhookInfo {
+  /** The webhook URL set at Telegram, or null: none set, so long polling works. */
+  url: string | null;
+  pendingUpdates: number;
+}
+
 export interface TelegramClient {
   readonly provider: TelegramProviderName;
   getMe(): Promise<TelegramBotInfo>;
   sendMessage(input: SendMessageInput): Promise<SentMessage>;
+  /** Long polling (B-31): messages to the bot since `offset`. */
+  getUpdates(input: GetUpdatesInput): Promise<TelegramUpdate[]>;
+  /** Whether a webhook is set (it blocks long polling; `npm run telegram:check`). */
+  getWebhookInfo(): Promise<TelegramWebhookInfo>;
 }
 
 /** Where the bot token in use came from. */

@@ -7,7 +7,15 @@
  */
 import { TelegramError } from "./errors";
 import { assertMessage, maskChatId } from "./format";
-import type { SendMessageInput, SentMessage, TelegramBotInfo, TelegramClient } from "./types";
+import type {
+  GetUpdatesInput,
+  SendMessageInput,
+  SentMessage,
+  TelegramBotInfo,
+  TelegramClient,
+  TelegramUpdate,
+  TelegramWebhookInfo,
+} from "./types";
 
 export const MOCK_BOT: TelegramBotInfo = { id: 7_000_000_001, username: "casaprumo_mock_bot" };
 
@@ -27,6 +35,9 @@ export class TelegramMockAdapter implements TelegramClient {
   readonly provider = "mock" as const;
   readonly sent: MockSentMessage[] = [];
   readonly #blocked = new Set<number>();
+  /** Updates waiting to be read with getUpdates (tests: `pushUpdate`). */
+  readonly #updates: TelegramUpdate[] = [];
+  #webhookUrl: string | null = null;
   readonly #log: (line: string) => void;
   readonly #now: () => Date;
   #nextId = 1;
@@ -60,6 +71,47 @@ export class TelegramMockAdapter implements TelegramClient {
       `[telegram:mock] → ${maskChatId(input.chatId)}${message.silent ? " (silent)" : ""}: ${preview}`,
     );
     return { chatId: message.chatId, messageId: message.messageId };
+  }
+
+  /**
+   * Like Telegram: returns the waiting updates from `offset` on and forgets
+   * the ones below it. Never waits: with nothing waiting it answers [] at
+   * once (after a short pause, so a polling loop cannot spin).
+   */
+  async getUpdates(input: GetUpdatesInput): Promise<TelegramUpdate[]> {
+    if (this.#webhookUrl)
+      throw new TelegramError("POLLING_CONFLICT", "A webhook is set", {
+        method: "getUpdates",
+        telegramCode: 409,
+      });
+    if (input.offset !== undefined) {
+      const keep = this.#updates.filter((u) => u.updateId >= input.offset!);
+      this.#updates.splice(0, this.#updates.length, ...keep);
+    }
+    if (this.#updates.length === 0 && input.timeoutSeconds > 0)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    return this.#updates.slice(0, 100).map((u) => ({ ...u }));
+  }
+
+  async getWebhookInfo(): Promise<TelegramWebhookInfo> {
+    return { url: this.#webhookUrl, pendingUpdates: this.#updates.length };
+  }
+
+  /** Tests: an update arrives from Telegram (`raw` as the Bot API sends it, with `update_id`). */
+  pushUpdate(raw: Record<string, unknown>): void {
+    const updateId = Number(raw.update_id);
+    if (!Number.isSafeInteger(updateId)) throw new Error("mock update without update_id");
+    this.#updates.push({ updateId, raw });
+  }
+
+  /** Updates not yet confirmed with an offset. */
+  get pendingUpdates(): number {
+    return this.#updates.length;
+  }
+
+  /** Tests: a webhook is set at Telegram, so getUpdates answers 409. */
+  setWebhook(url: string | null): void {
+    this.#webhookUrl = url;
   }
 
   /** Tests: the chat behaves as if the person blocked the bot. */

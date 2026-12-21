@@ -4,6 +4,7 @@
  *   npm run worker -- sample_noop   also queues one run of each named job now
  */
 import { existsSync } from "node:fs";
+import { readTelegramEnv, runTelegramPolling } from "@/server/telegram";
 import { jobs } from "./registry";
 import { JOBS_TIME_ZONE } from "./types";
 import { startWorker } from "./worker";
@@ -12,6 +13,14 @@ if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env")
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.error("DATABASE_URL is not set. Run `npm run db:up` once: it creates .env with it.");
+  process.exit(1);
+}
+
+// A malformed TELEGRAM_BOT_TOKEN stops start-up (B-30) instead of running silently on the mock.
+try {
+  readTelegramEnv();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
@@ -44,12 +53,22 @@ for (const name of requested) {
   console.log(`Queued ${name} now; see the job_runs table.`);
 }
 
+// B-31: the bot reads what people send it (/start links a chat) by long polling, next to the jobs.
+const stopPolling = new AbortController();
+const polling = runTelegramPolling(worker.db, { signal: stopPolling.signal }).catch((error) => {
+  console.error(
+    JSON.stringify({ level: "error", msg: "telegram polling stopped", reason: (error as Error)?.name }),
+  );
+});
+
 let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(`${signal}: finishing running jobs, then stopping…`);
   try {
+    stopPolling.abort();
+    await polling;
     await worker.stop();
   } finally {
     process.exit(0);
