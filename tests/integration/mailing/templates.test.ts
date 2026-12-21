@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { MailingError, openMailingChat, prepareMailing } from "@/server/mailing/service";
-import { saveTemplate, setTemplateActive } from "@/server/mailing/templates";
+import { saveTemplate, setTemplateActive, TemplateUnchanged } from "@/server/mailing/templates";
 import { loadMailingData } from "@/server/repositories/db/mailing";
 import type { TemplateDraft } from "@/features/mailing/template-rules";
 import { asOwner, inWorld } from "../installer/world";
@@ -148,6 +148,27 @@ describe("marketing templates (B-35b)", () => {
           ),
         ),
       ).toBe("INVALID");
+
+      // The same values again: nothing written, nothing journalled.
+      const entries = () =>
+        rows<{ n: number }>(
+          tx,
+          sql`select count(*)::int as n from audit_events where entity_id = ${verao!.id}`,
+        );
+      const journalBefore = await entries();
+      await expect(
+        as(tx, manager, (inner, audit) => saveTemplate(inner, audit, manager, { id: verao!.id, draft })),
+      ).rejects.toBeInstanceOf(TemplateUnchanged);
+      // Spaces and line ends the rules clean away are no change either.
+      await expect(
+        as(tx, manager, (inner, audit) =>
+          saveTemplate(inner, audit, manager, {
+            id: verao!.id,
+            draft: { ...draft, namePt: ` ${draft.namePt}  ` },
+          }),
+        ),
+      ).rejects.toBeInstanceOf(TemplateUnchanged);
+      expect(await entries()).toEqual(journalBefore);
     });
   });
 

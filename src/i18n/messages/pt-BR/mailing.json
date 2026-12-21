@@ -109,7 +109,8 @@
         "created": "Modelo {code} adicionado",
         "saved": "Modelo {code} salvo",
         "archived": "Modelo {code} arquivado",
-        "restored": "Modelo {code} de volta à lista"
+        "restored": "Modelo {code} de volta à lista",
+        "unchanged": "Nenhuma alteração no modelo {code}"
       }
     }
   }

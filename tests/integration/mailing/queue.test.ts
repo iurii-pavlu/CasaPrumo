@@ -86,6 +86,9 @@ describe("wa.me mailing queue (B-35a)", () => {
           `Olá, ${chat.firstName}! O verão chegou: 15% de desconto em persianas e cortinas blackout até 31/12. Quer um orçamento sem compromisso?`,
         );
         expect(chat.phoneMasked).toMatch(/····/);
+        // {nome} is the first name only, as follow-ups and review requests greet.
+        const full = all.find((c) => c.id === chat.clientId)!.name;
+        expect(chat.firstName).toBe(full.trim().split(/\s+/)[0]);
       }
 
       const queued = await rows<{ client_id: string; consent: boolean; wa_link: string; campaign: string }>(

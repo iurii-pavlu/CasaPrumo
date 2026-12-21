@@ -183,7 +183,11 @@ export function MailingScreen({ data }: { data: MailingData }) {
       try {
         const result = await saveTemplateAction(current?.id ?? null, draft);
         if (result.status === "ok") saved = result.template;
-        else if (result.status !== "demo") return refused(result.status);
+        else if (result.status === "unchanged") {
+          setEditing(null);
+          toast(t("edit.toast.unchanged", { code: current?.code ?? "" }));
+          return;
+        } else if (result.status !== "demo") return refused(result.status);
       } finally {
         setSaving(false);
       }
