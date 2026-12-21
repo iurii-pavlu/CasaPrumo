@@ -25,7 +25,16 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { displayPhone } from "@/server/repositories/db/shared";
 
 export type MailingErrorCode =
-  "FORBIDDEN" | "TEMPLATE_NOT_FOUND" | "NOT_FOUND" | "NO_CONSENT" | "NOT_OPENED" | "TOO_MANY";
+  | "FORBIDDEN"
+  | "TEMPLATE_NOT_FOUND"
+  | "NOT_FOUND"
+  | "NO_CONSENT"
+  | "NOT_OPENED"
+  | "TOO_MANY"
+  /** A template that breaks the rules of `template-rules.ts` (B-35b). */
+  | "INVALID"
+  /** Another PT-BR template has this code (B-35b). */
+  | "CODE_TAKEN";
 
 /** The queue cannot be changed as asked; nothing was written. */
 export class MailingError extends Error {
@@ -71,7 +80,7 @@ export interface PreparedBatch {
 }
 
 /** The active owner or manager, with their row scope set on `tx`. */
-async function assertMailingWorker(tx: DbExecutor, actorId: string): Promise<void> {
+export async function assertMailingWorker(tx: DbExecutor, actorId: string): Promise<void> {
   if (!UUID.test(actorId)) throw new MailingError("FORBIDDEN", "Unknown person");
   const [actor] = await tx
     .select({ role: schema.users.role, status: schema.users.status })

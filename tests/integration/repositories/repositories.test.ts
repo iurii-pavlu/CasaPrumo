@@ -351,7 +351,12 @@ describe("database repositories", () => {
       const byCode = <T extends { code: string }>(list: readonly T[]) =>
         [...list].sort((a, b) => a.code.localeCompare(b.code));
       // Follow-up templates are not marketing, so they stay off the screen.
-      expect(byCode(data.templates)).toEqual(byCode(demoMailingTemplates));
+      // The database adds each row's id (B-35b), which the demo set has not.
+      expect(data.templates.every((t) => /^[0-9a-f-]{36}$/.test(t.id ?? ""))).toBe(true);
+      expect(byCode(data.templates).map((t) => ({ ...t, id: undefined }))).toEqual(
+        byCode(demoMailingTemplates),
+      );
+      expect(data.archived).toEqual([]);
       const nameOf = new Map(data.clients.map((c) => [c.id, c.firstName]));
       const demoNameOf = new Map(demoClients.map((c) => [c.id, c.firstName]));
       expect(data.log.map((e) => [e.at, e.templateCode, e.status, nameOf.get(e.clientId)])).toEqual(

@@ -17,6 +17,8 @@ export interface MailingData {
   orderServices: Readonly<Record<string, readonly ServiceKind[]>>;
   /** Marketing templates, in the order the screen lists them. */
   templates: readonly MailingTemplate[];
+  /** Templates moved to the archive (B-35b): not offered for the queue, can come back. */
+  archived: readonly MailingTemplate[];
   /** Chats opened and messages marked as sent. */
   log: readonly MailingLogEntry[];
   /**

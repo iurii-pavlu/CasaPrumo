@@ -57,18 +57,20 @@ export async function loadMailingData(db: DbExecutor): Promise<MailingData> {
       and(
         eq(schema.messageTemplates.kind, "marketing"),
         eq(schema.messageTemplates.lang, "pt-BR"),
-        eq(schema.messageTemplates.active, true),
         isNull(schema.messageTemplates.deletedAt),
       ),
     )
     .orderBy(asc(schema.messageTemplates.createdAt), asc(schema.messageTemplates.id));
-  const templates: MailingTemplate[] = templateRows.map((r) => ({
+  const toTemplate = (r: (typeof templateRows)[number]): MailingTemplate => ({
+    id: r.id,
     code: r.code,
     name: { ru: r.nameRu, "pt-BR": r.namePt },
     purpose: { ru: r.purposeRu ?? "", "pt-BR": r.purposePt ?? "" },
     body: r.body,
     ...(r.promo !== null && { promo: r.promo }),
-  }));
+  });
+  const templates = templateRows.filter((r) => r.active).map(toTemplate);
+  const archived = templateRows.filter((r) => !r.active).map(toTemplate);
 
   const queueRows = await db
     .select({
@@ -90,6 +92,7 @@ export async function loadMailingData(db: DbExecutor): Promise<MailingData> {
     clientRecords,
     orderServices,
     templates,
+    archived,
     log: queueRows.flatMap(logEntriesOf),
     onServer: true,
     queue: await loadLatestBatch(db),

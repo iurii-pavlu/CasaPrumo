@@ -10,7 +10,7 @@ import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company } from "@/demo/company";
-import type { MailingLogEntry } from "@/demo/mailing";
+import type { MailingLogEntry, MailingTemplate } from "@/demo/mailing";
 import {
   buildClientRows,
   mailingRecipients,
@@ -21,6 +21,8 @@ import {
   markMailingSentAction,
   openMailingChatAction,
   prepareMailingAction,
+  saveTemplateAction,
+  setTemplateActiveAction,
   type OpenMailingChatResult,
   type PrepareMailingResult,
 } from "./actions";
@@ -37,6 +39,8 @@ import {
 } from "./logic";
 import { LogTab } from "./log-tab";
 import { QueueTab } from "./queue-tab";
+import { TemplateDialog } from "./template-dialog";
+import { parseTemplateDraft, type TemplateDraft } from "./template-rules";
 import { TemplatesTab } from "./templates-tab";
 
 const tabIds = ["templates", "queue", "log"] as const;
@@ -54,7 +58,7 @@ const segmentKeys = ["city", "lastOrder", "birthMonth", "service", "spend", "tag
  * and returns each wa.me link only when its chat is opened.
  */
 export function MailingScreen({ data }: { data: MailingData }) {
-  const { clients, orders, clientRecords, orderServices, templates } = data;
+  const { clients, orders, clientRecords, orderServices } = data;
   const t = useTranslations("mailing");
   const router = useRouter();
   const pathname = usePathname();
@@ -75,7 +79,11 @@ export function MailingScreen({ data }: { data: MailingData }) {
     [city, segment, clients, orders, clientRecords, orderServices],
   );
 
-  const [templateCode, setTemplateCode] = useState(templates[0]?.code ?? "");
+  const [templates, setTemplates] = useState<MailingTemplate[]>(() => [...data.templates]);
+  const [archived, setArchived] = useState<MailingTemplate[]>(() => [...data.archived]);
+  const [editing, setEditing] = useState<MailingTemplate | "new" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [templateCode, setTemplateCode] = useState(data.templates[0]?.code ?? "");
   const [queue, setQueue] = useState<QueueItem[]>(() => [...data.queue]);
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<MailingLogEntry[]>(() => [...data.log]);
@@ -166,6 +174,57 @@ export function MailingScreen({ data }: { data: MailingData }) {
     setQueue((list) => markSent(list, item.clientId));
     addLog(item, "sent_marked");
   };
+  /** «Сохранить» in the template window: on the server with the database, on this page in the demo. */
+  const saveTemplate = async (draft: TemplateDraft) => {
+    const current = editing === "new" ? null : editing;
+    let saved: MailingTemplate | null = null;
+    if (data.onServer) {
+      setSaving(true);
+      try {
+        const result = await saveTemplateAction(current?.id ?? null, draft);
+        if (result.status === "ok") saved = result.template;
+        else if (result.status !== "demo") return refused(result.status);
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (!saved) {
+      const parsed = parseTemplateDraft(current ? { ...draft, code: current.code } : draft);
+      if (!parsed.ok) return refused("invalid");
+      const v = parsed.value;
+      if (!current && [...templates, ...archived].some((tpl) => tpl.code === v.code))
+        return refused("code_taken");
+      saved = {
+        code: v.code,
+        name: { ru: v.nameRu, "pt-BR": v.namePt },
+        purpose: { ru: v.purposeRu ?? "", "pt-BR": v.purposePt ?? "" },
+        body: v.body,
+        ...(v.promo !== null && { promo: v.promo }),
+      };
+    }
+    const next = saved;
+    setTemplates((list) =>
+      current ? list.map((tpl) => (tpl.code === current.code ? next : tpl)) : [...list, next],
+    );
+    setEditing(null);
+    toast(t(current ? "edit.toast.saved" : "edit.toast.created", { code: next.code }));
+  };
+  const setActive = async (tpl: MailingTemplate, active: boolean) => {
+    if (data.onServer && tpl.id) {
+      const result = await setTemplateActiveAction(tpl.id, active);
+      if (result.status !== "ok" && result.status !== "demo") return refused(result.status);
+    }
+    if (active) {
+      setArchived((list) => list.filter((x) => x.code !== tpl.code));
+      setTemplates((list) => [...list, tpl]);
+    } else {
+      setTemplates((list) => list.filter((x) => x.code !== tpl.code));
+      setArchived((list) => [...list, tpl]);
+      // A queue already prepared keeps its chats; new chats need another template.
+      if (templateCode === tpl.code) setTemplateCode(templates.find((x) => x.code !== tpl.code)?.code ?? "");
+    }
+    toast(t(active ? "edit.toast.restored" : "edit.toast.archived", { code: tpl.code }));
+  };
   const pickTemplate = (code: string) => {
     setTemplateCode(code);
     setTab("queue");
@@ -181,7 +240,7 @@ export function MailingScreen({ data }: { data: MailingData }) {
         </div>
       }
       empty={{ text: t("empty") }}
-      isEmpty={templates.length === 0}
+      isEmpty={false}
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3" data-testid="mailing">
@@ -209,7 +268,15 @@ export function MailingScreen({ data }: { data: MailingData }) {
             </TabsList>
           </div>
           <TabsContent value="templates">
-            <TemplatesTab templates={templates} onUse={pickTemplate} />
+            <TemplatesTab
+              templates={templates}
+              archived={archived}
+              onUse={pickTemplate}
+              onNew={() => setEditing("new")}
+              onEdit={setEditing}
+              onArchive={(tpl) => void setActive(tpl, false)}
+              onRestore={(tpl) => void setActive(tpl, true)}
+            />
           </TabsContent>
           <TabsContent value="queue">
             <QueueTab
@@ -231,6 +298,12 @@ export function MailingScreen({ data }: { data: MailingData }) {
             <LogTab entries={log} clients={clients} />
           </TabsContent>
         </Tabs>
+        <TemplateDialog
+          editing={editing}
+          saving={saving}
+          onCancel={() => setEditing(null)}
+          onSave={(draft) => void saveTemplate(draft)}
+        />
       </div>
     </ScreenState>
   );
