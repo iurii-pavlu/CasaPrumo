@@ -11,18 +11,24 @@
  * 2. The margin snapshot (`snapshotOnClose`, B-19b), in a savepoint that never
  *    throws: a margin that cannot be computed is taken by the nightly job.
  *
- * Commissions (B-42) and the review request (B-26) join here later.
+ * 3. The review request (`queueOnPaid`, B-26), in a savepoint that never
+ *    throws: planned for +2 h (setting `reviews.request`); one that cannot be
+ *    planned is taken by the job `review_request_dispatch`.
+ *
+ * Commissions (B-42) join here later.
  */
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { snapshotOnClose } from "@/server/margin/snapshot";
 import { accrueOrderPayouts, type AccrualResult } from "@/server/payouts/accrual";
+import { queueOnPaid } from "@/server/reviews/service";
 import { orderNumber } from "@/server/repositories/db/shared";
 
 export interface OrderPaidResult {
   accrual: AccrualResult;
   margin: Awaited<ReturnType<typeof snapshotOnClose>>;
+  review: Awaited<ReturnType<typeof queueOnPaid>>;
 }
 
 const REASON_RU = {
@@ -75,5 +81,6 @@ export async function onOrderPaid(
       },
     });
   const margin = await snapshotOnClose(tx, audit, order.id, now);
-  return { accrual, margin };
+  const review = await queueOnPaid(tx, audit, order.id, now);
+  return { accrual, margin, review };
 }

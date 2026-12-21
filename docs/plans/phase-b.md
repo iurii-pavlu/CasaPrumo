@@ -72,7 +72,9 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
 | 14 | B-25a 🔍 (split) | Reconcile (mock) | Reconcile job every 15 min books missed webhooks; the mock bank shared as files by app and worker, `npm run pix:pay` (the client pays) and the full mocked run with a lost webhook |
 | 14 | B-25c 🔍 (split, 20/12/2026) | Unmatched inbox on the server | Matching an unmatched Pix to an order from Finance → «Pix без заказа» updates the same income record (A-24b), moves the order (partly) paid with its accrual, journalled; Pix tab wired with the database |
-| 14 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-26 (split, 21/12/2026) | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-26a 🔍 | Review request: server | Setting `reviews.request` (delay, Google review link), request planned when an order turns paid (`onOrderPaid`), job `review_request_dispatch`, `openReviewRequest` / `markReviewReceived` / `saveReviewRules`, integration tests |
+| 14 | B-26b | Review request: screens | «Pedir avaliação» on the installer's paid screen and the owner's job card, «Отзыв получен» with stars, the delay and link in Settings → Компания, Playwright job → Pix (mocked) → paid → review request |
 | 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
 | 15 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
 | 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
