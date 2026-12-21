@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
+import { systemContext } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
+import { bookPix } from "@/server/payments/booking";
 import { recordManualPayment } from "@/server/payments/manual";
 import {
   accruePartnerCommission,
   cancelPartnerCommission,
   CommissionError,
   payPartnerCommissions,
+  undoPartnerPayout,
 } from "@/server/partners/commissions";
 import { setPartnerTerms } from "@/server/partners/terms";
 import { localDate } from "@/server/repositories/db/shared";
@@ -248,6 +251,17 @@ describe("partner commissions (B-42)", () => {
         expect(paid.orderStatus).toBe("paid");
         expect(paid.paid?.commission).toEqual({ accrued: false, reason });
         expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+        // The reason is journalled on the order, so the owner can see why nothing was accrued.
+        const notes = await rows<{ section: string; action: string; summary_ru: string }>(
+          tx,
+          sql`select section, action, summary_ru from audit_events
+              where entity_type = 'order' and entity_id = ${w.orderA} and section = 'partners'`,
+        );
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ section: "partners", action: "update" });
+        expect(notes[0]!.summary_ru).toMatch(
+          /^Заказ #\d{4} оплачен, комиссия партнёру «Estúdio Teste» не начислена: /,
+        );
       });
     }
     await inWorld(async (tx, w) => {
@@ -258,6 +272,13 @@ describe("partner commissions (B-42)", () => {
       );
       const paid = await payOrderA(tx, w, owner);
       expect(paid.paid?.commission).toEqual({ accrued: false, reason: "no_partner" });
+      // No partner, nothing to explain: no journal line.
+      expect(
+        await rows(
+          tx,
+          sql`select 1 from audit_events where entity_id = ${w.orderA} and section = 'partners'`,
+        ),
+      ).toEqual([]);
     });
   });
 
@@ -401,6 +422,151 @@ describe("partner commissions (B-42)", () => {
         sql`select commission_bp, contact_name from partners where id = ${partner}`,
       );
       expect(now).toEqual({ commission_bp: 1250, contact_name: "Ana Souza" });
+    });
+  });
+
+  it("a Pix for a partner's client accrues in the booking transaction; the bank's replay accrues nothing new", async () => {
+    await inWorld(async (tx, w) => {
+      const partner = await partnerOf(tx, w.orderB);
+      const pix = bank();
+      await readyToFinish(tx, w.installerB, w.jobB);
+      await run(tx, w.installerB, w.jobB, { type: "finish" }, undefined, pix);
+      const [charge] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderB} and status = 'active'`,
+      );
+      const { pix: received } = pix.simulatePayment({ txid: charge!.txid, payerName: "Joana Silva" });
+      const webhook = { provider: "mock", source: "webhook" } as const;
+
+      const booked = await bookPix(tx, systemContext("webhook"), received, webhook);
+      expect(booked).toMatchObject({ kind: "booked", orderStatus: "paid" });
+      if (booked.kind !== "booked") throw new Error("not booked");
+      expect(booked.paid?.commission).toMatchObject({ accrued: true, amountCents: 4_500 });
+      const [accrued] = await commissionsOf(tx, w.orderB);
+      expect(accrued).toMatchObject({ partner_id: partner, status: "accrued" });
+
+      const again = await bookPix(tx, systemContext("webhook"), received, webhook);
+      expect(again).toMatchObject({ kind: "duplicate" });
+      expect(await commissionsOf(tx, w.orderB)).toHaveLength(1);
+    });
+  });
+
+  it("a partial Pix accrues nothing; the rest, recorded by hand, pays the order and accrues on the whole amount, once", async () => {
+    await inWorld(async (tx, w) => {
+      await partnerOf(tx, w.orderB);
+      const pix = bank();
+      await readyToFinish(tx, w.installerB, w.jobB);
+      await run(tx, w.installerB, w.jobB, { type: "finish" }, undefined, pix);
+      const charge = async () =>
+        (
+          await rows<{ txid: string }>(
+            tx,
+            sql`select txid from pix_charges where order_id = ${w.orderB} and status = 'active'`,
+          )
+        )[0]!.txid;
+      const webhook = { provider: "mock", source: "webhook" } as const;
+
+      const first = pix.simulatePayment({ txid: await charge(), amountCents: 20_000 }).pix;
+      const part = await bookPix(tx, systemContext("webhook"), first, webhook);
+      expect(part).toMatchObject({ kind: "booked", orderStatus: "partially_paid", paid: null });
+      expect(await commissionsOf(tx, w.orderB)).toEqual([]);
+      expect(
+        await rows(
+          tx,
+          sql`select 1 from audit_events where entity_id = ${w.orderB} and section = 'partners'`,
+        ),
+      ).toEqual([]);
+
+      // The QR closes with the partial Pix; the owner records the rest received by transfer.
+      const owner = await personOf(tx, "owner");
+      const rest = await withAudit(
+        tx,
+        { actorType: "user", actorId: owner, actorRole: "owner", channel: "web" },
+        (inner, audit) =>
+          recordManualPayment(inner, audit, pix, owner, {
+            orderId: w.orderB,
+            draft: { method: "transfer", amount: "250", date: localDate(new Date()), note: "" },
+            expectedDueCents: 25_000,
+          }),
+      );
+      expect(rest.orderStatus).toBe("paid");
+      const commissions = await commissionsOf(tx, w.orderB);
+      expect(commissions).toHaveLength(1);
+      expect(Number(commissions[0]!.base_cents)).toBe(45_000);
+      expect(Number(commissions[0]!.amount_cents)).toBe(4_500);
+    });
+  });
+
+  it("the owner undoes a payout with a reason: the commissions are due again and the expense is deleted, once", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "manager");
+      const partner = await partnerOf(tx, w.orderA);
+      await payOrderA(tx, w, owner);
+      const [accrued] = await commissionsOf(tx, w.orderA);
+      const today = localDate(new Date());
+      const payout = await as(tx, owner, "owner", (i, a) =>
+        payPartnerCommissions(i, a, owner, {
+          partnerId: partner,
+          commissionIds: [accrued!.id],
+          expectedTotalCents: 4_500,
+          method: "pix",
+          paidOn: today,
+        }),
+      );
+      const undo = { ledgerEntryId: payout.ledgerEntryId, reason: "Pix devolvido pelo banco" };
+
+      expect(await code(as(tx, manager, "manager", (i, a) => undoPartnerPayout(i, a, manager, undo)))).toBe(
+        "FORBIDDEN",
+      );
+      expect(
+        await code(
+          as(tx, owner, "owner", (i, a) => undoPartnerPayout(i, a, owner, { ...undo, reason: "erro" })),
+        ),
+      ).toBe("INVALID");
+
+      expect(await as(tx, owner, "owner", (i, a) => undoPartnerPayout(i, a, owner, undo))).toEqual({
+        count: 1,
+        totalCents: 4_500,
+      });
+      expect((await commissionsOf(tx, w.orderA))[0]).toMatchObject({
+        status: "accrued",
+        ledger_entry_id: null,
+        method: null,
+      });
+      const [entry] = await rows<{ deleted: boolean }>(
+        tx,
+        sql`select deleted_at is not null as deleted from ledger_entries where id = ${payout.ledgerEntryId}`,
+      );
+      expect(entry).toEqual({ deleted: true });
+      const journal = await rows<{ section: string; action: string; summary_ru: string }>(
+        tx,
+        sql`select section, action, summary_ru from audit_events
+            where entity_id in (${partner}, ${payout.ledgerEntryId}) order by seq desc limit 2`,
+      );
+      expect(journal.map((j) => `${j.section}/${j.action}`).sort()).toEqual([
+        "finance/delete",
+        "partners/update",
+      ]);
+      expect(journal.find((j) => j.section === "partners")!.summary_ru).toMatch(
+        /^Выплата комиссии партнёру «Estúdio Teste» отменена: R\$ 45,00 за #\d{4}; причина: Pix devolvido pelo banco$/,
+      );
+
+      // Undone once: a second undo is refused, and the commission can be paid again.
+      expect(await code(as(tx, owner, "owner", (i, a) => undoPartnerPayout(i, a, owner, undo)))).toBe(
+        "NOT_ACCRUED",
+      );
+      const again = await as(tx, owner, "owner", (i, a) =>
+        payPartnerCommissions(i, a, owner, {
+          partnerId: partner,
+          commissionIds: [accrued!.id],
+          expectedTotalCents: 4_500,
+          method: "transfer",
+          paidOn: today,
+        }),
+      );
+      expect(again.ledgerEntryId).not.toBe(payout.ledgerEntryId);
+      expect((await commissionsOf(tx, w.orderA))[0]).toMatchObject({ status: "paid", method: "transfer" });
     });
   });
 });

@@ -85,14 +85,33 @@ export type AccrualOutcome =
   | { accrued: true; commissionId: string; amountCents: number }
   | {
       accrued: false;
-      reason: "no_partner" | "not_active" | "no_terms" | "terms_later" | "zero_rate" | "already_accrued";
+      reason:
+        | "no_partner"
+        | "not_active"
+        | "no_terms"
+        | "terms_later"
+        | "zero_rate"
+        | "zero_amount"
+        | "already_accrued";
     };
+
+const NOT_ACCRUED_RU = {
+  not_active: (p: { status: string }) =>
+    `партнёр ${p.status === "paused" ? "на паузе" : "ещё в переговорах"}`,
+  no_terms: () => "у партнёра нет условий договора",
+  terms_later: (p: { since: string | null }) => `условия действуют только с ${ruDay(p.since ?? "")}`,
+  zero_rate: () => "ставка комиссии 0%",
+  zero_amount: () => "комиссия меньше R$ 0,01",
+} as const;
 
 /**
  * Accrues the commission of a paid order, if its client was brought by a
  * partner with terms. Call inside the transaction that made the order paid,
  * with the order row locked and the `system` row scope (`onOrderPaid`).
- * Journals only what it accrues.
+ * Journals what it accrues, and once, on the order, why a partner's client
+ * earned the partner nothing (paused or prospect partner, no terms, terms
+ * that start after the payment day, a 0 % rate or a commission under one
+ * centavo), so the owner sees it.
  */
 export async function accruePartnerCommission(
   tx: DbExecutor,
@@ -113,14 +132,41 @@ export async function accruePartnerCommission(
     .innerJoin(schema.partners, eq(schema.partners.id, schema.clients.partnerId))
     .where(eq(schema.orders.id, order.id));
   if (!row || row.partnerDeleted) return { accrued: false, reason: "no_partner" };
-  if (row.status !== "active") return { accrued: false, reason: "not_active" };
-  if (!row.contractSince) return { accrued: false, reason: "no_terms" };
-  const paidDay = localDate(order.paidAt ?? new Date());
-  if (row.contractSince > paidDay) return { accrued: false, reason: "terms_later" };
-  if (row.commissionBp <= 0) return { accrued: false, reason: "zero_rate" };
-
   const base = order.finalAmountCents ?? 0;
   const amount = commissionCents(base, row.commissionBp);
+  const paidDay = localDate(order.paidAt ?? new Date());
+  const skipped: keyof typeof NOT_ACCRUED_RU | null =
+    row.status !== "active"
+      ? "not_active"
+      : !row.contractSince
+        ? "no_terms"
+        : row.contractSince > paidDay
+          ? "terms_later"
+          : row.commissionBp <= 0
+            ? "zero_rate"
+            : amount <= 0
+              ? "zero_amount"
+              : null;
+  if (skipped) {
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Заказ ${orderNumber(order.number)} оплачен, комиссия партнёру «${row.name}» не начислена: ${NOT_ACCRUED_RU[skipped]({ status: row.status, since: row.contractSince })}`,
+      diff: {
+        after: {
+          partnerId: row.partnerId,
+          reason: skipped,
+          status: row.status,
+          contractSince: row.contractSince,
+          rateBp: row.commissionBp,
+          paidDay,
+        },
+      },
+    });
+    return { accrued: false, reason: skipped };
+  }
   const [inserted] = await tx
     .insert(schema.partnerCommissions)
     .values({
@@ -225,6 +271,7 @@ export async function payPartnerCommissions(
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
       orderNumber: schema.orders.number,
+      orderCityId: schema.orders.cityId,
     })
     .from(schema.partnerCommissions)
     .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
@@ -241,6 +288,9 @@ export async function payPartnerCommissions(
   if (total <= 0) throw new CommissionError("NOTHING_TO_PAY", "These commissions add up to 0");
 
   const orders = rows.map((r) => orderNumber(r.orderNumber));
+  // The P&L city: the orders' own when they share one, else the partner's.
+  const cities = new Set(rows.map((r) => r.orderCityId));
+  const cityId = cities.size === 1 ? rows[0]!.orderCityId : partner.cityId;
   const [entry] = await tx
     .insert(schema.ledgerEntries)
     .values({
@@ -250,7 +300,7 @@ export async function payPartnerCommissions(
       date: request.paidOn,
       method,
       description: `Комиссия партнёру «${partner.name}»: ${orders.join(", ")}`,
-      cityId: partner.cityId,
+      cityId,
       createdBy: actorId,
       createdAt: now,
       updatedAt: now,
@@ -331,4 +381,92 @@ export async function cancelPartnerCommission(
     summaryRu: `Комиссия партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${formatMoney(row.amountCents)}) отменена: ${reason}`,
     diff: { before: { status: "accrued" }, after: { status: "cancelled", reason } },
   });
+}
+
+/**
+ * Undoes a payout made by mistake (owner only, with a reason of 5–300
+ * characters): in one transaction the payout's commissions return to
+ * accrued (no `paid_at`, `method` or ledger link), its ledger expense is
+ * soft-deleted, and both are journalled with the ledger row's id. Refused:
+ * NOT_FOUND (no such payout, or it is not a partner payout), NOT_ACCRUED
+ * (already undone).
+ */
+export async function undoPartnerPayout(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  request: { ledgerEntryId: string; reason: string },
+  now: Date = new Date(),
+): Promise<{ count: number; totalCents: number }> {
+  await assertOwner(tx, actorId);
+  const reason = request.reason.replace(/\s+/g, " ").trim();
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX)
+    throw new CommissionError("INVALID", `The reason takes ${REASON_MIN}–${REASON_MAX} characters`);
+  if (!UUID.test(request.ledgerEntryId)) throw new CommissionError("NOT_FOUND", "No such payout");
+  const [entry] = await tx
+    .select({
+      id: schema.ledgerEntries.id,
+      amountCents: schema.ledgerEntries.amountCents,
+      date: schema.ledgerEntries.date,
+      deletedAt: schema.ledgerEntries.deletedAt,
+    })
+    .from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.id, request.ledgerEntryId))
+    .for("update");
+  if (!entry) throw new CommissionError("NOT_FOUND", "No such payout");
+  const rows = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      partnerId: schema.partnerCommissions.partnerId,
+      amountCents: schema.partnerCommissions.amountCents,
+      orderNumber: schema.orders.number,
+      partnerName: schema.partners.name,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .where(eq(schema.partnerCommissions.ledgerEntryId, entry.id))
+    .orderBy(asc(schema.orders.number))
+    .for("update", { of: schema.partnerCommissions });
+  if (rows.length === 0) {
+    // A ledger row that paid no commission: another kind of expense, or a payout already undone.
+    if (entry.deletedAt) throw new CommissionError("NOT_ACCRUED", "This payout was already undone");
+    throw new CommissionError("NOT_FOUND", "This ledger row is not a partner payout");
+  }
+  if (entry.deletedAt) throw new CommissionError("NOT_ACCRUED", "This payout was already undone");
+
+  await tx
+    .update(schema.partnerCommissions)
+    .set({ status: "accrued", paidAt: null, method: null, ledgerEntryId: null, updatedAt: now })
+    .where(eq(schema.partnerCommissions.ledgerEntryId, entry.id));
+  await tx
+    .update(schema.ledgerEntries)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(schema.ledgerEntries.id, entry.id));
+
+  const orders = rows.map((r) => orderNumber(r.orderNumber));
+  const total = sumCents(rows.map((r) => r.amountCents));
+  audit.record({
+    section: "partners",
+    action: "update",
+    entityType: "partner",
+    entityId: rows[0]!.partnerId,
+    summaryRu: `Выплата комиссии партнёру «${rows[0]!.partnerName}» отменена: ${formatMoney(total)} за ${orders.join(", ")}; причина: ${reason}`,
+    diff: {
+      before: { status: "paid", ledgerEntryId: entry.id },
+      after: { status: "accrued", ledgerEntryId: null, reason, commissionIds: rows.map((r) => r.id) },
+    },
+  });
+  audit.record({
+    section: "finance",
+    action: "delete",
+    entityType: "ledger_entry",
+    entityId: entry.id,
+    summaryRu: `Расход ${formatMoney(entry.amountCents)} от ${ruDay(entry.date)} удалён: выплата комиссии партнёру отменена`,
+    diff: {
+      before: { amountCents: entry.amountCents, date: entry.date, deleted: false },
+      after: { deleted: true, reason },
+    },
+  });
+  return { count: rows.length, totalCents: total };
 }

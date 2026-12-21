@@ -1,7 +1,7 @@
 /**
  * A partner's terms (B-42): the commission rate, the B2B prices and the day
  * they were agreed. The owner's alone: checked here, and again by the
- * database (trigger `partners_terms_owner_only`, migration 0025), so a
+ * database (trigger `partners_terms_owner_only`, migration 0026), so a
  * manager's session can never set them. Each change is journalled with what
  * it was before and after. Commissions already accrued keep the rate they
  * were accrued at.
