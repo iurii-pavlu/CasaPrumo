@@ -6,7 +6,8 @@
 #     deploy/compose.yml plus a CI-only override (the worker joins the stand-in for Backblaze B2
 #     and trusts its certificate authority); deploy/*.sh read COMPOSE_FILE the same way;
 #   - the repository URL becomes this checkout, and the release tag becomes the commit under test;
-#   - <your e-mail> and <Your full name> become the rehearsal's owner.
+#   - <your e-mail> and <Your full name> become the rehearsal's owner, and the server user `casa`
+#     (made in step 9, B-46b) is the runner's own user.
 # What a person does by hand (nano, the hosting and Backblaze pages, the PowerShell checks from
 # Windows, the browser) is done by the workflow's own commands, each named after its step.
 set -euo pipefail
@@ -22,7 +23,8 @@ rb() {
     -e "s#https://github.com/iurii-pavlu/CasaPrumo.git#$GITHUB_WORKSPACE#g" \
     -e "s#git checkout v0\.2\.0#git checkout $CI_REV#g" \
     -e "s#<your e-mail>#$INSTALL_EMAIL#g" \
-    -e 's#<Your full name>#Dono do Ensaio#g'
+    -e 's#<Your full name>#Dono do Ensaio#g' \
+    -e "s#usermod -aG docker casa#usermod -aG docker $USER#g"
 }
 
 # run <step> [<n>]: shows the block, runs it (standard input passes through), keeps its output in

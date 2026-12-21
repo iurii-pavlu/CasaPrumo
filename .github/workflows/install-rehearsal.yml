@@ -1,6 +1,6 @@
 name: Install rehearsal
 
-# B-46a: docs/RUNBOOK_INSTALL.md followed on a clean machine, from the panel's files (step 15) to
+# B-46a: docs/RUNBOOK_INSTALL.md followed on a clean machine, from Docker (step 15) to
 # the first restore test (step 30) and the restart check of the go-live list. Each step runs the
 # runbook's own commands (.github/scripts/install-rehearsal.sh says what CI changes in them and
 # why) and checks what the runbook says it prints. Stand-ins for what a runner cannot be: images
@@ -71,6 +71,15 @@ jobs:
       - name: The English and Russian runbooks have the same steps and commands
         run: node .github/scripts/runbook.mjs check docs/RUNBOOK_INSTALL.md docs/RUNBOOK_INSTALL.ru.md
 
+      - name: "Step 15: Docker and git as the guide installs them (the newest Docker)"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          docker --version && docker compose version
+          run 15 1
+          # The upgrade restarted Docker: the registry that stands in for ghcr.io starts again.
+          docker ps -aq --filter ancestor=registry:2 | xargs -r docker start
+          run 15 2
+          expect "Hello from Docker!"
       - name: "Stand-in for a release: build this commit's images, publish them to the runner's registry"
         id: tag
         run: |
@@ -128,11 +137,6 @@ jobs:
               external: true
           YAML
 
-      - name: "Step 15: Docker works (installed on the runner already)"
-        run: |
-          . .github/scripts/install-rehearsal.sh
-          run 15 2
-          expect "Hello from Docker!"
       - name: "Step 16: the panel's files at the version under test"
         run: |
           . .github/scripts/install-rehearsal.sh
