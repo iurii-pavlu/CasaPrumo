@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseJournalDay } from "./journal-data";
 import { backupRuns } from "@/demo/backups";
 import { auditEvents } from "@/demo/journal";
 import { scheduledJobs } from "@/demo/jobs";
@@ -111,5 +112,20 @@ describe("journal agrees with the rest of the seed", () => {
     expect(text).not.toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/);
     expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
     expect(text).not.toMatch(/\(\d{2}\)\s?9?\d{4}-\d{4}/);
+  });
+});
+
+describe("journal codes from the database (B-39b)", () => {
+  it("files an action the screen has no group for under changes", () => {
+    expect(actionGroup("logout")).toBe("logins");
+    expect(actionGroup("audit_chain_check")).toBe("system");
+    expect(actionGroup("payout_marked")).toBe("changes");
+  });
+
+  it("takes only a real calendar day from the address", () => {
+    expect(parseJournalDay("2026-12-07")).toBe("2026-12-07");
+    expect(parseJournalDay("2026-02-30")).toBeNull();
+    expect(parseJournalDay("07/12/2026")).toBeNull();
+    expect(parseJournalDay(undefined)).toBeNull();
   });
 });

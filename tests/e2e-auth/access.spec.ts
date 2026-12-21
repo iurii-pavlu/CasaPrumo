@@ -9,6 +9,8 @@ import { passSecondFactor } from "./two-factor";
  */
 
 const EXPORT = "/api/exports/client-data?client=no-such-client";
+/** The journal's CSV (B-39b) is the owner's alone; a malformed day is refused before anything is read. */
+const JOURNAL_EXPORT = "/api/exports/journal?day=not-a-day";
 
 async function shoot(page: Page, name: string) {
   const width = page.viewportSize()?.width ?? 0;
@@ -44,6 +46,7 @@ test("signed out: every screen sends to the login, the export answers 401", asyn
   }
   await expect(page.getByRole("heading", { name: "Вход в панель" })).toBeVisible();
   expect((await request.get(EXPORT)).status()).toBe(401);
+  expect((await request.get(JOURNAL_EXPORT)).status()).toBe(401);
 });
 
 test("signed in: the role decides what opens, the demo role picker is gone", async ({ page }, info) => {
@@ -61,6 +64,7 @@ test("signed in: the role decides what opens, the demo role picker is gone", asy
       await expect(page, path).toHaveURL(/\/m$/);
     }
     expect(await exportStatus()).toBe(403);
+    expect((await page.request.get(JOURNAL_EXPORT)).status()).toBe(403);
     await page.goto("/m/perfil");
     await expect(page.getByTestId("sign-out").first()).toBeVisible();
     await expect(page.getByText("В панель владельца (демо)")).toHaveCount(0);
@@ -72,6 +76,7 @@ test("signed in: the role decides what opens, the demo role picker is gone", asy
       await expect(page, path).toHaveURL(new RegExp(`${path}$`));
     }
     expect(await exportStatus()).toBe(404);
+    expect((await page.request.get(JOURNAL_EXPORT)).status()).toBe(400);
     await page.goto("/goals");
     await expect(page.getByTestId("demo-menu-button")).toHaveCount(0);
     await shoot(page, "owner-goals");
