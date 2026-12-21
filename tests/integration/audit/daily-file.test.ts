@@ -146,12 +146,102 @@ describe("daily journal file (B-39a)", () => {
       expect(differs).toMatchObject({ result: "error", errorCode: "JOURNAL_FILE_DIFFERS" });
       expect(log).toHaveBeenCalled();
 
-      // Still pending: the next night reports it again instead of forgetting it.
+      // Reported once (the job alerts the owner): the next night does not raise it again.
       const again = await writeMissingJournalFiles(tx, storage, ctx(), NOW);
-      expect(again.filter((o) => o.day.startsWith("2031"))).toEqual([
-        { day: "2031-03-11", status: "differs", entries: 1 },
+      expect(again.filter((o) => o.day.startsWith("2031"))).toEqual([]);
+      expect(await fileEntries(tx, "2031-03-11")).toHaveLength(1);
+      log.mockRestore();
+    });
+  });
+
+  it("puts an entry committed after its day's file into the next file, so the files stay contiguous", async () => {
+    await rolledBack(async (tx) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const record = (at: string, text: string) =>
+        recordAuditEvent(tx, ctx(), {
+          section: "orders",
+          action: "update",
+          entityType: "order",
+          entityId: "142",
+          summaryRu: text,
+          occurredAt: new Date(at),
+        });
+      const storage = new MemoryFileStorage();
+
+      // 11/03 00:10 São Paulo: the night run writes 10/03.
+      vi.setSystemTime(new Date("2031-03-11T03:10:00Z"));
+      for (const at of DAY1) await record(at, `Запись ${at}`);
+      expect(
+        (await writeMissingJournalFiles(tx, storage, ctx())).filter((o) => o.day.startsWith("2031")),
+      ).toEqual([{ day: "2031-03-10", status: "written", entries: 3 }]);
+
+      // Work that started at 23:59 on 10/03 commits after that file was written: dated 10/03.
+      vi.setSystemTime(new Date("2031-03-11T03:15:00Z"));
+      await record("2031-03-11T02:59:30Z", "Поздняя запись");
+      await record("2031-03-11T12:00:00Z", "Запись 11/03");
+
+      vi.setSystemTime(NOW);
+      const outcomes = await writeMissingJournalFiles(tx, storage, ctx());
+      expect(outcomes.filter((o) => o.day.startsWith("2031"))).toEqual([
+        { day: "2031-03-11", status: "written", entries: 3 },
+      ]);
+      const first = jsonlLines(storage, "2031-03-10");
+      const second = jsonlLines(storage, "2031-03-11");
+      expect(second.map((l) => l.summary_ru)).toEqual([
+        "Файл журнала за 10/03/2031 сохранён в хранилище: 3 записи",
+        "Поздняя запись",
+        "Запись 11/03",
+      ]);
+      expect(second[0].prev_hash).toBe(first.at(-1).hash);
+      for (const [i, line] of second.entries()) if (i > 0) expect(line.prev_hash).toBe(second[i - 1].hash);
+    });
+  });
+
+  it("treats a stored file that is not gzip as different instead of failing every night", async () => {
+    await rolledBack(async (tx) => {
+      await seed(tx);
+      const storage = new MemoryFileStorage();
+      await storage.put(
+        journalFileKeys("2031-03-10").jsonl,
+        new TextEncoder().encode("garbage"),
+        "application/gzip",
+      );
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const outcomes = await writeMissingJournalFiles(tx, storage, ctx(), NOW);
+      expect(outcomes.filter((o) => o.day.startsWith("2031"))).toEqual([
+        { day: "2031-03-10", status: "differs", entries: 3 },
+        { day: "2031-03-11", status: "written", entries: 1 },
       ]);
       log.mockRestore();
+    });
+  });
+
+  it("the job alerts the owner once when a stored file differs", async () => {
+    await rolledBack(async (tx) => {
+      await seed(tx);
+      const storage = new MemoryFileStorage();
+      await storage.put(journalFileKeys("2031-03-11").jsonl, gzipSync('{"seq":1}\n'), "application/gzip");
+      const alerts: string[] = [];
+      const job = auditDailyExportJob(
+        () => storage,
+        (day) => {
+          alerts.push(day);
+        },
+      );
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      const run = () =>
+        job.run({
+          db: tx as unknown as Database,
+          data: {},
+          attempt: 1,
+          signal: new AbortController().signal,
+        });
+      await run();
+      await run();
+      expect(alerts.filter((d) => d.startsWith("2031"))).toEqual(["2031-03-11"]);
+      log.mockRestore();
+      err.mockRestore();
     });
   });
 

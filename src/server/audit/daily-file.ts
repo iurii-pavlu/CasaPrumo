@@ -7,15 +7,22 @@
  * outside copy of the journal that the hash chain alone cannot give: a cut-off
  * tail or a rewritten day shows against them (verify.ts).
  *
- * Days are São Paulo calendar days. A day already written is never written
- * again: an identical file is only confirmed, a different one is refused and
- * journalled as an error, so a changed journal can never replace its copy.
- * Each written day gets one journal entry (`export`, entity `journal_file`)
- * with the entry count and the first and last hash; days missed while the
- * worker was down are written on the next run, within {@link LOOKBACK_DAYS}.
+ * Days are São Paulo calendar days, and the files are cut along the chain:
+ * a day's file holds every entry after the previous day's file, up to the
+ * last entry before the first one dated after that day. So the files are
+ * contiguous (a file's first `prev_hash` is the previous file's last `hash`)
+ * and no entry is ever left out: one committed after its day's file was
+ * written (dated when the work started, see `withAudit`) goes into the next
+ * file. A day already written is never written again: an identical file is
+ * only confirmed, a different (or unreadable) one is left untouched and
+ * journalled as an error once, and the job alerts the owner. Each day gets one
+ * journal entry (`export`, entity `journal_file`) with the entry count and the
+ * first and last `seq` and hash. A run handles the days after the last one
+ * done, within {@link LOOKBACK_DAYS}; after a longer stop the entries of the
+ * older days go into the first file written, so they are not lost either.
  */
 import { gunzipSync, gzipSync } from "node:zlib";
-import { and, asc, gte, lt, sql } from "drizzle-orm";
+import { and, asc, gt, lte, sql } from "drizzle-orm";
 import { auditEvents } from "@/db/schema";
 import type { FileStorage } from "@/server/files/storage";
 import { toCsv } from "@/lib/csv";
@@ -71,17 +78,41 @@ export interface JournalFileEntry {
   hash: string;
 }
 
-/** Start (inclusive) and end (exclusive) of a São Paulo day, as SQL over `occurred_at`. */
-function dayRange(day: string) {
-  return and(
-    gte(auditEvents.occurredAt, sql`(${day}::date)::timestamp at time zone ${TIME_ZONE}`),
-    lt(auditEvents.occurredAt, sql`((${day}::date) + 1)::timestamp at time zone ${TIME_ZONE}`),
-  );
+const ENTITY = "journal_file";
+
+/**
+ * The run of the chain that a day's file holds, as `seq` bounds: after the last entry of the
+ * latest earlier day's file (or, with none, just before the first entry dated on the day) up to
+ * the entry before the first one dated after the day (or the last entry, when there is none yet).
+ */
+async function daySegment(db: DbExecutor, day: string): Promise<{ after: number; through: number } | null> {
+  const start = sql`(${day}::date)::timestamp at time zone ${TIME_ZONE}`;
+  const end = sql`((${day}::date) + 1)::timestamp at time zone ${TIME_ZONE}`;
+  const { rows } = await db.execute<{ after: string | null; through: string | null }>(sql`
+    with lower as (
+      select coalesce(
+        (select max((done.diff->>'last_seq')::bigint) from ${auditEvents} done
+          where done.entity_type = ${ENTITY} and done.action = 'export' and done.entity_id < ${day}),
+        (select min(${auditEvents.seq}) - 1 from ${auditEvents} where ${auditEvents.occurredAt} >= ${start})
+      ) as after
+    )
+    select lower.after::text as after,
+           coalesce(
+             (select min(${auditEvents.seq}) - 1 from ${auditEvents}
+               where ${auditEvents.seq} > lower.after and ${auditEvents.occurredAt} >= ${end}),
+             (select max(${auditEvents.seq}) from ${auditEvents} where ${auditEvents.seq} > lower.after)
+           )::text as through
+      from lower`);
+  const { after, through } = rows[0] ?? {};
+  if (after === null || after === undefined || through === null || through === undefined) return null;
+  return { after: Number(after), through: Number(through) };
 }
 
-/** The day's entries in chain order. */
+/** The day's file entries in chain order (see {@link daySegment}). */
 export async function journalDayEntries(db: DbExecutor, day: string): Promise<JournalFileEntry[]> {
   if (!DAY.test(day)) throw new Error(`Not a day: ${day}`);
+  const segment = await daySegment(db, day);
+  if (!segment) return [];
   const rows = await db
     .select({
       seq: auditEvents.seq,
@@ -107,7 +138,7 @@ export async function journalDayEntries(db: DbExecutor, day: string): Promise<Jo
       hash: auditEvents.hash,
     })
     .from(auditEvents)
-    .where(dayRange(day))
+    .where(and(gt(auditEvents.seq, segment.after), lte(auditEvents.seq, segment.through)))
     .orderBy(asc(auditEvents.seq));
   return rows.map((r) => ({
     seq: r.seq,
@@ -181,13 +212,17 @@ export function journalFileCsv(entries: readonly JournalFileEntry[]): string {
   ]);
 }
 
-export type DayFileOutcome =
-  | { day: string; status: "written" | "confirmed"; entries: number }
-  | { day: string; status: "differs"; entries: number };
+export interface DayFileOutcome {
+  day: string;
+  status: "written" | "confirmed" | "differs";
+  entries: number;
+}
 
-const ENTITY = "journal_file";
-
-/** Days in the look-back window, before `today`, that have entries but no written file entry. */
+/**
+ * Days in the look-back window, before today, that have entries and come after the last day
+ * already done (written, confirmed or found different). An entry dated on a day already done
+ * is in a later day's file (see {@link daySegment}).
+ */
 export async function journalDaysWithoutFile(db: DbExecutor, now: Date): Promise<string[]> {
   const today = saoPauloDay(now);
   const { rows } = await db.execute<{ day: string }>(sql`
@@ -196,16 +231,24 @@ export async function journalDaysWithoutFile(db: DbExecutor, now: Date): Promise
               from ${auditEvents}
              where ${auditEvents.occurredAt} >= ((${today}::date) - ${LOOKBACK_DAYS}::int)::timestamp at time zone ${TIME_ZONE}
                and ${auditEvents.occurredAt} < (${today}::date)::timestamp at time zone ${TIME_ZONE}) d
-     where not exists (
-       select 1 from ${auditEvents} done
-        where done.entity_type = ${ENTITY} and done.entity_id = to_char(d.day, 'YYYY-MM-DD')
-          and done.action = 'export' and done.result = 'ok')
+     where to_char(d.day, 'YYYY-MM-DD') > coalesce(
+       (select max(done.entity_id) from ${auditEvents} done
+         where done.entity_type = ${ENTITY} and done.action = 'export'), '')
      order by d.day`);
   return rows.map((r) => r.day);
 }
 
 function bytes(text: string): Uint8Array {
   return new TextEncoder().encode(text);
+}
+
+/** A stored file that is not gzip at all differs from the journal; it must not stop the run. */
+function gunzipOrNull(body: Uint8Array): Uint8Array {
+  try {
+    return gunzipSync(body);
+  } catch {
+    return new Uint8Array();
+  }
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -238,7 +281,7 @@ export async function writeJournalDayFile(
   };
 
   const [storedJsonl, storedCsv] = await Promise.all([storage.get(keys.jsonl), storage.get(keys.csv)]);
-  const jsonlMatches = storedJsonl !== null && sameBytes(gunzipSync(storedJsonl), jsonl);
+  const jsonlMatches = storedJsonl !== null && sameBytes(gunzipOrNull(storedJsonl), jsonl);
   const csvMatches = storedCsv !== null && sameBytes(storedCsv, csv);
   if ((storedJsonl !== null && !jsonlMatches) || (storedCsv !== null && !csvMatches)) {
     console.error(
@@ -254,7 +297,7 @@ export async function writeJournalDayFile(
       action: "export",
       entityType: ENTITY,
       entityId: day,
-      summaryRu: `Файл журнала за ${dayRu} уже есть в хранилище и отличается от журнала; он не перезаписан, нужна проверка`,
+      summaryRu: `Файл журнала за ${dayRu} уже есть в хранилище и отличается от журнала; он не перезаписан, нужна проверка (после восстановления базы из копии это ожидаемо)`,
       diff: summary,
       result: "error",
       errorCode: "JOURNAL_FILE_DIFFERS",
