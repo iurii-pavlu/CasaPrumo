@@ -421,6 +421,8 @@ jobs:
           docker run -d --name offsite-tls --network offsite --network-alias offsite.ci.test -v "$HOME/Caddyfile.offsite:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine
           for i in $(seq 1 60); do docker cp offsite-tls:/data/caddy/pki/authorities/local/root.crt "$HOME/offsite-ca.crt" 2> /dev/null && break; sleep 1; done
           test -s "$HOME/offsite-ca.crt"
+          # Readable by the worker's user (docker cp keeps Caddy's 0600).
+          chmod 644 "$HOME/offsite-ca.crt"
           # CI only: the worker joins the offsite network and trusts the CI certificate authority.
           cat > "$HOME/ci-offsite.yml" <<YAML
           services:
