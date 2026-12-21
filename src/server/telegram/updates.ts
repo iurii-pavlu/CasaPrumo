@@ -1,6 +1,6 @@
 /**
- * Reads the one kind of update the bot acts on (B-30): `/start <code>` from a
- * deep link. A private chat sends `/start CODE`; adding the bot to a group
+ * Reads the updates the bot acts on: `/start <code>` from a deep link (B-30),
+ * and since B-31 any other message, for the whitelist. A private chat sends `/start CODE`; adding the bot to a group
  * through a `startgroup` link sends `/start@BotName CODE`. Anything else is
  * ignored. The update is untrusted input (BACKEND §11): checked field by
  * field, never passed on as a whole.
@@ -55,5 +55,35 @@ export function parseStartCommand(update: unknown, botUsername?: string | null):
     languageCode: shortText(from.language_code, 16),
     // A payload outside Telegram's alphabet cannot be one of our codes.
     code: payload && LINK_CODE_PATTERN.test(payload) ? payload : payload ? "" : null,
+  };
+}
+
+export interface IncomingMessage {
+  chatId: number;
+  chatType: TelegramChatType;
+  languageCode: string | null;
+  /** Up to 4096 characters of text, or null for a photo, sticker, voice… */
+  text: string | null;
+}
+
+/**
+ * Any other message to the bot (B-31 whitelist; phase E reads `text`). Only `message` updates
+ * count; a message sent by a bot or in a channel is ignored (null).
+ */
+export function parseIncomingMessage(update: unknown): IncomingMessage | null {
+  if (!isRecord(update)) return null;
+  const message = update.message;
+  if (!isRecord(message)) return null;
+  const chat = message.chat;
+  if (!isRecord(chat) || !Number.isSafeInteger(chat.id) || !CHAT_TYPES.has(chat.type as TelegramChatType))
+    return null;
+  if (chat.type === "channel") return null;
+  const from = isRecord(message.from) ? message.from : null;
+  if (!from || from.is_bot === true) return null;
+  return {
+    chatId: chat.id as number,
+    chatType: chat.type as TelegramChatType,
+    languageCode: shortText(from.language_code, 16),
+    text: shortText(message.text, 4096),
   };
 }

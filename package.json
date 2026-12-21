@@ -19,6 +19,7 @@
     "owner:create": "node --import ./scripts/ts-paths.mts scripts/owner-create.mts",
     "backup": "node --import ./scripts/ts-paths.mts scripts/backup.mts",
     "pix:pay": "node --import ./scripts/ts-paths.mts scripts/pix-pay.mts",
+    "telegram:check": "node --import ./scripts/ts-paths.mts scripts/telegram-check.mts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

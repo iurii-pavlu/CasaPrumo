@@ -4,6 +4,8 @@
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
+import type { FridayReviewData } from "@/features/goals/friday-review-data";
+import type { ServerHealthLive } from "@/features/settings/server-health-data";
 import type { OrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -16,6 +18,7 @@ import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
 import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
+import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 
@@ -52,6 +55,8 @@ export interface FinanceRepository {
 export interface GoalsRepository {
   /** The current sprint's objectives and the week's tasks (S-01). */
   load(): Promise<GoalsData>;
+  /** The Friday review of this week (S-03): KR changes and the week's tasks; owner's page. */
+  review(): Promise<FridayReviewData>;
 }
 
 export interface TeamRepository {
@@ -96,6 +101,10 @@ export interface SettingsRepository {
    * (`services`, `price_steps`). Null in the demo: the screens use the demo list.
    */
   priceList(): Promise<PriceList | null>;
+  /** The review request's delay and Google link in force now (B-26b). Null in the demo. */
+  reviewRules(): Promise<ReviewRules | null>;
+  /** Settings → Server: the server's recorded health (B-44b). Null in the demo. */
+  serverHealth(): Promise<ServerHealthLive | null>;
 }
 
 export interface ReportsRepository {

@@ -36,8 +36,8 @@ export const slotStartTime: Record<JobSlot, string> = {
  */
 export type JobStatus = "scheduled" | "in_progress" | "awaiting_pix" | "paid";
 
-/** Review request after payment (+2 h, BACKEND.md §4.4). */
-export type ReviewStatus = "not_yet" | "sent";
+/** Review request after payment (+2 h, BACKEND.md §4.4); `received` once the review came (B-26b). */
+export type ReviewStatus = "not_yet" | "sent" | "received";
 
 export interface ScheduledJob {
   id: string;
@@ -77,6 +77,12 @@ export interface ScheduledJob {
   review: ReviewStatus;
   /** Local time the review request was sent. */
   reviewSentAt?: string;
+  /** With the database: the order's id, for «Попросить отзыв» and «Отзыв получен» (B-26b). */
+  orderId?: string;
+  /** With the database: the stars of the review that came back. */
+  reviewRating?: number;
+  /** With the database: when a planned request is due, local "dd/mm hh:mm". */
+  reviewDueAt?: string;
 }
 
 export const checklistItems: readonly ChecklistItemId[] = ["vacuum", "floorProtection", "photos"];

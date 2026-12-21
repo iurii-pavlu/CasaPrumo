@@ -10,15 +10,41 @@ import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company } from "@/demo/company";
-import type { MailingLogEntry } from "@/demo/mailing";
-import { buildClientRows, matchesSegment, segmentFromParams } from "@/features/orders/segments";
+import type { MailingLogEntry, MailingTemplate } from "@/demo/mailing";
+import {
+  buildClientRows,
+  mailingRecipients,
+  matchesSegment,
+  segmentFromParams,
+} from "@/features/orders/segments";
+import {
+  markMailingSentAction,
+  openMailingChatAction,
+  prepareMailingAction,
+  saveTemplateAction,
+  setTemplateActiveAction,
+  type OpenMailingChatResult,
+  type PrepareMailingResult,
+} from "./actions";
 import type { MailingData } from "./data";
-import { buildQueue, logEntry, markSent, nextToOpen, openChat, waDigits, type QueueItem } from "./logic";
+import {
+  buildQueue,
+  logEntry,
+  markSent,
+  nextToOpen,
+  openChat,
+  saoPauloNow,
+  waDigits,
+  type QueueItem,
+} from "./logic";
 import { LogTab } from "./log-tab";
 import { QueueTab } from "./queue-tab";
+import { TemplateDialog } from "./template-dialog";
+import { parseTemplateDraft, type TemplateDraft } from "./template-rules";
 import { TemplatesTab } from "./templates-tab";
 
 const tabIds = ["templates", "queue", "log"] as const;
+type RefusalStatus = Exclude<PrepareMailingResult["status"] | OpenMailingChatResult["status"], "ok" | "demo">;
 type TabId = (typeof tabIds)[number];
 const segmentKeys = ["city", "lastOrder", "birthMonth", "service", "spend", "tags", "consent"];
 
@@ -27,9 +53,12 @@ const segmentKeys = ["city", "lastOrder", "birthMonth", "service", "spend", "tag
  * Phase A prepares wa.me click-to-chat links only (docs/PLANNER_DEV.md §5.10):
  * the owner opens each chat on the phone, sends it there and marks it here.
  * Clients without marketing consent never enter the queue (LGPD).
+ * With the database (B-35a) the queue is kept on the server: the screen sends
+ * the segment's client ids, the server prepares the chats (consent read again)
+ * and returns each wa.me link only when its chat is opened.
  */
 export function MailingScreen({ data }: { data: MailingData }) {
-  const { clients, orders, clientRecords, orderServices, templates } = data;
+  const { clients, orders, clientRecords, orderServices } = data;
   const t = useTranslations("mailing");
   const router = useRouter();
   const pathname = usePathname();
@@ -50,8 +79,13 @@ export function MailingScreen({ data }: { data: MailingData }) {
     [city, segment, clients, orders, clientRecords, orderServices],
   );
 
-  const [templateCode, setTemplateCode] = useState(templates[0]?.code ?? "");
-  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [templates, setTemplates] = useState<MailingTemplate[]>(() => [...data.templates]);
+  const [archived, setArchived] = useState<MailingTemplate[]>(() => [...data.archived]);
+  const [editing, setEditing] = useState<MailingTemplate | "new" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [templateCode, setTemplateCode] = useState(data.templates[0]?.code ?? "");
+  const [queue, setQueue] = useState<QueueItem[]>(() => [...data.queue]);
+  const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<MailingLogEntry[]>(() => [...data.log]);
 
   const tabParam = params.get("tab");
@@ -68,27 +102,132 @@ export function MailingScreen({ data }: { data: MailingData }) {
 
   const template = templates.find((tpl) => tpl.code === templateCode) ?? templates[0];
   const addLog = (item: QueueItem, status: MailingLogEntry["status"]) => {
-    setLog((list) => [...list, logEntry(item, status, company.now, list.length + 1)]);
+    const at = data.onServer ? saoPauloNow() : company.now;
+    setLog((list) => [...list, logEntry(item, status, at, list.length + 1)]);
+  };
+  /** A refusal from the server: the message, and the page's data again when the queue changed elsewhere. */
+  const refused = (status: RefusalStatus, item?: QueueItem) => {
+    toast.error(t(`queue.errors.${status}`, { name: item?.firstName ?? "" }));
+    // A chat gone from the queue, or a client who withdrew consent, leaves the list here too.
+    if (item && (status === "not_found" || status === "no_consent"))
+      setQueue((list) => list.filter((i) => i.clientId !== item.clientId));
+    if (status === "template_not_found") router.refresh();
   };
 
-  const prepare = () => {
-    if (!template) return;
+  const prepare = async () => {
+    if (!template || busy) return;
+    if (data.onServer) {
+      setBusy(true);
+      try {
+        const ids = mailingRecipients(rows).map(({ client }) => client.id);
+        const result = await prepareMailingAction(template.code, ids);
+        if (result.status === "ok") {
+          setQueue(result.queue);
+          toast(
+            result.skippedRecent > 0
+              ? t("queue.toast.preparedSkipped", {
+                  count: result.queue.length,
+                  code: template.code,
+                  recent: result.skippedRecent,
+                })
+              : t("queue.toast.prepared", { count: result.queue.length, code: template.code }),
+          );
+          return;
+        }
+        if (result.status !== "demo") return refused(result.status);
+      } finally {
+        setBusy(false);
+      }
+    }
     const next = buildQueue(rows, template);
     setQueue(next);
     toast(t("queue.toast.prepared", { count: next.length, code: template.code }));
   };
-  const open = (item: QueueItem) => {
+  const open = async (item: QueueItem) => {
+    if (data.onServer && item.messageId) {
+      // The tab opens now, while the tap still counts, so the browser does not block it.
+      const tab = window.open("about:blank", "_blank");
+      const result = await openMailingChatAction(item.messageId);
+      if (result.status === "ok") {
+        if (tab) tab.location.href = result.waLink;
+        else window.open(result.waLink, "_self");
+        setQueue((list) => openChat(list, item.clientId));
+        addLog(item, "opened");
+        return;
+      }
+      tab?.close();
+      if (result.status !== "demo") return refused(result.status, item);
+    }
     setQueue((list) => openChat(list, item.clientId));
     addLog(item, "opened");
     toast(t("queue.toast.opened", { name: item.firstName, link: `wa.me/${waDigits(item.phoneMasked)}` }));
   };
   const openNext = () => {
     const item = nextToOpen(queue);
-    if (item) open(item);
+    if (item) void open(item);
   };
-  const sent = (item: QueueItem) => {
+  const sent = async (item: QueueItem) => {
+    if (data.onServer && item.messageId) {
+      const result = await markMailingSentAction(item.messageId);
+      if (result.status !== "ok" && result.status !== "demo") return refused(result.status, item);
+    }
     setQueue((list) => markSent(list, item.clientId));
     addLog(item, "sent_marked");
+  };
+  /** «Сохранить» in the template window: on the server with the database, on this page in the demo. */
+  const saveTemplate = async (draft: TemplateDraft) => {
+    const current = editing === "new" ? null : editing;
+    let saved: MailingTemplate | null = null;
+    if (data.onServer) {
+      setSaving(true);
+      try {
+        const result = await saveTemplateAction(current?.id ?? null, draft);
+        if (result.status === "ok") saved = result.template;
+        else if (result.status === "unchanged") {
+          setEditing(null);
+          toast(t("edit.toast.unchanged", { code: current?.code ?? "" }));
+          return;
+        } else if (result.status !== "demo") return refused(result.status);
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (!saved) {
+      const parsed = parseTemplateDraft(current ? { ...draft, code: current.code } : draft);
+      if (!parsed.ok) return refused("invalid");
+      const v = parsed.value;
+      if (!current && [...templates, ...archived].some((tpl) => tpl.code === v.code))
+        return refused("code_taken");
+      saved = {
+        code: v.code,
+        name: { ru: v.nameRu, "pt-BR": v.namePt },
+        purpose: { ru: v.purposeRu ?? "", "pt-BR": v.purposePt ?? "" },
+        body: v.body,
+        ...(v.promo !== null && { promo: v.promo }),
+      };
+    }
+    const next = saved;
+    setTemplates((list) =>
+      current ? list.map((tpl) => (tpl.code === current.code ? next : tpl)) : [...list, next],
+    );
+    setEditing(null);
+    toast(t(current ? "edit.toast.saved" : "edit.toast.created", { code: next.code }));
+  };
+  const setActive = async (tpl: MailingTemplate, active: boolean) => {
+    if (data.onServer && tpl.id) {
+      const result = await setTemplateActiveAction(tpl.id, active);
+      if (result.status !== "ok" && result.status !== "demo") return refused(result.status);
+    }
+    if (active) {
+      setArchived((list) => list.filter((x) => x.code !== tpl.code));
+      setTemplates((list) => [...list, tpl]);
+    } else {
+      setTemplates((list) => list.filter((x) => x.code !== tpl.code));
+      setArchived((list) => [...list, tpl]);
+      // A queue already prepared keeps its chats; new chats need another template.
+      if (templateCode === tpl.code) setTemplateCode(templates.find((x) => x.code !== tpl.code)?.code ?? "");
+    }
+    toast(t(active ? "edit.toast.restored" : "edit.toast.archived", { code: tpl.code }));
   };
   const pickTemplate = (code: string) => {
     setTemplateCode(code);
@@ -105,7 +244,7 @@ export function MailingScreen({ data }: { data: MailingData }) {
         </div>
       }
       empty={{ text: t("empty") }}
-      isEmpty={templates.length === 0}
+      isEmpty={false}
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3" data-testid="mailing">
@@ -133,7 +272,15 @@ export function MailingScreen({ data }: { data: MailingData }) {
             </TabsList>
           </div>
           <TabsContent value="templates">
-            <TemplatesTab templates={templates} onUse={pickTemplate} />
+            <TemplatesTab
+              templates={templates}
+              archived={archived}
+              onUse={pickTemplate}
+              onNew={() => setEditing("new")}
+              onEdit={setEditing}
+              onArchive={(tpl) => void setActive(tpl, false)}
+              onRestore={(tpl) => void setActive(tpl, true)}
+            />
           </TabsContent>
           <TabsContent value="queue">
             <QueueTab
@@ -144,16 +291,23 @@ export function MailingScreen({ data }: { data: MailingData }) {
               templateCode={template?.code ?? ""}
               onTemplateChange={setTemplateCode}
               queue={queue}
-              onPrepare={prepare}
-              onOpen={open}
+              onPrepare={() => void prepare()}
+              preparing={busy}
+              onOpen={(item) => void open(item)}
               onOpenNext={openNext}
-              onSent={sent}
+              onSent={(item) => void sent(item)}
             />
           </TabsContent>
           <TabsContent value="log">
             <LogTab entries={log} clients={clients} />
           </TabsContent>
         </Tabs>
+        <TemplateDialog
+          editing={editing}
+          saving={saving}
+          onCancel={() => setEditing(null)}
+          onSave={(draft) => void saveTemplate(draft)}
+        />
       </div>
     </ScreenState>
   );

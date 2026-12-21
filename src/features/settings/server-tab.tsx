@@ -25,6 +25,7 @@ import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./confirm-dialog";
+import type { ServerHealthLive, ServerHealthPoint } from "./server-health-data";
 import {
   advanceInstall,
   beginInstall,
@@ -33,11 +34,13 @@ import {
   expectedInstallMinutes,
   healthTiles,
   isUpdating,
+  liveHealth,
   releaseOf,
   rollbackToPrevious,
   runMinutes,
   scheduleReboot,
   uptimeDays,
+  uptimeDaysOf,
   type HealthTile,
   type Tone,
 } from "./server-logic";
@@ -86,7 +89,7 @@ function Meter({ tile, label, value, sub }: { tile: HealthTile; label: string; v
  * plays the five steps; add `?update=fail` to see the automatic rollback.
  * Nothing runs on a server in the prototype.
  */
-export function ServerTab() {
+export function ServerTab({ live = null }: { live?: ServerHealthLive | null }) {
   const t = useTranslations("server");
   const locale = useLocale() as Locale;
   const [role] = useDemoRole();
@@ -115,7 +118,10 @@ export function ServerTab() {
   const installed = releaseOf(state.installed);
   const available = state.available ? releaseOf(state.available) : undefined;
   const run = state.lastRun;
-  const h = state.health;
+  // B-44b: with the database the meters show what the server recorded; without numbers, "no data".
+  const liveNumbers = live ? liveHealth(live.now) : null;
+  const h = liveNumbers ?? state.health;
+  const noData = live !== null && liveNumbers === null;
   const tiles = healthTiles(h);
   const tile = (id: HealthTile["id"]) => tiles.find((x) => x.id === id)!;
   const lag = walLag(backupRunsFor(role), now);
@@ -369,42 +375,80 @@ export function ServerTab() {
         </div>
 
         <h2 className="mt-1 text-[17px] font-bold">{t("health.title")}</h2>
+        {live && (
+          <p className="text-[13px] text-ink-soft" data-testid="server-live" data-stale={live.stale}>
+            {live.at === null
+              ? t("live.none")
+              : live.stale
+                ? t("live.stale", { time: `${dayMonth(live.at)} ${localTime(live.at)}` })
+                : t("live.at", { time: localTime(live.at) })}
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="server-health">
-          <Meter
-            tile={tile("cpu")}
-            label={t("health.cpu")}
-            value={`${tile("cpu").percent}%`}
-            sub={t("health.cpuSub", { load: number(h.cpuLoad, 2), cores: h.cores })}
-          />
-          <Meter
-            tile={tile("memory")}
-            label={t("health.memory")}
-            value={t("health.memoryValue", {
-              used: number(h.memoryUsedMiB / 1024, 1),
-              total: number(h.memoryTotalMiB / 1024, 0),
-            })}
-            sub={t("health.memorySub", { free: number((h.memoryTotalMiB - h.memoryUsedMiB) / 1024, 1) })}
-          />
-          <Meter
-            tile={tile("disk")}
-            label={t("health.disk")}
-            value={t("health.diskValue", { free: h.diskTotalGb - h.diskUsedGb })}
-            sub={t("health.diskSub", { used: h.diskUsedGb, total: h.diskTotalGb })}
-          />
-          <Meter
-            tile={tile("latency")}
-            label={t("health.latency")}
-            value={t("health.latencyValue", { ms: h.p95Ms })}
-            sub={t("health.latencySub", { rate: number(h.errorRateBp / 100, 1) })}
-          />
+          {noData ? (
+            (["cpu", "memory", "disk"] as const).map((id) => (
+              <Meter
+                key={id}
+                tile={{ id, percent: 0, tone: "normal" }}
+                label={t(`health.${id}`)}
+                value={t("health.noData")}
+                sub={t("health.noDataSub")}
+              />
+            ))
+          ) : (
+            <>
+              <Meter
+                tile={tile("cpu")}
+                label={t("health.cpu")}
+                value={`${tile("cpu").percent}%`}
+                sub={t("health.cpuSub", { load: number(h.cpuLoad, 2), cores: h.cores })}
+              />
+              <Meter
+                tile={tile("memory")}
+                label={t("health.memory")}
+                value={t("health.memoryValue", {
+                  used: number(h.memoryUsedMiB / 1024, 1),
+                  total: number(h.memoryTotalMiB / 1024, 0),
+                })}
+                sub={t("health.memorySub", { free: number((h.memoryTotalMiB - h.memoryUsedMiB) / 1024, 1) })}
+              />
+              <Meter
+                tile={tile("disk")}
+                label={t("health.disk")}
+                value={t("health.diskValue", { free: h.diskTotalGb - h.diskUsedGb })}
+                sub={t("health.diskSub", { used: h.diskUsedGb, total: h.diskTotalGb })}
+              />
+            </>
+          )}
+          {live ? (
+            <Meter
+              tile={{ id: "latency", percent: 0, tone: "normal" }}
+              label={t("health.latency")}
+              value={t("health.latencyNone")}
+              sub={t("health.latencyNoneSub")}
+            />
+          ) : (
+            <Meter
+              tile={tile("latency")}
+              label={t("health.latency")}
+              value={t("health.latencyValue", { ms: h.p95Ms })}
+              sub={t("health.latencySub", { rate: number(h.errorRateBp / 100, 1) })}
+            />
+          )}
         </div>
+        {live && <DayCard live={live} />}
 
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
           <Card className="gap-0 overflow-hidden py-0" data-testid="server-services">
             <div className="flex flex-wrap justify-between gap-2 border-b border-border px-4 py-3.5">
               <b className="text-[15px] font-bold">{t("services.title")}</b>
               <span className="text-[12.5px] text-ink-soft">
-                {t("services.meta", { days: uptimeDays(state.upSince, now), incidents: state.incidents30d })}
+                {t("services.meta", {
+                  days: live
+                    ? (uptimeDaysOf(live.now?.uptimeSeconds ?? null) ?? 0)
+                    : uptimeDays(state.upSince, now),
+                  incidents: live ? live.incidents30d : state.incidents30d,
+                })}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -444,11 +488,16 @@ export function ServerTab() {
                         {s.id === "web"
                           ? t("services.details.web", { version: state.installed })
                           : s.id === "worker"
-                            ? t("services.details.worker", { count: state.queue })
+                            ? t("services.details.worker", {
+                                count: live ? (live.now?.queue ?? 0) : state.queue,
+                              })
                             : s.id === "db"
                               ? t("services.details.db", {
-                                  size: number(state.dbSizeMiB / 1024, 1),
-                                  lag: lag?.minutes ?? "—",
+                                  size: number(
+                                    (live ? (live.now?.dbSizeMiB ?? 0) : state.dbSizeMiB) / 1024,
+                                    1,
+                                  ),
+                                  lag: live ? (live.now?.walLagMinutes ?? "—") : (lag?.minutes ?? "—"),
                                 })
                               : s.id === "proxy"
                                 ? t("services.details.proxy", { date: formatDate(state.certificateUntil) })
@@ -533,5 +582,80 @@ export function ServerTab() {
         onConfirm={confirm}
       />
     </ScreenState>
+  );
+}
+
+const SPARK_W = 240;
+const SPARK_H = 40;
+
+/** A 0–100 line of the last day; steps without data leave a gap. */
+function Sparkline({ values, label }: { values: readonly (number | null)[]; label: string }) {
+  const step = values.length > 1 ? SPARK_W / (values.length - 1) : SPARK_W;
+  const y = (v: number) => SPARK_H - (Math.max(0, Math.min(100, v)) / 100) * SPARK_H;
+  const parts: string[] = [];
+  let open = false;
+  values.forEach((v, i) => {
+    if (v === null) {
+      open = false;
+      return;
+    }
+    parts.push(`${open ? "L" : "M"}${(i * step).toFixed(1)} ${y(v).toFixed(1)}`);
+    open = true;
+  });
+  return (
+    <svg
+      viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+      className="h-10 w-full"
+      role="img"
+      aria-label={label}
+      preserveAspectRatio="none"
+    >
+      <line x1="0" y1={SPARK_H} x2={SPARK_W} y2={SPARK_H} className="stroke-border" strokeWidth="1" />
+      <path d={parts.join(" ")} fill="none" className="stroke-primary" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+/** The last 24 hours of processor, memory and disk, and the last incident (B-44b). */
+function DayCard({ live }: { live: ServerHealthLive }) {
+  const t = useTranslations("server");
+  const series = (key: keyof Omit<ServerHealthPoint, "at">) => live.day.map((p) => p[key]);
+  const lastKnown = (values: readonly (number | null)[]) =>
+    [...values].reverse().find((v) => v !== null) ?? null;
+  const hasData = live.day.some((p) => p.cpu !== null || p.memory !== null || p.disk !== null);
+  const incident = live.lastIncident;
+  return (
+    <Card className="gap-3 px-4 py-3.5" data-testid="server-day">
+      <CardLabel>{t("day.title")}</CardLabel>
+      {hasData ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {(["cpu", "memory", "disk"] as const).map((key) => {
+            const values = series(key);
+            const now = lastKnown(values);
+            return (
+              <div key={key} className="flex flex-col gap-1" data-testid={`server-day-${key}`}>
+                <span className="flex justify-between text-[12.5px]">
+                  <b className="font-semibold">{t(`day.${key}`)}</b>
+                  {now !== null && (
+                    <span className="text-ink-soft tabular-nums">{t("day.now", { value: now })}</span>
+                  )}
+                </span>
+                <Sparkline values={values} label={t(`day.${key}`)} />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-[13px] text-ink-soft">{t("day.empty")}</p>
+      )}
+      <p className="text-[12.5px] text-ink-soft" data-testid="server-incident">
+        {incident
+          ? t("incident.last", {
+              kind: t(`incident.kinds.${incident.kind}`),
+              when: `${dayMonth(incident.at)} ${localTime(incident.at)}`,
+            })
+          : t("incident.none")}
+      </p>
+    </Card>
   );
 }

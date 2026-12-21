@@ -194,6 +194,10 @@
       "failed": "Não foi possível salvar; a mudança foi desfeita. Tente de novo.",
       "forbidden": "Só o proprietário muda as regras de notificação.",
       "confirmOff": "Desativar «{event}»? É um alerta de segurança: sem ele nenhuma mensagem chega pelo Telegram, o evento fica só nos registros."
+    },
+    "testDeployment": {
+      "title": "Versão de teste na Vercel com banco de teste",
+      "body": "Aqui não funcionam as tarefas em segundo plano (Telegram, lembretes, conciliação Pix), arquivos (fotos, PDF), e-mail, backups e atualizações. As atualizações na aba «Servidor e atualizações» e a aba «Backups» mostram um exemplo, e a saúde do servidor fica vazia: quem a registra são as tarefas em segundo plano. Tudo isso vai funcionar no servidor próprio."
     }
   }
 }

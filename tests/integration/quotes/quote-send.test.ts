@@ -232,6 +232,13 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       });
       expect(await count(tx, "message_queue")).toBe(1);
       expect((await journal(tx)).rows.length).toBe(before + 2);
+      // B-34: the order's funnel step, once, at the send and valued at the quote.
+      const { rows: steps } = await tx.execute<{ ts: Date; value_cents: string; source: string }>(
+        sql`select ts, value_cents, source from metric_events where order_id = ${f.quoted.id} and stage = 'quote_sent'`,
+      );
+      expect(steps.map((e) => [new Date(e.ts).toISOString(), Number(e.value_cents), e.source])).toEqual([
+        [AT.toISOString(), saved.totalCents, "app"],
+      ]);
     }));
 
   it("sends the owner's edited message only when it names the saved total", () =>

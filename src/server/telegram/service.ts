@@ -3,31 +3,35 @@
  *
  * - The bot token is write-only: saved encrypted, shown as `••••last4`,
  *   never returned; replacing it means typing a new one.
- * - Each person links their own Telegram with a one-time deep link
- *   `https://t.me/<bot>?start=<code>` (15 minutes, once); the owner may
- *   make one for anyone and one `startgroup` link for the team's group.
+ * - Whitelist (B-31): the bot talks only to chats linked to active people.
+ *   Only the owner makes the one-time deep links
+ *   `https://t.me/<bot>?start=<code>` (15 minutes, once), for himself, a
+ *   person, or the team's group (`startgroup`). Any other chat gets one
+ *   neutral refusal a day and a journal entry; deactivating a person unlinks
+ *   their chat at once (src/server/users).
  * - "Send test message" goes to every linked chat, or to one.
  *
  * Writes follow the quote service: validate → check the person → write →
  * journal entry in the same transaction (`withAudit(db, ctx, (tx, audit) =>
- * saveBotToken(tx, audit, …))`). Until B-10 reads `role_permissions`, only
- * an active owner edits these settings (BACKEND §16: "Only the owner edits
- * these screens"); a person may link and unlink their own chat.
+ * saveBotToken(tx, audit, …))`). Only an active owner edits these settings
+ * (BACKEND §16: "Only the owner edits these screens"); a person may unlink
+ * their own chat.
  *
  * The Settings card calls these through `src/features/settings/telegram-actions.ts`
- * (B-06c). Not here: the long-polling runner
- * (B-31), the webhook route with its secret header (B-38a), notification
- * rules and the rate-limited queue (B-32).
+ * (B-06c). The long-polling runner (B-31) is polling.ts; not here: the
+ * webhook route with its secret header, notification rules and the queue
+ * (B-32, src/server/notifications).
  */
-import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
-import { telegramBot, telegramLinks, telegramRecipients, users } from "@/db/schema";
+import { createHash } from "node:crypto";
+import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { auditEvents, telegramBot, telegramLinks, telegramRecipients, users } from "@/db/schema";
 import { systemContext, withAudit, type AuditContext } from "@/server/audit";
 import { encryptSecret, maskedSecret, secretLast4 } from "@/server/secrets";
 import { TOKEN_PURPOSE } from "./config";
 import { TelegramError } from "./errors";
 import { assertBotToken, deepLinkUrl, hashLinkCode, LINK_TTL_MS, maskChatId, newLinkCode } from "./format";
 import { botText, localeFromTelegram, type BotLocale, type BotTextKey } from "./texts";
-import { parseStartCommand, type StartCommand } from "./updates";
+import { parseIncomingMessage, parseStartCommand, type StartCommand } from "./updates";
 import type { TelegramAuditRecorder, TelegramClient, TelegramDb, TelegramTokenSource } from "./types";
 
 type Actor = { id: string; role: string; name: string };
@@ -226,7 +230,7 @@ export interface TelegramLinkView {
   expiresAt: Date;
 }
 
-/** A one-time deep link: a person links their own chat; the owner links anyone and the team group. */
+/** A one-time deep link made by the owner: for himself, a person, or the team group (whitelist, B-31). */
 export async function createTelegramLink(
   tx: TelegramDb,
   audit: TelegramAuditRecorder,
@@ -235,18 +239,21 @@ export async function createTelegramLink(
   client: TelegramClient,
   at: Date = new Date(),
 ): Promise<TelegramLinkView> {
-  const actor = await loadActor(tx, actorId);
+  // Whitelist (owner 21/12/2026, B-31): only the owner decides whose Telegram the bot talks to,
+  // so only the owner makes link codes, for himself, a person or the team group.
+  const actor = await assertOwner(tx, actorId);
   let target: { id: string; name: string } | null = null;
   if (input?.kind === "group") {
-    if (actor.role !== "owner") throw new TelegramError("FORBIDDEN", "Only the owner links the team group");
+    // The owner links the team group.
   } else if (input?.kind === "user" && typeof input.userId === "string") {
-    if (actor.role !== "owner" && input.userId !== actor.id)
-      throw new TelegramError("FORBIDDEN", "A person links only their own Telegram");
     if (!UUID.test(input.userId)) throw new TelegramError("USER_NOT_FOUND", "Unknown person");
+    // FOR SHARE: a code is never stored for a person a concurrent deactivation has just turned
+    // inactive (it would outlive the deactivation's clean-up of open codes).
     const [user] = await tx
       .select({ id: users.id, name: users.name, status: users.status })
       .from(users)
-      .where(eq(users.id, input.userId));
+      .where(eq(users.id, input.userId))
+      .for("share");
     if (!user || user.status === "inactive")
       throw new TelegramError("USER_NOT_FOUND", "Unknown or inactive person");
     target = user;
@@ -317,27 +324,34 @@ export async function linkChatFromStart(
   const fallback = localeFromTelegram(command.languageCode);
   if (!command.code)
     throw new LinkRefused(command.code === null ? "startWithoutCode" : "linkInvalid", fallback);
-  const [link] = await tx
-    .select()
-    .from(telegramLinks)
-    .where(
-      and(
-        eq(telegramLinks.codeHash, hashLinkCode(command.code)),
-        isNull(telegramLinks.usedAt),
-        gt(telegramLinks.expiresAt, at),
-      ),
-    )
-    .for("update");
-  if (!link) throw new LinkRefused("linkInvalid", fallback);
+  const codeHash = hashLinkCode(command.code);
+  const openLink = and(
+    eq(telegramLinks.codeHash, codeHash),
+    isNull(telegramLinks.usedAt),
+    gt(telegramLinks.expiresAt, at),
+  );
+  // Locks in the same order as a deactivation (the person, then their codes), so the two never
+  // deadlock: first a plain read to learn whose code it is, then the person FOR SHARE, which waits
+  // for a deactivation in progress (it locks the person FOR UPDATE, unlinks the chat and drops open
+  // codes) and then reads the new status, so a chat can never be linked to a person who has just
+  // been deactivated (B-31); then the code FOR UPDATE, read again.
+  const [peek] = await tx.select({ userId: telegramLinks.userId }).from(telegramLinks).where(openLink);
+  if (!peek) throw new LinkRefused("linkInvalid", fallback);
+  let person: { id: string; name: string; locale: BotLocale; status: string } | null = null;
+  if (peek.userId) {
+    [person] = await tx
+      .select({ id: users.id, name: users.name, locale: users.locale, status: users.status })
+      .from(users)
+      .where(eq(users.id, peek.userId))
+      .for("share");
+  }
+  const [link] = await tx.select().from(telegramLinks).where(openLink).for("update");
+  if (!link || link.userId !== peek.userId) throw new LinkRefused("linkInvalid", fallback);
 
   let user: { id: string; name: string; locale: BotLocale } | null = null;
   if (link.kind === "user") {
-    const [row] = await tx
-      .select({ id: users.id, name: users.name, locale: users.locale, status: users.status })
-      .from(users)
-      .where(eq(users.id, link.userId!));
-    if (!row || row.status === "inactive") throw new LinkRefused("linkInvalid", fallback);
-    user = row;
+    if (!person || person.status === "inactive") throw new LinkRefused("linkInvalid", fallback);
+    user = person;
     if (command.chatType !== "private") throw new LinkRefused("privateChatOnly", user.locale);
   } else if (command.chatType !== "group" && command.chatType !== "supergroup")
     throw new LinkRefused("groupChatOnly", fallback);
@@ -396,7 +410,21 @@ export interface ProcessedUpdate {
   linked: LinkedChat | null;
   refused: BotTextKey | null;
   replySent: boolean;
+  /** A /start already processed (same code, same chat, still linked): confirmed again, nothing written. */
+  repeat: boolean;
+  /** A chat not on the whitelist: journalled and answered once a day, or ignored. */
+  stranger?: StrangerStatus | "silent";
+  /** A message from a member's private chat (not /start). */
+  member?: boolean;
 }
+
+/** A member's message, for the phase E assistant. Returns the answer, or null for the default. */
+export type MemberMessageHandler = (message: {
+  userId: string;
+  locale: BotLocale;
+  text: string | null;
+  chatId: number;
+}) => Promise<string | null>;
 
 export interface ProcessUpdateOptions {
   /** The bot's username, so `/start@OtherBot` in a group is ignored. */
@@ -406,6 +434,8 @@ export interface ProcessUpdateOptions {
   at?: Date;
   /** Where a failed reply is logged. Default: console.warn. */
   log?: (line: string) => void;
+  /** Phase E: answers a member's message (the in-app assistant). Default: "notifications only". */
+  onMemberMessage?: MemberMessageHandler;
 }
 
 /**
@@ -421,7 +451,7 @@ export async function processTelegramUpdate(
   options: ProcessUpdateOptions = {},
 ): Promise<ProcessedUpdate> {
   const command = parseStartCommand(update, options.botUsername);
-  if (!command) return { handled: false, linked: null, refused: null, replySent: false };
+  if (!command) return processOtherMessage(db, client, update, options);
   const at = options.at ?? new Date();
   let linked: LinkedChat | null = null;
   let refused: BotTextKey | null = null;
@@ -436,18 +466,225 @@ export async function processTelegramUpdate(
     refused = error.key;
     locale = error.locale;
   }
-  const key: BotTextKey = refused ?? (linked!.kind === "group" ? "linkedGroup" : "linkedUser");
-  let replySent = false;
+  // The same /start read again (long polling after a restart before Telegram was told it was
+  // processed, or a person tapping the link twice): the chat is already linked by this very code,
+  // so the bot confirms again instead of calling the link invalid. Nothing is written.
+  let repeatKind: "user" | "group" | null = null;
+  if (refused === "linkInvalid" && command.code) {
+    const repeat = await linkedByCode(db, command.code, command.chatId);
+    if (repeat) {
+      refused = null;
+      repeatKind = repeat.kind;
+      locale = repeat.locale ?? locale;
+    }
+  }
+  const kind = linked?.kind ?? repeatKind;
+  // A refused /start from a chat that is already a member: it is not a stranger, so it gets the
+  // answer (a bare /start: "already linked"); from anyone else: the whitelist refusal below.
+  let stranger: StrangerOutcome | null = null;
+  if (refused) {
+    const member = await memberOfChat(db, command.chatId);
+    if (member) {
+      if (refused === "startWithoutCode") refused = "alreadyLinked";
+      locale = member.locale ?? locale;
+    } else {
+      stranger = await noteStranger(db, command.chatId, refused, at, options);
+      if (!stranger.reply)
+        return { handled: true, linked, refused, replySent: false, repeat: false, stranger: stranger.status };
+    }
+  }
+  const key: BotTextKey = refused ?? (kind === "group" ? "linkedGroup" : "linkedUser");
+  const replySent = await reply(client, command.chatId, botText(locale, key), options);
+  return {
+    handled: true,
+    linked,
+    refused,
+    replySent,
+    repeat: repeatKind !== null,
+    ...(stranger ? { stranger: stranger.status } : {}),
+  };
+}
+
+async function reply(client: TelegramClient, chatId: number, text: string, options: ProcessUpdateOptions) {
   try {
-    await client.sendMessage({ chatId: command.chatId, text: botText(locale, key) });
-    replySent = true;
+    await client.sendMessage({ chatId, text });
+    return true;
   } catch (error) {
     if (!(error instanceof TelegramError)) throw error;
     (options.log ?? ((line) => console.warn(line)))(
-      `[telegram] reply to ${maskChatId(command.chatId)} failed: ${error.code}`,
+      `[telegram] reply to ${maskChatId(chatId)} failed: ${error.code}`,
     );
+    return false;
   }
-  return { handled: true, linked, refused, replySent };
+}
+
+// ---------------------------------------------------------------- whitelist (B-31)
+
+/** The active recipient of a chat, if the chat is linked and its person active (or it is the group). */
+async function memberOfChat(
+  db: TelegramDb,
+  chatId: number,
+): Promise<{ kind: "user" | "group"; userId: string | null; locale: BotLocale | null } | null> {
+  const [row] = await db
+    .select({
+      kind: telegramRecipients.kind,
+      userId: telegramRecipients.userId,
+      locale: users.locale,
+      status: users.status,
+    })
+    .from(telegramRecipients)
+    .leftJoin(users, eq(users.id, telegramRecipients.userId))
+    .where(and(eq(telegramRecipients.chatId, chatId), isNull(telegramRecipients.unlinkedAt)));
+  if (!row) return null;
+  if (row.kind === "user" && row.status !== "active") return null;
+  return {
+    kind: row.kind as "user" | "group",
+    userId: row.userId,
+    locale: (row.locale as BotLocale | null) ?? null,
+  };
+}
+
+/** How often a stranger's chat is answered and journalled. */
+export const STRANGER_QUIET_MS = 24 * 60 * 60 * 1000;
+/** At most this many stranger entries an hour, so a flood cannot fill the append-only journal. */
+export const STRANGER_JOURNAL_PER_HOUR = 30;
+
+type StrangerStatus = "journalled" | "repeat" | "flood";
+interface StrangerOutcome {
+  status: StrangerStatus;
+  reply: boolean;
+}
+
+/** Not the chat id itself: a hash, so the journal names the chat without storing the number. */
+export function strangerChatKey(chatId: number): string {
+  return `tg-${createHash("sha256").update(`casaprumo-telegram-chat:${chatId}`).digest("hex").slice(0, 16)}`;
+}
+
+/**
+ * A message from a chat that is not on the whitelist. The first one from a chat in 24 hours is
+ * journalled (section settings, `telegram_refused`, the hashed chat and the kind of attempt, never
+ * the text) and gets the neutral refusal; later ones that day get nothing. Over
+ * STRANGER_JOURNAL_PER_HOUR an hour nothing is written or sent, only logged.
+ */
+async function noteStranger(
+  db: TelegramDb,
+  chatId: number,
+  attempt: BotTextKey | "message",
+  at: Date,
+  options: ProcessUpdateOptions,
+): Promise<StrangerOutcome> {
+  const entity = strangerChatKey(chatId);
+  const [seen] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.entityType, "telegram_chat"),
+        eq(auditEvents.entityId, entity),
+        gt(auditEvents.occurredAt, new Date(at.getTime() - STRANGER_QUIET_MS)),
+      ),
+    );
+  if (seen.n > 0) return { status: "repeat", reply: false };
+  const [lastHour] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.entityType, "telegram_chat"),
+        gt(auditEvents.occurredAt, new Date(at.getTime() - 60 * 60 * 1000)),
+      ),
+    );
+  if (lastHour.n >= STRANGER_JOURNAL_PER_HOUR) {
+    (options.log ?? ((line) => console.warn(line)))(
+      `[telegram] too many messages from unknown chats; ignored`,
+    );
+    return { status: "flood", reply: false };
+  }
+  await withAudit(db, options.context ?? systemContext("webhook"), async (_tx, audit) => {
+    audit.record({
+      section: "settings",
+      action: "telegram_refused",
+      entityType: "telegram_chat",
+      entityId: entity,
+      summaryRu: "Telegram: сообщение из неподключённого чата отклонено",
+      diff: { attempt },
+      result: "error",
+      errorCode: "NOT_WHITELISTED",
+    });
+  });
+  return { status: "journalled", reply: true };
+}
+
+/**
+ * Anything but `/start` (B-31). From a member's private chat: a short answer that the bot only
+ * sends notifications for now; the AI assistant of phase E plugs in here (`onMemberMessage`). From
+ * a linked group: nothing. From anyone else: the whitelist refusal.
+ */
+async function processOtherMessage(
+  db: TelegramDb,
+  client: TelegramClient,
+  update: unknown,
+  options: ProcessUpdateOptions,
+): Promise<ProcessedUpdate> {
+  const none = { linked: null, refused: null, replySent: false, repeat: false } as const;
+  const message = parseIncomingMessage(update);
+  if (!message) return { handled: false, ...none };
+  const at = options.at ?? new Date();
+  const member = await memberOfChat(db, message.chatId);
+  if (member) {
+    if (member.kind === "group" || message.chatType !== "private") return { handled: true, ...none };
+    const locale = member.locale ?? localeFromTelegram(message.languageCode);
+    const custom = options.onMemberMessage
+      ? await options.onMemberMessage({
+          userId: member.userId!,
+          locale,
+          text: message.text,
+          chatId: message.chatId,
+        })
+      : null;
+    const replySent = await reply(
+      client,
+      message.chatId,
+      custom ?? botText(locale, "notificationsOnly"),
+      options,
+    );
+    return { handled: true, ...none, replySent, member: true };
+  }
+  // A stranger in a group the bot was added to without a link: stay silent there.
+  if (message.chatType !== "private") return { handled: true, ...none, stranger: "silent" };
+  const stranger = await noteStranger(db, message.chatId, "message", at, options);
+  const replySent = stranger.reply
+    ? await reply(
+        client,
+        message.chatId,
+        botText(localeFromTelegram(message.languageCode), "notAllowed"),
+        options,
+      )
+    : false;
+  return { handled: true, ...none, replySent, stranger: stranger.status };
+}
+
+/** The link's kind and the person's language if `code` was already used to link this very chat, still linked; else null. */
+async function linkedByCode(
+  db: TelegramDb,
+  code: string,
+  chatId: number,
+): Promise<{ kind: "user" | "group"; locale: BotLocale | null } | null> {
+  const [row] = await db
+    .select({ kind: telegramLinks.kind, locale: users.locale })
+    .from(telegramLinks)
+    .innerJoin(telegramRecipients, eq(telegramRecipients.id, telegramLinks.recipientId))
+    .leftJoin(users, eq(users.id, telegramRecipients.userId))
+    .where(
+      and(
+        eq(telegramLinks.codeHash, hashLinkCode(code)),
+        eq(telegramRecipients.chatId, chatId),
+        isNull(telegramRecipients.unlinkedAt),
+      ),
+    );
+  return row
+    ? { kind: row.kind as "user" | "group", locale: (row.locale as BotLocale | null) ?? null }
+    : null;
 }
 
 // ---------------------------------------------------------------- unlink
@@ -502,6 +739,26 @@ export async function sendTestMessage(
   input: { recipientId?: string } = {},
 ): Promise<TestMessageResult[]> {
   await assertOwner(tx, actorId);
+  return deliverTestMessages(tx, audit, client, input);
+}
+
+/**
+ * The test message from the server's console (`npm run telegram:check`, B-31): the same
+ * message to every linked chat, journalled as the system in its own transaction.
+ */
+export async function sendTestMessageFromConsole(
+  db: TelegramDb,
+  client: TelegramClient,
+): Promise<TestMessageResult[]> {
+  return withAudit(db, systemContext("system"), (tx, audit) => deliverTestMessages(tx, audit, client, {}));
+}
+
+async function deliverTestMessages(
+  tx: TelegramDb,
+  audit: TelegramAuditRecorder,
+  client: TelegramClient,
+  input: { recipientId?: string },
+): Promise<TestMessageResult[]> {
   if (
     input.recipientId !== undefined &&
     (typeof input.recipientId !== "string" || !UUID.test(input.recipientId))
