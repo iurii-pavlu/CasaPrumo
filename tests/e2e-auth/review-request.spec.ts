@@ -136,7 +136,7 @@ test("owner: paid order → review request opened in WhatsApp → review receive
   const form = page.getByTestId("pix-match-form");
   await form.getByRole("radio", { name: new RegExp(orderNumber) }).check();
   await form.getByRole("button", { name: `Привязать к ${orderNumber}` }).click();
-  await expect(page.getByText(`Pix привязан к заказу ${orderNumber}`)).toBeVisible();
+  await expect(page.getByText(`Pix привязан, заказ ${orderNumber} оплачен`)).toBeVisible();
   await expect.poll(() => requestOf(orderId)).toMatchObject({ status: "queued", rating: null });
 
   // The job card: «Попросить отзыв в WhatsApp» opens the chat the server prepared.
