@@ -61,6 +61,15 @@ describe("Журнал и копии from the database (B-39b)", () => {
         channel: "web",
         requestId: randomUUID(),
       };
+      // A day older than the 90-day list: its link and its CSV still show its entries.
+      vi.setSystemTime(new Date("2030-11-10T15:05:00Z"));
+      await recordAuditEvent(tx, ctx, {
+        section: "orders",
+        action: "update",
+        summaryRu: "Старая запись",
+        occurredAt: new Date("2030-11-10T15:00:00Z"),
+      });
+      vi.setSystemTime(NOW);
       // 10/03 at 23:30 São Paulo is already the 11th in UTC.
       for (const at of ["2031-03-10T12:00:00Z", "2031-03-11T02:30:00Z"])
         await recordAuditEvent(tx, ctx, {
@@ -103,6 +112,12 @@ describe("Журнал и копии from the database (B-39b)", () => {
         actorName: { ru: "Система" },
         actionLabel: { ru: "Проверка журнала" },
       });
+
+      const older = await loadJournal(tx, "2030-11-10", NOW);
+      expect(older.day).toBe("2030-11-10");
+      expect(older.days).toContain("2030-11-10");
+      expect(journalFile(older, "ru").rowCount).toBe(1);
+      expect(journalFile(older, "ru").content).toContain("Старая запись");
 
       // The day's CSV: a header and one line per entry, in the reader's language.
       const csv = journalFile(day10, "pt-BR");

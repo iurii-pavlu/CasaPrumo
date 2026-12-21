@@ -169,7 +169,9 @@ async function loadRuns(db: DbExecutor, now: Date): Promise<BackupRun[]> {
 
 /**
  * The journal tab's data: the asked day when it has entries or is today,
- * else the newest day with entries (or today when the journal is empty).
+ * else the newest day with entries (or today when the journal is empty). A
+ * day older than the list is shown too when it has entries, so its CSV is
+ * the day's entries and not an empty file.
  */
 export async function loadJournal(
   db: DbExecutor,
@@ -178,8 +180,17 @@ export async function loadJournal(
 ): Promise<JournalData> {
   const today = saoPauloDay(now);
   const days = await journalDays(db, today);
-  const day = askedDay && (days.includes(askedDay) || askedDay === today) ? askedDay : (days[0] ?? today);
-  const entries = await journalDayEntries(db, day);
+  let day = days[0] ?? today;
+  let entries: JournalFileEntry[] | null = null;
+  if (askedDay && (days.includes(askedDay) || askedDay === today)) day = askedDay;
+  else if (askedDay && askedDay < today) {
+    // A day before the list (a link, or the export of an older day) still shows when it has entries.
+    const older = await journalDayEntries(db, askedDay);
+    // The day's run of the chain can hold unfiled entries of earlier days; only its own count.
+    if (older.some((e) => saoPauloDay(new Date(e.occurred_at)) === askedDay))
+      [day, entries] = [askedDay, older];
+  }
+  entries ??= await journalDayEntries(db, day);
   const userIds = [
     ...new Set(entries.filter((e) => e.actor_type === "user" && e.actor_id).map((e) => e.actor_id!)),
   ];
@@ -189,7 +200,7 @@ export async function loadJournal(
   const names = new Map(people.map((p) => [p.id, p.name]));
   return {
     source: "db",
-    days,
+    days: days.includes(day) ? days : [...days, day].sort().reverse(),
     day,
     events: entries.map((e) => toAuditEvent(e, names)),
     runs: await loadRuns(db, now),
