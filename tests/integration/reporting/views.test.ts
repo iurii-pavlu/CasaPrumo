@@ -1,0 +1,241 @@
+import { sql } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import type { Role } from "@/demo/types";
+import type { DbExecutor } from "@/server/audit";
+import { agentRoleOf, reportingViews, viewsFor } from "@/server/reporting/registry";
+import { ReportingError, runSqlReadonly } from "@/server/reporting/run-sql";
+import { asOwner, inWorld } from "../installer/world";
+
+// B-41a on a real PostgreSQL: the agents' reporting views (BACKEND §11.1) on the demo seed, read
+// with `runSqlReadonly` as each role. A query runs read-only, as the requester's agent role and
+// with their row scope: a view of another role, a table, a write or a change of scope is refused.
+
+const ROLLBACK = new Error("rolled back on purpose");
+
+/** `runSqlReadonly` inside the test's own transaction: a savepoint, rolled back afterwards. */
+const inside = (tx: DbExecutor) => ({
+  async transaction<T>(fn: (sp: DbExecutor) => Promise<T>): Promise<T> {
+    let out: T | undefined;
+    try {
+      await tx.transaction(async (sp) => {
+        out = await fn(sp);
+        throw ROLLBACK;
+      });
+    } catch (error) {
+      if (error !== ROLLBACK) throw error;
+    }
+    return out as T;
+  },
+});
+
+async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
+  return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
+}
+
+const personOf = async (tx: DbExecutor, role: Role): Promise<string> => {
+  const [found] = await rows<{ id: string }>(
+    tx,
+    sql`select id from users where role = ${role} and status = 'active' order by email limit 1`,
+  );
+  if (found) return found.id;
+  return (
+    await rows<{ id: string }>(
+      tx,
+      sql`insert into users (name, email, role, status) values (${`Teste ${role}`}, ${`${role}@test.example`}, ${role}, 'active') returning id`,
+    )
+  )[0]!.id;
+};
+
+const ask = (tx: DbExecutor, personId: string, query: string, maxRows?: number) =>
+  runSqlReadonly(inside(tx), personId, query, { maxRows });
+
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "ran";
+  } catch (error) {
+    if (error instanceof ReportingError) return error.code;
+    throw error;
+  }
+};
+
+describe("reporting views for the agents (B-41a)", () => {
+  it("the grants of the views are the registry's, and the views belong to casaprumo_reporting", async () => {
+    await inWorld(async (tx) => {
+      const grants = await rows<{ grantee: string; view: string }>(
+        tx,
+        sql`select grantee, table_name as view from information_schema.role_table_grants
+            where table_schema = 'reporting' and privilege_type = 'SELECT' and grantee like 'casaprumo\\_agent\\_%'
+            order by 1, 2`,
+      );
+      const expected = reportingViews
+        .flatMap((v) => v.roles.map((r) => ({ grantee: agentRoleOf(r), view: v.name })))
+        .sort((a, b) => a.grantee.localeCompare(b.grantee) || a.view.localeCompare(b.view));
+      expect(grants).toEqual(expected);
+      const owners = await rows<{ viewname: string; viewowner: string }>(
+        tx,
+        sql`select viewname, viewowner from pg_views where schemaname = 'reporting' order by viewname`,
+      );
+      expect(owners.map((o) => o.viewname)).toEqual(reportingViews.map((v) => v.name).sort());
+      expect(new Set(owners.map((o) => o.viewowner))).toEqual(new Set(["casaprumo_reporting"]));
+      const barriers = await rows<{ n: number }>(
+        tx,
+        sql`select count(*)::int as n from pg_class c join pg_namespace s on s.oid = c.relnamespace
+            where s.nspname = 'reporting' and c.relkind = 'v' and not ('security_barrier=true' = any(coalesce(c.reloptions, '{}')))`,
+      );
+      expect(barriers[0]!.n).toBe(0);
+      // No view returns contact data.
+      const columns = await rows<{ column_name: string }>(
+        tx,
+        sql`select column_name from information_schema.columns where table_schema = 'reporting'`,
+      );
+      for (const forbidden of ["phone_e164", "email", "address", "name", "notes", "title"])
+        expect(columns.map((c) => c.column_name)).not.toContain(forbidden);
+    });
+  });
+
+  it("each view matches the seed for the owner", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const count = async (table: string, where = "true") =>
+        Number(
+          (await rows<{ n: string }>(tx, sql.raw(`select count(*) as n from ${table} where ${where}`)))[0]!.n,
+        );
+
+      const leads = await ask(tx, owner, "select count(*)::int as n from reporting.v_leads");
+      expect(leads.rows[0]!.n).toBe(await count("leads", "deleted_at is null"));
+      expect(leads.rows[0]!.n).toBeGreaterThan(0);
+
+      const orders = await ask(
+        tx,
+        owner,
+        "select count(*)::int as n, coalesce(sum(final_amount_cents) filter (where status = 'paid'), 0)::bigint as paid from reporting.v_orders",
+      );
+      expect(orders.rows[0]!.n).toBe(await count("orders", "deleted_at is null"));
+      const [paid] = await rows<{ s: string }>(
+        tx,
+        sql`select coalesce(sum(final_amount_cents), 0)::bigint as s from orders where status = 'paid' and deleted_at is null`,
+      );
+      expect(String(orders.rows[0]!.paid)).toBe(String(paid!.s));
+
+      const quotes = await ask(
+        tx,
+        owner,
+        "select count(*)::int as n, count(*) filter (where jsonb_array_length(items) > 0)::int as with_items from reporting.v_quotes",
+      );
+      expect(quotes.rows[0]!.n).toBe(await count("quotes", "deleted_at is null"));
+      expect(quotes.rows[0]!.with_items).toBeGreaterThan(0);
+
+      const followUps = await ask(tx, owner, "select count(*)::int as n from reporting.v_follow_ups");
+      expect(followUps.rows[0]!.n).toBe(await count("follow_ups"));
+
+      const clients = await ask(
+        tx,
+        owner,
+        "select count(*)::int as n, sum(orders)::int as orders from reporting.v_clients_agg",
+      );
+      expect(clients.rows[0]!.n).toBe(await count("clients", "deleted_at is null"));
+      expect(clients.rows[0]!.orders).toBe(
+        await count(
+          "orders o join clients c on c.id = o.client_id",
+          "o.deleted_at is null and c.deleted_at is null",
+        ),
+      );
+    });
+  });
+
+  it("each role reads only its views, and only its own rows", async () => {
+    await inWorld(async (tx, w) => {
+      for (const role of ["owner", "manager", "installer", "contractor", "accountant"] as const) {
+        const person = role === "installer" ? w.installerA : await personOf(tx, role);
+        for (const view of reportingViews) {
+          const result = await code(ask(tx, person, `select * from reporting.${view.name} limit 1`));
+          expect([role, view.name, result]).toEqual([
+            role,
+            view.name,
+            viewsFor(role).some((v) => v.name === view.name) ? "ran" : "NOT_ALLOWED",
+          ]);
+        }
+      }
+      // The installer sees only the orders of their own jobs.
+      const own = await ask(
+        tx,
+        w.installerA,
+        "select order_id from reporting.v_orders order by order_id",
+        1000,
+      );
+      const expected = await rows<{ order_id: string }>(
+        tx,
+        sql`select distinct o.id as order_id from orders o join order_installers oi on oi.order_id = o.id
+            where oi.user_id = ${w.installerA} and o.deleted_at is null order by 1`,
+      );
+      expect(own.rows).toEqual(expected);
+      expect(own.rows.map((r) => r.order_id)).toContain(w.orderA);
+      expect(own.rows.map((r) => r.order_id)).not.toContain(w.orderB);
+    });
+  });
+
+  it("refuses tables, writes, a change of scope or role, two statements and an inactive person", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      expect(await code(ask(tx, owner, "select * from public.orders"))).toBe("NOT_ALLOWED");
+      expect(await code(ask(tx, owner, "select * from orders"))).toBe("NOT_ALLOWED");
+      expect(await code(ask(tx, owner, "select * from audit_events"))).toBe("NOT_ALLOWED");
+      expect(await code(ask(tx, owner, "select count(*) from users"))).toBe("NOT_ALLOWED");
+      expect(
+        await code(ask(tx, w.installerA, "select set_config('casaprumo.scope_role', 'owner', true)")),
+      ).toBe("NOT_ALLOWED");
+      expect(await code(ask(tx, owner, "select set_config('role', 'casaprumo_app', true)"))).toBe(
+        "NOT_ALLOWED",
+      );
+      expect(await code(ask(tx, owner, "delete from reporting.v_orders"))).toBe("INVALID");
+      expect(
+        await code(ask(tx, owner, "with d as (delete from reporting.v_orders returning 1) select * from d")),
+      ).toBe("NOT_ALLOWED");
+      expect(await code(ask(tx, owner, "select 1; select 2"))).toBe("INVALID");
+      // No lock and no notification: a session lock would outlive the transaction on the pooled
+      // connection and stall every journaled write.
+      for (const call of [
+        "pg_advisory_lock(4242031215)",
+        "pg_advisory_lock(1, 2)",
+        "pg_try_advisory_lock(1)",
+        "pg_advisory_lock_shared(1)",
+        "pg_advisory_xact_lock(1)",
+        "pg_try_advisory_xact_lock_shared(1)",
+        "pg_notify('casaprumo', 'x')",
+      ])
+        expect([call, await code(ask(tx, owner, `select ${call} from reporting.v_orders limit 1`))]).toEqual([
+          call,
+          "NOT_ALLOWED",
+        ]);
+      const [locks] = await rows<{ n: number }>(
+        tx,
+        sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
+      );
+      expect(locks!.n).toBe(0);
+      expect(await code(ask(tx, owner, "select pg_sleep(2)", undefined))).toBe("ran"); // under the 5 s default
+      expect(await code(runSqlReadonly(inside(tx), owner, "select pg_sleep(1)", { timeoutMs: 200 }))).toBe(
+        "TIMEOUT",
+      );
+      expect(await code(ask(tx, owner, "  -- a comment\nselect 1 as one; "))).toBe("ran");
+      expect(await code(ask(tx, owner, "select 1 as one -- trailing comment"))).toBe("ran");
+
+      // The answer is bounded in bytes too.
+      expect(await code(ask(tx, owner, "select repeat('x', 300000) as big"))).toBe("TOO_LARGE");
+      const sized = await ask(tx, owner, "select repeat('x', 100000) as big from generate_series(1, 5)");
+      expect(sized.rows).toHaveLength(2);
+      expect(sized.truncated).toBe(true);
+
+      const truncated = await ask(tx, owner, "select order_number from reporting.v_orders", 3);
+      expect(truncated.rows).toHaveLength(3);
+      expect(truncated.truncated).toBe(true);
+      expect(truncated.columns).toEqual(["order_number"]);
+
+      await asOwner(tx, () =>
+        tx.execute(sql`update users set status = 'inactive' where id = ${w.installerB}`),
+      );
+      expect(await code(ask(tx, w.installerB, "select 1"))).toBe("FORBIDDEN");
+      expect(await code(ask(tx, "not-a-uuid", "select 1"))).toBe("FORBIDDEN");
+    });
+  });
+});

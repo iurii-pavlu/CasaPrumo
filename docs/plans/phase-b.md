@@ -49,7 +49,10 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 7 | B-15 🔍 | Quote engine on the server | Price steps, B2B, modifiers, travel fee, target check, upsells; centavos; reuses A-11 calc tests |
 | 8 | B-14 | Pipeline actions on the server | Status moves, refusal reason, audited paid override (invariant 2) |
 | 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed link from the S3 file storage |
-| 8 | B-41a 🔍 | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 8 | B-41a 🔍 (split, 21/12/2026) | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 8 | B-41a-1 🔍 | Agent data layer: read path and first views | Schema `reporting`, agent roles per app role, `runSqlReadonly` (one SELECT, read-only, requester's scope and agent role, timeout, row limit, `set_config` kept from agents), registry; `v_leads`, `v_follow_ups`, `v_clients_agg`, `v_orders`, `v_quotes` with seed and role tests |
+| 8 | B-41a-2 🔍 | Agent data layer: the other views | `v_price_test` … `v_files` (BACKEND §11.1) with seed and role tests |
+| 8 | B-41a-3 🔍 | Agent data layer: `query_metrics` | Metric registry over the views, the Phase B metrics with counts and `n`, role refusal |
 | 9 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only. Two PRs: **B-19a** (shared engine, server inputs from pay models, stock and settings, live in the quote for the owner only) and **B-19b** (snapshot on order close, nightly recompute) |
 | 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
 | 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
