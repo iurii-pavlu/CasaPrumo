@@ -53,6 +53,7 @@ import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
 import {
   ACTIVE_PARTNERS_METRIC,
   AVERAGE_TICKET_METRIC,
+  FIVE_STAR_REVIEWS_METRIC,
   LEAD_TO_AGREED_QUOTE_METRIC,
   PAID_ORDERS_METRIC,
 } from "@/server/goals/metric-keys";
@@ -743,13 +744,14 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         currentValue: krValue(kr.unit, kr.current),
         // KR5 «Партнёры» is the count of active partners (the Partners screen shows its target);
         // KR3 «Обращение → смета» is the sprint's OMTM (the funnel line goes under its objective);
-        // KR1 and KR2 give the Orders KPI targets.
+        // KR1 and KR2 give the Orders KPI targets; KR4 «Отзывы 5★» counts the 5★ reviews (B-28).
         metricBinding:
           (
             {
               kr1: PAID_ORDERS_METRIC,
               kr2: AVERAGE_TICKET_METRIC,
               kr3: LEAD_TO_AGREED_QUOTE_METRIC,
+              kr4: FIVE_STAR_REVIEWS_METRIC,
               kr5: ACTIVE_PARTNERS_METRIC,
             } as Record<string, string>
           )[kr.id] ?? null,
