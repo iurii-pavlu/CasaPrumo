@@ -5,6 +5,7 @@
  * a section the role never reads, filters the query, and PostgreSQL's
  * row-level security (migration 0013) checks the same rule again.
  */
+import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { demoMarketingData, demoSocialData } from "../demo";
@@ -18,6 +19,7 @@ import { loadMetricsData } from "./metrics";
 import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
+import { loadJournal } from "./journal";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { scopeSocialData } from "./social";
@@ -65,7 +67,14 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     // cut to the reader's own posts for a contractor.
     marketing: { load: () => read("marketing", async () => demoMarketingData) },
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
-    reports: { load: () => read("reports", (tx) => loadReportsData(tx)) },
+    reports: {
+      load: () => read("reports", (tx) => loadReportsData(tx)),
+      // The journal and the backups are the owner's alone (canSeeJournal, BACKEND §8.1).
+      journal: (day) =>
+        scope.role === "owner"
+          ? read("reports", (tx) => loadJournal(tx, day ?? null))
+          : Promise.reject(new AccessDenied(403)),
+    },
     settings: {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
       priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),

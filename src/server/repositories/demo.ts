@@ -6,7 +6,7 @@
  */
 import { serviceCases } from "@/demo/cases";
 import { clientRecords, orderServices } from "@/demo/clients";
-import { people } from "@/demo/company";
+import { company, people } from "@/demo/company";
 import {
   accountantPackages,
   ledgerEntries,
@@ -64,6 +64,11 @@ import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { ReportsData } from "@/features/reports/data";
+import type { JournalData } from "@/features/reports/journal-data";
+import { journalDays } from "@/features/reports/journal-logic";
+import { localDate } from "@/features/backups/logic";
+import { auditEvents } from "@/demo/journal";
+import { backupRuns } from "@/demo/backups";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 import type { Repositories } from "./types";
@@ -186,6 +191,15 @@ export const demoSocialData: SocialData = {
 
 const reportsData: ReportsData = { orders, clients, ledger: ledgerEntries, people, campaigns };
 
+/** Журнал и копии in the demo: every demo day at once; the screen filters by day and role. */
+function demoJournal(askedDay: string | null): JournalData {
+  const days = journalDays(auditEvents);
+  const today = localDate(company.now);
+  const day =
+    askedDay && days.includes(askedDay) ? askedDay : days.includes(today) ? today : (days[0] ?? today);
+  return { source: "demo", days, day, events: auditEvents, runs: backupRuns, now: company.now };
+}
+
 /** The order, client and seeded quote behind `/orders/quote/<id>` in the demo set. */
 export function demoQuoteSource(id: string): QuoteSource | null {
   const order = orders.find((o) => o.number === `#${id}`);
@@ -216,6 +230,6 @@ export const demoRepositories: Repositories = {
   metrics: { load: async () => demoMetricsData },
   marketing: { load: async () => demoMarketingData },
   social: { load: async () => demoSocialData },
-  reports: { load: async () => reportsData },
+  reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
   settings: { company: async () => null, priceList: async () => null },
 };

@@ -55,9 +55,12 @@ export type AuditAction =
   | "ai_answer"
   | "ai_draft"
   | "backup"
-  | "restore_test";
+  | "restore_test"
+  /** Any other code the journal service writes (B-39b reads the database's journal). */
+  | (string & {});
 
-export type AuditEntityType = "order" | "job" | "payment" | "backup_run";
+/** The demo's entity types; the database's journal has more (B-39b). */
+export type AuditEntityType = "order" | "job" | "payment" | "backup_run" | (string & {});
 
 export type AuditChannel = "web" | "phone" | "api" | "webhook" | "schedule" | "agent";
 

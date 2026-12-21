@@ -11,7 +11,7 @@ import { toCsv } from "@/lib/csv";
 export const actionGroups = ["changes", "payments", "logins", "ai", "system"] as const;
 export type ActionGroup = (typeof actionGroups)[number];
 
-const groupOf: Record<AuditAction, ActionGroup> = {
+const groupOf: Partial<Record<AuditAction, ActionGroup>> = {
   create: "changes",
   update: "changes",
   delete: "changes",
@@ -28,10 +28,13 @@ const groupOf: Record<AuditAction, ActionGroup> = {
   job_run: "system",
   backup: "system",
   restore_test: "system",
+  logout: "logins",
+  audit_chain_check: "system",
 };
 
+/** The filter group of an action; a code the screen does not know yet counts as a change. */
 export function actionGroup(action: AuditAction): ActionGroup {
-  return groupOf[action];
+  return groupOf[action] ?? "changes";
 }
 
 export interface JournalFilter {

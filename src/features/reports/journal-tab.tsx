@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
@@ -8,8 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { company } from "@/demo/company";
-import type { BackupRun } from "@/demo/backups";
 import type { AuditEvent } from "@/demo/journal";
 import { BackupCards } from "@/features/backups/backup-cards";
 import { localDate, localTime } from "@/features/backups/logic";
@@ -17,12 +16,12 @@ import type { Locale } from "@/i18n/config";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import type { JournalData } from "./journal-data";
 import {
   actionGroups,
   filterJournal,
   journalActors,
   journalCsv,
-  journalDays,
   journalFileName,
   journalSections,
   type ActionGroup,
@@ -41,43 +40,82 @@ function longDay(isoDate: string, locale: Locale): string {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatDate(isoDate)}`;
 }
 
+/** Starts a browser download of a file the server built (the CSV keeps its BOM). */
+function saveBlob(fileName: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 /**
  * Журнал и копии (S-21, docs/mockups/Log.dc.html): the four backup cards and
  * the day's activity journal with combined filters, a CSV of the whole day
  * and a read-only record view. There is no edit or delete anywhere: the
  * journal is append-only (docs/BACKEND.md §8.1).
  */
-export function JournalTab({
-  events,
-  runs,
-}: {
-  /** From `journalFor(role)`; never the raw seed. */
-  events: readonly AuditEvent[];
-  /** From `backupRunsFor(role)`; never the raw seed. */
-  runs: readonly BackupRun[];
-}) {
+export function JournalTab({ data }: { data: JournalData }) {
   const t = useTranslations("reports");
   const locale = useLocale();
-  const days = journalDays(events);
-  const initial: JournalFilter = {
-    day: days.includes(localDate(company.now)) ? localDate(company.now) : (days[0] ?? localDate(company.now)),
-    actorId: "all",
-    section: "all",
-    group: "all",
-  };
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const { events, runs, days } = data;
+  const initial: JournalFilter = { day: data.day, actorId: "all", section: "all", group: "all" };
   const [filter, setFilter] = useState<JournalFilter>(initial);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // With the database a new day arrives from the server: show it, with the filters cleared.
+  const [shownDay, setShownDay] = useState(data.day);
+  if (shownDay !== data.day) {
+    setShownDay(data.day);
+    setFilter(initial);
+  }
 
   const dayEvents = filterJournal(events, { ...initial, day: filter.day });
   const rows = filterJournal(events, filter);
   const filtered = filter.actorId !== "all" || filter.section !== "all" || filter.group !== "all";
   const open = events.find((e) => e.id === openId);
   const set = (patch: Partial<JournalFilter>) => setFilter((f) => ({ ...f, ...patch }));
+  const pickDay = (day: string) => {
+    if (data.source === "demo") return set({ day });
+    // The server reads the day (B-39b): the address carries it, as it carries the tab.
+    const sp = new URLSearchParams(params);
+    sp.set("tab", "journal");
+    sp.set("day", day);
+    router.push(`${pathname}?${sp.toString()}`, { scroll: false });
+  };
 
   const sectionLabel = (s: AuditEvent["section"]) => t(`sections.${s}`);
+  // The database's journal names more kinds of object than the screen has words for (B-39b).
+  const entityLabel = (type: string) => {
+    const key = `entities.${type}` as "entities.order";
+    return t.has(key) ? t(key) : type;
+  };
   const channelLabel = (c: AuditEvent["channel"]) => t(`channels.${c}`);
 
-  const download = () => {
+  const downloaded = () => toast(t("journal.downloaded", { date: formatDate(filter.day).slice(0, 5) }));
+
+  const download = async () => {
+    if (data.source === "db") {
+      // Built and journalled by the server (export service), from the database itself.
+      setBusy(true);
+      try {
+        const response = await fetch(`/api/exports/journal?day=${filter.day}`);
+        if (!response.ok) throw new Error(String(response.status));
+        saveBlob(journalFileName(filter.day), await response.blob());
+        downloaded();
+      } catch {
+        toast.error(t("journal.downloadFailed"));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const csv = journalCsv(dayEvents, locale, {
       headers: [
         t("csv.when"),
@@ -93,7 +131,7 @@ export function JournalTab({
       result: (r) => t(`results.${r}`),
     });
     downloadCsv(journalFileName(filter.day), csv);
-    toast(t("journal.downloaded", { date: formatDate(filter.day).slice(0, 5) }));
+    downloaded();
   };
 
   const openLabel = (e: AuditEvent) =>
@@ -101,7 +139,7 @@ export function JournalTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <BackupCards runs={runs} />
+      <BackupCards runs={runs} now={data.now} />
 
       <Card className="gap-0 overflow-hidden py-0" data-testid="journal">
         <div className="flex flex-col gap-3 border-b border-border px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
@@ -119,7 +157,7 @@ export function JournalTab({
               aria-label={t("filters.day")}
               className={selectClass}
               value={filter.day}
-              onChange={(e) => set({ day: e.target.value })}
+              onChange={(e) => pickDay(e.target.value)}
             >
               {days.map((d) => (
                 <option key={d} value={d}>
@@ -166,7 +204,13 @@ export function JournalTab({
                 </option>
               ))}
             </select>
-            <Button variant="outline" size="sm" onClick={download} disabled={dayEvents.length === 0}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={download}
+              disabled={dayEvents.length === 0 || busy}
+              data-testid="journal-download"
+            >
               {t("journal.download")}
             </Button>
           </div>
@@ -256,6 +300,7 @@ export function JournalTab({
 
         <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
           {t("journal.footnote")}
+          {data.source === "db" && <> {t("journal.older")}</>}
         </p>
       </Card>
 
@@ -275,7 +320,7 @@ export function JournalTab({
                   ["section", sectionLabel(open.section)],
                   ["channel", channelLabel(open.channel)],
                   ...(open.entity
-                    ? [["object", `${t(`entities.${open.entity.type}`)} ${open.entity.id}`] as const]
+                    ? [["object", `${entityLabel(open.entity.type)} ${open.entity.id}`] as const]
                     : []),
                   ["result", t(`results.${open.result}`)],
                 ] as const
