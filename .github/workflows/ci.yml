@@ -436,6 +436,8 @@ jobs:
             offsite:
               external: true
           YAML
+      - name: Ports 80 and 443 are free on the runner
+        run: sh .github/scripts/web-ports-free.sh
       - name: "Old server: the stack, data, a backup, changes after it, everything offsite"
         run: |
           set -euo pipefail
@@ -681,6 +683,8 @@ jobs:
             if [ "${#value}" -ge 16 ] && grep -qF "$value" imageenv.txt; then echo "$name is in the image"; exit 1; fi
           done < deploy/.env
           test "$(docker image inspect casa-prumo-app:local --format '{{.Config.User}}')" = node
+      - name: Ports 80 and 443 are free on the runner
+        run: sh .github/scripts/web-ports-free.sh
       - name: Start the stack (migrations first, then app and worker, then Caddy)
         run: docker compose up -d --wait --wait-timeout 300
       - name: Migrations ran once and exited cleanly; the worker runs
