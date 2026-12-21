@@ -81,10 +81,13 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 15 | B-28b | OKRs on real data: screen | Goals check-in sheet saved on the server (a bound KR shows its counted value), screen refreshed from the server, Playwright |
 | 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
-| 16 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
+| 16 | B-29a | Weekly tasks per person: server and board | Tasks of the week added and moved on from Goals and saved (owner: anyone's; manager, contractor: own), linked to KRs, journaled, integration tests, Playwright |
+| 16 | B-29b | Weekly tasks per person: Friday review | Friday review on the real data: KR changes over the week from the check-in history, the week's tasks, check-ins saved from the review |
 | 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
-| 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-31 ⏸ (split, 21/12/2026) | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-31a 🔍 | Long polling, whitelist, check | Worker reads the bot by long polling; only the owner links chats, strangers get one neutral refusal a day and a journal entry; `npm run telegram:check` (PASS/FAIL per step, `--link`), `docs/RUNBOOK_TELEGRAM.ru.md` |
+| 17 | B-31b | Every notification end to end | Each event type from its source to the Telegram stub (text, recipient, quiet hours) in tests; `telegram:check -- --samples` sends one sample of each to the owner's bot |
 | 17 | B-39 (split) | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
 | 17 | B-39a 🔍 | Daily journal file | Job `audit_daily_export` at 00:10: yesterday's journal (and days missed within 35) to the file storage as `.jsonl.gz` with hashes + readable `.csv`, never rewritten, journalled; integration tests |
 | 17 | B-39b 🔍 | Journal and backups screen wired | Reports → «Журнал и копии» from `audit_events` and `backup_runs` with the database, CSV download through the export service (journalled), CSV matches the database |

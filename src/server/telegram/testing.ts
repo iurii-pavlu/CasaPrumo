@@ -57,7 +57,8 @@ export type FakeBotApiAnswer =
   | { ok: false; error_code: number; description: string; parameters?: { retry_after?: number } };
 
 /**
- * A Bot API in memory: answers `getMe` and `sendMessage` like Telegram, or
+ * A Bot API in memory: answers `getMe`, `sendMessage`, `getUpdates` (nothing
+ * waiting) and `getWebhookInfo` (none set) like Telegram, or
  * with what `answer` returns for a call. Pass `fake.fetch` to the adapter.
  */
 export function fakeBotApi(
@@ -96,7 +97,11 @@ export function fakeBotApi(
                 text: payload.text,
               },
             }
-          : { ok: false, error_code: 404, description: "Not Found: method not found" });
+          : method === "getUpdates"
+            ? { ok: true, result: [] }
+            : method === "getWebhookInfo"
+              ? { ok: true, result: { url: "", has_custom_certificate: false, pending_update_count: 0 } }
+              : { ok: false, error_code: 404, description: "Not Found: method not found" });
     return new Response(JSON.stringify(body), {
       status: body.ok ? 200 : body.error_code,
       headers: { "content-type": "application/json" },

@@ -1,7 +1,8 @@
 "use server";
 
 /**
- * Goals → the KR check-in sheet (B-28b, docs/BACKEND.md §4.13). With the
+ * Goals → the KR check-in sheet (B-28b, docs/BACKEND.md §4.13) and the tasks
+ * of the week (B-29a, §4.14). With the
  * database the owner's check-in is saved on the server (`recordCheckin`, which
  * checks the person again and takes a bound KR's value from the data); in the
  * demo the action answers "demo" and the screen keeps the check-in on this
@@ -10,9 +11,10 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { AccessDenied, authorize, routeActor } from "@/server/access";
-import { auditContextFromRequest, withAudit } from "@/server/audit";
+import { auditContextFromRequest, withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { CheckinError, MAX_COMMENT, MAX_KR_VALUE, recordCheckin } from "@/server/goals/checkins";
+import { createTask, MAX_TASK_TITLE, setTaskStatus, TASK_STATUSES, TaskError } from "@/server/goals/tasks";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type CheckInActionResult =
@@ -65,4 +67,70 @@ export async function checkInAction(checkIn: z.input<typeof input>): Promise<Che
     console.error("[goals] check-in failed:", errorLabel(error));
     return { status: "error" };
   }
+}
+
+export type TaskActionResult =
+  | { status: "ok"; id: string }
+  | { status: "invalid" | "not_found" | "stale" | "demo" | "signed_out" | "forbidden" | "error" };
+
+const taskStatusInput = z.enum(TASK_STATUSES);
+
+const newTaskInput = z
+  .object({
+    assigneeId: z.string().max(64),
+    title: z
+      .string()
+      .min(1)
+      .max(MAX_TASK_TITLE + 50),
+    locale: z.enum(["ru", "pt-BR"]),
+    krId: z.string().max(64).nullable(),
+  })
+  .strict();
+
+const statusInput = z
+  .object({ taskId: z.string().max(64), from: taskStatusInput, status: taskStatusInput })
+  .strict();
+
+/** Runs one task write for the signed-in person (B-29a, docs/BACKEND.md §4.14). */
+async function taskWrite(
+  write: (tx: DbExecutor, audit: AuditRecorder, actorId: string) => Promise<{ id: string }>,
+): Promise<TaskActionResult> {
+  if (dataSource() !== "db") return { status: "demo" };
+  let viewer;
+  try {
+    viewer = await authorize("goals", "edit");
+  } catch (error) {
+    if (error instanceof AccessDenied) return { status: error.status === 401 ? "signed_out" : "forbidden" };
+    throw error;
+  }
+  if (!viewer) return { status: "signed_out" };
+  try {
+    const db = await appDb();
+    const context = auditContextFromRequest(await headers(), routeActor(viewer));
+    const saved = await withAudit(db, context, (tx, audit) => write(tx, audit, viewer.personId));
+    return { status: "ok", id: saved.id };
+  } catch (error) {
+    if (error instanceof TaskError) {
+      if (error.code === "FORBIDDEN") return { status: "forbidden" };
+      if (error.code === "NOT_FOUND") return { status: "not_found" };
+      if (error.code === "STALE") return { status: "stale" };
+      if (error.code === "INVALID") return { status: "invalid" };
+    }
+    console.error("[goals] task write failed:", errorLabel(error));
+    return { status: "error" };
+  }
+}
+
+/** Adds a task of this week («+ Добавить задачу»). */
+export async function addTaskAction(task: z.input<typeof newTaskInput>): Promise<TaskActionResult> {
+  const parsed = newTaskInput.safeParse(task);
+  if (!parsed.success) return dataSource() === "db" ? { status: "invalid" } : { status: "demo" };
+  return taskWrite((tx, audit, actorId) => createTask(tx, audit, actorId, parsed.data));
+}
+
+/** Moves a task on (a click on the task). */
+export async function setTaskStatusAction(change: z.input<typeof statusInput>): Promise<TaskActionResult> {
+  const parsed = statusInput.safeParse(change);
+  if (!parsed.success) return dataSource() === "db" ? { status: "invalid" } : { status: "demo" };
+  return taskWrite((tx, audit, actorId) => setTaskStatus(tx, audit, actorId, parsed.data));
 }

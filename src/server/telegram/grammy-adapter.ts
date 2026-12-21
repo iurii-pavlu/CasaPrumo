@@ -1,15 +1,26 @@
 /**
  * The real bot, through grammY's Bot API client (B-30; the token arrives at
- * B-31). Only `getMe` and `sendMessage` for now: updates are read by the
- * long-polling runner (B-31) or the webhook route (B-38a) and handed to
- * `processTelegramUpdate`. Errors become `TelegramError` codes; Telegram's
+ * B-31). `getMe` and `sendMessage`; `getUpdates` for the long-polling runner
+ * (B-31, polling.ts), which hands each update to `processTelegramUpdate`, and
+ * `getWebhookInfo` for `npm run telegram:check`. Errors become `TelegramError` codes; Telegram's
  * own description goes to `details` for the log, the token never does
  * (grammY redacts it from its own errors, `sensitiveLogs` stays off).
  */
 import { Api, GrammyError, HttpError, type ApiClientOptions } from "grammy";
 import { TelegramError } from "./errors";
 import { assertBotToken, assertMessage } from "./format";
-import type { SendMessageInput, SentMessage, TelegramBotInfo, TelegramClient } from "./types";
+import type {
+  GetUpdatesInput,
+  SendMessageInput,
+  SentMessage,
+  TelegramBotInfo,
+  TelegramClient,
+  TelegramUpdate,
+  TelegramWebhookInfo,
+} from "./types";
+
+/** Longest long-polling wait the adapter asks Telegram for (Bot API allows 50). */
+export const MAX_POLL_TIMEOUT_SECONDS = 50;
 
 export interface GrammyAdapterOptions {
   /** Replaces the HTTP client (tests: a fake Bot API, no network). */
@@ -22,13 +33,17 @@ export interface GrammyAdapterOptions {
 export class GrammyTelegramAdapter implements TelegramClient {
   readonly provider = "grammy" as const;
   readonly #api: Api;
+  /** Same bot, with room for the long-polling wait (the normal client aborts after 15 s). */
+  readonly #pollApi: Api;
 
   constructor(token: string, options: GrammyAdapterOptions = {}) {
-    this.#api = new Api(assertBotToken(token), {
-      timeoutSeconds: options.timeoutSeconds ?? 15,
+    const checked = assertBotToken(token);
+    const shared = {
       ...(options.fetch ? { fetch: options.fetch } : {}),
       ...(options.apiRoot ? { apiRoot: options.apiRoot } : {}),
-    });
+    };
+    this.#api = new Api(checked, { timeoutSeconds: options.timeoutSeconds ?? 15, ...shared });
+    this.#pollApi = new Api(checked, { timeoutSeconds: MAX_POLL_TIMEOUT_SECONDS + 15, ...shared });
   }
 
   async getMe(): Promise<TelegramBotInfo> {
@@ -46,6 +61,29 @@ export class GrammyTelegramAdapter implements TelegramClient {
       }),
     );
     return { chatId: message.chat.id, messageId: message.message_id };
+  }
+
+  async getUpdates(input: GetUpdatesInput): Promise<TelegramUpdate[]> {
+    const timeout = Math.min(Math.max(Math.floor(input.timeoutSeconds), 0), MAX_POLL_TIMEOUT_SECONDS);
+    const updates = await this.#call("getUpdates", () =>
+      this.#pollApi.getUpdates(
+        {
+          ...(input.offset !== undefined ? { offset: input.offset } : {}),
+          timeout,
+          limit: 100,
+          // Only what the bot acts on: `/start <code>` in a private chat or a group.
+          allowed_updates: ["message"],
+        },
+        // grammY types its signal with the abort-controller polyfill; Node's own one works at runtime.
+        input.signal as Parameters<Api["getUpdates"]>[1],
+      ),
+    );
+    return updates.map((update) => ({ updateId: update.update_id, raw: update }));
+  }
+
+  async getWebhookInfo(): Promise<TelegramWebhookInfo> {
+    const info = await this.#call("getWebhookInfo", () => this.#api.getWebhookInfo());
+    return { url: info.url ? info.url : null, pendingUpdates: info.pending_update_count };
   }
 
   async #call<T>(method: string, run: () => Promise<T>): Promise<T> {
@@ -68,6 +106,12 @@ export function toTelegramError(method: string, error: unknown): TelegramError {
       return new TelegramError(
         "CHAT_UNAVAILABLE",
         "The chat blocked the bot or the bot was removed",
+        details,
+      );
+    if (error.error_code === 409)
+      return new TelegramError(
+        "POLLING_CONFLICT",
+        "Another program is reading this bot's updates, or a webhook is set",
         details,
       );
     if (error.error_code === 429)

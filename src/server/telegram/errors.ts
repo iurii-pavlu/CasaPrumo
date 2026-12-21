@@ -10,6 +10,7 @@ export type TelegramErrorCode =
   | "BAD_REQUEST"
   | "TELEGRAM_UNAVAILABLE"
   | "NETWORK"
+  | "POLLING_CONFLICT"
   // Service
   | "INVALID_INPUT"
   | "FORBIDDEN"
@@ -27,6 +28,7 @@ const statusOf: Record<TelegramErrorCode, number> = {
   BAD_REQUEST: 502,
   TELEGRAM_UNAVAILABLE: 503,
   NETWORK: 503,
+  POLLING_CONFLICT: 409,
   INVALID_INPUT: 400,
   FORBIDDEN: 403,
   USER_NOT_FOUND: 404,
