@@ -109,6 +109,10 @@ Until the bucket exists the copy is off: `npm run backup -- status` says «Offsi
 4. To check a restore: `npm run backup -- offsite-restore --key <path to the private key file>` downloads and decrypts the copy into the volume folder `/backups/offsite-restore` (not over the live backups) and compares each backup's checksum with the one recorded when it was made.
 5. Photos, PDFs and the other files of the storage go to the same bucket, encrypted with the same key, every night at 03:20 (`files/<bucket>/…`); `npm run backup -- files` copies them now. Nothing is ever deleted there, also when a file is deleted on the server. To get them back: `npm run backup -- files-restore --key <path to the private key file>` writes the missing files into the storage (`S3_BUCKET`) and never overwrites one that is there; add `--to-bucket <name>` to restore into another, empty bucket of the same storage as a trial.
 
+## On the server
+
+Installing the panel on a VPS and connecting the domain, step by step for Windows: `docs/RUNBOOK_INSTALL.md` (Russian: `docs/RUNBOOK_INSTALL.ru.md`). Then: updates `docs/RUNBOOK_UPDATE.md`, restore on a new server `docs/RUNBOOK_RESTORE.md`, lost phone or password `docs/RUNBOOK_2FA.md` (each with a `.ru.md`).
+
 ## Test on a phone
 
 1. Phone and PC on the same Wi-Fi.
