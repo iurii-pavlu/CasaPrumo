@@ -20,6 +20,7 @@ Current stage: **Phase B**, the real backend behind the Phase A screens. See `do
 | `npm run db:down` | Stop them; the data is kept |
 | `npm run db:migrate` | Bring the local database up to the current schema (safe to run again) |
 | `npm run auth:set-password -- <e-mail>` | Set a person's sign-in password (asks twice, hidden; after `db:migrate`) |
+| `npm run owner:create -- <e-mail> "<name>" [--locale pt-BR]` | The first owner of a new database, once (asks the password twice, hidden; refused once an owner exists). On the server: `sh deploy/panel.sh owner-create …`, also `set-password` and `reset-2fa` |
 | `npm run worker` | Background worker: runs scheduled jobs until Ctrl+C (after `db:migrate`) |
 | `npm run backup` | Full database backup now, plus the offsite copy when set up (`-- list`, `-- status`, `-- verify`, `-- retention [--dry-run]`, `-- offsite`, `-- offsite-restore --key <file>`, `-- files`, `-- files-restore --key <file>`, `-- restore-test [--from <folder>]`, `-- restore [--to-time <time>]`, see `docs/RUNBOOK_RESTORE.md`); needs `db:up`. On the server: `sh deploy/backup.sh <command>` and `sh deploy/restore.sh` |
 | `npm run pix:pay -- <order number>` | The client pays the order's Pix QR on the test bank (local end-to-end run; `--amount`, `--no-webhook`, `--no-txid`, see «Pix on the test bank») |
