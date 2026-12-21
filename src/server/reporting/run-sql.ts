@@ -8,13 +8,16 @@
  * - The query runs as `casaprumo_agent_<role>` (migration 0023), which may read
  *   only the views of that role: another view, a table or another schema is
  *   refused by PostgreSQL itself.
- * - Read-only transaction, statement timeout, and a row limit: the query is
+ * - Read-only transaction, statement timeout, a row limit and a size limit
+ *   (`MAX_RESULT_BYTES`), and no advisory lock left on the connection: the query is
  *   wrapped as a subquery and sent with a bound parameter, so PostgreSQL
  *   accepts exactly one statement and a data-changing statement cannot run.
  * - Before every run the database is checked to be safe for it: the agent
  *   roles cannot call set_config() (which would let a query change its own
- *   scope) and every view belongs to casaprumo_reporting (so row-level security
- *   applies). Where either fails (e.g. a managed database whose owner is not a
+ *   scope), an advisory lock function or pg_notify() (`GUARDED_FUNCTIONS`),
+ *   every view belongs to casaprumo_reporting (so row-level security applies),
+ *   and no reporting role is a superuser, bypasses row-level security or owns a
+ *   table. Where any fails (e.g. a managed database whose owner is not a
  *   superuser) it refuses with `UNSAFE_DATABASE` and runs nothing.
  *
  * Writes stay `ai_drafts` (invariant 8); nothing here writes.
@@ -27,7 +30,8 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { agentRoleOf, REPORTING_SCHEMA, reportingViews } from "./registry";
 
-export type ReportingErrorCode = "FORBIDDEN" | "INVALID" | "NOT_ALLOWED" | "TIMEOUT" | "UNSAFE_DATABASE";
+export type ReportingErrorCode =
+  "FORBIDDEN" | "INVALID" | "NOT_ALLOWED" | "TIMEOUT" | "TOO_LARGE" | "UNSAFE_DATABASE";
 
 /** The query did not run, or failed; the message is safe to show to the agent. */
 export class ReportingError extends Error {
@@ -43,7 +47,7 @@ export class ReportingError extends Error {
 export interface ReadonlyResult {
   columns: string[];
   rows: Record<string, unknown>[];
-  /** More rows matched than `maxRows`; only the first `maxRows` are returned. */
+  /** More rows matched than `maxRows` or fit in `MAX_RESULT_BYTES`; only the first are returned. */
   truncated: boolean;
 }
 
@@ -90,20 +94,65 @@ function clamp(value: number | undefined, min: number, max: number, fallback: nu
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/** Refuses a database where an agent query could change its scope or bypass row-level security. */
+/** Functions an agent role must not be able to call (migration 0023). */
+export const GUARDED_FUNCTIONS = [
+  "set_config",
+  "pg_notify",
+  "pg_advisory_lock",
+  "pg_advisory_lock_shared",
+  "pg_try_advisory_lock",
+  "pg_try_advisory_lock_shared",
+  "pg_advisory_xact_lock",
+  "pg_advisory_xact_lock_shared",
+  "pg_try_advisory_xact_lock",
+  "pg_try_advisory_xact_lock_shared",
+] as const;
+
+/**
+ * Refuses a database where an agent query could change its scope, hold a lock
+ * or bypass row-level security: an agent role may call a guarded function, a
+ * view is not owned by casaprumo_reporting, or casaprumo_reporting or an agent
+ * role is a superuser, bypasses row-level security or owns a table.
+ */
 async function assertSafe(tx: DbExecutor): Promise<void> {
-  const { rows } = await tx.execute<{ agents_set_config: boolean; foreign_views: number }>(sql`
+  const { rows } = await tx.execute<{ callable: number; foreign_views: number; strong_roles: number }>(sql`
+    with agents as (select oid, rolname from pg_roles where rolname like 'casaprumo\\_agent\\_%')
     select
-      (select bool_or(has_function_privilege(r.rolname, 'pg_catalog.set_config(text, text, boolean)', 'EXECUTE'))
-         from pg_roles r where r.rolname like 'casaprumo\\_agent\\_%') as agents_set_config,
+      (select count(*)::int from agents a cross join pg_proc p
+         where p.pronamespace = 'pg_catalog'::regnamespace
+           and p.proname = any(${`{${GUARDED_FUNCTIONS.join(",")}}`}::text[])
+           and has_function_privilege(a.oid, p.oid, 'EXECUTE')) as callable,
       (select count(*)::int from pg_views
-         where schemaname = ${REPORTING_SCHEMA} and viewowner <> 'casaprumo_reporting') as foreign_views`);
+         where schemaname = ${REPORTING_SCHEMA} and viewowner <> 'casaprumo_reporting') as foreign_views,
+      (select count(*)::int from pg_roles r
+         where (r.rolname = 'casaprumo_reporting' or r.oid in (select oid from agents))
+           and (r.rolsuper or r.rolbypassrls
+             or exists (select 1 from pg_class c where c.relowner = r.oid and c.relkind in ('r', 'p')))) as strong_roles`);
   const safe = rows[0];
-  if (!safe || safe.agents_set_config !== false || safe.foreign_views !== 0)
+  if (!safe || safe.callable !== 0 || safe.foreign_views !== 0 || safe.strong_roles !== 0)
     throw new ReportingError(
       "UNSAFE_DATABASE",
-      "This database cannot run agent queries safely (agent roles may change their scope, or a view is not owned by casaprumo_reporting)",
+      "This database cannot run agent queries safely (an agent role may call set_config, an advisory lock or pg_notify, a view is not owned by casaprumo_reporting, or a reporting role is too strong)",
     );
+}
+
+/** The answer goes into the agent's prompt: at most this many bytes of JSON. */
+export const MAX_RESULT_BYTES = 256 * 1024;
+
+/** The first `maxRows` rows that fit in `MAX_RESULT_BYTES`; `TOO_LARGE` when not even one does. */
+export function capped(all: Record<string, unknown>[], maxRows: number, columns: string[]): ReadonlyResult {
+  const rows: Record<string, unknown>[] = [];
+  let bytes = 2;
+  for (const row of all.slice(0, maxRows)) {
+    const size =
+      Buffer.byteLength(JSON.stringify(row, (_k, v) => (typeof v === "bigint" ? String(v) : v))) + 1;
+    if (bytes + size > MAX_RESULT_BYTES) break;
+    rows.push(row);
+    bytes += size;
+  }
+  if (rows.length === 0 && all.length > 0)
+    throw new ReportingError("TOO_LARGE", `One row of the answer is larger than ${MAX_RESULT_BYTES} bytes`);
+  return { columns, rows, truncated: all.length > rows.length };
 }
 
 const PG_ERRORS: Record<string, ReportingErrorCode> = {
@@ -142,7 +191,19 @@ export async function asAgent<T>(
       await setRowScope(tx, rowScopeOf({ role, personId }));
       await tx.execute(sql`select set_config('statement_timeout', ${String(timeoutMs)}, true)`);
       await tx.execute(sql.raw(`set local role ${agentRoleOf(role)}`));
-      return fn(tx, role);
+      // `fn` runs in a savepoint, so the connection is cleaned below even when it fails.
+      let result: { value: T } | undefined;
+      let failure: unknown;
+      try {
+        result = { value: await tx.transaction((sp) => fn(sp, role)) };
+      } catch (error) {
+        failure = error;
+      }
+      // Belt and braces: no advisory lock of this session goes back to the pool (the agent roles
+      // cannot take one; migration 0023).
+      await tx.execute(sql`select pg_advisory_unlock_all()`);
+      if (!result) throw failure;
+      return result.value;
     });
   } catch (error) {
     if (error instanceof ReportingError) throw error;
@@ -169,11 +230,11 @@ export async function runSqlReadonly(
     const { rows, fields } = (await tx.execute(
       sql`select * from (${sql.raw(text)}\n) as agent_query limit ${maxRows + 1}`,
     )) as unknown as { rows: Record<string, unknown>[]; fields?: { name: string }[] };
-    return {
-      columns: (fields ?? []).map((f) => f.name),
-      rows: rows.slice(0, maxRows),
-      truncated: rows.length > maxRows,
-    };
+    return capped(
+      rows,
+      maxRows,
+      (fields ?? []).map((f) => f.name),
+    );
   });
 }
 

@@ -123,7 +123,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_stock",
-    row: "inventory item: code, name, unit, on hand, minimum, below minimum, used on jobs, jobs, installers, cost, last movement",
+    row: "inventory item: code, name, unit, on hand, minimum, below minimum, used on jobs, jobs, installers, cost (owner and manager), last movement",
     roles: ["owner", "manager", "installer"],
     period: "last_movement_at",
     task: "B-41a",

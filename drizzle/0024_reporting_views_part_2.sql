@@ -208,7 +208,7 @@ LEFT JOIN orders o ON o.id = m.order_id
 LEFT JOIN clients c ON c.id = m.client_id;
 --> statement-breakpoint
 -- Inventory item: unit, quantity on hand, minimum, below minimum, used on jobs (quantity, jobs,
--- installers), cost. An installer's totals count only their own movements.
+-- installers), cost (owner and manager only). An installer's totals count only their own movements.
 CREATE VIEW reporting.v_stock AS
 SELECT
   i.id AS item_id,
@@ -223,7 +223,7 @@ SELECT
   coalesce(m.used, 0)::integer AS used_on_jobs,
   coalesce(m.jobs, 0)::integer AS jobs,
   coalesce(m.installers, 0)::integer AS installers,
-  i.cost_cents,
+  CASE WHEN app_scope_role() IN ('owner', 'manager') THEN i.cost_cents END AS cost_cents,
   m.last_movement_at
 FROM inventory_items i
 LEFT JOIN LATERAL (
@@ -304,3 +304,14 @@ GRANT SELECT ON reporting.v_schedule, reporting.v_stock, reporting.v_tools
   TO casaprumo_agent_owner, casaprumo_agent_manager, casaprumo_agent_installer;
 --> statement-breakpoint
 GRANT SELECT ON reporting.v_worker_stats TO casaprumo_agent_owner, casaprumo_agent_installer;
+--> statement-breakpoint
+-- Every view is a security barrier (as in 0023).
+DO $$
+DECLARE
+  v record;
+BEGIN
+  FOR v IN SELECT viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
+    EXECUTE format('ALTER VIEW reporting.%I SET (security_barrier = true)', v.viewname);
+  END LOOP;
+END
+$$;

@@ -186,3 +186,14 @@ GRANT SELECT ON reporting.v_payments, reporting.v_unmatched_payments, reporting.
 --> statement-breakpoint
 GRANT SELECT ON reporting.v_pnl, reporting.v_payroll, reporting.v_audit, reporting.v_backups
   TO casaprumo_agent_owner;
+--> statement-breakpoint
+-- Every view is a security barrier (as in 0023).
+DO $$
+DECLARE
+  v record;
+BEGIN
+  FOR v IN SELECT viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
+    EXECUTE format('ALTER VIEW reporting.%I SET (security_barrier = true)', v.viewname);
+  END LOOP;
+END
+$$;
