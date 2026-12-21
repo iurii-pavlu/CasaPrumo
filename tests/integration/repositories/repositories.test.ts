@@ -289,7 +289,13 @@ describe("database repositories", () => {
       // The line goes under the objective of the sprint's OMTM KR; events count from the sprint's first day.
       const funnelObjective = objectives.find((o) => o.id === overview.funnelObjectiveId);
       expect(funnelObjective?.title).toEqual(demoObjectives.find((o) => o.id === "o2")!.title);
-      expect(overview.sprintFunnel).toEqual({ contacts: 0, agreedQuotes: 0 });
+      // The seed writes the funnel its leads and orders show (B-34); the line counts only the stream.
+      expect(overview.sprintFunnel).toEqual({ contacts: 25, agreedQuotes: 21 });
+      await tx.delete(schema.metricEvents);
+      expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
+        contacts: 0,
+        agreedQuotes: 0,
+      });
       const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
       await tx.insert(schema.metricEvents).values([
         { stage: "dialog_started", ts: new Date("2026-11-26T03:30:00Z"), source: "bot" },
@@ -358,6 +364,16 @@ describe("database repositories", () => {
   it("read Metrics: the 7-day funnel from the event stream", () =>
     seeded(async (tx) => {
       const now = new Date("2026-12-07T20:00:00Z");
+      // The seed writes the funnel its leads and orders show (B-34); the screen counts only the stream.
+      expect((await loadMetricsData(tx, now)).funnel).toEqual({
+        dialogs: 10,
+        leads: 10,
+        quotes: 7,
+        agreed: 9,
+        paid: 5,
+        reviews: 1,
+      });
+      await tx.delete(schema.metricEvents);
       expect((await loadMetricsData(tx, now)).funnel).toEqual({
         dialogs: 0,
         leads: 0,
