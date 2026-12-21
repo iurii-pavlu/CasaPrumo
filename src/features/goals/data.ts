@@ -47,6 +47,8 @@ export interface GoalsData {
   /** Planner drafts of the week (AI output); null when the Planner is not connected. */
   planner: { drafts: readonly PlannerTaskDraft[] } | null;
   overview: GoalsOverview;
+  /** "db" when the goals come from the database: a check-in is saved on the server (B-28b). */
+  source?: "demo" | "db";
 }
 
 /** The demo set's overview (Phase A figures). */

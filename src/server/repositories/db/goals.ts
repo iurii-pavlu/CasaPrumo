@@ -178,5 +178,6 @@ export async function loadGoalsData(
     krShortLabels: Object.fromEntries(keyResults.map((kr) => [kr.id, shortLabel(kr.label)])),
     planner: null,
     overview: await loadGoalsOverview(db, { now, keyResultIds: [...krIds] }),
+    source: "db",
   };
 }
