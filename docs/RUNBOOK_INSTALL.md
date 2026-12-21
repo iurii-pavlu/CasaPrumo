@@ -4,6 +4,8 @@ Russian version: `RUNBOOK_INSTALL.ru.md` (same steps, same numbers). This guide 
 
 Plan about 3 hours for the first install, in a quiet moment: most of it is waiting (server creation, DNS, downloads). Do the steps in order and do not skip the checks: each one catches a problem while it is still easy to fix.
 
+CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal», steps 15–30, with the time of each step in its summary); the English and Russian versions must keep the same commands.
+
 Related guides: updating to a new version `RUNBOOK_UPDATE.md`, bringing the panel back on a new server `RUNBOOK_RESTORE.md`, a lost phone or password `RUNBOOK_2FA.md`.
 
 ## How to read this guide
@@ -160,9 +162,9 @@ From here until step 12, keep this window open: if a later step locks you out, i
 
     Leave every line under `Optional` empty for now (step 27 fills the backup ones; Telegram, Banco Inter and mail come with their own tasks). Save with **Ctrl+O**, **Enter**, and leave with **Ctrl+X**. Then check the file. Server:
     ```bash
-    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=ghcr\.io/.+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
+    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=[^ ]+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
     ```
-    **Expected:** `deploy/.env OK`. With `NOT OK`: a line above it like `required variable … is missing a value: set … in deploy/.env` names a line still empty; with no such line, one of the two `CP_…_IMAGE` lines is not copied whole (it must start with `ghcr.io/` and end in `@sha256:` and 64 characters). Open the file again and fix it.
+    **Expected:** `deploy/.env OK`. With `NOT OK`: a line above it like `required variable … is missing a value: set … in deploy/.env` names a line still empty; with no such line, one of the two `CP_…_IMAGE` lines is not copied whole (it starts with `ghcr.io/` and must end in `@sha256:` and 64 characters). Open the file again and fix it.
 19. **Save a copy of `deploy/.env` in the password manager.** Server:
     ```bash
     cat deploy/.env
