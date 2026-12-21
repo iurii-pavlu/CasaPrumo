@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { InstallerJob } from "@/demo/types";
 import { formatClock } from "@/lib/dates";
 import { formatMoney, minutesBetween, splitMinutes } from "@/lib/format";
+import { askReviewFromPhoneAction } from "@/features/reviews/actions";
 import { AccessBadge } from "./access-badge";
 import {
   canFinish,
@@ -286,6 +287,20 @@ function PaidBlock({
   demo,
 }: Pick<Props, "job" | "progress" | "dispatch"> & { demo: boolean }) {
   const t = useTranslations("installer");
+  const [asking, setAsking] = useState(false);
+  const askReview = async () => {
+    // The tab opens now, while the tap still counts, so the browser does not block it.
+    const tab = window.open("about:blank", "_blank");
+    setAsking(true);
+    const result = await askReviewFromPhoneAction(job.id).finally(() => setAsking(false));
+    if (result.status === "ok") {
+      if (tab) tab.location.href = result.waLink;
+      else window.open(result.waLink, "_self");
+      return;
+    }
+    tab?.close();
+    toast.error(t(result.status === "demo" ? "askReviewDemo" : `askReviewErrors.${result.status}`));
+  };
   const minutes =
     progress.startedAt && progress.finishedAt
       ? minutesBetween(new Date(progress.startedAt), new Date(progress.finishedAt))
@@ -296,15 +311,17 @@ function PaidBlock({
         <b className="text-base font-bold">{t("paidTitle", { amount: formatMoney(job.amountCents) })}</b>
         <span className="text-[13px]">{t("paidDuration", splitMinutes(minutes))}</span>
       </div>
-      {/* The review request (wa.me with the PT-BR text) comes with B-26; the demo sends nothing. */}
-      {demo && (
-        <>
-          <Button variant="whatsapp" size="touch" onClick={() => toast(t("askReviewDemo"))}>
-            {t("askReview")}
-          </Button>
-          <span className="text-center text-xs text-muted-foreground">{t("askReviewHint")}</span>
-        </>
-      )}
+      {/* B-26b: the server prepares the PT-BR request with the Google link; the installer sends it. */}
+      <Button
+        variant="whatsapp"
+        size="touch"
+        disabled={asking}
+        onClick={demo ? () => toast(t("askReviewDemo")) : askReview}
+        data-testid="ask-review"
+      >
+        {t("askReview")}
+      </Button>
+      <span className="text-center text-xs text-muted-foreground">{t("askReviewHint")}</span>
       <Button size="touch" onClick={() => dispatch({ type: "next" })}>
         {t("nextJob")}
       </Button>

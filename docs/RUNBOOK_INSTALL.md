@@ -267,13 +267,20 @@ The server already makes a backup every night and keeps the database's every cha
     - **E-mail**: nothing is sent. Invite people with Settings → «Пользователи и права» → «+ Пригласить» and send them the link it shows yourself (WhatsApp); a forgotten password is reset on the server with `sh deploy/panel.sh set-password <their e-mail>`.
     - **Telegram** (B-31): no notifications yet.
 32. **Invite the team** (Settings → «Пользователи и права» → «+ Пригласить», one person at a time, with their role). Each person opens the link, sets a password, signs in and connects Google Authenticator as in step 24. Ask each to save their backup codes.
-33. **Go through the go-live checklist** below with the team's first day in mind.
+33. **Set up the outside check** (10 minutes, free). The server warns you itself when its disk, memory or processor run short (Settings → Server, and an urgent Telegram message), but it cannot tell you that it is down. A free outside service can:
+    1. Create a free account at [UptimeRobot](https://uptimerobot.com) (the free plan allows business use, checks every 5 minutes and alerts by e-mail and the UptimeRobot phone app; Telegram alerts need a paid plan).
+    2. **New monitor** → type **Keyword**, URL `https://<your domain>/api/health`, keyword `ok`, alert when the keyword is **not** found. Name it «Casa Prumo».
+    3. Alert contacts: your e-mail; install the UptimeRobot app on your phone and turn on its notifications.
+    4. **Check it:** the monitor shows **Up** within 5 minutes. To see an alert once, stop the panel at a quiet hour (`docker compose -f deploy/compose.yml stop app`), wait for the e-mail (up to 10 minutes), then `docker compose -f deploy/compose.yml start app`.
+    `/api/health` answers only `ok` or `unavailable`, never anything about your data, so a public check is safe.
+34. **Go through the go-live checklist** below with the team's first day in mind.
 
 ## Updates and routine care
 
 - **New version:** `RUNBOOK_UPDATE.md` (about 10 minutes, with a backup first). The server never updates the panel by itself.
 - **Every week** (2 minutes): connect, `cd ~/casa-prumo`, then `docker compose -f deploy/compose.yml ps` (every service `Up`) and `sh deploy/backup.sh status` (`WAL archiving OK` and `Offsite copy ON`). Settings → «Резервные копии» shows the same in the panel.
 - **When `*** System restart required ***` appears** at sign-in: `sudo reboot` at a quiet hour, wait 2 minutes, open the panel.
+- **Server health**: Settings → Server shows the processor, memory and disk now and over the last 24 hours, and the last incident; the server sends an urgent Telegram message by itself when disk free drops below 15%, memory stays above 90% or the processor is overloaded.
 - **Disk space**: `df -h /` (the `Use%` of `/` should stay under 80%). The logs are capped; backups older than 7 daily / 4 weekly / 12 monthly are deleted by themselves.
 - **Never** run `docker compose … down -v`, `docker volume rm` or `docker system prune --volumes` on the server: they delete the database and the files. `docker compose -f deploy/compose.yml down` (without `-v`) only stops the panel; `up -d --no-build --wait` starts it again with all data.
 
@@ -290,6 +297,7 @@ Tick each before the team starts using the panel for real work:
 - [ ] Restart test: `sudo reboot`, wait 2 minutes, the panel opens and you can sign in.
 - [ ] The team members signed in with their own 2FA (step 32).
 - [ ] Everyone knows that Pix from the panel is not live yet (step 31).
+- [ ] The outside check shows **Up** and its alert reached your e-mail and phone (step 33).
 
 **Rollback.** For the first week, keep your current way of working (spreadsheet, notes) alongside the panel for money matters. If the panel misbehaves in a way that blocks work: tell the team to go back to the old way, note what was entered on paper meanwhile, and send the developer `docker compose -f deploy/compose.yml logs --since 2h app worker` (copy from the window). Nothing entered in the panel is lost by stopping: `docker compose -f deploy/compose.yml down` stops it and keeps every byte; `up -d --no-build --wait` brings it back. A bad update goes back as `RUNBOOK_UPDATE.md` «If something goes wrong» says. Do not delete the server or its volumes while a rollback is possible.
 

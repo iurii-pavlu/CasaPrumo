@@ -17,3 +17,6 @@ export const PAID_ORDERS_METRIC = "paid_orders";
 
 /** Average ticket of the orders paid in the sprint, in centavos (Orders KPI «Средний чек»). */
 export const AVERAGE_TICKET_METRIC = "average_ticket";
+
+/** 5★ Google reviews received in the sprint (Goals KR «Отзывы 5★», B-26 records them). */
+export const FIVE_STAR_REVIEWS_METRIC = "five_star_reviews";

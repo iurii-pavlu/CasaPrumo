@@ -11,7 +11,13 @@ import type { JobsData } from "@/features/jobs/data";
 import { ownJobsOf, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { jobPhotosOf } from "@/server/installer/photo-list";
-import { citySlugs, localDate, localTime, orderNumber, peopleOf, typed } from "./shared";
+import { citySlugs, localDate, localInstant, localTime, orderNumber, peopleOf, typed } from "./shared";
+
+/** dd/mm hh:mm, São Paulo. */
+const shortDate = (at: Date) => {
+  const s = localInstant(at);
+  return `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}`;
+};
 
 const checklistIds: readonly ChecklistItemId[] = ["vacuum", "floorProtection", "photos"];
 const isChecklistId = (v: unknown): v is ChecklistItemId =>
@@ -62,9 +68,15 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
     .orderBy(asc(schema.jobs.scheduledAt));
 
   const reviewRows = await db
-    .select({ orderId: schema.reviewRequests.orderId, sentAt: schema.reviewRequests.sentAt })
+    .select({
+      orderId: schema.reviewRequests.orderId,
+      status: schema.reviewRequests.status,
+      sentAt: schema.reviewRequests.sentAt,
+      dueAt: schema.reviewRequests.dueAt,
+      rating: schema.reviewRequests.rating,
+    })
     .from(schema.reviewRequests);
-  const reviewSent = new Map(reviewRows.map((r) => [r.orderId, r.sentAt]));
+  const reviewOf = new Map(reviewRows.map((r) => [r.orderId, r]));
 
   const usedRows = await db
     .select({
@@ -93,7 +105,8 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
     .map(({ job, order, client }) => {
       const scheduledAt = job.scheduledAt!;
       const status = jobStatus(job, order.status);
-      const sentAt = reviewSent.get(order.id);
+      const request = reviewOf.get(order.id);
+      const sentAt = request?.sentAt ?? null;
       const consumables = usedRows
         .filter((u) => u.jobId === job.id)
         .map((u) => ({ itemId: u.code, qty: Math.abs(u.qty) }));
@@ -121,10 +134,13 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
         photoIds: photoIdsOf(photosByJob.get(job.id) ?? []),
         consumables,
         ...(status === "paid" && order.paidAt && { paidAt: localTime(order.paidAt) }),
-        review: order.reviewStatus === "not_yet" ? "not_yet" : "sent",
+        orderId: order.id,
+        review: order.reviewStatus,
         ...(sentAt && { reviewSentAt: localTime(sentAt) }),
+        ...(request?.rating && { reviewRating: request.rating }),
+        ...(request?.status === "queued" && { reviewDueAt: shortDate(request.dueAt) }),
       } satisfies ScheduledJob;
     });
 
-  return { jobs, people, orderNumbers: orderNumbers.map((o) => orderNumber(o.number)) };
+  return { jobs, people, orderNumbers: orderNumbers.map((o) => orderNumber(o.number)), source: "db" };
 }

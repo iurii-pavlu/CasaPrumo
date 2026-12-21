@@ -13,32 +13,39 @@ export type BotTextKey =
   | "startWithoutCode"
   | "privateChatOnly"
   | "groupChatOnly"
-  | "testMessage";
+  | "testMessage"
+  | "alreadyLinked"
+  | "notificationsOnly"
+  | "notAllowed";
 
 const TEXTS: Record<BotLocale, Record<BotTextKey, string>> = {
   ru: {
     linkedUser: "Готово: Telegram подключён к панели Casa Prumo. Уведомления будут приходить сюда.",
     linkedGroup:
       "Готово: эта группа подключена к панели Casa Prumo. Уведомления команды будут приходить сюда.",
-    linkInvalid:
-      "Ссылка недействительна или устарела. Откройте новую в панели: Настройки → ИИ и уведомления → Telegram.",
-    startWithoutCode:
-      "Это бот уведомлений Casa Prumo. Чтобы подключиться, откройте ссылку из панели: Настройки → ИИ и уведомления → Telegram.",
+    linkInvalid: "Ссылка недействительна или устарела. Новую ссылку выдаёт владелец.",
+    startWithoutCode: "Это закрытый бот. Доступ выдаёт владелец.",
     privateChatOnly: "Эту ссылку нужно открыть в личном чате с ботом.",
     groupChatOnly: "Эта ссылка нужна, чтобы добавить бота в группу команды.",
     testMessage: "Casa Prumo: тестовое сообщение. Уведомления работают.",
+    alreadyLinked: "Этот чат уже подключён к панели Casa Prumo. Уведомления приходят сюда.",
+    notificationsOnly:
+      "Пока я только присылаю уведомления панели Casa Prumo. Отвечать на сообщения научусь позже.",
+    notAllowed: "Это закрытый бот. Доступ выдаёт владелец.",
   },
   "pt-BR": {
     linkedUser: "Pronto: seu Telegram está conectado ao painel Casa Prumo. As notificações chegarão aqui.",
     linkedGroup:
       "Pronto: este grupo está conectado ao painel Casa Prumo. As notificações da equipe chegarão aqui.",
-    linkInvalid:
-      "Link inválido ou expirado. Gere um novo no painel: Configurações → IA e notificações → Telegram.",
-    startWithoutCode:
-      "Este é o bot de notificações da Casa Prumo. Para conectar, abra o link do painel: Configurações → IA e notificações → Telegram.",
+    linkInvalid: "Link inválido ou expirado. Um novo link é dado pelo proprietário.",
+    startWithoutCode: "Este é um bot fechado. O acesso é dado pelo proprietário.",
     privateChatOnly: "Abra este link no chat privado com o bot.",
     groupChatOnly: "Este link serve para adicionar o bot ao grupo da equipe.",
     testMessage: "Casa Prumo: mensagem de teste. As notificações estão funcionando.",
+    alreadyLinked: "Este chat já está conectado ao painel Casa Prumo. As notificações chegam aqui.",
+    notificationsOnly:
+      "Por enquanto eu só envio as notificações do painel Casa Prumo. Responder a mensagens virá depois.",
+    notAllowed: "Este é um bot fechado. O acesso é dado pelo proprietário.",
   },
 };
 

@@ -2,8 +2,10 @@
  * Goals from PostgreSQL (B-06b): the current sprint's objectives and key
  * results and the week's tasks, in the shapes the Phase A Goals screen reads
  * (`GoalsData`), and the overview cards (`goals-overview.ts`, B-06c).
- * Check-ins and scoring come with B-28, task writes with B-29; the Planner
- * stays off (`planner: null`) until Phase E.
+ * Key results bound to a metric are counted from the data and every score is
+ * computed from the values (B-28); tasks are written by
+ * `src/server/goals/tasks.ts` (B-29a); the Planner stays off (`planner: null`)
+ * until Phase E.
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -13,6 +15,8 @@ import type { GoalsData } from "@/features/goals/data";
 import { messages } from "@/i18n/messages";
 import { seesEveryonesTasks, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
+import { krScoreBp, objectiveScoreBp } from "@/features/goals/scoring";
+import { boundMetricValues, isBoundMetric } from "@/server/goals/metric-values";
 import { loadGoalsOverview } from "./goals-overview";
 import { localDate, peopleOf } from "./shared";
 
@@ -48,7 +52,7 @@ export function initialsOf(name: string): string {
 }
 
 /** "Iurii · Владелец": the person's name and role, as the task list names people. */
-function assigneeLine(person: Person): LocalizedText {
+export function assigneeLine(person: Person): LocalizedText {
   return {
     ru: `${person.displayName.ru} · ${messages.ru.shell.roles[person.role]}`,
     "pt-BR": `${person.displayName["pt-BR"]} · ${messages["pt-BR"].shell.roles[person.role]}`,
@@ -96,21 +100,33 @@ export async function loadSprintObjectives(db: DbExecutor, now: Date = new Date(
           .orderBy(asc(schema.keyResults.position))
       : [];
 
-  const objectives: Objective[] = objectiveRows.map((o) => ({
-    id: o.id,
-    area: bothLanguages(o.areaRu, o.areaPt),
-    title: bothLanguages(o.titleRu, o.titlePt),
-    score: (o.scoreBp ?? 0) / 10_000,
-    keyResults: krRows
-      .filter((kr) => kr.objectiveId === o.id)
-      .map((kr) => ({
+  // B-28: a KR bound to a metric shows the value counted from the data; the others their last check-in.
+  const metrics =
+    sprint && krRows.some((kr) => isBoundMetric(kr.metricBinding))
+      ? await boundMetricValues(db, sprint.startsOn, now)
+      : new Map<string, number>();
+  const currentOf = (kr: (typeof krRows)[number]) =>
+    isBoundMetric(kr.metricBinding) ? (metrics.get(kr.metricBinding) ?? kr.currentValue) : kr.currentValue;
+
+  const objectives: Objective[] = objectiveRows.map((o) => {
+    const own = krRows.filter((kr) => kr.objectiveId === o.id);
+    const score = objectiveScoreBp(own.map((kr) => krScoreBp(kr.unit, currentOf(kr), kr.targetValue)));
+    return {
+      id: o.id,
+      area: bothLanguages(o.areaRu, o.areaPt),
+      title: bothLanguages(o.titleRu, o.titlePt),
+      score: (score ?? o.scoreBp ?? 0) / 10_000,
+      keyResults: own.map((kr) => ({
         id: kr.id,
         label: bothLanguages(kr.labelRu, kr.labelPt),
-        current: krScreenValue(kr.unit, kr.currentValue),
+        current: krScreenValue(kr.unit, currentOf(kr)),
         target: krScreenValue(kr.unit, kr.targetValue),
         unit: kr.unit,
+        ...(isBoundMetric(kr.metricBinding) && { bound: true }),
+        ...(kr.confidence !== null && { confidence: kr.confidence }),
       })),
-  }));
+    };
+  });
   return objectives;
 }
 
@@ -163,5 +179,6 @@ export async function loadGoalsData(
     krShortLabels: Object.fromEntries(keyResults.map((kr) => [kr.id, shortLabel(kr.label)])),
     planner: null,
     overview: await loadGoalsOverview(db, { now, keyResultIds: [...krIds] }),
+    source: "db",
   };
 }

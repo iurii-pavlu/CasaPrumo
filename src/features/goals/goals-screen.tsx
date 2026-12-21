@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole, useDemoViewer } from "@/components/shell/demo-role";
@@ -10,6 +11,8 @@ import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
 import { canApprovePlannerDrafts, canSeeCash, canSeeFridayReview } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import type { Locale } from "@/i18n/config";
+import { addTaskAction, checkInAction, setTaskStatusAction, type TaskActionResult } from "./actions";
 import { CheckInSheet, type CheckIn } from "./checkin-sheet";
 import { CitiesSheet } from "./cities-sheet";
 import type { GoalsData } from "./data";
@@ -38,8 +41,22 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const [role] = useDemoRole();
   const viewer = useDemoViewer();
   const [plainView] = usePlainView();
+  const router = useRouter();
+  const onServer = data.source === "db";
   const [objectives, setObjectives] = useState<Objective[]>(() => structuredClone([...data.objectives]));
+  // A new answer from the server (after a check-in, another device) replaces the values on the page.
+  const [loaded, setLoaded] = useState(data.objectives);
+  if (loaded !== data.objectives) {
+    setLoaded(data.objectives);
+    setObjectives(structuredClone([...data.objectives]));
+  }
+  const locale = useLocale() as Locale;
   const [tasks, setTasks] = useState<WeekTask[]>(() => [...data.weekTasks]);
+  const [loadedTasks, setLoadedTasks] = useState(data.weekTasks);
+  if (loadedTasks !== data.weekTasks) {
+    setLoadedTasks(data.weekTasks);
+    setTasks([...data.weekTasks]);
+  }
   const [checkInKr, setCheckInKr] = useState<KeyResult | null>(null);
   const [citiesOpen, setCitiesOpen] = useState(false);
   // Status clicks on approved Planner tasks (their list comes from the plan screen, S-02).
@@ -57,7 +74,26 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const score = averageScore(objectives.map((o) => o.score));
   const keyResults = objectives.flatMap((o) => o.keyResults);
 
-  const saveCheckIn = (c: CheckIn) => {
+  const saveCheckIn = async (c: CheckIn) => {
+    if (onServer) {
+      const kr = keyResults.find((k) => k.id === c.krId);
+      // The server keeps percents in basis points (31% = 3100); a bound KR's value is counted there.
+      const value = !kr || kr.bound ? null : kr.unit === "percent" ? Math.round(c.value * 100) : c.value;
+      const result = await checkInAction({
+        krId: c.krId,
+        value,
+        confidence: c.confidence,
+        comment: c.comment,
+      });
+      if (result.status !== "ok") {
+        toast.error(t(`checkIn.errors.${result.status}`));
+        return;
+      }
+      setCheckInKr(null);
+      toast(t("checkIn.saved"));
+      router.refresh();
+      return;
+    }
     setObjectives((list) =>
       list.map((o) => ({
         ...o,
@@ -68,18 +104,50 @@ function GoalsBoard({ data }: { data: GoalsData }) {
     toast(t("checkIn.saved"));
   };
 
+  /** A task write failed on the server: say why and show the tasks as they are there. */
+  const taskFailed = (result: Exclude<TaskActionResult, { status: "ok" }>) => {
+    toast.error(t(`tasks.errors.${result.status}`));
+    if (result.status !== "demo") router.refresh();
+  };
+
+  // One save at a time per task: a second tap waits for the first, so the server never sees an old status.
+  const savingTasks = useRef(new Set<string>());
+
   const toggleTask = (id: string) => {
     const planner = allTasks.find((task) => task.id === id && task.source === "planner");
     if (planner) {
       setPlannerStatus((s) => ({ ...s, [id]: nextTaskStatus(planner.status) }));
       return;
     }
-    setTasks((list) =>
-      list.map((task) => (task.id === id ? { ...task, status: nextTaskStatus(task.status) } : task)),
-    );
+    const task = tasks.find((x) => x.id === id);
+    if (!task || savingTasks.current.has(id)) return;
+    const next = nextTaskStatus(task.status);
+    setTasks((list) => list.map((x) => (x.id === id ? { ...x, status: next } : x)));
+    if (!onServer) return;
+    savingTasks.current.add(id);
+    void setTaskStatusAction({ taskId: id, from: task.status, status: next })
+      .then((result) => {
+        if (result.status === "ok") router.refresh();
+        else taskFailed(result);
+      })
+      .catch(() => {
+        toast.error(t("tasks.errors.error"));
+        router.refresh();
+      })
+      .finally(() => savingTasks.current.delete(id));
   };
 
-  const addTask = (assigneeId: string, title: string, krId: string) => {
+  const addTask = async (assigneeId: string, title: string, krId: string): Promise<boolean> => {
+    if (onServer) {
+      const result = await addTaskAction({ assigneeId, title, locale, krId: krId || null });
+      if (result.status !== "ok") {
+        taskFailed(result);
+        return false;
+      }
+      toast(t("tasks.added"));
+      router.refresh();
+      return true;
+    }
     setTasks((list) => [
       ...list,
       {
@@ -91,6 +159,7 @@ function GoalsBoard({ data }: { data: GoalsData }) {
       },
     ]);
     toast(t("tasks.added"));
+    return true;
   };
 
   const skeleton = (
@@ -152,6 +221,7 @@ function GoalsBoard({ data }: { data: GoalsData }) {
             keyResults={keyResults}
             onToggle={toggleTask}
             onAdd={addTask}
+            selfId={onServer ? viewer.personId : undefined}
             planner={
               data.planner && canApprovePlannerDrafts(role)
                 ? { pending: pendingCount(drafts, decisions), review: canSeeFridayReview(role) }

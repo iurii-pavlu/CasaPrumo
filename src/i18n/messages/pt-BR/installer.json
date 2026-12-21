@@ -59,6 +59,16 @@
     "paidDuration": "Serviço concluído em {hours, plural, =0 {} other {# h }}{minutes} min · tempo registrado",
     "askReview": "Pedir avaliação no WhatsApp",
     "askReviewHint": "Mensagem pronta com o link da avaliação no Google",
+    "askReviewErrors": {
+      "no_link": "O link de avaliação do Google ainda não foi definido. O dono define nas configurações.",
+      "not_paid": "O pedido ainda não foi pago.",
+      "already_received": "O cliente já deixou a avaliação.",
+      "cancelled": "O pedido de avaliação deste pedido foi cancelado.",
+      "not_found": "Pedido não encontrado.",
+      "forbidden": "Sem acesso a este pedido.",
+      "signed_out": "Entre novamente para abrir o WhatsApp.",
+      "error": "Não foi possível abrir o WhatsApp. Tente de novo."
+    },
     "nextJob": "Próximo serviço",
     "dayDone": "Todos os serviços de hoje concluídos",
     "dayDoneHint": "Bom trabalho. A rota de amanhã está na aba Agenda.",

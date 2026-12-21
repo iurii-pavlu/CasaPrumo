@@ -13,6 +13,7 @@ import { ledgerFile, packageFile } from "@/server/exports/finance";
 import { reportFile } from "@/server/exports/report";
 import { sumCents } from "@/lib/money";
 import { objectives as demoObjectives } from "@/demo/goals";
+import { krScoreBp, objectiveScoreBp } from "@/features/goals/scoring";
 import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
 import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
@@ -228,10 +229,31 @@ describe("database repositories", () => {
       expect(data.week).toEqual({ from: "2026-12-07", to: "2026-12-13" });
       expect(data.planner).toBeNull();
       expect(data.objectives.map((o) => o.title)).toEqual(demoObjectives.map((o) => o.title));
-      expect(data.objectives.map((o) => o.score)).toEqual(demoObjectives.map((o) => o.score));
-      const values = (list: typeof data.objectives) =>
-        list.flatMap((o) => o.keyResults.map((kr) => [kr.unit, kr.current, kr.target]));
-      expect(values(data.objectives)).toEqual(values(demoObjectives));
+      // B-28: KRs bound to a metric are counted from the seeded data, the others keep their values;
+      // every score is computed from the values shown.
+      const shown = data.objectives.flatMap((o) => o.keyResults);
+      const demo = demoObjectives.flatMap((o) => o.keyResults);
+      expect(shown.map((kr) => [kr.unit, kr.target])).toEqual(demo.map((kr) => [kr.unit, kr.target]));
+      shown.forEach((kr, i) => {
+        if (!kr.bound) expect(kr.current).toBe(demo[i]!.current);
+      });
+      const [paid] = (
+        await tx.execute<{ n: number }>(
+          sql`select count(*)::int as n from orders where status = 'paid' and deleted_at is null
+              and paid_at >= '2026-11-26T00:00:00-03:00' and paid_at <= '2026-12-07T20:42:00Z'`,
+        )
+      ).rows;
+      expect(shown[0]).toMatchObject({ bound: true, current: paid!.n });
+      for (const o of data.objectives) {
+        const scores = o.keyResults.map((kr) =>
+          krScoreBp(
+            kr.unit,
+            kr.unit === "percent" ? kr.current * 100 : kr.current,
+            kr.unit === "percent" ? kr.target * 100 : kr.target,
+          ),
+        );
+        expect(o.score).toBe((objectiveScoreBp(scores) ?? 0) / 10_000);
+      }
 
       expect(data.weekTasks.map((t) => t.title)).toEqual(demoWeekTasks.map((t) => t.title));
       const krIds = new Set(data.objectives.flatMap((o) => o.keyResults.map((kr) => kr.id)));
@@ -267,7 +289,13 @@ describe("database repositories", () => {
       // The line goes under the objective of the sprint's OMTM KR; events count from the sprint's first day.
       const funnelObjective = objectives.find((o) => o.id === overview.funnelObjectiveId);
       expect(funnelObjective?.title).toEqual(demoObjectives.find((o) => o.id === "o2")!.title);
-      expect(overview.sprintFunnel).toEqual({ contacts: 0, agreedQuotes: 0 });
+      // The seed writes the funnel its leads and orders show (B-34); the line counts only the stream.
+      expect(overview.sprintFunnel).toEqual({ contacts: 25, agreedQuotes: 21 });
+      await tx.delete(schema.metricEvents);
+      expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
+        contacts: 0,
+        agreedQuotes: 0,
+      });
       const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
       await tx.insert(schema.metricEvents).values([
         { stage: "dialog_started", ts: new Date("2026-11-26T03:30:00Z"), source: "bot" },
@@ -323,7 +351,12 @@ describe("database repositories", () => {
       const byCode = <T extends { code: string }>(list: readonly T[]) =>
         [...list].sort((a, b) => a.code.localeCompare(b.code));
       // Follow-up templates are not marketing, so they stay off the screen.
-      expect(byCode(data.templates)).toEqual(byCode(demoMailingTemplates));
+      // The database adds each row's id (B-35b), which the demo set has not.
+      expect(data.templates.every((t) => /^[0-9a-f-]{36}$/.test(t.id ?? ""))).toBe(true);
+      expect(byCode(data.templates).map((t) => ({ ...t, id: undefined }))).toEqual(
+        byCode(demoMailingTemplates),
+      );
+      expect(data.archived).toEqual([]);
       const nameOf = new Map(data.clients.map((c) => [c.id, c.firstName]));
       const demoNameOf = new Map(demoClients.map((c) => [c.id, c.firstName]));
       expect(data.log.map((e) => [e.at, e.templateCode, e.status, nameOf.get(e.clientId)])).toEqual(
@@ -336,6 +369,62 @@ describe("database repositories", () => {
   it("read Metrics: the 7-day funnel from the event stream", () =>
     seeded(async (tx) => {
       const now = new Date("2026-12-07T20:00:00Z");
+      // The seed writes the funnel its leads and orders show (B-34); the screen counts only the stream.
+      expect((await loadMetricsData(tx, now)).funnel).toEqual({
+        dialogs: 10,
+        leads: 10,
+        quotes: 7,
+        agreed: 9,
+        paid: 5,
+        reviews: 1,
+      });
+      // The OMTM card and the channels are counted from the same stream (B-34b).
+      const seededData = await loadMetricsData(tx, now);
+      expect(seededData.omtm).toEqual({
+        agreed: 9,
+        leads: 10,
+        targetPercent: 25,
+        alertBelowPercent: 20,
+        changeVsLastWeekPp: 23,
+      });
+      expect(seededData.omtmTrend.map((p) => p.percent)).toEqual([
+        50, 63, 73, 71, 67, 75, 85, 83, 94, 86, 83, 90,
+      ]);
+      expect(seededData.omtmTrend.map((p) => p.date)).toEqual([
+        "2026-11-26",
+        "2026-11-27",
+        "2026-11-28",
+        "2026-11-29",
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+        "2026-12-05",
+        "2026-12-06",
+        "2026-12-07",
+      ]);
+      // By lead source; ad spend comes with Phase C.
+      expect(
+        seededData.channels.map((c) => [
+          c.channel,
+          c.dialogs,
+          c.leads,
+          c.agreed,
+          c.paid,
+          c.revenueCents,
+          c.spendCents,
+        ]),
+      ).toEqual([
+        ["metaWhatsapp", 4, 4, 3, 2, 163_000, null],
+        ["instagramBot", 0, 0, 0, 0, 0, null],
+        ["googleAds", 0, 0, 0, 0, 0, null],
+        ["googleMaps", 3, 3, 3, 1, 78_400, null],
+        ["referrals", 1, 1, 1, 1, 69_000, null],
+        ["aiAssistants", 0, 0, 0, 0, 0, null],
+        ["partnersB2b", 2, 2, 2, 1, 70_000, null],
+      ]);
+      await tx.delete(schema.metricEvents);
       expect((await loadMetricsData(tx, now)).funnel).toEqual({
         dialogs: 0,
         leads: 0,

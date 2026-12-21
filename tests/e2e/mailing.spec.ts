@@ -96,3 +96,45 @@ test("send log shows the earlier campaign, newest first", async ({ page }) => {
   await expect(rows.first()).toContainText("чат открыт");
   await shoot(page, "log");
 });
+
+test("B-35b: add, change, archive and restore a template (demo: kept on the page)", async ({ page }) => {
+  const errors = collectErrors(page);
+  await open(page, "/mailing");
+
+  await page.getByRole("button", { name: "Новый шаблон" }).click();
+  const dialog = page.getByTestId("template-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Код").fill("natal");
+  await dialog.getByLabel("Название (RU)").fill("Рождество");
+  await dialog.getByLabel("Название (PT-BR)").fill("Natal");
+  await dialog.getByLabel("Текст клиенту (PT-BR)").fill("Olá, {cliente}! Feliz Natal: {promo}.");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(dialog.getByText("Неизвестная переменная: {cliente}.", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("Заполните поле")).toBeVisible();
+  await dialog.getByLabel("Текст клиенту (PT-BR)").fill("Olá, {nome}! Feliz Natal: {promo}.");
+  await dialog.getByLabel("Предложение для {promo} (PT-BR)").fill("10% de desconto");
+  await expect(dialog.getByTestId("template-dialog-preview")).toHaveText(
+    "Olá, Ana! Feliz Natal: 10% de desconto.",
+  );
+  await shoot(page, "template-dialog");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(dialog).toBeHidden();
+
+  const natal = page.getByTestId("template-NATAL");
+  await expect(natal.getByTestId("template-preview")).toHaveText("Olá, Ana! Feliz Natal: 10% de desconto.");
+
+  await natal.getByRole("button", { name: "Изменить" }).click();
+  await expect(dialog.getByLabel("Код")).toHaveCount(0);
+  await dialog.getByLabel("Предложение для {promo} (PT-BR)").fill("15% de desconto");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(natal.getByTestId("template-preview")).toHaveText("Olá, Ana! Feliz Natal: 15% de desconto.");
+
+  await natal.getByRole("button", { name: "В архив" }).click();
+  await expect(natal).toHaveCount(0);
+  const archived = page.getByTestId("templates-archived");
+  await expect(archived).toContainText("NATAL · Рождество");
+  await archived.getByRole("button", { name: "Вернуть" }).click();
+  await expect(page.getByTestId("template-NATAL")).toBeVisible();
+  await expect(archived).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

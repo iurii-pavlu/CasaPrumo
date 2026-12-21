@@ -232,7 +232,7 @@ describe("deep-link linking (mock)", () => {
   it("links a person's private chat once, answers in their language and journals it", () =>
     rolledBack(async (tx) => {
       const p = await people(tx);
-      const { link, code } = await linkCode(tx, p.installer, { kind: "user", userId: p.installer });
+      const { link, code } = await linkCode(tx, p.owner, { kind: "user", userId: p.installer });
       expect(link.url).toMatch(new RegExp(`^https://t\\.me/${MOCK_BOT.username}\\?start=[A-Za-z0-9_-]{32}$`));
       const [stored] = await tx.select().from(telegramLinks);
       expect(stored.codeHash).not.toBe(code);
@@ -258,9 +258,15 @@ describe("deep-link linking (mock)", () => {
       expect(entries).toHaveLength(1);
       expect(JSON.stringify(entries)).not.toContain("555001");
 
+      // B-31: the same /start read again (polling after a restart, a second tap) is confirmed
+      // again and writes nothing; the used code opened in another chat is refused.
       const again = await processTelegramUpdate(tx, bot, update);
-      expect(again).toMatchObject({ handled: true, linked: null, refused: "linkInvalid" });
+      expect(again).toMatchObject({ handled: true, linked: null, refused: null, repeat: true });
+      expect(bot.sent[1]).toMatchObject({ chatId: 555_001, text: expect.stringContaining("Pronto") });
+      const elsewhere = await processTelegramUpdate(tx, bot, { ...startUpdate({ chatId: 555_002, code }) });
+      expect(elsewhere).toMatchObject({ handled: true, linked: null, refused: "linkInvalid", repeat: false });
       expect(await tx.select().from(telegramRecipients)).toHaveLength(1);
+      expect(await journal(tx, "telegram_recipient")).toHaveLength(1);
 
       const view = await getTelegramSettings(tx, p.owner, "mock");
       expect(view.recipients).toMatchObject([
@@ -352,13 +358,14 @@ describe("deep-link linking (mock)", () => {
       expect(active).toMatchObject([{ kind: "group", chatId: -1_009_990_002, title: "Equipe" }]);
     }));
 
-  it("lets a person link only their own chat; inactive people get no link", () =>
+  it("only the owner makes links (whitelist, B-31); inactive people get no link", () =>
     rolledBack(async (tx) => {
       const p = await people(tx);
       const bot = new TelegramMockAdapter({ log: quiet });
       const make = (actor: string, input: Parameters<typeof createTelegramLink>[3]) =>
         withAudit(tx, ctx, (inner, audit) => createTelegramLink(inner, audit, actor, input, bot));
       expect(await codeOf(make(p.installer, { kind: "user", userId: p.manager }))).toBe("FORBIDDEN");
+      expect(await codeOf(make(p.installer, { kind: "user", userId: p.installer }))).toBe("FORBIDDEN");
       expect(await codeOf(make(p.manager, { kind: "group" }))).toBe("FORBIDDEN");
       expect(await codeOf(make(p.former, { kind: "user", userId: p.former }))).toBe("FORBIDDEN");
       expect(await codeOf(make(p.owner, { kind: "user", userId: p.former }))).toBe("USER_NOT_FOUND");

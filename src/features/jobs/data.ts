@@ -12,4 +12,6 @@ export interface JobsData {
   people: readonly Person[];
   /** Orders the Orders screen can open (`/orders?order=…`). */
   orderNumbers: readonly string[];
+  /** "db" when the jobs come from the database: the review buttons save on the server (B-26b). */
+  source?: "demo" | "db";
 }

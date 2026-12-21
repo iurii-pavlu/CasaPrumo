@@ -16,7 +16,7 @@ import {
   unmatchedPix,
 } from "@/demo/finance";
 import { objectives } from "@/demo/goals";
-import { plannerPlan } from "@/demo/goals-planner";
+import { fridayReview, plannerPlan } from "@/demo/goals-planner";
 import { assigneeInitials, assigneeLines, krShortLabels, planningWeek, weekTasks } from "@/demo/goals-week";
 import { scheduledJobs } from "@/demo/jobs";
 import { followUps } from "@/demo/leads";
@@ -55,6 +55,8 @@ import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
 import { demoFinanceCalendar, type FinanceData } from "@/features/finance/data";
 import { demoGoalsOverview, type GoalsData } from "@/features/goals/data";
+import type { FridayReviewData } from "@/features/goals/friday-review-data";
+import { orderKrWeekValues } from "@/features/goals/planner-logic";
 import { demoOrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -126,6 +128,32 @@ const goalsData: GoalsData = {
   overview: demoGoalsOverview,
 };
 
+/** The Friday review of the demo week: orders-derived values for KR 1–2, stored for the rest (Phase A). */
+const fridayReviewData: FridayReviewData = {
+  week: fridayReview.week,
+  keyResults: objectives.flatMap((o) => o.keyResults),
+  values: {
+    ...orderKrWeekValues(
+      orders,
+      company.sprint.startDate,
+      fridayReview.week,
+      fridayReview.run.ranAt.slice(0, 10),
+    ),
+    ...fridayReview.krValues,
+  },
+  tasks: [...new Set(weekTasks.map((t) => t.assigneeId))].map((assigneeId) => {
+    const own = weekTasks.filter((t) => t.assigneeId === assigneeId);
+    return {
+      assigneeId,
+      line: assigneeLines[assigneeId] ?? { ru: assigneeId, "pt-BR": assigneeId },
+      done: own.filter((t) => t.status === "done").length,
+      total: own.length,
+    };
+  }),
+  planner: { run: fridayReview.run, insights: fridayReview.insights },
+  source: "demo",
+};
+
 const teamData: TeamData = { people, members: teamMembers, payModels, tools: toolRecords };
 
 const partnersData: PartnersData = {
@@ -144,7 +172,10 @@ const mailingData: MailingData = {
   clientRecords,
   orderServices,
   templates: mailingTemplates,
+  archived: [],
   log: mailingLog,
+  onServer: false,
+  queue: [],
 };
 
 /**
@@ -223,7 +254,7 @@ export const demoRepositories: Repositories = {
     load: async (id) => demoQuoteSource(id),
   },
   finance: { load: async () => financeData },
-  goals: { load: async () => goalsData },
+  goals: { load: async () => goalsData, review: async () => fridayReviewData },
   team: { load: async () => teamData },
   partners: { load: async () => partnersData },
   mailing: { load: async () => mailingData },
@@ -231,5 +262,10 @@ export const demoRepositories: Repositories = {
   marketing: { load: async () => demoMarketingData },
   social: { load: async () => demoSocialData },
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
-  settings: { company: async () => null, priceList: async () => null },
+  settings: {
+    company: async () => null,
+    priceList: async () => null,
+    reviewRules: async () => null,
+    serverHealth: async () => null,
+  },
 };

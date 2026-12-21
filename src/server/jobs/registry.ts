@@ -11,9 +11,13 @@ import {
   restoreTest,
 } from "./backups";
 import { marginRecalc } from "./margin";
+import { metricEventsSync } from "./metric-events";
+import { morningDigest } from "./morning-digest";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
+import { reviewRequestDispatch } from "./review-requests";
 import { sampleNoop } from "./sample-noop";
+import { serverMetricsCollect, serverMetricsRollup } from "./server-metrics";
 import type { JobDefinition } from "./types";
 
 /** Every job the worker runs. A new job is added here (BACKEND §5 lists the planned ones). */
@@ -32,6 +36,11 @@ export const jobs: readonly JobDefinition[] = [
   marginRecalc,
   pixReconcile,
   notificationDispatch,
+  reviewRequestDispatch,
+  metricEventsSync,
+  morningDigest,
+  serverMetricsCollect,
+  serverMetricsRollup,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

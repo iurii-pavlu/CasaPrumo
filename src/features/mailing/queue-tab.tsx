@@ -23,6 +23,8 @@ interface Props {
   onTemplateChange: (code: string) => void;
   queue: readonly QueueItem[];
   onPrepare: () => void;
+  /** The server is preparing the chats. */
+  preparing?: boolean;
   onOpen: (item: QueueItem) => void;
   onOpenNext: () => void;
   onSent: (item: QueueItem) => void;
@@ -52,6 +54,7 @@ export function QueueTab({
   onTemplateChange,
   queue,
   onPrepare,
+  preparing = false,
   onOpen,
   onOpenNext,
   onSent,
@@ -132,7 +135,7 @@ export function QueueTab({
           </label>
           <Button
             onClick={onPrepare}
-            disabled={summary.recipients === 0}
+            disabled={summary.recipients === 0 || preparing}
             className="min-h-11 font-semibold md:min-h-9"
           >
             <Send aria-hidden="true" />

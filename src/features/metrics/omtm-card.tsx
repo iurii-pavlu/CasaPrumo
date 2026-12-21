@@ -7,11 +7,21 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { MIN_N_CHANNEL, pct, scaleY } from "./logic";
+import { MIN_N, MIN_N_CHANNEL, pct, scaleY } from "./logic";
 import { useMetricsData } from "./metrics-context";
 
-const MIN = 10;
-const MAX = 50;
+/** The chart's range: 10–50 % as in the mockup, widened in steps of 10 to fit the data. */
+function rangeOf(values: readonly number[]): { min: number; max: number } {
+  return {
+    min: Math.min(10, ...values.map((v) => Math.floor(v / 10) * 10)),
+    max: Math.max(50, ...values.map((v) => Math.ceil(v / 10) * 10)),
+  };
+}
+
+/** "+7", "−3", "0". */
+function signed(pp: number): string {
+  return pp > 0 ? `+${pp}` : pp < 0 ? `−${-pp}` : "0";
+}
 
 const wideQuery = "(min-width: 768px)";
 function subscribeWide(cb: () => void) {
@@ -36,9 +46,16 @@ function TrendChart() {
   const { omtm, omtmTrend } = useMetricsData();
   const locale = useLocale();
   const [plain] = usePlainView();
-  const { W, H, ticks } = useChartSize();
-  const x = (i: number) => (i / (omtmTrend.length - 1)) * W;
-  const y = (v: number) => scaleY(v, MIN, MAX, H);
+  const { W, H, ticks: allTicks } = useChartSize();
+  const known = omtmTrend.flatMap((p, i) => (p.percent === null ? [] : [{ i, percent: p.percent }]));
+  const { min, max } = rangeOf(known.map((p) => p.percent));
+  const x = (i: number) => (omtmTrend.length > 1 ? (i / (omtmTrend.length - 1)) * W : W);
+  const y = (v: number) => scaleY(v, min, max, H);
+  const ticks = allTicks.filter((i) => i < omtmTrend.length);
+  const label = t("chartLabel", {
+    from: omtmTrend[0] ? formatDayParts(omtmTrend[0].date, locale).date.slice(0, 5) : "",
+    to: omtmTrend.at(-1) ? formatDayParts(omtmTrend.at(-1)!.date, locale).date.slice(0, 5) : "",
+  });
 
   if (plain) {
     return (
@@ -53,7 +70,9 @@ function TrendChart() {
           {omtmTrend.map((p) => (
             <TableRow key={p.date}>
               <TableCell>{formatDayParts(p.date, locale).date}</TableCell>
-              <TableCell className="text-right tabular-nums">{p.percent}%</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {p.percent === null ? "—" : `${p.percent}%`}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -61,18 +80,13 @@ function TrendChart() {
     );
   }
 
-  const points = omtmTrend.map((p, i) => `${x(i)},${y(p.percent)}`).join(" ");
-  const last = omtmTrend.length - 1;
+  const points = known.map((p) => `${x(p.i)},${y(p.percent)}`).join(" ");
+  const last = known.at(-1);
   return (
     <figure className="flex flex-col gap-1" data-testid="omtm-trend-chart">
-      <svg
-        viewBox={`-36 -8 ${W + 64} ${H + 34}`}
-        className="h-auto w-full"
-        role="img"
-        aria-label={t("chartLabel")}
-      >
-        <text x={-8} y={y(50) + 4} textAnchor="end" className="fill-muted-foreground text-[12px]">
-          50%
+      <svg viewBox={`-36 -8 ${W + 64} ${H + 34}`} className="h-auto w-full" role="img" aria-label={label}>
+        <text x={-8} y={y(max) + 4} textAnchor="end" className="fill-muted-foreground text-[12px]">
+          {max}%
         </text>
         <line
           x1={0}
@@ -104,7 +118,7 @@ function TrendChart() {
         </text>
         <line x1={0} x2={W} y1={H} y2={H} stroke="#D5DCE2" />
         <polyline points={points} fill="none" stroke="#8E3B95" strokeWidth={3} strokeLinejoin="round" />
-        <circle cx={x(last)} cy={y(omtmTrend[last].percent)} r={6} fill="#8E3B95" />
+        {last && <circle cx={x(last.i)} cy={y(last.percent)} r={6} fill="#8E3B95" />}
         {ticks.map((i) => (
           <text key={i} x={x(i)} y={H + 22} textAnchor="middle" className="fill-muted-foreground text-[12px]">
             {formatDayParts(omtmTrend[i].date, locale).date.slice(0, 5)}
@@ -122,6 +136,9 @@ export function OmtmCard() {
   const tO = useTranslations("metrics.omtm");
   const { omtm, channels: metricsChannels } = useMetricsData();
   const value = pct(omtm.agreed, omtm.leads);
+  // Honest small numbers (BACKEND §20.1): below MIN_N leads the share is grey and says so.
+  const few = omtm.leads < MIN_N;
+  const change = omtm.changeVsLastWeekPp;
   const channels = metricsChannels.filter((c) => c.leads > 0);
   return (
     <Card className="gap-4 p-5" data-testid="omtm">
@@ -130,12 +147,26 @@ export function OmtmCard() {
           <CardLabel>{tO("label")}</CardLabel>
           <h2 className="text-lg font-semibold">{tO("title")}</h2>
           <div className="flex flex-wrap items-baseline gap-x-3">
-            <span className="text-5xl font-bold tabular-nums" data-testid="omtm-value">
-              {value}%
+            <span
+              className={cn("text-5xl font-bold tabular-nums", few && "text-muted-foreground")}
+              data-testid="omtm-value"
+            >
+              {value === null ? "—" : `${value}%`}
             </span>
-            <span className="text-sm font-semibold text-success">
-              {tO("change", { pp: omtm.changeVsLastWeekPp })}
-            </span>
+            {few ? (
+              <span className="text-sm text-muted-foreground" data-testid="omtm-few">
+                {tO("fewData", { min: MIN_N })}
+              </span>
+            ) : (
+              change !== null && (
+                <span
+                  className={cn("text-sm font-semibold", change >= 0 ? "text-success" : "text-destructive")}
+                  data-testid="omtm-change"
+                >
+                  {tO("change", { pp: signed(change) })}
+                </span>
+              )
+            )}
           </div>
           <span className="text-sm text-muted-foreground">
             {tO("sub", {
@@ -148,6 +179,9 @@ export function OmtmCard() {
         </div>
         <div className="flex min-w-64 flex-col">
           <CardLabel className="border-b border-border pb-1.5">{tO("byChannel")}</CardLabel>
+          {channels.length === 0 && (
+            <span className="py-1.5 text-sm text-muted-foreground">{tO("noLeads")}</span>
+          )}
           {channels.map((c) => {
             const share = pct(c.agreed, c.leads);
             return (

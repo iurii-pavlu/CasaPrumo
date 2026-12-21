@@ -53,7 +53,16 @@
       "comment": "Comentário",
       "commentPlaceholder": "O que ajudou ou atrapalha",
       "save": "Salvar",
-      "saved": "Check-in salvo"
+      "saved": "Check-in salvo",
+      "bound": "O valor é calculado sozinho a partir dos dados do painel (pedidos, avaliações, parceiros). Marque a confiança e o comentário.",
+      "errors": {
+        "invalid": "Confira o valor: precisa ser um número inteiro a partir de zero.",
+        "not_found": "Este resultado-chave não foi mais encontrado. Atualize a página.",
+        "forbidden": "Só o dono pode registrar o progresso.",
+        "signed_out": "Entre para salvar o registro.",
+        "demo": "O modo demonstração está aberto: o registro não foi salvo.",
+        "error": "Não foi possível salvar o registro. Tente de novo."
+      }
     },
     "tasks": {
       "label": "Tarefas da semana · {range}",
@@ -77,7 +86,16 @@
       "plannerNote": "O Planner prepara o plano às segundas, 07:30",
       "plannerPending": "{count, plural, one {# pendente} other {# pendentes}}",
       "review": "Revisão de sexta",
-      "fromPlanner": "Planner"
+      "fromPlanner": "Planner",
+      "errors": {
+        "invalid": "Não foi possível salvar a tarefa: confira o título.",
+        "not_found": "Tarefa, pessoa ou KR não encontrados. A lista foi atualizada.",
+        "stale": "A tarefa já foi alterada em outro dispositivo. A lista foi atualizada.",
+        "forbidden": "Você não tem permissão para mudar esta tarefa.",
+        "signed_out": "Entre de novo para salvar a tarefa.",
+        "demo": "Na demo a tarefa fica só nesta página.",
+        "error": "Não foi possível salvar a tarefa. Tente de novo."
+      }
     },
     "planner": {
       "back": "Metas",
@@ -145,7 +163,17 @@
       "confidenceValue": "{value} de 10",
       "weekComment": "Comentário da semana",
       "saveCheckIns": "Salvar registros",
-      "checkInsSaved": "{count, plural, one {Registro salvo para # KR} other {Registros salvos para # KRs}}"
+      "checkInsSaved": "{count, plural, one {Registro salvo para # KR} other {Registros salvos para # KRs}}",
+      "emptyLive": "Este sprint ainda não tem metas para revisar.",
+      "live": "Calculado com os dados do painel agora: a semana começa na segunda às 00:00.",
+      "nowOf": "agora {to} · meta {target}",
+      "noStart": "sem registro antes da semana",
+      "insightsOff": "As conclusões virão do Planner quando ele for conectado (fase E). Por enquanto, veja as mudanças dos KRs e as tarefas da semana.",
+      "tasksLabel": "Tarefas da semana",
+      "tasksNone": "Nenhuma tarefa nesta semana.",
+      "tasksDone": "{done} de {total} prontas",
+      "boundValue": "calculado dos dados",
+      "checkInsNoteLive": "Informe os valores dos KRs de hoje e a confiança. Os KRs calculados dos dados mantêm o seu valor."
     }
   }
 }

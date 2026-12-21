@@ -49,7 +49,10 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 7 | B-15 🔍 | Quote engine on the server | Price steps, B2B, modifiers, travel fee, target check, upsells; centavos; reuses A-11 calc tests |
 | 8 | B-14 | Pipeline actions on the server | Status moves, refusal reason, audited paid override (invariant 2) |
 | 8 | B-16 | Quote PDF | react-pdf, PT-BR, company data, 7-day validity, signed link from the S3 file storage |
-| 8 | B-41a 🔍 | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 8 | B-41a 🔍 (split, 21/12/2026) | Agent data layer, part 1 | View registry with role scope, `run_sql_readonly` (one SELECT, registered views only, read-only DB role, RLS) and `query_metrics`; sales and operations views (`v_leads` … `v_stock`, `v_tools`, `v_files`, BACKEND §11.1) |
+| 8 | B-41a-1 🔍 | Agent data layer: read path and first views | Schema `reporting`, agent roles per app role, `runSqlReadonly` (one SELECT, read-only, requester's scope and agent role, timeout, row limit, `set_config` kept from agents), registry; `v_leads`, `v_follow_ups`, `v_clients_agg`, `v_orders`, `v_quotes` with seed and role tests |
+| 8 | B-41a-2 🔍 | Agent data layer: the other views | `v_price_test` … `v_files` (BACKEND §11.1) with seed and role tests |
+| 8 | B-41a-3 🔍 | Agent data layer: `query_metrics` | Metric registry over the views, the Phase B metrics with counts and `n`, role refusal |
 | 9 | B-19 🔍 | Margin engine | Live in the quote, snapshot on close, nightly recompute, owner-only. Two PRs: **B-19a** (shared engine, server inputs from pay models, stock and settings, live in the quote for the owner only) and **B-19b** (snapshot on order close, nightly recompute) |
 | 9 | B-17 | Send quote to WhatsApp | wa.me link with PT-BR text + PDF link, `quotes.sent_at`, message log |
 | 9 | B-21a (split) | Job start / finish wired | Start/finish API, installer screens on real data, min after-photos setting |
@@ -64,23 +67,32 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 12 | B-23 🔍 | Pix charge on Finish | txid rule, one active charge per order, QR on the phone (invariant 3) |
 | 12 | B-32a (split, 20/12/2026) | Notification queue + dispatch | `notification_rules` / `notification_outbox`, instant / hourly / daily / weekly, quiet hours, urgent, dedupe, retries, journal; Pix messages moved onto the queue; urgent alert to the owner when `audit_chain_check` reports a broken chain |
 | 12 | B-32b (split, 20/12/2026) | Notification settings on the database | Settings → Уведомления saves the rules and quiet hours (owner, journalled); backup and new-device alerts moved onto the queue |
-| 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5) |
+| 12 | B-35 | wa.me templates + mailing queue | PT-BR templates with variables, template editing (A-31), consent rule (invariant 5). Split: B-35a queue on the server + consent rule; B-35b template editing |
 | 13 | B-24 🔍 | Pix webhook | Validation, idempotency by `e2e_id`, txid matching, paid / partially paid, ledger income, payout accrual, audit |
 | 13 | B-27c 🔍 (split) | Order paid outside Pix | The owner records cash or a bank transfer received for an order: a `payments` row, its ledger income, the order's paid state (and payout accrual and margin snapshot as on a Pix payment), and the order's open Pix charge closed so the old QR cannot be paid twice; audit. After B-27b; shares the payment path with B-24 |
 | 13 | B-27c-a 🔍 | Order paid outside Pix: server | `PixProvider.cancelCharge` (Inter `PATCH /cob`, mock), service `recordManualPayment`, integration tests |
 | 13 | B-27c-b | Order paid outside Pix: screen | «Оплата получена» on the order card for the owner (method, amount, day, note), server action, Playwright |
-| 13 | B-41b 🔍 | Agent data layer, part 2 | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
+| 13 | B-41b 🔍 | Agent data layer, part 2 (money views and the margin and profit metrics, 21/12/2026) | Money and owner-only views (`v_payments`, `v_unmatched_payments`, `v_expenses`, `v_pnl`, `v_payroll`, `v_audit`, `v_backups`) and money metrics; totals match the ledger and P&L |
 | 14 | B-25a 🔍 (split) | Reconcile (mock) | Reconcile job every 15 min books missed webhooks; the mock bank shared as files by app and worker, `npm run pix:pay` (the client pays) and the full mocked run with a lost webhook |
 | 14 | B-25c 🔍 (split, 20/12/2026) | Unmatched inbox on the server | Matching an unmatched Pix to an order from Finance → «Pix без заказа» updates the same income record (A-24b), moves the order (partly) paid with its accrual, journalled; Pix tab wired with the database |
-| 14 | B-26 | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-26 (split, 21/12/2026) | Review request | Queued +2 h after payment, "Pedir avaliação", asked/received feeds the KR |
+| 14 | B-26a 🔍 | Review request: server | Setting `reviews.request` (delay, Google review link), request planned when an order turns paid (`onOrderPaid`), job `review_request_dispatch`, `openReviewRequest` / `markReviewReceived` / `saveReviewRules`, integration tests |
+| 14 | B-26b | Review request: screens | «Pedir avaliação» on the installer's paid screen and the owner's job card, «Отзыв получен» with stars, the delay and link in Settings → Компания, Playwright job → Pix (mocked) → paid → review request |
 | 14 | B-42 🔍 (new) | Partner commissions | Commission accrued on a paid order, payout, audit on partner terms, server-side checks (A-30) |
-| 15 | B-28 | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
-| 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
+| 15 | B-28 (split, 21/12/2026) | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
+| 15 | B-28a | OKRs on real data: server | KR values counted from orders, reviews and partners (`five_star_reviews` added), scores computed from the values, owner's check-in service, integration tests |
+| 15 | B-28b | OKRs on real data: screen | Goals check-in sheet saved on the server (a bound KR shows its counted value), screen refreshed from the server, Playwright |
+| 15 | B-34 (split, 21/12/2026) | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
+| 15 | B-34a | Metric events: writers | Lead intake, quote send, board moves and 5★ reviews write their funnel step; job `metric_events_sync` (every 5 min) writes paid and repeat orders and every step the data shows that the stream lacks, the demo seed too; one event per lead or order and stage |
+| 15 | B-34b | Metric events: OMTM card | Metrics OMTM card and its trend counted from the events of the sprint, with its counts and the small-n rule |
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
-| 16 | B-29 | Weekly tasks per person | Linked to KRs; Monday board and Friday review wired |
-| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test |
+| 16 | B-29a | Weekly tasks per person: server and board | Tasks of the week added and moved on from Goals and saved (owner: anyone's; manager, contractor: own), linked to KRs, journaled, integration tests, Playwright |
+| 16 | B-29b | Weekly tasks per person: Friday review | Friday review on the real data: KR changes over the week from the check-in history, the week's tasks, check-ins saved from the review |
+| 16 | B-33 | Morning digest 07:00 | Template message, no LLM, snapshot test; job `morning_digest` queues it for the rule's time (Settings → Notifications) |
 | 16 | B-36b 🔍 (split) | Backup encryption + offsite adapter | age encryption, files `rclone sync`, offsite S3 adapter (provider ⏸ §4.3), `backup_verify`, retention 7/4/12 |
-| 17 | B-31 ⏸ | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-31 ⏸ (split, 21/12/2026) | Real Telegram bot (local) | Owner creates the bot in @BotFather and puts the token in `.env`; long polling; test message received |
+| 17 | B-31a 🔍 | Long polling, whitelist, check | Worker reads the bot by long polling; only the owner links chats, strangers get one neutral refusal a day and a journal entry; `npm run telegram:check` (PASS/FAIL per step, `--link`), `docs/RUNBOOK_TELEGRAM.ru.md` |
+| 17 | B-31b | Every notification end to end | The missing «new lead» message; each event type with a sender from its source to the Telegram stub (text, recipient, quiet hours) in tests; `telegram:check -- --samples` sends one sample of each to the owner's bot |
 | 17 | B-39 (split) | Daily journal file | `journal/YYYY/MM/…jsonl.gz` + CSV; Reports → journal and backups wired |
 | 17 | B-39a 🔍 | Daily journal file | Job `audit_daily_export` at 00:10: yesterday's journal (and days missed within 35) to the file storage as `.jsonl.gz` with hashes + readable `.csv`, never rewritten, journalled; integration tests |
 | 17 | B-39b 🔍 | Journal and backups screen wired | Reports → «Журнал и копии» from `audit_events` and `backup_runs` with the database, CSV download through the export service (journalled), CSV matches the database |
@@ -90,7 +102,8 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 18 | B-38a-1 🔍 | Image and production stack | One image for the panel, the worker and migrations (`Dockerfile`), `deploy/compose.yml` with PostgreSQL, the file storage and Caddy (automatic TLS, 16 MB on photo and receipt uploads, 2 MB elsewhere, webhook secret masked in the log), `/api/health`, the whole stack started and checked in CI |
 | 18 | B-38a-2 🔍 | Backups on the server | A server driver for the worker's backup jobs without the Docker socket (ADR 0009 item 4), after B-37 |
 | 18 | B-38a-3 🔍 | Images and updates | Images built in CI and published to GHCR, release + deploy workflow, `docs/RUNBOOK_UPDATE.md` |
-| 18 | B-44 (new) | Server health (BACKEND §19) | Host metrics every minute, Settings → Server wired, alerts; free external uptime monitor pinging `/api/health` (B-38a-1); the source for the server-health view that BACKEND §11.1 builds later |
+| 18 | B-44a (new) | Server health: collection and alerts (BACKEND §19) | Host and database numbers every minute in `server_metrics`, hourly rollup and retention, urgent alerts on disk, memory and processor |
+| 18 | B-44b (new) | Server health: screen and outside check | Settings → Server wired with 24-hour sparklines and the last incident; free external uptime monitor pinging `/api/health` (B-38a-1); containers and TLS when the host agent (B-43) reports them; the source for the server-health view that BACKEND §11.1 builds later |
 | 18 | B-47 🔍 (new) | Money path review | Review of the whole money path against BACKEND.md, full-path e2e on the Inter mock with hand-worked totals, `docs/reviews/money-path-b.md`, blockers fixed before B-38b |
 | 19 | B-45 🔍 (new) | Install runbook | `docs/RUNBOOK_INSTALL.md` + `.ru.md` for a non-sysadmin on Windows 11: VPS, SSH, hardening, Docker, secrets, DNS, HTTPS, first owner + 2FA (`owner:create`), offsite backups, restore test, updates, troubleshooting, go-live checklist |
 | 20 | B-46 🔍 (new) | Runbook rehearsal | Fresh Ubuntu 24.04 CI runner follows the runbook end to end: stack up, owner + 2FA, sign-in, backup, restore and compare; on every runbook change and weekly; optional owner dry run on a free Hyper-V VM |
@@ -172,6 +185,7 @@ The owner asked for a complete guide, at the end of the work, to install the pan
 
 ## 7. Gaps found during Phase B work (no task yet)
 
+- **Mailing chats and later client changes (B-35 review).** A prepared marketing chat keeps the wa.me link (with the phone) and the text it was prepared with. When a client phone change and the LGPD deletion of a client land, build the wa.me link at «Открыть чат» from the client's current phone instead of the stored one, and clear `rendered_text` / `wa_link` of the client's queued messages on deletion. Today an erased client's chat is already refused at opening (`NO_CONSENT`).
 - **Case answer times have no Settings screen (B-20).** The 24 h / 72 h answer times live in the setting `cases.rules` (BACKEND §4.11); there is no field for them in Settings yet, so changing them means a new settings row. Fits a small Settings task next to the other rule editors.
 - **Client consent before a job photo goes on social media.** Not part of B-20: cases store no photos (the client sends them on WhatsApp), and no Phase B screen puts a job photo into a post. The consent flag (BACKEND §10) becomes a gate for the first feature that picks a job photo for a social post (social APIs, Phase C/D5); it needs a column and a check there, decided with that task.
 - **Money that arrives after the owner's manual paid mark (B-14).** The override marks an order paid without a payment row, and a paid order takes no further payment («Оплата получена» refuses it), so cash or a transfer that later reaches the company for that order has no place to be recorded against it yet. Needs a task that books it on the paid order (its ledger income, the override cleared or kept) without touching invariant 2; until then the owner notes it by hand.
