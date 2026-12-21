@@ -14,6 +14,7 @@ import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
+import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -100,6 +101,11 @@ export interface SettingsRepository {
 export interface ReportsRepository {
   /** Records the report builder sums (S-22). */
   load(): Promise<ReportsData>;
+  /**
+   * Журнал и копии (S-21, B-39b): one day of the journal and the backup runs. The owner's
+   * alone: with the database anyone else is refused before anything is read.
+   */
+  journal(day?: string | null): Promise<JournalData>;
 }
 
 export interface Repositories {
