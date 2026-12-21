@@ -206,4 +206,75 @@ describe("reporting views for the agents (B-41a)", () => {
       expect(await code(ask(tx, "not-a-uuid", "select 1"))).toBe("FORBIDDEN");
     });
   });
+  it("the other views match the seed, and each role gets its own rows and columns (B-41a-2)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "manager");
+      const n = async (q: string) =>
+        Number((await rows<{ n: string }>(tx, sql.raw(`select count(*) as n from ${q}`)))[0]!.n);
+      const one = async (person: string, q: string) => (await ask(tx, person, q, 1000)).rows;
+
+      // Counts against the tables, as the owner.
+      const counts: [string, string][] = [
+        ["reporting.v_partners", "partners where deleted_at is null"],
+        [
+          "reporting.v_okr_progress",
+          "key_results kr join objectives o on o.id = kr.objective_id where kr.deleted_at is null and o.deleted_at is null",
+        ],
+        ["reporting.v_tasks", "tasks where deleted_at is null"],
+        [
+          "reporting.v_schedule",
+          "jobs j join orders o on o.id = j.order_id where j.deleted_at is null and o.deleted_at is null",
+        ],
+        ["reporting.v_cases", "cases where deleted_at is null"],
+        ["reporting.v_reviews", "reviews where deleted_at is null"],
+        ["reporting.v_broadcasts", "message_queue"],
+        ["reporting.v_stock", "inventory_items where deleted_at is null"],
+        ["reporting.v_tools", "tool_assignments"],
+        ["reporting.v_files", "files where deleted_at is null"],
+      ];
+      for (const [view, table] of counts) {
+        const [got] = await one(owner, `select count(*)::int as n from ${view}`);
+        expect([view, got!.n]).toEqual([view, await n(table)]);
+      }
+      const [sent] = await one(owner, "select sum(quotes_sent)::int as n from reporting.v_price_test");
+      expect(sent!.n).toBe(await n("quotes where sent_at is not null and deleted_at is null"));
+      const [stock] = await one(owner, "select sum(on_hand)::int as n from reporting.v_stock");
+      const [moved] = await rows<{ s: string }>(
+        tx,
+        sql`select coalesce(sum(sm.qty), 0) as s from stock_movements sm join inventory_items i on i.id = sm.item_id where i.deleted_at is null`,
+      );
+      expect(stock!.n).toBe(Number(moved!.s));
+
+      // Contract terms: the owner sees the commission rate, the manager does not.
+      const ownerTerms = await one(owner, "select count(commission_bp)::int as n from reporting.v_partners");
+      const managerTerms = await one(
+        manager,
+        "select count(commission_bp)::int as n from reporting.v_partners",
+      );
+      expect(ownerTerms[0]!.n).toBeGreaterThan(0);
+      expect(managerTerms[0]!.n).toBe(0);
+
+      // Consent to mailings: a client name only for a consented client.
+      const [names] = await one(owner, "select count(client_name)::int as named from reporting.v_broadcasts");
+      expect(names!.named).toBe(
+        await n(
+          "message_queue m join clients c on c.id = m.client_id where c.marketing_consent and c.deleted_at is null",
+        ),
+      );
+
+      // An installer: own slots, own month figures, own tasks.
+      const slots = await one(w.installerA, "select distinct installer from reporting.v_schedule");
+      expect(slots.length).toBe(1);
+      const stats = await one(w.installerA, "select distinct installer_id from reporting.v_worker_stats");
+      expect(stats.map((r) => r.installer_id)).toEqual([w.installerA]);
+      const ownerStats = await one(
+        owner,
+        "select count(distinct installer_id)::int as n from reporting.v_worker_stats",
+      );
+      expect(ownerStats[0]!.n).toBeGreaterThanOrEqual(2);
+      const tasks = await one(w.installerA, "select count(*)::int as n from reporting.v_tasks");
+      expect(tasks[0]!.n).toBe(await n(`tasks where deleted_at is null and assignee_id = '${w.installerA}'`));
+    });
+  });
 });
