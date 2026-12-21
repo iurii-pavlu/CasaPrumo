@@ -15,6 +15,7 @@ import type { QuoteSource } from "@/features/quote/data";
 import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
 import type { CompanySettings } from "@/features/settings/company-logic";
+import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
 
@@ -95,6 +96,8 @@ export interface SettingsRepository {
    * (`services`, `price_steps`). Null in the demo: the screens use the demo list.
    */
   priceList(): Promise<PriceList | null>;
+  /** The review request's delay and Google link in force now (B-26b). Null in the demo. */
+  reviewRules(): Promise<ReviewRules | null>;
 }
 
 export interface ReportsRepository {
