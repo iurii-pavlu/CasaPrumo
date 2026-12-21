@@ -241,11 +241,12 @@ jobs:
         run: node scripts/db.mts down
 
   restore-rehearsal:
-    # B-37b: docs/RUNBOOK_RESTORE.md on a clean machine. An "old server" makes a backup, changes
-    # data after it, copies everything offsite and is destroyed (volumes, .env, node_modules, the
-    # database image); then the runbook's steps 3–11, timed, with a NEW .env (new passwords: the
-    # harder case of step 4). The job checks that everything came back and the panel answers.
-    name: Restore rehearsal on a clean machine
+    # B-37b: the restore with the PC's commands (docs/RUNBOOK_RESTORE.md, «Practising on the PC»)
+    # on a clean machine. An "old server" makes a backup, changes data after it, copies everything
+    # offsite and is destroyed (volumes, .env, node_modules, the database image); then the restore,
+    # timed, with a NEW .env (new passwords). The job checks that everything came back and the panel
+    # answers. The server's own steps are the job restore-server below.
+    name: Restore rehearsal with the PC commands
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -384,7 +385,7 @@ jobs:
           docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
           expect "row written after the chosen moment is gone" "select count(*) from settings where key = 'ci.after_backup'" 0
           {
-            echo "### Restore rehearsal (docs/RUNBOOK_RESTORE.md)"
+            echo "### Restore rehearsal with the PC commands (docs/RUNBOOK_RESTORE.md)"
             echo
             cat "$times"
             echo
@@ -400,6 +401,243 @@ jobs:
         run: |
           node scripts/db.mts down || true
           docker rm -f offsite || true
+  restore-server:
+    # B-38a-2: docs/RUNBOOK_RESTORE.md on the server's stack (deploy/compose.yml), on a clean machine.
+    # An "old server" (the whole stack) makes a backup, changes data after it, copies everything
+    # offsite and is destroyed (volumes, deploy/.env, both images); then the runbook's steps 4–13,
+    # timed, with a NEW deploy/.env. The offsite provider stands in for Backblaze B2 over https
+    # (SeaweedFS behind Caddy with a CI-only certificate authority the worker is told to trust).
+    name: Restore rehearsal on a clean server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: "The offsite provider: https, outlives the old server"
+        run: |
+          set -euo pipefail
+          docker network create offsite
+          docker run -d --name offsite-s3 --network offsite -e AWS_ACCESS_KEY_ID=offsite-key -e AWS_SECRET_ACCESS_KEY=offsite-secret-0123456789 -e S3_BUCKET=casa-prumo-offsite chrislusf/seaweedfs:4.58 mini -dir=/data
+          printf '{\n  local_certs\n  skip_install_trust\n}\noffsite.ci.test {\n  tls internal\n  reverse_proxy offsite-s3:8333\n}\n' > "$HOME/Caddyfile.offsite"
+          docker run -d --name offsite-tls --network offsite --network-alias offsite.ci.test -v "$HOME/Caddyfile.offsite:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine
+          for i in $(seq 1 60); do docker cp offsite-tls:/data/caddy/pki/authorities/local/root.crt "$HOME/offsite-ca.crt" 2> /dev/null && break; sleep 1; done
+          test -s "$HOME/offsite-ca.crt"
+          # Readable by the worker's user (docker cp keeps Caddy's 0600).
+          chmod 644 "$HOME/offsite-ca.crt"
+          # CI only: the worker joins the offsite network and trusts the CI certificate authority.
+          cat > "$HOME/ci-offsite.yml" <<YAML
+          services:
+            worker:
+              networks: [offsite]
+              environment:
+                NODE_EXTRA_CA_CERTS: /run/offsite-ca.crt
+              volumes:
+                - $HOME/offsite-ca.crt:/run/offsite-ca.crt:ro
+          networks:
+            offsite:
+              external: true
+          YAML
+      - name: "Old server: the stack, data, a backup, changes after it, everything offsite"
+        run: |
+          set -euo pipefail
+          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          newenv() {
+            {
+              echo CP_DOMAIN=localhost
+              echo POSTGRES_USER=casaprumo
+              echo POSTGRES_DB=casaprumo
+              echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+              echo APP_DB_USER=casaprumo_web
+              echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+              echo "BETTER_AUTH_SECRET=$(openssl rand -hex 24)"
+              echo S3_BUCKET=casa-prumo-files
+              echo S3_ACCESS_KEY_ID=casaprumo
+              echo "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)"
+            } > deploy/.env
+          }
+          newenv
+          {
+            echo "SECRETS_MASTER_KEY=$(openssl rand -hex 32)"
+            echo BACKUP_S3_ENDPOINT=https://offsite.ci.test
+            echo BACKUP_S3_BUCKET=casa-prumo-offsite
+            echo BACKUP_S3_ACCESS_KEY_ID=offsite-key
+            echo BACKUP_S3_SECRET_ACCESS_KEY=offsite-secret-0123456789
+          } >> deploy/.env
+          docker compose build
+          docker compose run --rm --no-deps --entrypoint age-keygen backup-agent > "$RUNNER_TEMP/owner.key" 2> /dev/null
+          echo "BACKUP_AGE_RECIPIENT=$(grep -m 1 -o 'age1[0-9a-z]*' "$RUNNER_TEMP/owner.key")" >> deploy/.env
+          docker compose up -d --wait --wait-timeout 300
+          docker compose run --rm --no-deps -T worker node --import ./scripts/ts-paths.mts scripts/seed.mts
+          set -a; . deploy/.env; set +a
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          sh deploy/backup.sh | tee backup.txt
+          grep -q 'Complete offsite now: base_' backup.txt
+          # A moment after the base backup and before the next change: the point-in-time restore goes back to it.
+          sleep 2; date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/before-change.txt"; sleep 2
+          # Work after the base backup: it can come back only through the archived WAL.
+          psql_live "insert into settings (key, value, version) values ('ci.after_backup', '{}', 1)" > /dev/null
+          # A photo in the file storage, copied offsite at night.
+          head -c 200000 /dev/urandom > "$RUNNER_TEMP/photo.webp"
+          photo() {
+            docker compose run --rm --no-deps -T -e ACTION="$1" worker node --input-type=module -e "
+              import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+              const c = new S3Client({ endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION, forcePathStyle: true,
+                credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+              const at = { Bucket: process.env.S3_BUCKET, Key: 'jobs/rehearsal/photo.webp' };
+              if (process.env.ACTION === 'put') { const b = []; for await (const ch of process.stdin) b.push(ch); await c.send(new PutObjectCommand({ ...at, Body: Buffer.concat(b) })); }
+              if (process.env.ACTION === 'get') process.stdout.write(Buffer.from(await (await c.send(new GetObjectCommand(at))).Body.transformToByteArray()));
+            "
+          }
+          photo put < "$RUNNER_TEMP/photo.webp"
+          sh deploy/backup.sh files | tee files.txt
+          grep -q 'File copy OK' files.txt
+          # What must come back, and the old deploy/.env (the owner's password manager).
+          psql_live "select json_build_object('users', (select count(*) from users), 'clients', (select count(*) from clients), 'leads', (select count(*) from leads), 'orders', (select count(*) from orders), 'quotes', (select count(*) from quotes), 'jobs', (select count(*) from jobs), 'payments', (select count(*) from payments), 'ledger_entries', (select count(*) from ledger_entries), 'payout_accruals', (select count(*) from payout_accruals), 'settings', (select count(*) from settings))::text" > "$RUNNER_TEMP/rows-before.json"
+          psql_live "select seq || ' ' || hash from audit_events order by seq desc limit 1" > "$RUNNER_TEMP/head-before.txt"
+          cat "$RUNNER_TEMP/rows-before.json" "$RUNNER_TEMP/head-before.txt"
+          grep -q '"orders" : [1-9]' "$RUNNER_TEMP/rows-before.json"
+          # The last minutes reach the offsite copy too: the current WAL file is closed, archived and copied.
+          before=$(psql_live "select archived_count from pg_stat_archiver")
+          psql_live "select pg_switch_wal()" > /dev/null
+          for i in $(seq 1 30); do
+            n=$(psql_live "select archived_count from pg_stat_archiver")
+            [ "$n" -gt "$before" ] && break
+            sleep 2
+          done
+          test "$n" -gt "$before"
+          sh deploy/backup.sh offsite
+          cp deploy/.env "$RUNNER_TEMP/old.env"
+      - name: The old server is gone
+        run: |
+          set -euo pipefail
+          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          images=$(docker compose config --images | grep casa-prumo | sort -u)
+          docker compose down -v --remove-orphans
+          docker image rm $images
+          git clean -ffdx -q
+          test ! -e deploy/.env
+      - name: "New server: RUNBOOK_RESTORE.md steps 4–13, timed"
+        run: |
+          set -euo pipefail
+          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          start=$(date +%s); last=$start
+          times="$RUNNER_TEMP/times.md"
+          printf '| Step | Time |\n| --- | --- |\n' > "$times"
+          mark() { now=$(date +%s); echo "| $1 | $((now - last)) s |" >> "$times"; last=$now; }
+          old() { grep -m 1 "^$1=" "$RUNNER_TEMP/old.env" | cut -d= -f2-; }
+          # 4. A new deploy/.env (new passwords), then the values kept in the password manager.
+          {
+            echo CP_DOMAIN=localhost
+            echo POSTGRES_USER=casaprumo
+            echo POSTGRES_DB=casaprumo
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo APP_DB_USER=casaprumo_web
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 24)"
+            echo S3_BUCKET=casa-prumo-files
+            echo S3_ACCESS_KEY_ID=casaprumo
+            echo "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)"
+            for key in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT SECRETS_MASTER_KEY; do echo "$key=$(old "$key")"; done
+          } > deploy/.env
+          if grep -qx "$(grep '^POSTGRES_PASSWORD=' "$RUNNER_TEMP/old.env")" deploy/.env; then echo "the new deploy/.env must have new passwords"; exit 1; fi
+          # 5. The database, its backup helper and the file storage, and the empty tables (no release: built here).
+          docker compose up -d --build --wait postgres backup-agent storage
+          docker compose run --rm --no-deps --build migrate
+          mark "5. database, backup helper, storage, migrate (images built)"
+          # 6. The key, only for the restore. 7. Download and decrypt.
+          cp "$RUNNER_TEMP/owner.key" ~/owner.key && chmod 600 ~/owner.key
+          sh deploy/backup.sh offsite-restore --key - < ~/owner.key | tee step7.txt
+          grep -q 'file(s) decrypted' step7.txt
+          mark "6–7. offsite-restore"
+          # 8. Restore the database.
+          timeout 900 sh deploy/restore.sh | tee step8.txt
+          grep -q 'activity journal intact' step8.txt
+          mark "8. restore"
+          # 9. Restore the files.
+          sh deploy/backup.sh files-restore --key - < ~/owner.key | tee step9.txt
+          grep -q 'file(s) decrypted' step9.txt
+          mark "9. files-restore"
+          # 10. Remove the key.
+          shred -u ~/owner.key
+          test ! -e ~/owner.key
+          # 12. The panel and the worker (11, the DNS, is localhost here).
+          docker compose up -d --wait --wait-timeout 300
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/login)" = 200 && echo "panel answers over https: ok"
+          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}'
+          mark "12. panel and worker up"
+          total=$(( $(date +%s) - start ))
+          echo "| **Total (steps 4–12)** | **$((total / 60)) min $((total % 60)) s** |" >> "$times"
+          # Everything came back.
+          set -a; . deploy/.env; set +a
+          psql_live() { docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          psql_live "select json_build_object('users', (select count(*) from users), 'clients', (select count(*) from clients), 'leads', (select count(*) from leads), 'orders', (select count(*) from orders), 'quotes', (select count(*) from quotes), 'jobs', (select count(*) from jobs), 'payments', (select count(*) from payments), 'ledger_entries', (select count(*) from ledger_entries), 'payout_accruals', (select count(*) from payout_accruals), 'settings', (select count(*) from settings))::text" > rows-after.json
+          expect() { got=$(psql_live "$2"); if [ "$got" = "$3" ]; then echo "$1: ok"; else echo "$1: expected $3, got $got"; exit 1; fi; }
+          echo "rows before: $(cat "$RUNNER_TEMP/rows-before.json")"
+          echo "rows after:  $(cat rows-after.json)"
+          diff "$RUNNER_TEMP/rows-before.json" rows-after.json && echo "row counts: ok"
+          expect "row written after the backup" "select count(*) from settings where key = 'ci.after_backup'" 1
+          read -r seq hash < "$RUNNER_TEMP/head-before.txt"
+          expect "journal entry $seq identical" "select hash from audit_events where seq = $seq" "$hash"
+          expect "restore in the journal" "select count(*) from audit_events where action = 'restore' and result = 'ok'" 1
+          docker compose run --rm --no-deps -T worker node --input-type=module -e "
+            import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+            const c = new S3Client({ endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION, forcePathStyle: true,
+              credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+            const r = await c.send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: 'jobs/rehearsal/photo.webp' }));
+            process.stdout.write(Buffer.from(await r.Body.transformToByteArray()));
+          " < /dev/null > photo.webp
+          cmp photo.webp "$RUNNER_TEMP/photo.webp" && echo "photo: ok"
+          # 13. The new server's own backup restores too.
+          sh deploy/backup.sh
+          sh deploy/backup.sh restore-test | tee step13.txt
+          grep -q ': OK in' step13.txt
+          # Back in time over a database with data: refused without --replace, a bare local time
+          # refused, and with --replace the replaced database is kept, not deleted.
+          if sh deploy/restore.sh > refused.txt 2>&1; then cat refused.txt; echo "a restore over data must need --replace"; exit 1; fi
+          grep -q 'already holds' refused.txt
+          if sh deploy/restore.sh --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
+          grep -q 'not a time with its offset' bare.txt
+          timeout 900 sh deploy/restore.sh --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
+          grep -q 'activity journal intact' pitr.txt
+          kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
+          test -n "$kept"
+          docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
+          expect "row written after the chosen moment is gone" "select count(*) from settings where key = 'ci.after_backup'" 0
+          # A moment after the last archived change: the database cannot reach it and does not start;
+          # the restore says why at once, a plain retry is refused, and a retry with --replace
+          # replaces the broken database (kept aside) with the newest backup.
+          late=$(date -u -d '-5 seconds' +%Y-%m-%dT%H:%M:%SZ)
+          if timeout 900 sh deploy/restore.sh --replace --to-time "$late" > late.txt 2>&1; then cat late.txt; echo "a moment after the archive must fail"; exit 1; fi
+          cat late.txt
+          grep -q 'does not start after the restore' late.txt
+          if timeout 900 sh deploy/restore.sh > broken.txt 2>&1; then cat broken.txt; echo "a broken database must need --replace"; exit 1; fi
+          grep -q 'run the same command with --replace' broken.txt
+          timeout 900 sh deploy/restore.sh --replace | tee repaired.txt
+          grep -q 'activity journal intact' repaired.txt
+          grep -q '/backups/database-before-restore-' repaired.txt
+          expect "the newest backup replays every change" "select count(*) from settings where key = 'ci.after_backup'" 1
+          docker compose up -d --wait --wait-timeout 300
+          test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' && echo "panel back after the restores: ok"
+          {
+            echo "### Restore rehearsal on a clean server (docs/RUNBOOK_RESTORE.md, deploy/)"
+            echo
+            cat "$times"
+            echo
+            echo "Rows before and after: $(cat rows-after.json)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$times"
+      - if: failure() || cancelled()
+        run: |
+          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          docker compose logs || true
+          docker logs offsite-s3 2>&1 | tail -n 50 || true
+          docker logs offsite-tls 2>&1 | tail -n 50 || true
+      - if: always()
+        run: |
+          export COMPOSE_FILE="deploy/compose.yml:$HOME/ci-offsite.yml"
+          docker compose down -v || true
+          docker rm -f offsite-s3 offsite-tls || true
+          docker network rm offsite || true
+
   production-stack:
     # B-38a: the server's stack (deploy/compose.yml) from a clean checkout: the image builds without
     # any secret in it, migrations run before the app, the panel answers through Caddy over HTTPS,
