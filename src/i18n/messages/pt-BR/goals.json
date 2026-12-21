@@ -163,7 +163,17 @@
       "confidenceValue": "{value} de 10",
       "weekComment": "Comentário da semana",
       "saveCheckIns": "Salvar registros",
-      "checkInsSaved": "{count, plural, one {Registro salvo para # KR} other {Registros salvos para # KRs}}"
+      "checkInsSaved": "{count, plural, one {Registro salvo para # KR} other {Registros salvos para # KRs}}",
+      "emptyLive": "Este sprint ainda não tem metas para revisar.",
+      "live": "Calculado com os dados do painel agora: a semana começa na segunda às 00:00.",
+      "nowOf": "agora {to} · meta {target}",
+      "noStart": "sem registro antes da semana",
+      "insightsOff": "As conclusões virão do Planner quando ele for conectado (fase E). Por enquanto, veja as mudanças dos KRs e as tarefas da semana.",
+      "tasksLabel": "Tarefas da semana",
+      "tasksNone": "Nenhuma tarefa nesta semana.",
+      "tasksDone": "{done} de {total} prontas",
+      "boundValue": "calculado dos dados",
+      "checkInsNoteLive": "Informe os valores dos KRs de hoje e a confiança. Os KRs calculados dos dados mantêm o seu valor."
     }
   }
 }

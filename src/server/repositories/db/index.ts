@@ -12,6 +12,7 @@ import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
+import { loadFridayReview } from "./friday-review";
 import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
@@ -59,7 +60,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () =>
         read("finance", (tx) => loadFinanceData(tx, new Date(), { payments: scope.role === "owner" })),
     },
-    goals: { load: () => read("goals", (tx) => loadGoalsData(tx, scope)) },
+    goals: {
+      load: () => read("goals", (tx) => loadGoalsData(tx, scope)),
+      // The review is the owner's page (the route checks it); the row scope still names the reader.
+      review: () => read("goals", (tx) => loadFridayReview(tx)),
+    },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
     partners: { load: () => read("partners", (tx) => loadPartnersData(tx)) },
     mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
