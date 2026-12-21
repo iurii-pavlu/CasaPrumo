@@ -59,8 +59,11 @@ test("owner: the main metric, its trend and the channels from the funnel events"
   await context.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.33" });
   await withOwnerDb((db) =>
     db.query(
-      `insert into metric_events (ts, stage, channel, source, idempotency_key)
-       select now() - interval '1 hour', s.stage::funnel_stage, 'google_maps', 'app', $1 || s.stage || ':' || g
+      // An agreement names its order (any order will do for a count).
+      `insert into metric_events (ts, stage, channel, order_id, source, idempotency_key)
+       select now() - interval '1 hour', s.stage::funnel_stage, 'google_maps',
+              case when s.stage = 'quote_accepted' then (select id from orders order by number limit 1) end,
+              'app', $1 || s.stage || ':' || g
        from (values ('dialog_started', 12), ('lead_qualified', 12), ('quote_accepted', 4)) as s(stage, n),
             generate_series(1, s.n) as g`,
       [KEY],
