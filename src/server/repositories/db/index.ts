@@ -22,6 +22,7 @@ import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadJournal } from "./journal";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
+import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
 import { loadPriceList } from "./pricing";
@@ -78,6 +79,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     settings: {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
       priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
+      reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
     },
   };
 }

@@ -231,5 +231,5 @@ export const demoRepositories: Repositories = {
   marketing: { load: async () => demoMarketingData },
   social: { load: async () => demoSocialData },
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
-  settings: { company: async () => null, priceList: async () => null },
+  settings: { company: async () => null, priceList: async () => null, reviewRules: async () => null },
 };
