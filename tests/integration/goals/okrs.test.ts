@@ -86,8 +86,17 @@ describe("OKRs on real data (B-28)", () => {
       expect((await of("average_ticket")).current).toBe(Number(paid!.avg ?? 0));
       expect(await of("five_star_reviews")).toMatchObject({ current: fiveStars!.n, bound: true });
       expect((await of("active_partners")).current).toBe(partners!.n);
-      // No funnel events yet (B-34): the OMTM KR is 0 %.
-      expect((await of("lead_to_agreed_quote")).current).toBe(0);
+      // The OMTM KR: agreed quotes per contact from the funnel events of the sprint (B-34), in percent.
+      const [funnel] = await rows<{ dialogs: number; agreed: number }>(
+        tx,
+        sql`select count(*) filter (where stage = 'dialog_started')::int as dialogs,
+                   count(*) filter (where stage = 'quote_accepted')::int as agreed
+            from metric_events where ts >= ${from}::timestamptz and ts < now()`,
+      );
+      expect(funnel!.dialogs).toBeGreaterThan(0);
+      expect((await of("lead_to_agreed_quote")).current).toBe(
+        Math.round((funnel!.agreed * 10_000) / funnel!.dialogs) / 100,
+      );
       const manualId = (await krBy(tx, null)).id;
       expect(krs.find((kr) => kr.id === manualId)!.bound).toBeUndefined();
 

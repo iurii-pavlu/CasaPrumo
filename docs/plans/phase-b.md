@@ -79,7 +79,9 @@ Splits marked **(split)** are new: the roadmap task is bigger than one day. **(n
 | 15 | B-28 (split, 21/12/2026) | OKRs on real data | Objectives, KRs bound to metrics, scoring, check-ins saved and recomputing progress (A-33) |
 | 15 | B-28a | OKRs on real data: server | KR values counted from orders, reviews and partners (`five_star_reviews` added), scores computed from the values, owner's check-in service, integration tests |
 | 15 | B-28b | OKRs on real data: screen | Goals check-in sheet saved on the server (a bound KR shows its counted value), screen refreshed from the server, Playwright |
-| 15 | B-34 | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
+| 15 | B-34 (split, 21/12/2026) | Metric events | `metric_events` from core flows, OMTM card on real data, funnel = orders |
+| 15 | B-34a | Metric events: writers | Lead intake, quote send, board moves and 5★ reviews write their funnel step; job `metric_events_sync` (every 5 min) writes paid and repeat orders and every step the data shows that the stream lacks, the demo seed too; one event per lead or order and stage |
+| 15 | B-34b | Metric events: OMTM card | Metrics OMTM card and its trend counted from the events of the sprint, with its counts and the small-n rule |
 | 15 | B-36a 🔍 (split) | Nightly backup + WAL (local) | wal-g base backup 03:00 + WAL archiving ≤ 5 min, `backup_runs`, Telegram on failure |
 | 16 | B-29a | Weekly tasks per person: server and board | Tasks of the week added and moved on from Goals and saved (owner: anyone's; manager, contractor: own), linked to KRs, journaled, integration tests, Playwright |
 | 16 | B-29b | Weekly tasks per person: Friday review | Friday review on the real data: KR changes over the week from the check-in history, the week's tasks, check-ins saved from the review |

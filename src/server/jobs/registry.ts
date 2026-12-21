@@ -11,6 +11,7 @@ import {
   restoreTest,
 } from "./backups";
 import { marginRecalc } from "./margin";
+import { metricEventsSync } from "./metric-events";
 import { morningDigest } from "./morning-digest";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
@@ -36,6 +37,7 @@ export const jobs: readonly JobDefinition[] = [
   pixReconcile,
   notificationDispatch,
   reviewRequestDispatch,
+  metricEventsSync,
   morningDigest,
   serverMetricsCollect,
   serverMetricsRollup,

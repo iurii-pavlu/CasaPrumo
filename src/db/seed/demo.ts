@@ -10,7 +10,8 @@
  * `src/demo/` so the database and the prototype tell the same story; only what
  * the demo never needed is filled in here (full invented phone numbers, lead
  * sources by order, lead and quote dates). All people, phones and addresses
- * are invented (LGPD).
+ * are invented (LGPD). Last, the funnel events those rows show (B-34,
+ * `syncFunnelEvents`), as the job `metric_events_sync` would write them.
  *
  * It writes rows directly, not through the services, and writes no journal
  * entries: it is demo data, not activity. Run with `npm run db:seed`
@@ -38,6 +39,7 @@ import {
 import { objectives as demoObjectives } from "@/demo/goals";
 import { weekTasks } from "@/demo/goals-week";
 import { followUps as demoFollowUps, followUpText } from "@/demo/leads";
+import { syncFunnelEvents } from "@/server/metrics/events";
 import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
 import { priceTestStart, quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
@@ -202,6 +204,8 @@ export interface SeedCounts {
   stockMovements: number;
   tools: number;
   toolAssignments: number;
+  /** Funnel steps the seeded leads and orders show (B-34), as `metric_events_sync` writes them. */
+  metricEvents: number;
 }
 
 /** Inserts the demo set. The caller runs it in a transaction on an empty database. */
@@ -934,6 +938,9 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
   );
   if (issued.length > 0) await db.insert(schema.toolAssignments).values(issued);
 
+  // The funnel of the seeded leads and orders, as the job writes it (B-34).
+  const funnel = await syncFunnelEvents(db);
+
   return {
     cities: cityRows.length,
     users: userRows.length,
@@ -965,5 +972,6 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     stockMovements: movementRows.length,
     tools: toolRows.length,
     toolAssignments: issued.length,
+    metricEvents: funnel.total,
   };
 }

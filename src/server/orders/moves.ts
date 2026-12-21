@@ -47,6 +47,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { cancelPendingFollowUps } from "@/server/follow-ups/service";
 import { closeActiveCharge, ManualPaymentError } from "@/server/payments/manual";
 import { onOrderPaid, type OrderPaidResult } from "@/server/payments/order-paid";
+import { recordOrderStep } from "@/server/metrics/events";
 import type { PixProvider } from "@/server/payments/types";
 import { boardStatus } from "@/server/repositories/db/orders";
 import { orderNumber } from "@/server/repositories/db/shared";
@@ -216,6 +217,11 @@ export async function moveOrder(
   // The client's answer moves the order on: its quote's reminders are no longer due (B-18).
   if (order.status === "quote_sent")
     await cancelPendingFollowUps(tx, audit, order, `заказ перенесён в «${STATUS_RU[to]}»`, now);
+  // Funnel steps (B-34): a card moved to «Смета отправлена» is a quote sent (perhaps outside the
+  // app); the client agreed when a sent quote's order goes to a visit, or any order to a job.
+  if (to === "quote_sent") await recordOrderStep(tx, order.id, "quote_sent", now);
+  if (to === "job_scheduled" || (to === "visit_scheduled" && order.status === "quote_sent"))
+    await recordOrderStep(tx, order.id, "quote_accepted", now);
   audit.record({
     section: "orders",
     action: "update",
