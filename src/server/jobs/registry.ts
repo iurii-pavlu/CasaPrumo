@@ -12,6 +12,7 @@ import {
 import { marginRecalc } from "./margin";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
+import { reviewRequestDispatch } from "./review-requests";
 import { sampleNoop } from "./sample-noop";
 import type { JobDefinition } from "./types";
 
@@ -30,6 +31,7 @@ export const jobs: readonly JobDefinition[] = [
   marginRecalc,
   pixReconcile,
   notificationDispatch,
+  reviewRequestDispatch,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;
