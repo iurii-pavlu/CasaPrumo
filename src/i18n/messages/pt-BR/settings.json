@@ -197,7 +197,7 @@
     },
     "testDeployment": {
       "title": "Versão de teste na Vercel com banco de teste",
-      "body": "Aqui não funcionam as tarefas em segundo plano (Telegram, lembretes, conciliação Pix), arquivos (fotos, PDF), e-mail, backups e atualizações. As abas «Servidor e atualizações» e «Backups» mostram um exemplo. Tudo isso vai funcionar no servidor próprio."
+      "body": "Aqui não funcionam as tarefas em segundo plano (Telegram, lembretes, conciliação Pix), arquivos (fotos, PDF), e-mail, backups e atualizações. As atualizações na aba «Servidor e atualizações» e a aba «Backups» mostram um exemplo, e a saúde do servidor fica vazia: quem a registra são as tarefas em segundo plano. Tudo isso vai funcionar no servidor próprio."
     }
   }
 }

@@ -5,6 +5,7 @@
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
 import type { FridayReviewData } from "@/features/goals/friday-review-data";
+import type { ServerHealthLive } from "@/features/settings/server-health-data";
 import type { OrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -102,6 +103,8 @@ export interface SettingsRepository {
   priceList(): Promise<PriceList | null>;
   /** The review request's delay and Google link in force now (B-26b). Null in the demo. */
   reviewRules(): Promise<ReviewRules | null>;
+  /** Settings → Server: the server's recorded health (B-44b). Null in the demo. */
+  serverHealth(): Promise<ServerHealthLive | null>;
 }
 
 export interface ReportsRepository {
