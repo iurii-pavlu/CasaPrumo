@@ -252,6 +252,7 @@ describe("telegram:check samples (B-31b)", () => {
         "backupFailed",
         "newDeviceLogin",
         "auditChainBroken",
+        "serverHealth",
       ]),
     );
     for (const s of samples) {
