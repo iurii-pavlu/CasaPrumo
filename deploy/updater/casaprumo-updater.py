@@ -54,6 +54,9 @@ MAX_GITHUB_ANSWER = 1024 * 1024
 CLOCK_SKEW = 60  # seconds a request's time may differ from the agent's
 NONCE_TTL = 2 * CLOCK_SKEW + 10
 HISTORY_KEEP = 50
+# Longest message and error kept: the panel stores what fits and the history stays readable.
+MAX_MESSAGE = 1500
+MAX_DETAIL = 500
 MIGRATE_CONTAINER = "casaprumo-updater-migrate"
 
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", re.ASCII)
@@ -86,6 +89,11 @@ def now_iso() -> str:
 def parse_version(v: str) -> tuple[int, int, int]:
     a, b, c = (int(x) for x in v.split("."))
     return (a, b, c)
+
+
+def clip(text: str, limit: int) -> str:
+    """`text` cut to `limit` characters, keeping its end (where Docker and git say what failed)."""
+    return text if len(text) <= limit else "…" + text[-(limit - 1):]
 
 
 def text_of(value: object) -> str:
@@ -301,10 +309,10 @@ class Agent:
                     s["endedAt"] = now_iso()
                     if s.get("startedAt"):
                         start = dt.datetime.fromisoformat(s["startedAt"])
-                        s["seconds"] = int((dt.datetime.now(dt.timezone.utc) - start).total_seconds())
+                        s["seconds"] = max(0, int((dt.datetime.now(dt.timezone.utc) - start).total_seconds()))
                 s["status"] = status
                 if detail is not None:
-                    s["detail"] = detail[-500:]
+                    s["detail"] = clip(detail, MAX_DETAIL)
 
         self.change_state(change)
         self.log(f"step {step}: {status}" + (f" ({detail})" if detail else ""))
@@ -728,7 +736,7 @@ class Agent:
             "configuredVersion": self.configured_version(),
             "images": self.read_env_lines(),
             "containers": [{k: c[k] for k in ("service", "state", "health")} for c in services or []],
-            "containersError": problem,
+            "containersError": clip(problem, MAX_DETAIL) if problem else None,
             "certificate": self.certificate(),
             "reboot": self.reboot_required(),
             "busy": self.lock.locked(),
@@ -770,14 +778,15 @@ class Agent:
         return run
 
     def finish_run(self, outcome: str, message: str | None = None, **extra) -> None:
-        message = self.mask(message) if message else message
+        message = clip(self.mask(message), MAX_MESSAGE) if message else message
         holder: dict = {}
 
         def change(state: dict) -> None:
             run = state["run"]
             run.update(outcome=outcome, message=message, endedAt=now_iso(), **extra)
             start = dt.datetime.fromisoformat(run["startedAt"])
-            run["seconds"] = int((dt.datetime.now(dt.timezone.utc) - start).total_seconds())
+            # Never negative, also after the clock was corrected during the run.
+            run["seconds"] = max(0, int((dt.datetime.now(dt.timezone.utc) - start).total_seconds()))
             state.setdefault("history", []).append(summary(run))
             state["history"] = state["history"][-HISTORY_KEEP:]
             holder["run"] = run
@@ -960,7 +969,7 @@ class Agent:
     def abort(self, step: str, detail: str) -> None:
         """A failure before anything on the server changed."""
         self.set_step(step, "failed", detail)
-        self.finish_run("aborted", "Nothing was changed: " + detail)
+        self.finish_run("aborted", "Nothing was changed: " + detail, migrated=False)
 
     def unhealthy_now(self, baseline: dict[str, int], reading: tuple[list[dict] | None, str | None] | None = None) -> str | None:
         """Why the stack is unhealthy now (or in `reading`, from containers()), or None."""
@@ -1156,7 +1165,14 @@ class Agent:
             r = self.run([self.c.shutdown, "-c"], timeout=30)
             if r.returncode != 0:
                 raise AgentError("FAILED", f"shutdown -c: {self.tail(r)}")
-            self.change_state(lambda s: s.update(rebootAt=None))
+            def cancelled(state: dict) -> None:
+                state["rebootAt"] = None
+                state.setdefault("history", []).append(
+                    {"kind": "reboot", "at": "cancel", "by": by, "startedAt": now_iso(), "outcome": "cancelled"}
+                )
+                state["history"] = state["history"][-HISTORY_KEEP:]
+
+            self.change_state(cancelled)
             self.log("scheduled restart cancelled" + (f" by {by}" if by else ""))
             return {"cancelled": True}
         if at == "now":
@@ -1182,7 +1198,8 @@ class Agent:
             def change(state: dict) -> None:
                 state["rebootAt"] = reboot_at
                 state.setdefault("history", []).append(
-                    {"kind": "reboot", "at": at, "inMinutes": minutes, "by": by, "startedAt": now_iso(), "outcome": "scheduled"}
+                    {"kind": "reboot", "at": at, "inMinutes": minutes, "rebootAt": reboot_at, "by": by,
+                     "startedAt": now_iso(), "outcome": "scheduled"}
                 )
                 state["history"] = state["history"][-HISTORY_KEEP:]
 

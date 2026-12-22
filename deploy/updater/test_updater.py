@@ -503,6 +503,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(status["run"]["outcome"], "aborted")
         self.assertEqual(self.steps(status)["backup"], "failed")
         self.assertEqual(self.steps(status)["pull"], "pending")
+        self.assertIs(status["run"]["migrated"], False)
         os.environ.pop("FAKE_BACKUP_EXIT")
         self.config.min_free_mb = 10**12
         self.send("install", {"version": "0.2.0"})
@@ -881,7 +882,23 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.send("reboot", {"at": later})["result"]["inMinutes"], 120)
         with open(os.path.join(self.bin, "shutdown.log")) as f:
             self.assertEqual(f.read().splitlines()[0].split()[:2], ["-r", "+1"])
-        self.assertEqual(self.send("status")["result"]["history"][-1]["kind"], "reboot")
+        last = self.send("status")["result"]["history"][-1]
+        self.assertEqual((last["kind"], last["outcome"], last["at"]), ("reboot", "scheduled", later))
+        self.assertIsNotNone(last["rebootAt"])
+        self.assertTrue(self.send("reboot", {"at": "cancel"})["result"]["cancelled"])
+        last = self.send("status")["result"]["history"][-1]
+        self.assertEqual((last["kind"], last["outcome"]), ("reboot", "cancelled"))
+
+    def test_long_messages_are_cut_to_fit(self) -> None:  # #158 P2
+        self.scenario({"up_fail_versions": ["0.1.0", "0.2.0"]})
+        real_tail = self.agent.tail
+        self.agent.tail = lambda r: real_tail(r) + " x" * 2000
+        self.send("install", {"version": "0.2.0"})
+        status = self.wait_run()
+        self.assertEqual(status["run"]["outcome"], "failed")
+        self.assertLessEqual(len(status["run"]["message"]), updater.MAX_MESSAGE)
+        self.assertTrue(all(len(s.get("detail") or "") <= updater.MAX_DETAIL for s in status["run"]["steps"]))
+        self.assertLessEqual(len(status["history"][-1]["message"] or ""), updater.MAX_MESSAGE)
 
     def test_no_install_while_a_restart_is_scheduled(self) -> None:
         soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat()
