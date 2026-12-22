@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
-import type { DbExecutor } from "@/server/audit";
+import { recordAuditEvent, systemContext, type DbExecutor } from "@/server/audit";
 import { checkBooks } from "@/server/finance/books-check";
 import { booksCheckJob } from "@/server/jobs/books-check";
 import type { JobContext } from "@/server/jobs/types";
@@ -89,11 +89,24 @@ async function books(tx: DbExecutor) {
     sql`insert into ledger_entries (type, category, amount_cents, date, description, method)
         values ('expense', 'payouts', 10000, '2026-12-20', 'Комиссия', 'pix') returning id`,
   );
-  await tx.execute(
+  const commission = await one(
+    tx,
     sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, status, paid_at, method, ledger_entry_id)
-        values (${partner}, ${a}, 100000, 1000, 10000, 'paid', '2026-12-20T15:00:00Z', 'pix', ${commissionExpense})`,
+        values (${partner}, ${a}, 100000, 1000, 10000, 'paid', '2026-12-20T15:00:00Z', 'pix', ${commissionExpense}) returning id`,
   );
-  return { a, order, payment, income, payout, payoutExpense, commissionExpense };
+  return {
+    a,
+    order,
+    client,
+    installer,
+    partner,
+    payment,
+    income,
+    payout,
+    payoutExpense,
+    commissionExpense,
+    commission,
+  };
 }
 
 describe("nightly books check (B-47 S4)", () => {
@@ -104,7 +117,7 @@ describe("nightly books check (B-47 S4)", () => {
         ok: true,
         total: 0,
         issues: [],
-        counted: { payments: 1, payouts: 1, commissionExpenses: 1, paidOrders: 1 },
+        counted: { payments: 1, payouts: 1, commissionExpenses: 1, commissions: 1, paidOrders: 1 },
       });
     }));
 
@@ -158,6 +171,122 @@ describe("nightly books check (B-47 S4)", () => {
       expect(await kinds()).toEqual([]);
     }));
 
+  it("finds a payout expense with no payout behind it", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const kinds = async () => (await checkBooks(tx)).issues;
+      const stray = await one(
+        tx,
+        sql`insert into ledger_entries (type, category, amount_cents, date, description, method)
+            values ('expense', 'payouts', 5000, '2026-12-20', 'Выплата', 'pix') returning id`,
+      );
+      expect(await kinds()).toEqual([{ kind: "orphan_expense", id: stray }]);
+      // Named after a payout that is still due: not paid, so still no payout behind it.
+      const due = await one(
+        tx,
+        sql`insert into payouts (user_id, period_start, period_end, due_on, amount_cents, status)
+            values (${b.installer}, '2026-12-16', '2026-12-31', '2027-01-05', 0, 'due') returning id`,
+      );
+      await tx.execute(sql`update ledger_entries set payout_id = ${due} where id = ${stray}`);
+      expect(await kinds()).toEqual([{ kind: "orphan_expense", id: stray }]);
+      await tx.execute(sql`update ledger_entries set deleted_at = now() where id = ${stray}`);
+      expect(await kinds()).toEqual([]);
+    }));
+
+  it("finds a wrong, short or missing partner commission before it is paid", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const kinds = async () => (await checkBooks(tx)).issues;
+      await tx.execute(
+        sql`update partners set status = 'active', commission_bp = 1000, contract_since = '2026-01-01' where id = ${b.partner}`,
+      );
+      await tx.execute(sql`update clients set partner_id = ${b.partner} where id = ${b.client}`);
+      expect(await kinds()).toEqual([]);
+
+      // A paid accrual of another amount than its rate: the row and the order's total.
+      await tx.execute(sql`update partner_commissions set amount_cents = 9000 where id = ${b.commission}`);
+      expect(await kinds()).toEqual([
+        { kind: "commission_expense", id: b.commissionExpense },
+        { kind: "commission_amount", id: b.commission },
+        { kind: "commission_amount", id: b.a },
+      ]);
+      await tx.execute(sql`update partner_commissions set amount_cents = 10000 where id = ${b.commission}`);
+
+      // A partner's order the owner marked paid by hand, with R$ 600 of R$ 1.000 received so far.
+      const c = await b.order();
+      const owner = await one(
+        tx,
+        sql`insert into users (name, email, role, status) values ('Dono', 'dono@books.example', 'owner', 'active') returning id`,
+      );
+      await tx.execute(
+        sql`update orders set paid_override_by = ${owner}, paid_override_reason = 'Resto em janeiro' where id = ${c}`,
+      );
+      // No accrual and nothing in the journal about why.
+      expect(await kinds()).toEqual([{ kind: "commission_missing", id: c }]);
+      const pay = async (cents: number) => {
+        const id = await one(
+          tx,
+          sql`insert into payments (order_id, method, amount_cents, paid_at, status)
+              values (${c}, 'cash', ${cents}, '2026-12-12T15:00:00Z', 'confirmed') returning id`,
+        );
+        await tx.execute(
+          sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, payment_id, method)
+              values ('income', 'services', ${cents}, '2026-12-12', 'Заказ', ${c}, ${id}, 'cash')`,
+        );
+        return id;
+      };
+      await pay(60000);
+      const accrual = await one(
+        tx,
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents)
+            values (${b.partner}, ${c}, 60000, 1000, 6000) returning id`,
+      );
+      expect(await kinds()).toEqual([]);
+
+      // A base above the money the order received.
+      await tx.execute(
+        sql`update partner_commissions set base_cents = 70000, amount_cents = 7000 where id = ${accrual}`,
+      );
+      expect(await kinds()).toEqual([
+        { kind: "commission_amount", id: accrual },
+        { kind: "commission_amount", id: c },
+      ]);
+      await tx.execute(
+        sql`update partner_commissions set base_cents = 60000, amount_cents = 6000 where id = ${accrual}`,
+      );
+
+      // The rest arrives and its top-up is lost; then it is there.
+      const late = await pay(40000);
+      expect(await kinds()).toEqual([{ kind: "commission_amount", id: c }]);
+      await tx.execute(
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, payment_id)
+            values (${b.partner}, ${c}, 40000, 1000, 4000, 'top_up', ${late})`,
+      );
+      expect(await kinds()).toEqual([]);
+      // The owner's correction is his: not compared.
+      await tx.execute(
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, reason)
+            values (${b.partner}, ${c}, 100000, 1000, -500, 'correction', 'Acordo com o parceiro')`,
+      );
+      expect(await kinds()).toEqual([]);
+
+      // A paid partner order that earned nothing is fine when the journal says why.
+      const d = await b.order();
+      await tx.execute(
+        sql`update orders set paid_override_by = ${owner}, paid_override_reason = 'Dinheiro em mãos' where id = ${d}`,
+      );
+      expect(await kinds()).toEqual([{ kind: "commission_missing", id: d }]);
+      await recordAuditEvent(tx, systemContext("job"), {
+        section: "partners",
+        action: "update",
+        entityType: "order",
+        entityId: d,
+        summaryRu: "Заказ оплачен, комиссия партнёру не начислена: деньги не получены",
+        diff: { after: { partnerId: b.partner, reason: "not_received" } },
+      });
+      expect(await kinds()).toEqual([]);
+    }));
+
   it("journals every night and alerts the owner only on a difference", () =>
     rolledBack(async (tx) => {
       const b = await books(tx);
@@ -184,7 +313,7 @@ describe("nightly books check (B-47 S4)", () => {
 
       await run();
       expect((await last()).summaryRu).toBe(
-        "Сверка книг: всё сходится (1 платежей, 1 выплат мастерам, 1 выплат партнёрам, 1 оплаченных заказов)",
+        "Сверка книг: всё сходится (1 платежей, 1 выплат мастерам, 1 выплат партнёрам, 1 комиссий, 1 оплаченных заказов)",
       );
       expect(alerts).toEqual([]);
 

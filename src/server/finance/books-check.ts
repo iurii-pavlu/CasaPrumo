@@ -16,6 +16,22 @@
  *    sum of the commissions it paid, and is live.
  * 5. `order_paid`: each paid order received at least its amount in confirmed
  *    payments, or carries the owner's override.
+ * 6. `orphan_expense`: each live expense in the category `payouts` belongs to
+ *    a paid installer payout or to paid partner commissions (that category is
+ *    never typed by hand).
+ * 7. `commission_amount`, before the owner pays it: each live accrual is its
+ *    rate of its base, rounded once (half away from zero, as `percentOf`),
+ *    and its base is at most the money the order received (capped at its
+ *    amount); and each order with a live accrual carries, in accrual and
+ *    top-ups (B-42e), exactly its rate of that money, so a lost or wrong
+ *    top-up shows. The owner's corrections (B-42d) are his and are not
+ *    compared. A wrong accrual shows twice: the row and its order's total.
+ * 8. `commission_missing`: each paid order of a partner's client has its
+ *    accrual, or the journal says why it earned nothing (the paying
+ *    transaction always does one or the other). Partner status has no
+ *    history, so the check reads that journal entry instead of asking whether
+ *    the partner was active on the day. Orders paid before commissions existed
+ *    (B-42) show here once; there are none on the live books.
  *
  * It reads only and writes nothing but the result's journal line; it never
  * corrects anything, because a difference is for the owner to look at.
@@ -24,11 +40,18 @@ import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/server/audit/types";
 
 export type BooksCheckKind =
-  "payment_income" | "payout_accruals" | "payout_expense" | "commission_expense" | "order_paid";
+  | "payment_income"
+  | "payout_accruals"
+  | "payout_expense"
+  | "commission_expense"
+  | "order_paid"
+  | "orphan_expense"
+  | "commission_amount"
+  | "commission_missing";
 
 export interface BooksIssue {
   kind: BooksCheckKind;
-  /** The row the difference is about (payment, payout, ledger row or order). */
+  /** The row the difference is about (payment, payout, ledger row, commission or order). */
   id: string;
 }
 
@@ -36,7 +59,7 @@ export interface BooksCheck {
   ok: boolean;
   issues: BooksIssue[];
   /** How many rows each check looked at. */
-  counted: Record<"payments" | "payouts" | "commissionExpenses" | "paidOrders", number>;
+  counted: Record<"payments" | "payouts" | "commissionExpenses" | "commissions" | "paidOrders", number>;
 }
 
 /** At most this many differences are listed; the count is always exact. */
@@ -93,6 +116,43 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
            group by o.id, o.final_amount_cents
           having coalesce(sum(p.amount_cents), 0) < o.final_amount_cents`,
     )),
+    ...(await ids(
+      "orphan_expense",
+      sql`select l.id from ledger_entries l left join payouts po on po.id = l.payout_id
+           where l.type = 'expense' and l.category = 'payouts' and l.deleted_at is null
+             and (po.id is null or po.status <> 'paid')
+             and not exists (select 1 from partner_commissions c
+                              where c.ledger_entry_id = l.id and c.status = 'paid')`,
+    )),
+    ...(await ids(
+      "commission_amount",
+      sql`with received as (
+            select o.id, o.final_amount_cents,
+                   least(coalesce(sum(p.amount_cents), 0), coalesce(o.final_amount_cents, 0)) as base
+              from orders o left join payments p on p.order_id = o.id and p.status = 'confirmed'
+             where exists (select 1 from partner_commissions c where c.order_id = o.id)
+             group by o.id, o.final_amount_cents)
+          select c.id from partner_commissions c join received r on r.id = c.order_id
+           where c.kind = 'accrual' and c.status <> 'cancelled'
+             and (c.amount_cents <> round(c.base_cents::numeric * c.rate_bp / 10000) or c.base_cents > r.base)
+          union all
+          select r.id from received r
+            join partner_commissions a on a.order_id = r.id and a.kind = 'accrual' and a.status <> 'cancelled'
+           where (select coalesce(sum(c.amount_cents), 0) from partner_commissions c
+                   where c.order_id = r.id and (c.kind = 'top_up' or (c.kind = 'accrual' and c.status <> 'cancelled')))
+                 <> round(r.base::numeric * a.rate_bp / 10000)`,
+    )),
+    ...(await ids(
+      "commission_missing",
+      sql`select o.id from orders o
+            join clients cl on cl.id = o.client_id
+            join partners pa on pa.id = cl.partner_id and pa.deleted_at is null
+           where o.status = 'paid' and o.deleted_at is null
+             and not exists (select 1 from partner_commissions c where c.order_id = o.id and c.kind = 'accrual')
+             and not exists (select 1 from audit_events e
+                              where e.entity_type = 'order' and e.entity_id = o.id::text
+                                and e.section = 'partners' and e.diff -> 'after' ? 'reason')`,
+    )),
   ];
 
   const [counts] = await rowsOf<Record<string, string>>(
@@ -101,6 +161,7 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
           (select count(*) from payments where status = 'confirmed') as payments,
           (select count(*) from payouts) as payouts,
           (select count(distinct ledger_entry_id) from partner_commissions where status = 'paid') as commission_expenses,
+          (select count(*) from partner_commissions where status <> 'cancelled') as commissions,
           (select count(*) from orders where status = 'paid' and deleted_at is null) as paid_orders`,
   );
   return {
@@ -111,6 +172,7 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
       payments: Number(counts?.payments ?? 0),
       payouts: Number(counts?.payouts ?? 0),
       commissionExpenses: Number(counts?.commission_expenses ?? 0),
+      commissions: Number(counts?.commissions ?? 0),
       paidOrders: Number(counts?.paid_orders ?? 0),
     },
   };
@@ -122,12 +184,15 @@ const kindRu: Record<BooksCheckKind, string> = {
   payout_expense: "выплата мастеру без расхода",
   commission_expense: "комиссии партнёру не равны расходу",
   order_paid: "оплаченный заказ без денег",
+  orphan_expense: "расход на выплату без самой выплаты",
+  commission_amount: "комиссия партнёру не равна ставке от полученных денег",
+  commission_missing: "заказ партнёра оплачен, а комиссии нет и причины в журнале нет",
 };
 
 /** The journal line: what was checked, or how many differences of each kind. */
 export function booksSummaryRu(check: BooksCheck & { total: number }): string {
   const c = check.counted;
-  const scope = `${c.payments} платежей, ${c.payouts} выплат мастерам, ${c.commissionExpenses} выплат партнёрам, ${c.paidOrders} оплаченных заказов`;
+  const scope = `${c.payments} платежей, ${c.payouts} выплат мастерам, ${c.commissionExpenses} выплат партнёрам, ${c.commissions} комиссий, ${c.paidOrders} оплаченных заказов`;
   if (check.ok) return `Сверка книг: всё сходится (${scope})`;
   const byKind = new Map<BooksCheckKind, number>();
   for (const i of check.issues) byKind.set(i.kind, (byKind.get(i.kind) ?? 0) + 1);
