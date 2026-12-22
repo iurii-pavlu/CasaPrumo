@@ -131,6 +131,35 @@
         "save": "Salvar",
         "saved": "Condições salvas",
         "unchanged": "As condições não mudaram"
+      },
+      "statusEdit": {
+        "label": "Status do parceiro",
+        "save": "Salvar status",
+        "saved": "Status salvo",
+        "unchanged": "O status não mudou",
+        "hint": {
+          "active": "Ativo: os pedidos pagos dos clientes dele geram comissão (se houver condições de contrato).",
+          "prospect": "Em negociação: não gera comissão até o parceiro ficar ativo.",
+          "paused": "Pausado: novos pagamentos não geram comissão; a já calculada continua."
+        }
+      },
+      "clientsEdit": {
+        "title": "Clientes do parceiro",
+        "none": "Ainda não há clientes deste parceiro.",
+        "unlink": "Desvincular",
+        "pick": "Vincular cliente",
+        "choose": "Escolha o cliente",
+        "ofPartner": "hoje com «{name}»",
+        "link": "Vincular",
+        "moves": "O cliente passa do parceiro «{name}» para este.",
+        "note": "De quem é o cliente decide quem recebe a comissão dos próximos pedidos pagos. Comissões já calculadas não mudam. Só o proprietário vê.",
+        "unlinkTitle": "Desvincular o cliente {name}?",
+        "unlinkBody": "Os próximos pedidos pagos do cliente não geram comissão para «{partner}». O que já foi calculado continua.",
+        "back": "Voltar",
+        "linked": "Cliente vinculado",
+        "unlinked": "Cliente desvinculado",
+        "unchanged": "Nada mudou",
+        "stale": "O cliente já foi movido em outro aparelho. A página foi atualizada: confira e tente de novo."
       }
     },
     "serverErrors": {

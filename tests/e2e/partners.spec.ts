@@ -199,10 +199,39 @@ test("B-42b: the owner undoes a payout with a reason, and the order is due again
   await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
 });
 
+test("B-42c: the owner pauses a partner and links and unlinks a client (demo: kept on the page)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openPartners(page, "/partners/studio-linha");
+  const status = page.getByTestId("partner-status-edit");
+  await status.getByLabel("Статус партнёра").selectOption("paused");
+  await expect(status).toContainText("с новых оплат комиссия не начисляется");
+  await status.getByRole("button", { name: "Сохранить статус" }).click();
+  await expect(page.getByTestId("partner-card").getByText("Пауза").first()).toBeVisible();
+
+  const clients = page.getByTestId("partner-clients");
+  const linked = clients.getByRole("list", { name: "Клиенты партнёра" }).getByRole("listitem");
+  const before = await linked.count();
+  await clients.getByLabel("Привязать клиента").selectOption({ index: 1 });
+  await clients.getByRole("button", { name: "Привязать", exact: true }).click();
+  await expect(linked).toHaveCount(before + 1);
+  await shoot(page, "clients");
+
+  await linked.first().getByRole("button", { name: "Отвязать" }).click();
+  const dialog = page.getByTestId("unlink-client");
+  await dialog.getByRole("button", { name: "Отвязать" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(linked).toHaveCount(before);
+  expect(errors).toEqual([]);
+});
+
 test("B-42b: the manager sees no commissions and cannot change terms", async ({ page, context }) => {
   await asRole(context, "manager");
   await openPartners(page, "/partners/studio-linha");
   await expect(page.getByTestId("partner-card")).toBeVisible();
   await expect(page.getByTestId("partner-commissions")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Изменить условия" })).toHaveCount(0);
+  await expect(page.getByTestId("partner-status-edit")).toHaveCount(0);
+  await expect(page.getByTestId("partner-clients")).toHaveCount(0);
 });

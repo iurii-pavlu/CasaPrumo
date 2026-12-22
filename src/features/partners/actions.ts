@@ -2,7 +2,8 @@
 
 /**
  * Partners on the server (B-42b): «+ Партнёр», the owner's terms, and paying
- * or cancelling a partner's commissions or undoing a payout. With the database each call is
+ * or cancelling a partner's commissions or undoing a payout, a partner's
+ * status and the clients a partner brought (B-42c). With the database each call is
  * saved with its journal entry by the services of B-42a
  * (`src/server/partners/*`), which check the person again; in the demo the
  * actions answer "demo" and the screen keeps the change on this page.
@@ -19,6 +20,7 @@ import {
   undoPartnerPayout,
   type CommissionErrorCode,
 } from "@/server/partners/commissions";
+import { setClientPartner, setPartnerStatus } from "@/server/partners/links";
 import { createPartner } from "@/server/partners/partners";
 import { setPartnerTerms } from "@/server/partners/terms";
 import { appDb, dataSource } from "@/server/repositories";
@@ -170,4 +172,53 @@ export async function undoPayoutAction(payoutId: string, reason: string): Promis
   );
   if ("ok" in result) return { status: "ok" };
   return result.status === "unchanged" ? { status: "error" } : result;
+}
+
+/** The owner's partner status (prospect, active, paused). "unchanged" when it is already that. */
+export async function setPartnerStatusAction(
+  partnerId: string,
+  status: string,
+): Promise<PartnerActionResult | { status: "unchanged" }> {
+  const parsed = z.object({ id: text(64), status: text(20) }).safeParse({ id: partnerId, status });
+  if (!parsed.success) return { status: "invalid" };
+  const result = await act("status", (viewer, journal) =>
+    journal(async (tx, audit) => {
+      const { changed } = await setPartnerStatus(
+        tx,
+        audit,
+        viewer.personId,
+        parsed.data.id,
+        parsed.data.status,
+      );
+      if (!changed) throw new Unchanged();
+    }),
+  );
+  return "ok" in result ? { status: "ok" } : result;
+}
+
+/** Links a client to a partner (moving it from another one), or unlinks it with `partnerId` null. */
+export async function setClientPartnerAction(
+  clientId: string,
+  partnerId: string | null,
+  /** The client's partner the page showed; another one now is "stale". */
+  expectedPartnerId: string | null,
+): Promise<PartnerActionResult | { status: "unchanged" }> {
+  const parsed = z
+    .object({ client: text(64), partner: text(64).nullable(), expected: text(64).nullable() })
+    .safeParse({ client: clientId, partner: partnerId, expected: expectedPartnerId });
+  if (!parsed.success) return { status: "invalid" };
+  const result = await act("client link", (viewer, journal) =>
+    journal(async (tx, audit) => {
+      const { changed } = await setClientPartner(
+        tx,
+        audit,
+        viewer.personId,
+        parsed.data.client,
+        parsed.data.partner,
+        parsed.data.expected,
+      );
+      if (!changed) throw new Unchanged();
+    }),
+  );
+  return "ok" in result ? { status: "ok" } : result;
 }
