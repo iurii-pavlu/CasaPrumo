@@ -72,7 +72,14 @@ function StepIcon({ status }: { status: LiveStep["status"] }) {
  * row the worker sends to the agent; the screen follows it by re-reading the
  * database every few seconds while something is going on.
  */
-export function UpdatesPanel({ updates: u }: { updates: ServerUpdatesLive }) {
+export function UpdatesPanel({
+  updates: u,
+  serverMeta,
+}: {
+  updates: ServerUpdatesLive;
+  /** B-44b: uptime, incidents and database figures, shown with the containers. */
+  serverMeta?: { header: string; details: string | null };
+}) {
   const t = useTranslations("server");
   const tu = useTranslations("server.updates");
   const router = useRouter();
@@ -274,7 +281,7 @@ export function UpdatesPanel({ updates: u }: { updates: ServerUpdatesLive }) {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
         <HistoryCard rows={u.history} />
-        <ContainersCard u={u} />
+        <ContainersCard u={u} meta={serverMeta} />
       </div>
 
       {pending && dialog && (
@@ -592,17 +599,19 @@ function HistoryCard({ rows }: { rows: LiveHistoryRow[] }) {
   );
 }
 
-function ContainersCard({ u }: { u: ServerUpdatesLive }) {
+function ContainersCard({
+  u,
+  meta,
+}: {
+  u: ServerUpdatesLive;
+  meta?: { header: string; details: string | null };
+}) {
   const tu = useTranslations("server.updates");
   return (
-    <Card className="gap-0 overflow-hidden py-0" data-testid="server-containers">
+    <Card className="gap-0 overflow-hidden py-0" data-testid="server-services">
       <div className="flex flex-wrap justify-between gap-2 border-b border-border px-4 py-3.5">
         <b className="text-[15px] font-bold">{tu("containers.title")}</b>
-        {u.syncedAt && (
-          <span className="text-[12.5px] text-ink-soft">
-            {tu("containers.synced", { time: when(u.syncedAt) })}
-          </span>
-        )}
+        {meta && <span className="text-[12.5px] text-ink-soft">{meta.header}</span>}
       </div>
       {u.containers.length === 0 ? (
         <p className="px-4 py-3.5 text-[13px] text-ink-soft">{tu("containers.none")}</p>
@@ -647,6 +656,14 @@ function ContainersCard({ u }: { u: ServerUpdatesLive }) {
             ))}
           </tbody>
         </table>
+      )}
+      {meta?.details && (
+        <p className="border-t border-border px-4 py-2.5 text-[12.5px] text-ink-soft">{meta.details}</p>
+      )}
+      {u.syncedAt && (
+        <p className="border-t border-border px-4 py-2.5 text-[12.5px] text-ink-soft">
+          {tu("containers.synced", { time: when(u.syncedAt) })}
+        </p>
       )}
       {u.certificateUntil && (
         <p className="border-t border-border px-4 py-2.5 text-[12.5px] text-ink-soft">

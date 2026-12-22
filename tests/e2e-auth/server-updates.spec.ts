@@ -149,7 +149,7 @@ test("owner: Settings → Server shows the updater and sends an install after th
     await expect(page.getByTestId("update-database")).toContainText("RUNBOOK_RESTORE");
     await expect(page.getByTestId("update-history")).toContainText("база изменена");
     await expect(page.getByTestId("reboot-banner")).toContainText("linux-image-6.8.0-51");
-    await expect(page.getByTestId("server-containers")).toContainText("postgres");
+    await expect(page.getByTestId("server-services")).toContainText("postgres");
     await expect(page.getByTestId("server-demo-note")).toHaveCount(0);
     await shoot(page, "server");
     await page.setViewportSize({ width: 390, height: 844 });

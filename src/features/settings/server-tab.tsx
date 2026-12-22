@@ -212,7 +212,26 @@ export function ServerTab({
       empty={{ text: t("demo") }}
     >
       <div className="flex flex-col gap-4" data-testid="server-tab">
-        {updates && <UpdatesPanel updates={updates} />}
+        {updates && (
+          <UpdatesPanel
+            updates={updates}
+            serverMeta={{
+              header: t("services.meta", {
+                days: uptimeDaysOf(live?.now?.uptimeSeconds ?? null) ?? 0,
+                incidents: live?.incidents30d ?? 0,
+              }),
+              details: live?.now
+                ? [
+                    t("services.details.db", {
+                      size: number((live.now.dbSizeMiB ?? 0) / 1024, 1),
+                      lag: live.now.walLagMinutes ?? "—",
+                    }),
+                    t("services.details.worker", { count: live.now.queue ?? 0 }),
+                  ].join(" · ")
+                : null,
+            }}
+          />
+        )}
         {!updates && state.reboot.required && (
           <div
             className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border border-[#E5B867] bg-[#FFF4E0] px-4 py-3 text-[13.5px] text-[#5C3B00]"
