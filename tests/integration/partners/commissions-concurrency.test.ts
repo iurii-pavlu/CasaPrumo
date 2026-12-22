@@ -439,6 +439,57 @@ describe("partner commission payouts under concurrent requests (B-42)", () => {
       }
     });
 
+    it("a payment and a correction of the accrual at once, many rounds: the payment is always saved, never a database error", async () => {
+      for (let round = 0; round < 25; round += 1) {
+        const { orderId, accrualId } = await lateOrder();
+        const correction = withAudit(
+          drizzle({ client: scratchApp, schema }),
+          { ...ctx, actorId: ownerId },
+          async (tx, audit) => {
+            // Varying head starts, so either side can take its first lock first.
+            await new Promise((r) => setTimeout(r, round % 5));
+            return correctPartnerCommission(tx, audit, ownerId, {
+              commissionId: accrualId,
+              amountCents: 500,
+              reason: "Bônus combinado",
+              expectedOrderTotalCents: 2_000,
+            });
+          },
+        );
+        const results = await Promise.all([outcome(payLate(orderId, "100", 25_000)), outcome(correction)]);
+        expect(results[0]).toBe("saved");
+        expect(["saved", "STALE"]).toContain(results[1]);
+        const rows = await kindsOf(orderId);
+        // The top-up never counts corrections: R$ 10,00 on the R$ 100,00, whichever came first.
+        expect(rows.filter((r) => r[0] === "top_up")).toEqual([["top_up", 1_000, "accrued"]]);
+        expect(rows.filter((r) => r[0] === "correction")).toHaveLength(results[1] === "saved" ? 1 : 0);
+      }
+    }, 60_000);
+
+    it("a payment and a cancel of a correction at once, many rounds: both are saved", async () => {
+      for (let round = 0; round < 15; round += 1) {
+        const { orderId } = await lateOrder();
+        const { rows } = await scratchOwner.query<{ id: string }>(
+          `insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, reason)
+           values ($1, $2, 20000, 1000, 300, 'correction', 'Bônus combinado') returning id`,
+          [partnerId, orderId],
+        );
+        const cancel = withAudit(
+          drizzle({ client: scratchApp, schema }),
+          { ...ctx, actorId: ownerId },
+          async (tx, audit) => {
+            await new Promise((r) => setTimeout(r, round % 4));
+            return cancelPartnerCommission(tx, audit, ownerId, {
+              commissionId: rows[0]!.id,
+              reason: "Acordo desfeito",
+            });
+          },
+        );
+        const results = await Promise.all([outcome(payLate(orderId, "100", 25_000)), outcome(cancel)]);
+        expect(results).toEqual(["saved", "saved"]);
+      }
+    }, 60_000);
+
     it("a payment and a payout of the accrual at once: both are saved, the top-up waits for the next payout", async () => {
       const { orderId, accrualId } = await lateOrder();
       const payout = withAudit(

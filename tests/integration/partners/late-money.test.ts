@@ -106,7 +106,7 @@ async function strayPix(tx: DbExecutor, amountCents: number) {
     tx,
     sql`select id from unmatched_payments where payment_id = ${outcome.paymentId}`,
   );
-  return { paymentId: outcome.paymentId, unmatchedId: inbox!.id };
+  return { pix, paymentId: outcome.paymentId, unmatchedId: inbox!.id };
 }
 
 const matchPix = (
@@ -409,6 +409,10 @@ describe("money after a hand-marked paid order (B-42e)", () => {
         overrideCleared: true,
       });
       expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+      // Never a late accrual for a paused partner: the line does not say it waits for the owner.
+      expect(await journalLine(tx, w.orderA, "%не доначислена%")).toEqual([
+        expect.stringMatching(/не доначислена: при отметке «оплачено» комиссия не была начислена$/),
+      ]);
       await tx.execute(sql`set constraints all immediate`);
     });
     await inWorld(async (tx, w) => {
@@ -421,14 +425,43 @@ describe("money after a hand-marked paid order (B-42e)", () => {
         topUp: { toppedUp: false, reason: "no_accrual" },
         overrideCleared: false,
       });
+      // A second part: still the mark's reason, not the first late payment's.
+      await pay(tx, owner, w.orderA, "50", 35_000);
       expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+      expect(await journalLine(tx, w.orderA, "%не доначислена%")).toEqual([
+        expect.stringMatching(/комиссия не была начислена; позднее начисление ждёт решения владельца$/),
+        expect.stringMatching(/комиссия не была начислена; позднее начисление ждёт решения владельца$/),
+      ]);
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("a refund of a late Pix after its top-up is only journalled: the top-up stays", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await markedPaid(tx, w, owner);
+      const stray = await strayPix(tx, 10_000);
+      await matchPix(tx, owner, stray.unmatchedId, w.orderA, 25_000);
+      const before = await commissionsOf(tx, w.orderA);
+      expect(before.map((c) => [c.kind, Number(c.amount_cents), c.status])).toEqual([
+        ["accrual", 2_000, "accrued"],
+        ["top_up", 1_000, "accrued"],
+      ]);
+      // The bank reports a refund of that Pix (the webhook or the reconcile sees it again).
+      const refunded = {
+        ...stray.pix,
+        refunds: [{ id: "D1LATE0001", amountCents: 10_000, status: "DEVOLVIDO" }],
+      };
       expect(
-        await journalLine(
-          tx,
-          w.orderA,
-          "%не доначислена: при отметке «оплачено» комиссия не была начислена%",
-        ),
-      ).toHaveLength(1);
+        await bookPix(tx, systemContext("webhook"), refunded, { provider: "mock", source: "webhook" }),
+      ).toMatchObject({ refundsReported: 1 });
+      const journal = await rows<{ n: string }>(
+        tx,
+        sql`select count(*)::text as n from audit_events where action = 'refund_reported' and entity_id = ${stray.paymentId}`,
+      );
+      expect(journal[0]!.n).toBe("1");
+      expect(await commissionsOf(tx, w.orderA)).toEqual(before);
       await tx.execute(sql`set constraints all immediate`);
     });
   });

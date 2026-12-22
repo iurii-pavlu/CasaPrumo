@@ -31,11 +31,21 @@
  *   owner marked the order paid by hand earns the partner the rest of the
  *   commission, one row per payment, at the accrual's partner and rate.
  *
+ * **One lock order** for everything that touches an order's money and its
+ * commissions: the order row first, then its commission rows in a fixed
+ * order (order number, created_at, id). A payment locks the order
+ * `FOR UPDATE` (B-24, B-27c, B-25c) before the top-up locks the accrual; the
+ * owner's payout, undo, cancel and correction take the order rows
+ * `FOR KEY SHARE` (`lockOrders`) before any commission row. Without it, a
+ * correction holding its accrual would wait on the order for its foreign
+ * key while a late payment holding the order waits on the accrual: a
+ * deadlock in which the database rolls the payment back.
+ *
  * Commissions are the owner's: only the active owner pays or cancels them
  * (row security lets only the owner and the server write the table). Every
  * write has its journal entry in the same transaction (invariant 7).
  */
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
@@ -294,6 +304,15 @@ export async function payPartnerCommissions(
     .where(and(eq(schema.partners.id, request.partnerId), isNull(schema.partners.deletedAt)));
   if (!partner) throw new CommissionError("NOT_FOUND", "No such partner");
 
+  // The orders first, then the commission rows (one lock order).
+  const owners = await tx
+    .select({ orderId: schema.partnerCommissions.orderId })
+    .from(schema.partnerCommissions)
+    .where(inArray(schema.partnerCommissions.id, ids));
+  await lockOrders(
+    tx,
+    owners.map((o) => o.orderId),
+  );
   const rows = await tx
     .select({
       id: schema.partnerCommissions.id,
@@ -306,7 +325,11 @@ export async function payPartnerCommissions(
     .from(schema.partnerCommissions)
     .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
     .where(inArray(schema.partnerCommissions.id, ids))
-    .orderBy(asc(schema.orders.number))
+    .orderBy(
+      asc(schema.orders.number),
+      asc(schema.partnerCommissions.createdAt),
+      asc(schema.partnerCommissions.id),
+    )
     .for("update", { of: schema.partnerCommissions });
   if (rows.length !== ids.length || rows.some((r) => r.partnerId !== partner.id))
     throw new CommissionError("NOT_FOUND", "A commission is not this partner's");
@@ -384,6 +407,14 @@ export async function cancelPartnerCommission(
   if (reason.length < REASON_MIN || reason.length > REASON_MAX)
     throw new CommissionError("INVALID", `The reason takes ${REASON_MIN}–${REASON_MAX} characters`);
   if (!UUID.test(request.commissionId)) throw new CommissionError("NOT_FOUND", "No such commission");
+  // The order first, then its live rows, then this one (one lock order).
+  const [where] = await tx
+    .select({ orderId: schema.partnerCommissions.orderId })
+    .from(schema.partnerCommissions)
+    .where(eq(schema.partnerCommissions.id, request.commissionId));
+  if (!where) throw new CommissionError("NOT_FOUND", "No such commission");
+  await lockOrders(tx, [where.orderId]);
+  const live = await liveRowsOf(tx, where.orderId);
   const [row] = await tx
     .select({
       id: schema.partnerCommissions.id,
@@ -402,7 +433,6 @@ export async function cancelPartnerCommission(
   if (!row) throw new CommissionError("NOT_FOUND", "No such commission");
   if (row.status !== "accrued")
     throw new CommissionError("NOT_ACCRUED", "Only an accrued commission is cancelled");
-  const live = await liveRowsOf(tx, row.orderId);
   if (row.kind === "accrual" && live.some((r) => r.kind !== "accrual"))
     throw new CommissionError("INVALID", "Cancel the order's corrections and top-ups first");
   if (sumCents(live.filter((r) => r.id !== row.id).map((r) => r.amountCents)) < 0)
@@ -452,6 +482,14 @@ export async function undoPartnerPayout(
     .where(eq(schema.ledgerEntries.id, request.ledgerEntryId))
     .for("update");
   if (!entry) throw new CommissionError("NOT_FOUND", "No such payout");
+  const paidOrders = await tx
+    .select({ orderId: schema.partnerCommissions.orderId })
+    .from(schema.partnerCommissions)
+    .where(eq(schema.partnerCommissions.ledgerEntryId, entry.id));
+  await lockOrders(
+    tx,
+    paidOrders.map((o) => o.orderId),
+  );
   const rows = await tx
     .select({
       id: schema.partnerCommissions.id,
@@ -464,7 +502,11 @@ export async function undoPartnerPayout(
     .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
     .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
     .where(eq(schema.partnerCommissions.ledgerEntryId, entry.id))
-    .orderBy(asc(schema.orders.number))
+    .orderBy(
+      asc(schema.orders.number),
+      asc(schema.partnerCommissions.createdAt),
+      asc(schema.partnerCommissions.id),
+    )
     .for("update", { of: schema.partnerCommissions });
   if (rows.length === 0) {
     // A ledger row that paid no commission: another kind of expense, or a payout already undone.
@@ -509,8 +551,36 @@ export async function undoPartnerPayout(
   return { count: rows.length, totalCents: total };
 }
 
-/** The order's commission rows still counting (accrued or paid), locked: corrections and cancels serialise. */
+/**
+ * Locks the order rows of `orderIds` `FOR KEY SHARE`, by id: the first lock of
+ * every commission write (see «One lock order» above). It waits for a payment
+ * that holds an order `FOR UPDATE` and lets other commission writes through.
+ */
+async function lockOrders(tx: DbExecutor, orderIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return;
+  await tx
+    .select({ id: schema.orders.id })
+    .from(schema.orders)
+    .where(inArray(schema.orders.id, ids))
+    .orderBy(asc(schema.orders.id))
+    .for("key share");
+}
+
+/**
+ * The order's commission rows still counting (accrued or paid), locked:
+ * corrections and cancels serialise. First the order's accrual rows are
+ * locked on their own (the earliest rows, as the top-up locks them), so that
+ * the read of the live rows is a new statement that sees a row another
+ * writer committed while this one waited.
+ */
 async function liveRowsOf(tx: DbExecutor, orderId: string) {
+  await tx
+    .select({ id: schema.partnerCommissions.id })
+    .from(schema.partnerCommissions)
+    .where(and(eq(schema.partnerCommissions.orderId, orderId), eq(schema.partnerCommissions.kind, "accrual")))
+    .orderBy(asc(schema.partnerCommissions.createdAt), asc(schema.partnerCommissions.id))
+    .for("update");
   return tx
     .select({
       id: schema.partnerCommissions.id,
@@ -521,7 +591,7 @@ async function liveRowsOf(tx: DbExecutor, orderId: string) {
     .where(
       and(eq(schema.partnerCommissions.orderId, orderId), ne(schema.partnerCommissions.status, "cancelled")),
     )
-    .orderBy(asc(schema.partnerCommissions.createdAt))
+    .orderBy(asc(schema.partnerCommissions.createdAt), asc(schema.partnerCommissions.id))
     .for("update");
 }
 
@@ -568,6 +638,15 @@ export async function correctPartnerCommission(
   if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > MAX_CORRECTION_CENTS)
     throw new CommissionError("INVALID", "The correction is a non-zero amount up to R$ 1.000.000,00");
   if (!UUID.test(request.commissionId)) throw new CommissionError("NOT_FOUND", "No such commission");
+  // The order first, then its live rows (the accrual among them): one lock order with a late
+  // payment, which holds the order before it locks the accrual.
+  const [where] = await tx
+    .select({ orderId: schema.partnerCommissions.orderId })
+    .from(schema.partnerCommissions)
+    .where(eq(schema.partnerCommissions.id, request.commissionId));
+  if (!where) throw new CommissionError("NOT_FOUND", "No such commission");
+  await lockOrders(tx, [where.orderId]);
+  const live = await liveRowsOf(tx, where.orderId);
   const [target] = await tx
     .select({
       id: schema.partnerCommissions.id,
@@ -588,7 +667,6 @@ export async function correctPartnerCommission(
   if (!target || target.kind !== "accrual") throw new CommissionError("NOT_FOUND", "No such commission");
   if (target.status === "cancelled")
     throw new CommissionError("NOT_ACCRUED", "A cancelled commission is not corrected");
-  const live = await liveRowsOf(tx, target.orderId);
   const before = sumCents(live.map((r) => r.amountCents));
   if (before !== request.expectedOrderTotalCents)
     throw new CommissionError("STALE", "The order's commission changed since the page was loaded");
@@ -636,9 +714,11 @@ export type TopUpOutcome =
   | { toppedUp: false; reason: "no_partner" | "no_accrual" | "accrual_cancelled" | "already_covered" };
 
 const NOT_TOPPED_UP_RU = {
-  no_accrual: "при отметке «оплачено» комиссия не была начислена; позднее начисление ждёт решения владельца",
+  no_accrual: "при отметке «оплачено» комиссия не была начислена",
   accrual_cancelled: "комиссия по заказу отменена владельцем",
 } as const;
+/** Skipped at the mark for want of money: a late first accrual is the owner's open decision. */
+const AWAITS_OWNER = new Set(["not_received", "zero_amount"]);
 
 /**
  * The commission on money that came after the owner marked the order paid by
@@ -649,8 +729,8 @@ const NOT_TOPPED_UP_RU = {
  * ones included (corrections are the owner's and do not count). The
  * difference, when above zero, is one `top_up` row for `paymentId` (unique,
  * so the same payment never tops up twice), the accrual's partner and rate,
- * base = the payment. The accrual row is locked first, so a cancel of the
- * accrual and a top-up never both pass (a cancel is refused while a top-up
+ * base = the payment. Under the order lock the accrual row is locked, so a
+ * cancel of the accrual and a top-up never both pass (a cancel is refused while a top-up
  * counts). No accrual, or only a cancelled one: nothing, journalled on the
  * order when the order has a partner (a late first accrual is the owner's
  * open decision).
@@ -700,16 +780,37 @@ export async function topUpPartnerCommission(
     const who = cancelled ?? client;
     if (!who) return { toppedUp: false, reason: "no_partner" };
     const reason = cancelled ? ("accrual_cancelled" as const) : ("no_accrual" as const);
+    // Why the mark accrued nothing, as its journal entry recorded it (accruePartnerCommission).
+    const [skip] = cancelled
+      ? [undefined]
+      : await tx
+          .select({ reason: sql<string | null>`${schema.auditEvents.diff} -> 'after' ->> 'reason'` })
+          .from(schema.auditEvents)
+          .where(
+            and(
+              eq(schema.auditEvents.entityType, "order"),
+              eq(schema.auditEvents.entityId, order.id),
+              eq(schema.auditEvents.section, "partners"),
+              // The mark's own entry, not an earlier late payment's.
+              sql`${schema.auditEvents.diff} -> 'after' ? 'reason'`,
+              sql`${schema.auditEvents.diff} -> 'after' ->> 'reason' not in ('no_accrual', 'accrual_cancelled')`,
+            ),
+          )
+          .orderBy(desc(schema.auditEvents.seq))
+          .limit(1);
+    const markReason = skip?.reason ?? null;
+    const awaitsOwner = markReason !== null && AWAITS_OWNER.has(markReason);
     audit.record({
       section: "partners",
       action: "update",
       entityType: "order",
       entityId: order.id,
-      summaryRu: `Доплата ${formatMoney(payment.amountCents)} по заказу ${label}, комиссия партнёру «${who.partnerName}» не доначислена: ${NOT_TOPPED_UP_RU[reason]}`,
+      summaryRu: `Доплата ${formatMoney(payment.amountCents)} по заказу ${label}, комиссия партнёру «${who.partnerName}» не доначислена: ${NOT_TOPPED_UP_RU[reason]}${awaitsOwner ? "; позднее начисление ждёт решения владельца" : ""}`,
       diff: {
         after: {
           partnerId: who.partnerId,
           reason,
+          markReason,
           paymentId: payment.id,
           paymentCents: payment.amountCents,
           receivedCents,
