@@ -252,4 +252,23 @@ describe("fuel by distance (B-49)", () => {
       await tx.delete(schema.settings).where(eq(schema.settings.key, FUEL_KEY));
       expect((await loadOrdersData(tx)).travel?.origin).toBe(DEFAULT_FUEL_ORIGIN);
     }));
+
+  it("lets only the owner change the distance once the order is paid", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      expect(await saveDistance(tx, f.manager, "manager", f.label, 12_400)).toBe(12_400);
+      await setRowScope(tx, systemScope);
+      await tx.update(schema.orders).set({ status: "paid", paidAt: AT }).where(eq(schema.orders.id, f.order));
+      await expect(saveDistance(tx, f.manager, "manager", f.label, 70_000)).rejects.toMatchObject({
+        code: "PAID_OWNER_ONLY",
+      });
+      await setRowScope(tx, systemScope);
+      const [kept] = await tx
+        .select({ metres: schema.orders.travelDistanceM })
+        .from(schema.orders)
+        .where(eq(schema.orders.id, f.order));
+      expect(kept!.metres).toBe(12_400);
+      expect(await saveDistance(tx, f.owner, "owner", f.label, 70_000)).toBe(70_000);
+      expect((await lastEntry(tx)).summaryRu).toMatch(/12,4 км → 70,0 км$/);
+    }));
 });
