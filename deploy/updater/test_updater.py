@@ -226,7 +226,9 @@ class AgentTest(unittest.TestCase):
         os.makedirs(os.path.join(origin, "drizzle", "meta"))
         git(origin, "init", "-q", "-b", "main")
         with open(os.path.join(origin, "deploy", "backup.sh"), "w") as f:
-            f.write('echo "backup $*" >> "$(dirname "$0")/../backup.log"\nexit "${FAKE_BACKUP_EXIT:-0}"\n')
+            f.write('echo "backup $*" >> "$(dirname "$0")/../backup.log"\n'
+                    '[ "$1" = files ] && [ -n "$FAKE_BACKUP_OUT" ] && echo "$FAKE_BACKUP_OUT"\n'
+                    'exit "${FAKE_BACKUP_EXIT:-0}"\n')
         with open(os.path.join(origin, ".gitignore"), "w") as f:
             f.write(".env*\nbackup.log\n")
         self.commit_release("0.1.0", ("0000_a",))
@@ -253,6 +255,7 @@ class AgentTest(unittest.TestCase):
         GitHub.releases = {"0.2.0": release("0.2.0"), "0.1.0": release("0.1.0")}
         GitHub.latest = "0.2.0"
         os.environ.pop("FAKE_BACKUP_EXIT", None)
+        os.environ.pop("FAKE_BACKUP_OUT", None)
         self.values = {
             "PANEL_DIR": self.panel,
             "SHARED_SECRET": SECRET,
@@ -456,6 +459,20 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.send("install", {"version": "0.2.0"})["error"], "INVALID")
         self.assertEqual(self.send("install", {"version": "0.1.0"})["error"], "INVALID")
 
+    def test_the_backup_step_says_when_files_are_not_copied_offsite(self) -> None:
+        os.environ["FAKE_BACKUP_OUT"] = "Offsite copy: OFF. Backups exist only on this server."
+        status = self.install_ok()
+        backup = next(s for s in status["run"]["steps"] if s["step"] == "backup")
+        self.assertIn("files copy is off", backup["detail"])
+
+    def test_masking_keeps_plain_values_and_hides_commented_secrets(self) -> None:  # M10
+        with open(os.path.join(self.panel, "deploy", ".env"), "a") as f:
+            f.write('POSTGRES_USER=casaprumo\nSMTP_PASSWORD="quoted-secret-1" # mail\nINTER_CLIENT_SECRET=plain-secret-2 # bank\n')
+        masked = self.agent.mask(f"ghcr.io/iurii-pavlu/casaprumo-app user casaprumo quoted-secret-1 plain-secret-2 {ENV_SECRET}")
+        self.assertIn("casaprumo-app user casaprumo", masked)
+        for secret in ("quoted-secret-1", "plain-secret-2", ENV_SECRET):
+            self.assertNotIn(secret, masked)
+
     def test_install_refuses_bad_input_and_bad_releases(self) -> None:
         self.assertEqual(self.send("install", {"version": "latest"})["error"], "INVALID")
         self.assertEqual(self.send("install", {"version": "0.3.0"})["error"], "NOT_FOUND")
@@ -530,6 +547,48 @@ class AgentTest(unittest.TestCase):
         status = self.wait_run()
         self.assertEqual(status["run"]["outcome"], "done", status["run"])
 
+    def fix_release(self, version: str, migrations: tuple[str, ...]) -> None:
+        self.commit_release(version, migrations)
+        GitHub.releases[version] = release(version)
+        GitHub.latest = version
+        self.scenario({"revision": git(self.origin, "rev-parse", f"v{version}^{{commit}}")})
+
+    def test_the_fix_of_a_release_that_migrated_and_failed_can_be_installed(self) -> None:  # R1
+        for own in ((), ("0002_c",)):
+            with self.subTest(own_migration=bool(own)):
+                self.tearDown()
+                self.setUp()
+                self.scenario({"unhealthy_versions": ["0.2.0"]})
+                self.send("install", {"version": "0.2.0"})
+                self.assertIs(self.wait_run()["run"]["migrated"], True)
+                self.fix_release("0.2.1", ("0000_a", "0001_b", *own))
+                check = self.send("check")["result"]
+                self.assertEqual(check["next"], "0.2.1")
+                self.assertEqual(check["migrationsSinceCurrent"], list(own))
+                self.send("install", {"version": "0.2.1"})
+                status = self.wait_run()
+                self.assertEqual(status["run"]["outcome"], "done", status["run"])
+                self.assertEqual(status["run"]["migrations"], list(own))
+
+    def test_the_fix_of_a_release_whose_migration_failed_can_be_installed(self) -> None:  # R1
+        self.scenario({"migrate_exit": 1, "migrate_changes": False})
+        self.send("install", {"version": "0.2.0"})
+        self.assertIs(self.wait_run()["run"]["migrated"], False)
+        # The fix replaces the broken migration with another one.
+        self.fix_release("0.2.1", ("0000_a", "0001_b_fixed"))
+        self.assertEqual(self.send("check")["result"]["next"], "0.2.1")
+        self.send("install", {"version": "0.2.1"})
+        self.assertEqual(self.wait_run()["run"]["outcome"], "done")
+
+    def test_a_setup_problem_does_not_mark_the_release_as_failed(self) -> None:  # R1
+        self.scenario({"config_exit": 1, "migrate_changes": False})
+        self.send("install", {"version": "0.2.0"})
+        self.assertEqual(self.wait_run()["run"]["outcome"], "rolled_back")
+        self.commit_release("0.3.0", ("0000_a", "0001_b", "0002_c"))
+        GitHub.releases["0.3.0"] = release("0.3.0")
+        GitHub.latest = "0.3.0"
+        self.assertEqual(self.send("check")["result"]["next"], "0.2.0")
+
     def test_failed_migration_rolls_back_and_says_whether_the_database_changed(self) -> None:  # M4
         self.scenario({"migrate_exit": 1, "migrate_changes": False})
         self.send("install", {"version": "0.2.0"})
@@ -569,6 +628,20 @@ class AgentTest(unittest.TestCase):
     def test_a_leftover_one_off_is_ignored(self) -> None:  # M8
         self.scenario({"oneoff_worker": True})
         self.install_ok()
+
+    def test_restarts_count_from_the_first_reading_that_works(self) -> None:  # M8
+        self.scenario({"crashloop_versions": ["0.1.0"]})
+        real = self.agent.containers
+        calls = {"n": 0}
+
+        def first_fails():
+            calls["n"] += 1
+            return (None, "docker is busy") if calls["n"] == 1 else real()
+
+        self.agent.containers = first_fails
+        healthy, detail = self.agent.watch_health(0.3)
+        self.assertFalse(healthy)
+        self.assertIn("worker restarted", detail)
 
     def test_a_crash_looping_worker_is_unhealthy(self) -> None:  # M8
         self.scenario({"crashloop_versions": ["0.2.0"]})
@@ -718,6 +791,53 @@ class AgentTest(unittest.TestCase):
         self.send("rollback")
         self.assertEqual(self.wait_run()["run"]["outcome"], "done")
         self.assertIn(":0.2.0@", self.env())
+
+    def test_no_manual_rollback_two_releases_behind_the_schema(self) -> None:  # R2
+        self.install_ok()
+        self.fix_release("0.3.0", ("0000_a", "0001_b", "0002_c"))
+        self.scenario({"revision": git(self.origin, "rev-parse", "v0.3.0^{commit}"), "unhealthy_versions": ["0.3.0"]})
+        self.send("install", {"version": "0.3.0"})
+        status = self.wait_run()
+        self.assertEqual(status["run"]["outcome"], "rolled_back", status["run"])
+        self.assertIs(status["run"]["migrated"], True)
+        self.assertIsNone(status["previous"])
+        answer = self.send("rollback")
+        self.assertEqual(answer["error"], "NOTHING")
+        self.assertIn("0.3.0 may have changed the database", answer["message"])
+        self.assertIn(":0.2.0@", self.env())
+
+    def test_a_failed_install_that_did_not_migrate_keeps_the_rollback(self) -> None:  # R2
+        self.install_ok()
+        self.fix_release("0.3.0", ("0000_a", "0001_b", "0002_c"))
+        self.scenario({"revision": git(self.origin, "rev-parse", "v0.3.0^{commit}"), "migrate_exit": 1, "migrate_changes": False})
+        self.send("install", {"version": "0.3.0"})
+        status = self.wait_run()
+        self.assertIs(status["run"]["migrated"], False)
+        self.assertEqual(status["previous"], {"version": "0.1.0", "replacedBy": "0.2.0"})
+
+    def test_the_rollback_does_not_depend_on_reading_state(self) -> None:  # R3
+        # state.json becomes unreadable once the server has started changing.
+        real_step = self.agent.set_step
+
+        def step(name, status, detail=None):
+            if name == "health" and status == "running":
+                self.agent.load_state = lambda: {}
+            real_step(name, status, detail)
+
+        self.agent.set_step = step
+        self.scenario({"unhealthy_versions": ["0.2.0"]})
+        self.assertTrue(self.send("install", {"version": "0.2.0"})["ok"])
+        self.agent.worker.join(30)
+        self.assertIn(f"CP_APP_IMAGE={OLD_LINES['CP_APP_IMAGE']}", self.env())
+        self.assertIn(f"CP_POSTGRES_IMAGE={OLD_LINES['CP_POSTGRES_IMAGE']}", self.env())
+        self.assertEqual(self.tag(), "v0.1.0")
+
+    def test_a_target_without_its_commit_and_lines_is_not_written(self) -> None:  # R3
+        before = self.env()
+        for target in ({}, {"sha": "a" * 40}, {"sha": "a" * 40, "lines": {"CP_APP_IMAGE": "x"}}, {"lines": OLD_LINES}):
+            problems = self.agent.restore_files(target)
+            self.assertTrue(problems and "not known" in problems[0], target)
+        self.assertEqual(self.env(), before)
 
     def test_rollback_only_from_the_version_that_replaced_it(self) -> None:
         self.install_ok()

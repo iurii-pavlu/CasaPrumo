@@ -59,7 +59,7 @@ The server never builds anything: these images were built and checked by GitHub 
 
 **The new version starts but misbehaves.** Go back exactly as above (old lines in `deploy/.env`, `git checkout` of the old tag, steps 7 and 8). Every release's database changes only add to the schema, so the previous version works on the database the new one left (docs/BACKEND.md §18 «Migrations»); nothing entered is lost. The updater in the panel does the same by itself when the new version is unhealthy. Restore the backup from step 4 (`RUNBOOK_RESTORE.md`, to the moment just before the update with `--to-time`) only if the new version damaged data, and only after writing down what was entered since: a restore loses it. Send `docker compose -f deploy/compose.yml logs --tail 200 app worker` to the developer either way.
 
-**The panel says an update rolled back, and the database had already changed.** Nothing to do at once: the previous version runs, with everything entered. Tell the developer; a fixed version follows. The panel never restores the database by itself.
+**The panel says an update rolled back, and the database had already changed.** Nothing to do at once: the previous version runs, with everything entered. Tell the developer; a fixed version follows, and the panel offers it as soon as it is out. Until then «Вернуть прошлую версию» is not offered (the version before would run two releases behind the database). The panel never restores the database by itself.
 
 **Neither version starts.** The worker cannot send Telegram then: the outside uptime monitor (Settings → Server, B-44b) is what tells you. Follow «Step 8 stops with `migrate` failed» above, and send the logs to the developer.
 

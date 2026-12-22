@@ -19,6 +19,13 @@ if [ "$(id -u)" != 0 ]; then
   exit 1
 fi
 
+# Never restart or remove the agent in the middle of an install or a rollback: it would leave it half done.
+if [ "${1:-install}" != status ] && [ -f "$etc/config" ] && [ -f "$lib/casaprumo-updater.py" ] &&
+  python3 "$lib/casaprumo-updater.py" busy "$etc/config" 2>/dev/null; then
+  echo "An update is running now (see Settings → Server and updates). Run this again when it has finished." >&2
+  exit 1
+fi
+
 case "${1:-install}" in
   status)
     systemctl --no-pager status casaprumo-updater || true
@@ -38,13 +45,6 @@ case "${1:-install}" in
     exit 1
     ;;
 esac
-
-# Never restart the agent in the middle of an install or a rollback: it would leave it half done.
-if [ -f "$etc/config" ] && [ -f "$lib/casaprumo-updater.py" ] &&
-  python3 "$lib/casaprumo-updater.py" busy "$etc/config" 2>/dev/null; then
-  echo "An update is running now (see Settings → Server and updates). Run this again when it has finished." >&2
-  exit 1
-fi
 
 [ -f "$panel/deploy/compose.yml" ] || { echo "Run it from the panel's folder (deploy/compose.yml not found)." >&2; exit 1; }
 [ -f "$panel/deploy/.env" ] || { echo "deploy/.env is missing: install the panel first (docs/RUNBOOK_INSTALL.md)." >&2; exit 1; }
