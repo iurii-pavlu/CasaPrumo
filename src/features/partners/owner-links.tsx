@@ -110,7 +110,10 @@ export function PartnerClientsCard({
             >
               <span>
                 <b className="font-semibold">{c.firstName}</b>
-                <span className="text-xs text-muted-foreground"> · {tCities(c.cityId)}</span>
+                <span className="text-xs text-muted-foreground">
+                  {" "}
+                  · {tCities(c.cityId)} · {c.phoneMasked}
+                </span>
               </span>
               <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setUnlinking(c)}>
                 {t("unlink")}
@@ -128,7 +131,7 @@ export function PartnerClientsCard({
               const from = nameOf(clientPartner[c.id]);
               return (
                 <option key={c.id} value={c.id}>
-                  {`${c.firstName} · ${tCities(c.cityId)}${from ? ` (${t("ofPartner", { name: from })})` : ""}`}
+                  {`${c.firstName} · ${tCities(c.cityId)} · ${c.phoneMasked}${from ? ` (${t("ofPartner", { name: from })})` : ""}`}
                 </option>
               );
             })}
@@ -151,7 +154,11 @@ export function PartnerClientsCard({
       <Dialog open={unlinking !== null} onOpenChange={(open) => !open && setUnlinking(null)}>
         <DialogContent data-testid="unlink-client">
           <DialogHeader>
-            <DialogTitle>{t("unlinkTitle", { name: unlinking?.firstName ?? "" })}</DialogTitle>
+            <DialogTitle>
+              {t("unlinkTitle", {
+                name: unlinking ? `${unlinking.firstName} (${unlinking.phoneMasked})` : "",
+              })}
+            </DialogTitle>
             <DialogDescription>{t("unlinkBody", { partner: partner.name })}</DialogDescription>
           </DialogHeader>
           <DialogFooter>

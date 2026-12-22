@@ -170,7 +170,8 @@
         "back": "Voltar",
         "linked": "Cliente vinculado",
         "unlinked": "Cliente desvinculado",
-        "unchanged": "Nada mudou"
+        "unchanged": "Nada mudou",
+        "stale": "O cliente já foi movido em outro aparelho. A página foi atualizada: confira e tente de novo."
       }
     },
     "serverErrors": {

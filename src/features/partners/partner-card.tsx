@@ -274,8 +274,16 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
     const done = partnerId ? "clientsEdit.linked" : "clientsEdit.unlinked";
     try {
       if (data.onServer) {
-        const result = await server(() => setClientPartnerAction(clientId, partnerId));
+        const result = await server(() =>
+          setClientPartnerAction(clientId, partnerId, clientPartner[clientId] ?? null),
+        );
         if (!result) return false;
+        if (result.status === "stale") {
+          // The client was moved on another device: show the list as it is now.
+          toast.error(t("clientsEdit.stale"));
+          router.refresh();
+          return false;
+        }
         if (result.status === "ok" || result.status === "unchanged") {
           toast(t(result.status === "ok" ? done : "clientsEdit.unchanged"));
           router.refresh();

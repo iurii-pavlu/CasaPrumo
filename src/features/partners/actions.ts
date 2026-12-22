@@ -201,10 +201,12 @@ export async function setPartnerStatusAction(
 export async function setClientPartnerAction(
   clientId: string,
   partnerId: string | null,
+  /** The client's partner the page showed; another one now is "stale". */
+  expectedPartnerId: string | null,
 ): Promise<PartnerActionResult | { status: "unchanged" }> {
   const parsed = z
-    .object({ client: text(64), partner: text(64).nullable() })
-    .safeParse({ client: clientId, partner: partnerId });
+    .object({ client: text(64), partner: text(64).nullable(), expected: text(64).nullable() })
+    .safeParse({ client: clientId, partner: partnerId, expected: expectedPartnerId });
   if (!parsed.success) return { status: "invalid" };
   const result = await act("client link", (viewer, journal) =>
     journal(async (tx, audit) => {
@@ -214,6 +216,7 @@ export async function setClientPartnerAction(
         viewer.personId,
         parsed.data.client,
         parsed.data.partner,
+        parsed.data.expected,
       );
       if (!changed) throw new Unchanged();
     }),

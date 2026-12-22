@@ -1,12 +1,16 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
+import type { NewPartnerForm } from "@/features/partners/logic";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
 import { CommissionError } from "@/server/partners/commissions";
 import { setClientPartner, setPartnerStatus } from "@/server/partners/links";
+import { createPartner } from "@/server/partners/partners";
+import { setPartnerTerms } from "@/server/partners/terms";
+import { payPartnerCommissions } from "@/server/partners/commissions";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, readyToFinish, run, type World } from "../installer/world";
 
@@ -146,18 +150,24 @@ describe("partner status and client links (B-42c)", () => {
       const client = await clientOf(tx, w.orderA);
       await rows(tx, sql`update clients set partner_id = null where id = ${client}`);
 
-      const link = (partnerId: string | null, actor = owner, role: "owner" | "manager" = "owner") =>
-        as(tx, actor, role, (i, a) => setClientPartner(i, a, actor, client, partnerId));
-      expect(await link(first)).toEqual({ changed: true });
-      expect(await link(second)).toEqual({ changed: true });
-      expect(await code(link(first, manager, "manager"))).toBe("FORBIDDEN");
-      expect(
-        await code(
-          as(tx, owner, "owner", (i, a) =>
-            setClientPartner(i, a, owner, client, "00000000-0000-4000-8000-000000000000"),
-          ),
-        ),
-      ).toBe("NOT_FOUND");
+      const link = (
+        partnerId: string | null,
+        expected: string | null,
+        actor = owner,
+        role: "owner" | "manager" = "owner",
+      ) => as(tx, actor, role, (i, a) => setClientPartner(i, a, actor, client, partnerId, expected));
+      expect(await link(first, null)).toEqual({ changed: true });
+      expect(await link(second, first)).toEqual({ changed: true });
+      expect(await code(link(first, second, manager, "manager"))).toBe("FORBIDDEN");
+      expect(await code(link("00000000-0000-4000-8000-000000000000", second))).toBe("NOT_FOUND");
+      // A page loaded before the move still shows Estúdio Um: its «Отвязать» or «Привязать» is refused.
+      expect(await code(link(null, first))).toBe("STALE");
+      expect(await code(link(first, null))).toBe("STALE");
+      const [still] = await rows<{ partner_id: string }>(
+        tx,
+        sql`select partner_id from clients where id = ${client}`,
+      );
+      expect(still!.partner_id).toBe(second);
       const journal = await rows<{ summary_ru: string; section: string }>(
         tx,
         sql`select summary_ru, section from audit_events where entity_type = 'client' and entity_id = ${client}
@@ -186,7 +196,7 @@ describe("partner status and client links (B-42c)", () => {
       expect(commission!.partner_id).toBe(second);
 
       // Unlinked later: the accrued commission stays with its partner.
-      expect(await link(null)).toEqual({ changed: true });
+      expect(await link(null, second)).toEqual({ changed: true });
       const [after] = await rows<{ partner_id: string; status: string }>(
         tx,
         sql`select partner_id, status from partner_commissions where order_id = ${w.orderA}`,
@@ -197,6 +207,82 @@ describe("partner status and client links (B-42c)", () => {
         sql`select summary_ru from audit_events where entity_id = ${client} and section = 'partners' order by seq desc limit 1`,
       );
       expect(last!.summary_ru).toBe("Клиент отвязан от партнёра «Estúdio Dois»");
+    });
+  });
+
+  it("the owner's whole path through the services: a new partner earns once active, and nothing while paused", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const [city] = await rows<{ slug: string }>(
+        tx,
+        sql`select c.slug from cities c join orders o on o.city_id = c.id where o.id = ${w.orderA}`,
+      );
+      const { id: partner } = await as(tx, owner, "owner", (i, a) =>
+        createPartner(i, a, owner, {
+          name: "Estúdio Novo",
+          type: "designer",
+          cityId: city!.slug as NewPartnerForm["cityId"],
+          contactName: "Bia Lima",
+          phone: "(47) 99000-0142",
+          commission: "",
+          note: "",
+        }),
+      );
+      const [made] = await rows<{ status: string }>(
+        tx,
+        sql`select status from partners where id = ${partner}`,
+      );
+      expect(made!.status).toBe("prospect");
+      await as(tx, owner, "owner", (i, a) =>
+        setPartnerTerms(i, a, owner, partner, { commissionBp: 1000, b2bPrices: false, since: "2026-01-01" }),
+      );
+      await as(tx, owner, "owner", (i, a) => setPartnerStatus(i, a, owner, partner, "active"));
+      const clientA = await clientOf(tx, w.orderA);
+      const clientB = await clientOf(tx, w.orderB);
+      for (const client of new Set([clientA, clientB])) {
+        const [now] = await rows<{ partner_id: string | null }>(
+          tx,
+          sql`select partner_id from clients where id = ${client}`,
+        );
+        await as(tx, owner, "owner", (i, a) =>
+          setClientPartner(i, a, owner, client, partner, now!.partner_id),
+        );
+      }
+
+      // Order A paid: R$ 45,00 accrued for the new partner.
+      const paid = await payOrderA(tx, w, owner);
+      expect(paid.paid?.commission).toMatchObject({ accrued: true, amountCents: 4_500 });
+      const [accrued] = await rows<{ id: string; partner_id: string }>(
+        tx,
+        sql`select id, partner_id from partner_commissions where order_id = ${w.orderA}`,
+      );
+      expect(accrued!.partner_id).toBe(partner);
+
+      // Paused: order B paid next accrues nothing, and the journal says why.
+      await as(tx, owner, "owner", (i, a) => setPartnerStatus(i, a, owner, partner, "paused"));
+      const pix = new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
+      await readyToFinish(tx, w.installerB, w.jobB);
+      await run(tx, w.installerB, w.jobB, { type: "finish" }, undefined, pix);
+      const paidB = await as(tx, owner, "owner", (inner, audit) =>
+        recordManualPayment(inner, audit, pix, owner, {
+          orderId: w.orderB,
+          draft: { method: "cash", amount: "450", date: localDate(new Date()), note: "" },
+          expectedDueCents: 45_000,
+        }),
+      );
+      expect(paidB.paid?.commission).toEqual({ accrued: false, reason: "not_active" });
+
+      // The commission accrued before the pause is still paid out.
+      const payout = await as(tx, owner, "owner", (i, a) =>
+        payPartnerCommissions(i, a, owner, {
+          partnerId: partner,
+          commissionIds: [accrued!.id],
+          expectedTotalCents: 4_500,
+          method: "pix",
+          paidOn: localDate(new Date()),
+        }),
+      );
+      expect(payout).toMatchObject({ totalCents: 4_500, count: 1 });
     });
   });
 });

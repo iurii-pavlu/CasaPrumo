@@ -81,9 +81,12 @@ export async function setPartnerStatus(
 
 /**
  * Links client `clientId` to partner `partnerId`, or unlinks it (`partnerId`
- * null); linking a client of another partner moves it. Refused: FORBIDDEN,
- * NOT_FOUND (client or partner). The journal names the partners, never the
- * client's name or phone.
+ * null); linking a client of another partner moves it. `expectedPartnerId`
+ * is the client's partner the screen showed: when the client was moved
+ * meanwhile (another device, another tab) nothing is written and the answer
+ * is STALE, so an old page never takes a client from the partner it now
+ * belongs to. Refused: FORBIDDEN, NOT_FOUND (client or partner), STALE. The
+ * journal names the partners, never the client's name or phone.
  */
 export async function setClientPartner(
   tx: DbExecutor,
@@ -91,6 +94,7 @@ export async function setClientPartner(
   actorId: string,
   clientId: string,
   partnerId: string | null,
+  expectedPartnerId: string | null,
   now: Date = new Date(),
 ): Promise<{ changed: boolean }> {
   await assertOwner(tx, actorId, "links clients to partners");
@@ -101,6 +105,8 @@ export async function setClientPartner(
     .where(and(eq(schema.clients.id, clientId), isNull(schema.clients.deletedAt)))
     .for("update");
   if (!client) throw new CommissionError("NOT_FOUND", "No such client");
+  if (client.partnerId !== expectedPartnerId)
+    throw new CommissionError("STALE", "The client's partner changed since the page was loaded");
   const next = partnerId === null ? null : await partnerRow(tx, partnerId);
   if ((next?.id ?? null) === client.partnerId) return { changed: false };
   const [previous] = client.partnerId
