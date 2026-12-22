@@ -11,6 +11,7 @@ import type { Payout } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useFinanceData } from "./finance-context";
+import { PayModelsCard, UnaccruedCard } from "./payout-owner";
 import { daysUntil, payoutTotals } from "./payouts";
 import { shortRange } from "./logic";
 
@@ -18,12 +19,16 @@ interface Props {
   payouts: readonly Payout[];
   /** Owner only; absent for read-only roles. */
   onMarkPaid?: (payout: Payout) => void;
+  /** Owner with the database: undo a paid payout (B-47 B2b). */
+  onUndo?: (payout: Payout) => void;
+  /** Owner with the database: pay models and paid orders without pay (B-47 B2b). */
+  ownerServer?: boolean;
 }
 
 /** Выплаты (S-14): what each person is owed, when, and whether it was paid with proof. */
-export function PayoutsTab({ payouts, onMarkPaid }: Props) {
+export function PayoutsTab({ payouts, onMarkPaid, onUndo, ownerServer = false }: Props) {
   const t = useTranslations("finance");
-  const { people, payModels, calendar } = useFinanceData();
+  const { people, payModels, calendar, unaccrued } = useFinanceData();
   const locale = useLocale();
   const totals = payoutTotals(payouts);
   const personName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;
@@ -75,6 +80,11 @@ export function PayoutsTab({ payouts, onMarkPaid }: Props) {
               {t("payouts.paidOn", { date: formatDate(p.paidOn ?? calendar.today).slice(0, 5) })}
             </StatusChip>
             {p.method && <span className="text-xs text-muted-foreground">{t(`methods.${p.method}`)}</span>}
+            {onUndo && (
+              <Button size="sm" variant="ghost" className="justify-start px-0" onClick={() => onUndo(p)}>
+                {t("payouts.server.undo")}
+              </Button>
+            )}
           </div>
         ) : (
           <StatusChip tone="amber">{t("payouts.due")}</StatusChip>
@@ -136,6 +146,9 @@ export function PayoutsTab({ payouts, onMarkPaid }: Props) {
           footnote={t("payouts.footnote")}
         />
       </Card>
+
+      {ownerServer && <UnaccruedCard rows={unaccrued ?? []} />}
+      {ownerServer && <PayModelsCard />}
     </div>
   );
 }

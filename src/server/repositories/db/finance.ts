@@ -20,6 +20,7 @@ import type {
 import type { FinanceData } from "@/features/finance/data";
 import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
+import { unaccruedOrders } from "@/server/payouts/payouts";
 import { loadFinanceCalendar } from "./finance-calendar";
 import { loadOrdersData } from "./orders";
 import { citySlugs, localDate, localInstant, orderNumber, typed } from "./shared";
@@ -72,7 +73,15 @@ export async function loadPayModels(db: DbExecutor): Promise<PayModel[]> {
     .select()
     .from(schema.payModels)
     .orderBy(asc(schema.payModels.effectiveFrom), asc(schema.payModels.createdAt));
-  return rows.map((m) => ({ personId: m.userId, type: m.type, effectiveFrom: m.effectiveFrom }));
+  return rows.map((m) => {
+    const share = (m.params as { share_bp?: unknown } | null)?.share_bp;
+    return {
+      personId: m.userId,
+      type: m.type,
+      effectiveFrom: m.effectiveFrom,
+      ...(m.type === "pct_of_job" && typeof share === "number" && { shareBp: share }),
+    };
+  });
 }
 
 /**
@@ -149,6 +158,13 @@ export async function loadFinanceData(
     .select()
     .from(schema.payouts)
     .orderBy(asc(schema.payouts.periodStart), asc(schema.payouts.dueOn));
+  // The day the money left is the date of the payout's expense (B-47 review), not when it was
+  // recorded (`payouts.paid_at`); a payout paid before saved payouts (B-47 B2) has no expense.
+  const payoutExpenseRows = await db
+    .select({ payoutId: schema.ledgerEntries.payoutId, date: schema.ledgerEntries.date })
+    .from(schema.ledgerEntries)
+    .where(and(isNotNull(schema.ledgerEntries.payoutId), isNull(schema.ledgerEntries.deletedAt)));
+  const paidOnOf = new Map(payoutExpenseRows.map((r) => [r.payoutId!, r.date]));
   const payouts: Payout[] = payoutRows.map((p) => ({
     id: p.id,
     personId: p.userId,
@@ -161,7 +177,7 @@ export async function loadFinanceData(
     accruedCents: p.amountCents,
     dueDate: p.dueOn,
     status: p.status,
-    ...(p.paidAt && { paidOn: localDate(p.paidAt) }),
+    ...(p.paidAt && { paidOn: paidOnOf.get(p.id) ?? localDate(p.paidAt) }),
     ...(p.method && { method: p.method }),
     ...(p.proofFileId && { proof: true }),
   }));
@@ -215,6 +231,8 @@ export async function loadFinanceData(
     people: ordersData.people,
     calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
     payments: ordersData.payments,
+    // The owner's alone (the same reader as `payments`): paid orders without the installer's pay.
+    ...(options.payments === true && { unaccrued: await unaccruedOrders(db) }),
     onServer: true,
   };
 }
