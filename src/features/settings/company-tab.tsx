@@ -42,6 +42,8 @@ import {
 import { useServerCompanySettings } from "./company-settings-context";
 import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
+import { FuelCard } from "./fuel-card";
+import type { FuelSettingsData } from "./fuel-logic";
 import { useCompanySettings } from "./use-company-settings";
 
 const fieldClass =
@@ -74,7 +76,14 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
  * are shown from the demo seed; their editors come with Phase B, where every
  * change is versioned with `effective_from`.
  */
-export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules | null }) {
+export function CompanyTab({
+  reviewRules = null,
+  fuel = null,
+}: {
+  reviewRules?: ReviewRules | null;
+  /** Fuel and cars (B-49b): the owner's, with the database only. */
+  fuel?: FuelSettingsData | null;
+}) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
@@ -151,6 +160,7 @@ export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules |
             {reviewRules && (
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
+            {fuel && canEdit && <FuelCard key={JSON.stringify(fuel)} data={fuel} />}
             <LegalCard />
           </div>
           <div className="flex min-w-0 flex-col gap-4">

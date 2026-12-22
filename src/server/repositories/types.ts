@@ -18,6 +18,7 @@ import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
 import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
+import type { FuelSettingsData } from "@/features/settings/fuel-logic";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -105,6 +106,8 @@ export interface SettingsRepository {
   reviewRules(): Promise<ReviewRules | null>;
   /** Settings → Server: the server's recorded health (B-44b). Null in the demo. */
   serverHealth(): Promise<ServerHealthLive | null>;
+  /** Settings → Компания → fuel and cars (`travel.fuel`, B-49b). Null in the demo. */
+  fuel(): Promise<FuelSettingsData | null>;
 }
 
 export interface ReportsRepository {

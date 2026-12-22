@@ -9,7 +9,15 @@ import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/au
 import { loadOrderMarginContext, orderMargin } from "@/server/margin";
 import { saveTravelDistance, TravelDistanceError } from "@/server/orders/travel-distance";
 import { TRAVEL_KEY } from "@/server/quotes";
-import { FUEL_KEY, FuelSettingsError, loadFuelSettings, saveFuelSettings } from "@/server/settings/fuel";
+import { loadOrdersData } from "@/server/repositories/db/orders";
+import {
+  DEFAULT_FUEL_ORIGIN,
+  FUEL_KEY,
+  FuelSettingsError,
+  loadFuelSettings,
+  loadFuelSettingsData,
+  saveFuelSettings,
+} from "@/server/settings/fuel";
 import { databaseUrl } from "../db/helpers";
 
 // B-49 on a real PostgreSQL: the fuel by distance in the order's margin, the
@@ -223,5 +231,25 @@ describe("fuel by distance (B-49)", () => {
       await expect(saveDistance(tx, f.owner, "owner", "#999999", 1_000)).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
+    }));
+
+  it("gives the screens the fuel settings, the installers and each order's distance (B-49b)", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      let data = await loadFuelSettingsData(tx, AT);
+      expect(data.saved).toBe(false);
+      expect(data.settings.litreCents).toEqual({ gasolina_comum: 579 });
+      expect(data.installers.map((p) => p.name)).toEqual(["Ana Teste", "Bruno Teste"]);
+      await saveFuel(tx, f.owner, fuel(f.ana, f.bruno), new Date("2026-12-01T00:00:00Z"));
+      data = await loadFuelSettingsData(tx, AT);
+      expect(data.saved).toBe(true);
+      expect(data.settings.vehicles).toHaveLength(2);
+
+      await saveDistance(tx, f.owner, "owner", f.label, 12_400);
+      const orders = await loadOrdersData(tx);
+      expect(orders.travel?.origin).toBe("Prefeitura de Blumenau");
+      expect(orders.travel?.orders[`#${f.label.slice(1).padStart(4, "0")}`]?.metres).toBe(12_400);
+      await tx.delete(schema.settings).where(eq(schema.settings.key, FUEL_KEY));
+      expect((await loadOrdersData(tx)).travel?.origin).toBe(DEFAULT_FUEL_ORIGIN);
     }));
 });

@@ -53,4 +53,14 @@ export interface OrdersData {
   onServer: boolean;
   /** Payable orders by number (B-27c); empty in the demo, where the screen works from the board. */
   payments: Readonly<Record<string, OrderPaymentState>>;
+  /** The fuel by distance (B-49): absent in the demo, which saves nothing. */
+  travel?: OrdersTravel;
+}
+
+/** What the order's distance field needs (B-49b). */
+export interface OrdersTravel {
+  /** Where distances are measured from (`travel.fuel` → `origin`). */
+  origin: string;
+  /** By order number: the one-way distance in metres (null until entered) and the client's address for the map. */
+  orders: Readonly<Record<string, { metres: number | null; destination: string | null }>>;
 }

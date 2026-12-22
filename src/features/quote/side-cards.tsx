@@ -40,6 +40,20 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
       settings,
     );
   const share = margin.installerShareBp;
+  // B-49: the fuel by distance names its trip and car; the city's cost is an estimate, and says why.
+  const fuel = marginContext?.fuel;
+  const travelLabel =
+    fuel?.kind === "distance" && margin.sources.travel === "distance"
+      ? t("travelDistance", {
+          km: (fuel.roundTripM / 1000).toLocaleString(locale, {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+          car: fuel.vehicles.map((v) => v.name).join(", "),
+        })
+      : fuel?.kind === "none"
+        ? t("travelEstimate", { why: t(`travelWhy.${fuel.reason}`) })
+        : t("travelCost");
   return (
     <div className="flex flex-col gap-2" data-testid="margin-rows">
       <Row label={t("revenue")} value={formatMoneyWhole(margin.revenueCents)} />
@@ -54,7 +68,7 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
       {margin.sources.travel === "missing" ? (
         <Row label={t("travelCostMissing")} value="—" />
       ) : (
-        <Row label={t("travelCost")} value={minus(margin.travelCostCents)} />
+        <Row label={travelLabel} value={minus(margin.travelCostCents)} />
       )}
       <Row
         label={

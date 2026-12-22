@@ -86,6 +86,15 @@
     "consumablesActual": "Materiais de consumo, baixados do estoque",
     "travelCost": "Deslocamento, combustível",
     "travelCostMissing": "Deslocamento: cidade sem tarifa, fora da margem",
+    "travelDistance": "Combustível: {km} km ida e volta, {car}",
+    "travelEstimate": "Deslocamento: estimativa da cidade, {why}",
+    "travelWhy": {
+      "no_settings": "combustível não configurado",
+      "no_distance": "distância não informada",
+      "no_installer": "sem instalador",
+      "no_vehicle": "o instalador não tem carro",
+      "no_price": "sem preço do litro"
+    },
     "adCost": "Anúncios, canal {channel}",
     "adCostNone": "Anúncios: gastos ainda não ligados",
     "tax": "Imposto, estimativa",

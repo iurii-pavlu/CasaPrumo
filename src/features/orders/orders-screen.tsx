@@ -645,6 +645,15 @@ export function OrdersScreen({
         onMove={(to) => requestMove(selectedOrder.number, to)}
         onPix={() => setPixFor(selectedOrder.number)}
         payment={paymentOf(selectedOrder)}
+        travel={
+          data.travel && (role === "owner" || role === "manager")
+            ? {
+                origin: data.travel.origin,
+                metres: data.travel.orders[selectedOrder.number]?.metres ?? null,
+                destination: data.travel.orders[selectedOrder.number]?.destination ?? null,
+              }
+            : undefined
+        }
         onRecordPayment={role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={

@@ -11,7 +11,7 @@ export default async function SettingsCompanyPage() {
   return (
     <CompanySettingsProvider value={await repos.settings.company()}>
       <PriceListProvider value={await repos.settings.priceList()}>
-        <CompanyTab reviewRules={await repos.settings.reviewRules()} />
+        <CompanyTab reviewRules={await repos.settings.reviewRules()} fuel={await repos.settings.fuel()} />
       </PriceListProvider>
     </CompanySettingsProvider>
   );
