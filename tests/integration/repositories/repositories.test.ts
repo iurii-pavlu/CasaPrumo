@@ -328,7 +328,7 @@ describe("database repositories", () => {
 
   it("read Partners: terms, the clients they brought and the KR target", () =>
     seeded(async (tx) => {
-      const data = await loadPartnersData(tx, new Date("2026-12-07T20:42:00Z"));
+      const data = await loadPartnersData(tx, new Date("2026-12-07T20:42:00Z"), { rates: true });
       // Added in one statement, so listed by name.
       const byName = <T extends { name: string }>(list: readonly T[]) =>
         [...list].sort((a, b) => a.name.localeCompare(b.name));

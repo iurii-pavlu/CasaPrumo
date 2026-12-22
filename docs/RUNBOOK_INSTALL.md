@@ -162,9 +162,9 @@ From here until step 12, keep this window open: if a later step locks you out, i
 
     Leave every line under `Optional` empty for now (step 27 fills the backup ones; Telegram, Banco Inter and mail come with their own tasks). Save with **Ctrl+O**, **Enter**, and leave with **Ctrl+X**. Then check the file. Server:
     ```bash
-    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=[^ ]+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
+    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=ghcr\.io/.+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
     ```
-    **Expected:** `deploy/.env OK`. With `NOT OK`: a line above it like `required variable … is missing a value: set … in deploy/.env` names a line still empty; with no such line, one of the two `CP_…_IMAGE` lines is not copied whole (it starts with `ghcr.io/` and must end in `@sha256:` and 64 characters). Open the file again and fix it.
+    **Expected:** `deploy/.env OK`. With `NOT OK`: a line above it like `required variable … is missing a value: set … in deploy/.env` names a line still empty; with no such line, one of the two `CP_…_IMAGE` lines is not copied whole (it must start with `ghcr.io/` and end in `@sha256:` and 64 characters). Open the file again and fix it.
 19. **Save a copy of `deploy/.env` in the password manager.** Server:
     ```bash
     cat deploy/.env

@@ -128,3 +128,81 @@ test("an unknown partner shows not found", async ({ page }) => {
   await openPartners(page, "/partners/unknown");
   await expect(page.getByTestId("partner-not-found")).toBeVisible();
 });
+
+test("B-42b: the owner pays a partner's commission and changes the terms (demo: kept on the page)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  // #0130 paid R$ 700,00 at 10 %: R$ 70,00 accrued.
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
+  const row = box.getByTestId("commission-0130");
+  await expect(row).toHaveAttribute("data-status", "accrued");
+  await expect(row).toContainText("10% от R$ 700,00");
+  await shoot(page, "commissions");
+
+  await box.getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  const dialog = page.getByTestId("pay-commissions");
+  await dialog.getByLabel("Как выплачено").selectOption("transfer");
+  await shoot(page, "pay");
+  await dialog.getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toHaveAttribute("data-status", "paid");
+  await expect(row).toContainText("Перевод");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 0,00");
+
+  await page.getByRole("button", { name: "Изменить условия" }).click();
+  const terms = page.getByTestId("terms-dialog");
+  await terms.getByLabel("Комиссия, %").fill("60");
+  await expect(terms.getByRole("alert")).toBeVisible();
+  await expect(terms.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  await terms.getByLabel("Комиссия, %").fill("12,5");
+  await terms.getByRole("button", { name: "Сохранить" }).click();
+  await expect(terms).toBeHidden();
+  await expect(page.getByTestId("partner-commission")).toHaveText("12,5%");
+  // The commission already paid keeps its 10 %.
+  await expect(row).toContainText("10% от R$ 700,00");
+  expect(errors).toEqual([]);
+});
+
+test("B-42b: the owner cancels an accrued commission with a reason", async ({ page }) => {
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  await box.getByTestId("commission-0130").getByRole("button", { name: "Отменить" }).click();
+  const dialog = page.getByTestId("cancel-commission");
+  await expect(dialog.getByRole("button", { name: "Отменить комиссию" })).toBeDisabled();
+  await dialog.getByLabel("Причина (от 5 символов)").fill("Pedido devolvido");
+  await dialog.getByRole("button", { name: "Отменить комиссию" }).click();
+  await expect(box.getByTestId("commission-0130")).toHaveAttribute("data-status", "cancelled");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 0,00");
+});
+
+test("B-42b: the owner undoes a payout with a reason, and the order is due again", async ({ page }) => {
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  const row = box.getByTestId("commission-0130");
+  await box.getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  await page.getByTestId("pay-commissions").getByRole("button", { name: "Выплатить R$ 70,00" }).click();
+  await expect(row).toHaveAttribute("data-status", "paid");
+
+  await row.getByRole("button", { name: "Отменить выплату" }).click();
+  const dialog = page.getByTestId("undo-payout");
+  await expect(dialog).toContainText("Отменить выплату R$ 70,00?");
+  await expect(dialog).toContainText("Заказ #0130 снова станет к выплате");
+  await expect(dialog.getByRole("button", { name: "Отменить выплату" })).toBeDisabled();
+  await dialog.getByLabel("Причина (от 5 символов)").fill("Pix devolvido");
+  await shoot(page, "undo-payout");
+  await dialog.getByRole("button", { name: "Отменить выплату" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toHaveAttribute("data-status", "accrued");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
+});
+
+test("B-42b: the manager sees no commissions and cannot change terms", async ({ page, context }) => {
+  await asRole(context, "manager");
+  await openPartners(page, "/partners/studio-linha");
+  await expect(page.getByTestId("partner-card")).toBeVisible();
+  await expect(page.getByTestId("partner-commissions")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Изменить условия" })).toHaveCount(0);
+});
