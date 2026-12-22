@@ -118,6 +118,7 @@
       "openPriceTest": "Abrir «Teste de preços»",
       "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela.",
       "consumables": "Materiais",
+      "notCounted": "não calculados",
       "active": "À venda",
       "edit": "Editar preços",
       "save": "Salvar",

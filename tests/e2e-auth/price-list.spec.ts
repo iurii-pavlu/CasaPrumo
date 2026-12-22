@@ -73,10 +73,13 @@ test("owner: price list changes are saved and journalled", async ({ page, contex
     await shoot(page, "prices-error");
 
     await tvBase.fill("395");
+    await card.getByLabel("Расходники: Монтаж ТВ со скрытой укладкой кабеля").fill("0");
     await card.getByLabel("В продаже: Сборка шкафа").uncheck();
     await card.getByRole("button", { name: "Сохранить" }).click();
     await expect(page.getByText("Прайс сохранён: 2 услуги")).toBeVisible();
     await expect(card).toContainText("R$ 395");
+    // A consumables estimate of R$ 0 reads as not counted yet, not as materials that cost nothing.
+    await expect(card).toContainText("не посчитаны");
     await expect(page.getByTestId("company-prices-off-sale")).toContainText("Сборка шкафа");
     await shoot(page, "prices");
 
@@ -87,7 +90,7 @@ test("owner: price list changes are saved and journalled", async ({ page, contex
       return rows.map((r) => r.summary_ru).sort();
     });
     expect(journal).toEqual([
-      "Прайс, «Монтаж ТВ со скрытой укладкой кабеля»: цена R$ 380,00 → R$ 395,00",
+      "Прайс, «Монтаж ТВ со скрытой укладкой кабеля»: цена R$ 380,00 → R$ 395,00; расходники R$ 15,00 → R$ 0,00",
       "Прайс, «Сборка шкафа»: снята с продажи",
     ]);
 

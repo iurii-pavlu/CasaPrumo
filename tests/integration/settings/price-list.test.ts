@@ -98,10 +98,17 @@ describe("price list", () => {
       const written = await save(tx, owner, "owner", [{ code: "tv-hidden-cable", from: plain(tv), to }]);
       expect(written).toHaveLength(1);
       expect(plain(await valuesOf(tx, "tv-hidden-cable"))).toEqual(to);
-      const list = await loadPriceList(tx, new Date());
+      const list = await loadPriceList(tx, new Date(), { costs: true });
       expect(list.services.find((s) => s.id === "tv-hidden-cable")).toMatchObject({
         basePriceCents: 40_000,
         consumablesCents: 1_800,
+      });
+      // Every reader sees the new price at once; only the owner sees the consumables estimate.
+      const others = await loadPriceList(tx, new Date(), { costs: false });
+      expect(others.services.find((s) => s.id === "tv-hidden-cable")).toMatchObject({
+        basePriceCents: 40_000,
+        b2bPriceCents: tv.b2bPriceCents,
+        consumablesCents: 0,
       });
       const [entry] = await tx
         .select()
@@ -169,9 +176,10 @@ describe("price list", () => {
       await save(tx, owner, "owner", [
         { code: draft.code, from: plain(changed), to: { ...plain(changed), active: false } },
       ]);
-      expect((await loadPriceList(tx, new Date())).services.find((s) => s.id === draft.code)?.inactive).toBe(
-        true,
-      );
+      expect(
+        (await loadPriceList(tx, new Date(), { costs: true })).services.find((s) => s.id === draft.code)
+          ?.inactive,
+      ).toBe(true);
     }));
 
   it("refuses a manager, a stale form, taking the last service off sale and nothing changed", () =>

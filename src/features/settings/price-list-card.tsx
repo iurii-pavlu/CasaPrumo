@@ -102,7 +102,11 @@ export function PriceListCard({ canEdit, onServer }: { canEdit: boolean; onServe
                   </td>
                   {editable && (
                     <td className={cn(td, "pr-0 text-right whitespace-nowrap tabular-nums")}>
-                      {moneyLabel(s.consumablesCents)}
+                      {s.consumablesCents === 0 ? (
+                        <span className="text-warning">{t("notCounted")}</span>
+                      ) : (
+                        moneyLabel(s.consumablesCents)
+                      )}
                     </td>
                   )}
                 </tr>
