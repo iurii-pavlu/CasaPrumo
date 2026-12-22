@@ -97,6 +97,28 @@ def text_of(value: object) -> str:
     return str(value)
 
 
+# deploy/.env names whose values are not secrets: masking them would only make messages unreadable.
+NOT_SECRET = {
+    "CP_APP_IMAGE", "CP_POSTGRES_IMAGE", "CP_DOMAIN", "POSTGRES_USER", "POSTGRES_DB", "APP_DB_USER",
+    "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "INTER_API_BASE_URL", "INTER_CERT_PATH", "INTER_KEY_PATH",
+    "TZ", "NODE_ENV",
+}
+
+
+def env_values(raw: str) -> set[str]:
+    """The forms a deploy/.env value can take in output: as written, without quotes, and without
+    a trailing comment (`X="value" # note`, `X=value # note`)."""
+    raw = raw.strip()
+    found = {raw, raw.strip("'\"")}
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        if end > 0:
+            found.add(raw[1:end])
+    else:
+        found.add(re.split(r"\s+#", raw, maxsplit=1)[0].strip())
+    return found
+
+
 def write_atomic(path: str, data: str, mode: int, owner: tuple[int, int] | None = None) -> None:
     """Writes a file so that a crash leaves either the old or the new one, never half of it."""
     folder = os.path.dirname(path) or "."
@@ -208,9 +230,12 @@ class Agent:
         try:
             with open(self.env_path(), encoding="utf-8") as f:
                 for line in f:
-                    if "=" in line and not line.lstrip().startswith("#"):
-                        value = line.split("=", 1)[1].strip().strip("'\"")
-                        values.add(value)
+                    if "=" not in line or line.lstrip().startswith("#"):
+                        continue
+                    name, raw = line.split("=", 1)
+                    if name.strip().removeprefix("export ").strip() in NOT_SECRET:
+                        continue
+                    values.update(env_values(raw))
         except OSError:
             pass
         return sorted((v for v in values if len(v) >= 6), key=len, reverse=True)
@@ -435,10 +460,18 @@ class Agent:
         tags = [t for t in r.stdout.split() if t.startswith("v") and is_version(t[1:])]
         return sorted(tags, key=lambda t: parse_version(t[1:]))
 
-    def migration_path(self, current: str, target: str) -> dict:
+    def applied_count(self) -> int | None:
+        """How many drizzle migrations the database has, or None when it cannot be asked."""
+        mark = self.migration_mark()
+        return int(mark.split(":", 1)[0]) if mark else None
+
+    def migration_path(self, current: str, target: str, applied: int | None) -> dict:
         """From the running version to `target` (both in the local repository after a fetch): the
-        migrations it would run, and the first release in between that has migrations of its own,
-        which must be installed first (the previous version only copes with one release's changes)."""
+        migrations it would run, and the first release in between that brings migrations of its
+        own, which must be installed first (the previous version only copes with one release's
+        changes). Migrations the database already has (`applied`, drizzle runs the journal in
+        order) and releases whose install failed here are left out, so the fix of a failed release
+        can be installed (its migrations stay compatible with the last version that worked)."""
         cur_tag, target_tag = f"v{current}", f"v{target}"
         if not self.tag_commit(cur_tag):
             return {"known": False, "migrations": None, "installFirst": None}
@@ -446,19 +479,22 @@ class Agent:
         new = self.journal_tags(target_tag)
         if old is None or new is None:
             return {"known": False, "migrations": None, "installFirst": None}
+        in_db = set(new[:applied]) if applied is not None and len(old) <= applied <= len(new) else set()
+        failed = set(self.load_state().get("failed", []))
         between = [
             t for t in self.release_tags()
-            if parse_version(current) < parse_version(t[1:]) < parse_version(target)
+            if parse_version(current) < parse_version(t[1:]) < parse_version(target) and t[1:] not in failed
         ]
-        previous = old
+        known = set(old) | in_db
+        migrations = [t for t in new if t not in known]
         for tag in between:
             tags = self.journal_tags(tag)
             if tags is None:
                 continue
-            if set(tags) - set(previous):
-                return {"known": True, "migrations": [t for t in new if t not in old], "installFirst": tag[1:]}
-            previous = tags
-        return {"known": True, "migrations": [t for t in new if t not in old], "installFirst": None}
+            if set(tags) - known:
+                return {"known": True, "migrations": migrations, "installFirst": tag[1:]}
+            known |= set(tags)
+        return {"known": True, "migrations": migrations, "installFirst": None}
 
     def running_version(self) -> str | None:
         """The version of the panel's running container (its image tag), or None."""
@@ -560,7 +596,7 @@ class Agent:
         if newer and current is not None:
             r = self.fetch_tags()
             if r.returncode == 0:
-                path = self.migration_path(current, info["version"])
+                path = self.migration_path(current, info["version"], self.applied_count())
         self.log(f"check: running {current}, latest {info['version']}")
         return {
             "current": current,
@@ -804,8 +840,9 @@ class Agent:
     def install(self, info: dict, current: str | None, lines: dict[str, str]) -> None:
         version = info["version"]
         # Steps 1 and 2 change nothing on the server: any failure there aborts.
+        previous: dict = {"lines": lines, "sha": None, "version": current, "replacedBy": version}
         try:
-            previous = {"lines": lines, "sha": self.git_head(), "version": current, "replacedBy": version}
+            previous["sha"] = self.git_head()
             self.update_run(required=True, previous=previous)
             target_sha = self.prepare(info, current)
         except _Abort as stop:
@@ -821,38 +858,40 @@ class Agent:
             r = self.run([self.c.git, "checkout", "--quiet", "--detach", target_sha], as_owner=True, timeout=120)
             if r.returncode != 0:
                 self.set_step("migrate", "failed", f"git checkout {info['tag']}: {self.tail(r)}")
-                return self.roll_back("The new files could not be checked out", before)
+                return self.roll_back("The new files could not be checked out", before, previous, fault=False)
             self.write_env_lines({k: v["line"] for k, v in info["images"].items()})
             r = self.compose("config", "--quiet", timeout=60)
             if r.returncode != 0:
                 self.set_step("migrate", "failed", f"the new settings are not valid: {self.tail(r)}")
-                return self.roll_back("deploy/.env lacks a setting the new version needs", before)
+                return self.roll_back("deploy/.env lacks a setting the new version needs", before, previous, fault=False)
             r = self.compose("run", "--rm", "--no-deps", "--name", MIGRATE_CONTAINER, "migrate", timeout=self.c.migrate_timeout)
             if r.returncode != 0:
                 self.remove_oneoffs()
                 self.set_step("migrate", "failed", self.tail(r))
-                return self.roll_back("The migrations failed", before)
+                return self.roll_back("The migrations failed", before, previous)
             self.set_step("migrate", "done")
 
             self.set_step("restart", "running")
             r = self.compose_up()
             if r.returncode != 0:
                 self.set_step("restart", "failed", self.tail(r))
-                return self.roll_back("The new version did not start", before)
+                return self.roll_back("The new version did not start", before, previous)
             self.set_step("restart", "done")
 
             self.set_step("health", "running")
             healthy, detail = self.watch_health(self.c.health_seconds)
             if not healthy:
                 self.set_step("health", "failed", detail)
-                return self.roll_back(f"The new version was unhealthy: {detail}", before)
+                return self.roll_back(f"The new version was unhealthy: {detail}", before, previous)
             self.set_step("health", "done")
         except Exception as e:
             self.log(f"unexpected error during the install: {e!r}")
-            return self.roll_back(f"Unexpected error: {e}", before)
+            return self.roll_back(f"Unexpected error: {e}", before, previous, fault=False)
 
         def keep(state: dict) -> None:
-            state["previous"] = state["run"].get("previous")
+            state["previous"] = previous
+            state.pop("previousForgotten", None)
+            state["failed"] = [v for v in state.get("failed", []) if v != version]
 
         self.change_state(keep)
         self.finish_run(
@@ -877,7 +916,7 @@ class Agent:
                 self.remove_oneoffs()
                 raise _Abort("backup", f"{what}: {self.tail(r)}")
             out = text_of(r.stdout).lower()
-            if what == "files copy" and ("nothing to copy" in out or "offsite copy is off" in out or "is not set up" in out):
+            if what == "files copy" and ("nothing to copy" in out or "offsite copy: off" in out or "offsite copy is off" in out or "is not set up" in out):
                 notes.append("files copy is off (no offsite storage set up)")
         self.set_step("backup", "done", "; ".join(notes) or None)
 
@@ -889,7 +928,7 @@ class Agent:
         if not sha:
             raise _Abort("pull", f"the tag {info['tag']} is not in the repository")
         if current is not None:
-            path = self.migration_path(current, info["version"])
+            path = self.migration_path(current, info["version"], self.applied_count())
             if not path["known"]:
                 raise _Abort("pull", f"the running version v{current} is not a tag of the repository, so its migrations cannot be compared")
             if path["installFirst"]:
@@ -923,9 +962,9 @@ class Agent:
         self.set_step(step, "failed", detail)
         self.finish_run("aborted", "Nothing was changed: " + detail)
 
-    def unhealthy_now(self, baseline: dict[str, int]) -> str | None:
-        """Why the stack is unhealthy now, or None."""
-        services, problem = self.containers()
+    def unhealthy_now(self, baseline: dict[str, int], reading: tuple[list[dict] | None, str | None] | None = None) -> str | None:
+        """Why the stack is unhealthy now (or in `reading`, from containers()), or None."""
+        services, problem = reading or self.containers()
         if services is None:
             return problem
         by_name = {c["service"]: c for c in services}
@@ -946,13 +985,16 @@ class Agent:
         return None
 
     def watch_health(self, seconds: float) -> tuple[bool, str]:
-        services, _ = self.containers()
-        baseline = self.restart_counts(services or [])
+        # Restarts count from the first reading that works, so a failed first one cannot hide them.
+        baseline: dict[str, int] | None = None
         deadline = time.monotonic() + seconds
         failures = 0
         last = ""
         while True:
-            why = self.unhealthy_now(baseline)
+            reading = self.containers()
+            if baseline is None and reading[0] is not None:
+                baseline = self.restart_counts(reading[0])
+            why = self.unhealthy_now(baseline or {}, reading)
             if why:
                 failures += 1
                 last = why
@@ -965,14 +1007,18 @@ class Agent:
             time.sleep(self.c.health_poll)
 
     def restore_files(self, target: dict) -> list[str]:
-        """Puts back the commit and the two image lines of `target` and starts it; the problems."""
+        """Puts back the commit and the two image lines of `target` and starts it; the problems.
+        A target without its commit and both lines is refused before anything is written."""
+        lines = target.get("lines") or {}
+        if not re.fullmatch(r"[0-9a-f]{40}", str(target.get("sha") or "")) or any(not lines.get(k) for k in IMAGE_OF):
+            return ["the earlier version's commit and image lines are not known (docs/RUNBOOK_UPDATE.md, by hand)"]
         problems: list[str] = []
         if target.get("sha"):
             r = self.run([self.c.git, "checkout", "--quiet", "--detach", target["sha"]], as_owner=True, timeout=120)
             if r.returncode != 0:
                 problems.append(f"git checkout: {self.tail(r)}")
         try:
-            self.write_env_lines(target.get("lines") or {})
+            self.write_env_lines({k: lines[k] for k in IMAGE_OF})
         except OSError as e:
             problems.append(f"deploy/.env could not be written: {e}")
         self.remove_oneoffs()
@@ -981,15 +1027,30 @@ class Agent:
             problems.append(f"the version did not start: {self.tail(r)}")
         return problems
 
-    def roll_back(self, why: str, before: str | None) -> None:
-        """Back to the files and images of before the install; the database is left as it is."""
-        previous = (self.load_state().get("run") or {}).get("previous") or {}
+    def roll_back(self, why: str, before: str | None, previous: dict, fault: bool = True) -> None:
+        """Back to the files and images of before the install (`previous`, held in memory; read
+        from state.json only after a crash); the database is left as it is. `fault`: the release
+        itself failed (its migrations, start or health), not the server's setup."""
         self.log(f"rolling back to {previous.get('version')}: {why}")
         try:
             problems = self.restore_files(previous)
         except Exception as e:
             problems = [f"unexpected error: {e}"]
         migrated = self.migrated_since(before)
+        failed_version = previous.get("replacedBy")
+
+        def remember(state: dict) -> None:
+            # A release that failed here is not asked for again before its fix (migration_path).
+            if (fault or migrated) and failed_version and failed_version not in state.get("failed", []):
+                state.setdefault("failed", []).append(failed_version)
+                state["failed"] = state["failed"][-HISTORY_KEEP:]
+            # The version before this one may not work on a schema the failed release changed:
+            # a manual rollback to it would land two releases behind (docs/BACKEND.md §18).
+            if migrated is not False and state.get("previous"):
+                state["previous"] = None
+                state["previousForgotten"] = failed_version
+
+        self.change_state(remember)
         if problems:
             self.finish_run("failed", f"{why}. The rollback did not finish: " + "; ".join(problems), migrated=migrated)
         else:
@@ -1003,7 +1064,14 @@ class Agent:
             raise AgentError("BUSY", "Another install, rollback or reboot is running")
         try:
             self.refuse_if_reboot_scheduled()
-            previous = self.load_state().get("previous")
+            state = self.load_state()
+            previous = state.get("previous")
+            if not previous and state.get("previousForgotten"):
+                raise AgentError(
+                    "NOTHING",
+                    f"The failed install of {state['previousForgotten']} may have changed the database, so the "
+                    "version before the running one may not work on it: go back by hand (docs/RUNBOOK_UPDATE.md)",
+                )
             if not previous or not previous.get("lines") or not previous.get("sha"):
                 raise AgentError("NOTHING", "There is no earlier version to go back to")
             current = self.current_version()
@@ -1040,6 +1108,7 @@ class Agent:
 
         def swap(state: dict) -> None:
             state["previous"] = left  # a second rollback goes forward again
+            state.pop("previousForgotten", None)
 
         self.change_state(swap)
         self.finish_run("done", f"Back on {previous.get('version')}")
@@ -1068,7 +1137,7 @@ class Agent:
         self.log(f"the updater stopped during {run.get('kind')} {run.get('version')}: recovering")
         if run.get("kind") == "install" and started & {"migrate", "restart", "health"} and run.get("previous"):
             self.lock.acquire()
-            self.start(self.roll_back, "The updater stopped during the install", run.get("migrationMark"))
+            self.start(self.roll_back, "The updater stopped during the install", run.get("migrationMark"), run["previous"], False)
         elif run.get("kind") == "rollback" and run.get("left"):
             self.lock.acquire()
             self.start(self.return_to, run["left"], "The updater stopped during the rollback")

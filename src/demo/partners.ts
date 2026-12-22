@@ -17,8 +17,12 @@ export type PartnerStatus = (typeof partnerStatuses)[number];
 export interface PartnerContract {
   /** ISO date the terms were agreed. */
   since: string;
-  /** `partners.commission_bp`: 1000 bp = 10% of the partner order. */
-  commissionBp: number;
+  /**
+   * `partners.commission_bp`: 1000 bp = 10% of the partner order. Null when
+   * the reader may not see it: the rate is the owner's (B-42), so the
+   * database repository leaves it out for every other role.
+   */
+  commissionBp: number | null;
   /** `partners.price_list_id`: the partner's clients get the B2B column of the price list. */
   b2bPrices: boolean;
   note: LocalizedText;

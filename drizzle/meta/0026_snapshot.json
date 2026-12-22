@@ -1,5 +1,5 @@
 {
-  "id": "c435700b-bc90-4aa2-8a4e-7b485b806cb5",
+  "id": "4c391be3-b616-4200-a5e4-35acbffeca82",
   "prevId": "2cf9d81e-4814-437d-a8da-5ca017864058",
   "version": "7",
   "dialect": "postgresql",
@@ -4179,6 +4179,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ledger_entry_id": {
+          "name": "ledger_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4195,6 +4201,21 @@
         }
       },
       "indexes": {
+        "partner_commissions_ledger_idx": {
+          "name": "partner_commissions_ledger_idx",
+          "columns": [
+            {
+              "expression": "ledger_entry_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "partner_commissions_one_per_order": {
           "name": "partner_commissions_one_per_order",
           "columns": [
@@ -4272,12 +4293,29 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
+        },
+        "partner_commissions_ledger_entry_id_ledger_entries_id_fk": {
+          "name": "partner_commissions_ledger_entry_id_ledger_entries_id_fk",
+          "tableFrom": "partner_commissions",
+          "tableTo": "ledger_entries",
+          "columnsFrom": [
+            "ledger_entry_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "partner_commissions_paid_ledger": {
+          "name": "partner_commissions_paid_ledger",
+          "value": "(\"partner_commissions\".\"status\" = 'paid') = (\"partner_commissions\".\"ledger_entry_id\" is not null)"
+        },
         "partner_commissions_base": {
           "name": "partner_commissions_base",
           "value": "\"partner_commissions\".\"base_cents\" >= 0"
@@ -8710,329 +8748,6 @@
         "server_metrics_samples": {
           "name": "server_metrics_samples",
           "value": "\"server_metrics\".\"samples\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.update_runs": {
-      "name": "update_runs",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "from_version": {
-          "name": "from_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seconds": {
-          "name": "seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "message": {
-          "name": "message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "migrated": {
-          "name": "migrated",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "before_migration_at": {
-          "name": "before_migration_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requires_reboot": {
-          "name": "requires_reboot",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "steps": {
-          "name": "steps",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        }
-      },
-      "indexes": {
-        "update_runs_started": {
-          "name": "update_runs_started",
-          "columns": [
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "update_runs_requested_by_users_id_fk": {
-          "name": "update_runs_requested_by_users_id_fk",
-          "tableFrom": "update_runs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "update_runs_kind": {
-          "name": "update_runs_kind",
-          "value": "\"update_runs\".\"kind\" in ('install', 'rollback', 'reboot')"
-        },
-        "update_runs_outcome": {
-          "name": "update_runs_outcome",
-          "value": "\"update_runs\".\"outcome\" in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.updater_requests": {
-      "name": "updater_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "command": {
-          "name": "command",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "args": {
-          "name": "args",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ok": {
-          "name": "ok",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_code": {
-          "name": "error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "updater_requests_waiting": {
-          "name": "updater_requests_waiting",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"updater_requests\".\"answered_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "updater_requests_requested_by_users_id_fk": {
-          "name": "updater_requests_requested_by_users_id_fk",
-          "tableFrom": "updater_requests",
-          "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "updater_requests_command": {
-          "name": "updater_requests_command",
-          "value": "\"updater_requests\".\"command\" in ('check', 'install', 'rollback', 'reboot')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.updater_state": {
-      "name": "updater_state",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "smallint",
-          "primaryKey": true,
-          "notNull": true,
-          "default": 1
-        },
-        "health": {
-          "name": "health",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "run": {
-          "name": "run",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_version": {
-          "name": "previous_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_check": {
-          "name": "last_check",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_check_at": {
-          "name": "last_check_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "announced_version": {
-          "name": "announced_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "synced_at": {
-          "name": "synced_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sync_error": {
-          "name": "sync_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "updater_state_one_row": {
-          "name": "updater_state_one_row",
-          "value": "\"updater_state\".\"id\" = 1"
         }
       },
       "isRLSEnabled": false
