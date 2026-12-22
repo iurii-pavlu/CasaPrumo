@@ -91,7 +91,30 @@
       },
       "payModel": "Pagamento do instalador",
       "payModelValue": "Mestre: {pct}% de cada serviço, desde {from}",
-      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B."
+      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B.",
+      "phone": "Telefone",
+      "email": "E-mail",
+      "notSet": "não informado",
+      "edit": "Editar",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "cnpjHint": "Com ou sem pontos. Vazio: o orçamento sai sem CNPJ.",
+      "noteServer": "Estes dados saem no cabeçalho do orçamento em PDF para o cliente. Campos vazios não são impressos. Orçamentos já enviados não mudam.",
+      "saved": "Dados da empresa salvos",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field}: {from} → {to}",
+      "errors": {
+        "required": "Informe o nome",
+        "tooLong": "Texto longo demais",
+        "cnpj": "CNPJ inválido: os dígitos verificadores não conferem",
+        "email": "Informe um e-mail, por exemplo contato@casaprumo.com.br"
+      },
+      "saveFailed": {
+        "signed_out": "Entre para salvar os dados da empresa.",
+        "forbidden": "Só o dono pode alterar os dados da empresa.",
+        "demo": "Modo demonstração: os dados não foram salvos.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
     },
     "stages": {
       "title": "Cidades e etapas",
