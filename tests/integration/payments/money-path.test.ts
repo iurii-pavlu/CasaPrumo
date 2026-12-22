@@ -81,10 +81,7 @@ async function onEmptyBooks(fn: (tx: DbExecutor) => Promise<void>): Promise<void
 }
 
 /** A query as the tables' owner, outside row-level security. */
-async function rows<T extends Record<string, unknown>>(
-  tx: DbExecutor,
-  query: ReturnType<typeof sql>,
-): Promise<T[]> {
+async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
   await tx.execute(sql`reset role`);
   try {
     return (await tx.execute<T>(query)).rows;
