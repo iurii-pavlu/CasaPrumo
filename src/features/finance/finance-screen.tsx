@@ -98,7 +98,11 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   const [dimension, setDimension] = useState<BreakdownDimension>("city");
   const [openOrder, setOpenOrder] = useState<string | null>(null);
   const [payouts, setPayouts] = useState<readonly Payout[]>(data.payouts);
-  const [paying, setPaying] = useState<Payout | null>(null);
+  // By id, so a refresh after a refused save shows the payout's new amount in the open window
+  // (B-47 review); a payout paid meanwhile closes it.
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const shownPayouts = data.onServer ? data.payouts : payouts;
+  const paying = shownPayouts.find((p) => p.id === payingId && p.status === "due") ?? null;
   const [undoing, setUndoing] = useState<Payout | null>(null);
   /** Seed entries updated in place (a matched Pix), by id. */
   const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
@@ -237,8 +241,8 @@ function FinanceTabs({ data }: { data: FinanceData }) {
 
         <TabsContent value="payouts">
           <PayoutsTab
-            payouts={data.onServer ? data.payouts : payouts}
-            onMarkPaid={canEdit ? setPaying : undefined}
+            payouts={shownPayouts}
+            onMarkPaid={canEdit ? (p) => setPayingId(p.id) : undefined}
             onUndo={canEdit && data.onServer ? setUndoing : undefined}
             ownerServer={canEdit && data.onServer}
           />
@@ -357,7 +361,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
       {canEdit && (
         <MarkPaidDrawer
           payout={paying}
-          onOpenChange={(next) => !next && setPaying(null)}
+          onOpenChange={(next) => !next && setPayingId(null)}
           onConfirm={async (payout, input) => {
             if (data.onServer) {
               // Saved on the server (B-47 B2b): the amount the screen showed, or refused as stale.
@@ -372,7 +376,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
                 if (result.status === "stale" || result.status === "not_due") router.refresh();
                 return;
               }
-              setPaying(null);
+              setPayingId(null);
               router.refresh();
               toast(t("payouts.server.marked"));
               return;
@@ -384,7 +388,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             }));
             setPayouts((prev) => prev.map((p) => (p.id === paid.id ? paid : p)));
             setAdded((prev) => [{ ...entry, id: `new-${prev.length + 1}` }, ...prev]);
-            setPaying(null);
+            setPayingId(null);
             toast(t("payouts.marked"));
           }}
         />

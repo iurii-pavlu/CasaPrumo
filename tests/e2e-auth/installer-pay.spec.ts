@@ -94,8 +94,24 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
   await page.setViewportSize({ width: 390, height: 844 });
   await shoot(page, "pay");
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Paid yesterday in cash; meanwhile another order adds R$ 1,00 (B-47 review): the save is refused as
+  // stale and the window keeps the day and the method for the second press.
+  const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  });
+  await payForm.getByLabel("Дата выплаты").fill(yesterday);
+  await payForm.getByLabel("Способ оплаты").selectOption({ label: "Наличные" });
+  await withOwnerDb((db) => db.query(`update payouts set amount_cents = 18100 where id = $1`, [payoutId]));
   await payForm.getByRole("button", { name: "Выплачено R$ 180,00" }).click();
+  await expect(page.getByText("Сумма выплаты изменилась")).toBeVisible();
+  await expect(payForm.getByRole("button", { name: "Выплачено R$ 181,00" })).toBeVisible();
+  await expect(payForm.getByLabel("Дата выплаты")).toHaveValue(yesterday);
+  await expect(payForm.getByLabel("Способ оплаты")).toHaveValue("cash");
+  await payForm.getByRole("button", { name: "Выплачено R$ 181,00" }).click();
   await expect(page.getByText("Выплата сохранена и добавлена в операции")).toBeVisible();
+  // The tab shows the day the money left, not today.
+  const [, m, d] = yesterday.split("-");
+  await expect(page.getByTestId("payouts-table").locator("tr", { hasText: name })).toContainText(`${d}.${m}`);
   await shoot(page, "paid");
 
   const expense = () =>
@@ -109,7 +125,17 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
           )
         ).rows,
     );
-  expect(await expense()).toEqual([{ amount_cents: "18000", status: "paid" }]);
+  expect(await expense()).toEqual([{ amount_cents: "18100", status: "paid" }]);
+  const [paidRow] = await withOwnerDb(
+    async (db) =>
+      (
+        await db.query<{ method: string; date: string }>(
+          `select method::text, date::text from ledger_entries where payout_id = $1 and deleted_at is null`,
+          [payoutId],
+        )
+      ).rows,
+  );
+  expect(paidRow).toEqual({ method: "cash", date: yesterday });
 
   // Undo with a reason: due again, the expense gone.
   await page

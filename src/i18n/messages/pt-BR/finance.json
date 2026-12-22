@@ -272,7 +272,7 @@
           "forbidden": "Só o dono pode fazer isso.",
           "not_found": "Não encontrado. Atualize a página.",
           "invalid": "Confira os valores.",
-          "in_use": "O modelo deste dia já foi usado em repasses. Escolha outro dia.",
+          "in_use": "Já há repasse calculado neste dia com o modelo anterior. O novo modelo pode começar amanhã ou depois.",
           "not_due": "Este repasse já mudou. A página foi atualizada.",
           "stale": "O valor do repasse mudou (mais um pedido foi pago). A página foi atualizada, confira o valor.",
           "nothing_to_pay": "A pagar R$ 0,00.",
