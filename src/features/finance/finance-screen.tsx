@@ -32,6 +32,8 @@ import { LedgerTab } from "./ledger-tab";
 import { ReceiptDrawer } from "./receipt-drawer";
 import { receiptPath } from "./receipt-upload";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
+import { payInstallerPayoutAction } from "./payout-actions";
+import { UndoPayoutDrawer } from "./payout-owner";
 import { markPayoutPaid } from "./payouts";
 import { PayoutsTab } from "./payouts-tab";
 import { shortRange, type BreakdownDimension, type LedgerTypeFilter } from "./logic";
@@ -97,6 +99,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   const [openOrder, setOpenOrder] = useState<string | null>(null);
   const [payouts, setPayouts] = useState<readonly Payout[]>(data.payouts);
   const [paying, setPaying] = useState<Payout | null>(null);
+  const [undoing, setUndoing] = useState<Payout | null>(null);
   /** Seed entries updated in place (a matched Pix), by id. */
   const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
   const [demoPix, setPix] = useState<readonly UnmatchedPix[]>(data.unmatchedPix);
@@ -233,7 +236,12 @@ function FinanceTabs({ data }: { data: FinanceData }) {
         </TabsContent>
 
         <TabsContent value="payouts">
-          <PayoutsTab payouts={payouts} onMarkPaid={canEdit ? setPaying : undefined} />
+          <PayoutsTab
+            payouts={data.onServer ? data.payouts : payouts}
+            onMarkPaid={canEdit ? setPaying : undefined}
+            onUndo={canEdit && data.onServer ? setUndoing : undefined}
+            ownerServer={canEdit && data.onServer}
+          />
         </TabsContent>
 
         <TabsContent value="taxes">
@@ -350,7 +358,25 @@ function FinanceTabs({ data }: { data: FinanceData }) {
         <MarkPaidDrawer
           payout={paying}
           onOpenChange={(next) => !next && setPaying(null)}
-          onConfirm={(payout, input) => {
+          onConfirm={async (payout, input) => {
+            if (data.onServer) {
+              // Saved on the server (B-47 B2b): the amount the screen showed, or refused as stale.
+              const result = await payInstallerPayoutAction(
+                payout.id,
+                payout.accruedCents,
+                input.method,
+                input.paidOn,
+              ).catch(() => ({ status: "error" as const }));
+              if (result.status !== "ok") {
+                toast.error(t(`payouts.server.status.${result.status}`));
+                if (result.status === "stale" || result.status === "not_due") router.refresh();
+                return;
+              }
+              setPaying(null);
+              router.refresh();
+              toast(t("payouts.server.marked"));
+              return;
+            }
             const person = people.find((p) => p.id === payout.personId)?.displayName;
             const { payout: paid, entry } = markPayoutPaid(role, payout, input, (p) => ({
               ru: `Выплата · ${person?.ru ?? p.personId}, ${shortRange(p.period)}`,
@@ -362,6 +388,10 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             toast(t("payouts.marked"));
           }}
         />
+      )}
+
+      {canEdit && data.onServer && undoing !== null && (
+        <UndoPayoutDrawer key={undoing.id} payout={undoing} onClose={() => setUndoing(null)} />
       )}
 
       <Drawer

@@ -15,13 +15,14 @@ const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-ba
 interface Props {
   payout: Payout | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (payout: Payout, input: MarkPaidInput) => void;
+  onConfirm: (payout: Payout, input: MarkPaidInput) => void | Promise<void>;
 }
 
 /** «Отметить выплату» (owner only): date, method and proof; the amount is the accrual, not editable. */
 export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
   const t = useTranslations("finance");
-  const { people, calendar } = useFinanceData();
+  const { people, calendar, onServer } = useFinanceData();
+  const [busy, setBusy] = useState(false);
   const { today } = calendar;
   const locale = useLocale();
   const [paidOn, setPaidOn] = useState(today);
@@ -44,7 +45,7 @@ export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
         onOpenChange(next);
       }}
       title={t("payouts.markTitle", { person: person ?? "" })}
-      description={t("payouts.markDescription")}
+      description={t(onServer ? "payouts.server.markDescription" : "payouts.markDescription")}
     >
       {payout && (
         <form
@@ -52,8 +53,13 @@ export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
           data-testid="mark-paid-form"
           onSubmit={(e) => {
             e.preventDefault();
-            onConfirm(payout, { paidOn, method, proof: fileName !== null });
-            reset();
+            setBusy(true);
+            void Promise.resolve(onConfirm(payout, { paidOn, method, proof: fileName !== null })).finally(
+              () => {
+                setBusy(false);
+                reset();
+              },
+            );
           }}
         >
           <dl className="flex flex-col gap-1.5 text-sm">
@@ -103,20 +109,22 @@ export function MarkPaidDrawer({ payout, onOpenChange, onConfirm }: Props) {
               </select>
             </label>
           </div>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("payouts.proofLabel")}
-            <input
-              type="file"
-              accept="image/*,application/pdf"
-              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
-              className="text-sm"
-            />
-            <span className="text-xs text-muted-foreground">
-              {fileName ? t("add.receiptChosen", { name: fileName }) : t("add.receiptHint")}
-            </span>
-          </label>
+          {!onServer && (
+            <label className="flex flex-col gap-1 text-sm">
+              {t("payouts.proofLabel")}
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
+                className="text-sm"
+              />
+              <span className="text-xs text-muted-foreground">
+                {fileName ? t("add.receiptChosen", { name: fileName }) : t("add.receiptHint")}
+              </span>
+            </label>
+          )}
           <div className="flex gap-2">
-            <Button type="submit" size="touch" className="flex-1">
+            <Button type="submit" size="touch" className="flex-1" disabled={busy}>
               {t("payouts.confirm", { amount: formatMoney(payout.accruedCents) })}
             </Button>
             <Button type="button" variant="outline" size="touch" onClick={() => onOpenChange(false)}>

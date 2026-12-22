@@ -20,6 +20,7 @@ import type {
 import type { FinanceData } from "@/features/finance/data";
 import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
+import { unaccruedOrders } from "@/server/payouts/payouts";
 import { loadFinanceCalendar } from "./finance-calendar";
 import { loadOrdersData } from "./orders";
 import { citySlugs, localDate, localInstant, orderNumber, typed } from "./shared";
@@ -72,7 +73,15 @@ export async function loadPayModels(db: DbExecutor): Promise<PayModel[]> {
     .select()
     .from(schema.payModels)
     .orderBy(asc(schema.payModels.effectiveFrom), asc(schema.payModels.createdAt));
-  return rows.map((m) => ({ personId: m.userId, type: m.type, effectiveFrom: m.effectiveFrom }));
+  return rows.map((m) => {
+    const share = (m.params as { share_bp?: unknown } | null)?.share_bp;
+    return {
+      personId: m.userId,
+      type: m.type,
+      effectiveFrom: m.effectiveFrom,
+      ...(m.type === "pct_of_job" && typeof share === "number" && { shareBp: share }),
+    };
+  });
 }
 
 /**
@@ -215,6 +224,8 @@ export async function loadFinanceData(
     people: ordersData.people,
     calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
     payments: ordersData.payments,
+    // The owner's alone (the same reader as `payments`): paid orders without the installer's pay.
+    ...(options.payments === true && { unaccrued: await unaccruedOrders(db) }),
     onServer: true,
   };
 }
