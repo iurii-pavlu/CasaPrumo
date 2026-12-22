@@ -3,7 +3,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
-import { recordAuditEvent, systemContext, type DbExecutor } from "@/server/audit";
+import {
+  auditContextFromRequest,
+  recordAuditEvent,
+  systemContext,
+  withAudit,
+  type DbExecutor,
+} from "@/server/audit";
+import { setRowScope, systemScope } from "@/server/access/rows";
+import { setClientPartner } from "@/server/partners/links";
 import { booksSummaryRu, checkBooks } from "@/server/finance/books-check";
 import { alertBooksMismatch, booksCheckJob } from "@/server/jobs/books-check";
 import type { JobContext } from "@/server/jobs/types";
@@ -286,6 +294,49 @@ describe("nightly books check (B-47 S4)", () => {
         diff: { after: { partnerId: b.partner, reason: "not_received" } },
       });
       expect(await kinds()).toEqual([]);
+    }));
+
+  it("raises nothing for an order paid before its client was linked to the partner", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      await tx.execute(
+        sql`update partners set status = 'active', commission_bp = 1000, contract_since = '2026-01-01' where id = ${b.partner}`,
+      );
+      const owner = await one(
+        tx,
+        sql`insert into users (name, email, role, status) values ('Dono', 'dono@books.example', 'owner', 'active') returning id`,
+      );
+      const city = await one(tx, sql`select city_id as id from clients where id = ${b.client}`);
+      const later = await one(
+        tx,
+        sql`insert into clients (name, phone_e164, city_id) values ('Depois', '+5547900000003', ${city}) returning id`,
+      );
+      // Paid on 10/12 by hand while the client had no partner: nothing owed, nothing journalled.
+      const before = await one(
+        tx,
+        sql`insert into orders (client_id, city_id, title, status, final_amount_cents, paid_at, paid_override_by, paid_override_reason)
+            values (${later}, ${city}, 'Antes', 'paid', 50000, '2026-12-10T15:00:00Z', ${owner}, 'Dinheiro em mãos') returning id`,
+      );
+      expect(await checkBooks(tx)).toMatchObject({ ok: true });
+      // The owner links the client to the partner today.
+      const ctx = auditContextFromRequest(new Headers({ "user-agent": "vitest" }), {
+        actorType: "user",
+        actorId: owner,
+        actorRole: "owner",
+      });
+      await withAudit(tx, ctx, (inner, audit) =>
+        setClientPartner(inner, audit, owner, later, b.partner, null),
+      );
+      await setRowScope(tx, systemScope);
+      expect(await checkBooks(tx)).toMatchObject({ ok: true });
+      // A later paid order of the same client with neither an accrual nor a reason is still found.
+      const after = await one(
+        tx,
+        sql`insert into orders (client_id, city_id, title, status, final_amount_cents, paid_at, paid_override_by, paid_override_reason)
+            values (${later}, ${city}, 'Depois', 'paid', 50000, now() + interval '1 hour', ${owner}, 'Dinheiro em mãos') returning id`,
+      );
+      expect((await checkBooks(tx)).issues).toEqual([{ kind: "commission_missing", id: after }]);
+      expect(before).not.toBe(after);
     }));
 
   it("counts every difference by kind, also past the 50 it names", () =>

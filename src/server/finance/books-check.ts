@@ -30,8 +30,10 @@
  *    accrual, or the journal says why it earned nothing (the paying
  *    transaction always does one or the other). Partner status has no
  *    history, so the check reads that journal entry instead of asking whether
- *    the partner was active on the day. Orders paid before commissions existed
- *    (B-42) show here once; there are none on the live books.
+ *    the partner was active on the day. An order paid before its client was
+ *    linked to the partner (the link's journal entry is later) owed nothing and
+ *    is skipped. Orders paid before commissions existed (B-42) show here; there
+ *    are none on the live books.
  *
  * It reads only and writes nothing but the result's journal line; it never
  * corrects anything, because a difference is for the owner to look at.
@@ -154,7 +156,14 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
              and not exists (select 1 from partner_commissions c where c.order_id = o.id and c.kind = 'accrual')
              and not exists (select 1 from audit_events e
                               where e.entity_type = 'order' and e.entity_id = o.id::text
-                                and e.section = 'partners' and e.diff -> 'after' ? 'reason')`,
+                                and e.section = 'partners' and e.diff -> 'after' ? 'reason')
+             -- The client got its partner only after the order was paid (setClientPartner): no
+             -- partner then, so nothing was owed and nothing was journalled on the order.
+             and not exists (select 1 from audit_events e
+                              where e.entity_type = 'client' and e.entity_id = cl.id::text
+                                and e.section = 'partners' and e.occurred_at > o.paid_at
+                                and e.diff -> 'partnerId' ->> 'before' is null
+                                and e.diff -> 'partnerId' ->> 'after' is not null)`,
     )),
   ];
 
