@@ -255,7 +255,11 @@ export async function processUpdaterRequests(
     }
     const reply = await ask(
       command as AgentCommand,
-      command === "check" ? {} : command === "rollback" ? { by: picked.email } : { ...args, by: picked.email },
+      command === "check"
+        ? {}
+        : command === "rollback"
+          ? { by: picked.email }
+          : { ...args, by: picked.email },
     );
     // Sent, but no usable answer: the command may be running, so it is "unknown", never "refused".
     const unknown = !reply.ok && (reply.error === "NO_ANSWER" || reply.error === "BAD_ANSWER");
