@@ -116,7 +116,29 @@
       "b2bStep": "B2B · tabela B2B",
       "stepNote": "Degrau desta semana: {step}. É escolhido em Pedidos.",
       "openPriceTest": "Abrir «Teste de preços»",
-      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela."
+      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela.",
+      "consumables": "Materiais",
+      "active": "À venda",
+      "edit": "Editar preços",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "offSale": "Fora de venda: {names}.",
+      "noteServer": "Orçamentos novos e rascunhos salvos de novo usam esta tabela. Orçamentos enviados não mudam; um rascunho com preços antigos pede para ser salvo de novo antes do envio.",
+      "editNote": "Materiais: nossa estimativa por serviço, entra na margem, o cliente não vê. Um serviço fora de venda não aparece em orçamentos novos.",
+      "saved": "Tabela salva: {count, plural, one {# serviço} other {# serviços}}",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field} {from} → {to}",
+      "changeOnSale": "de volta à venda",
+      "changeOffSale": "fora de venda",
+      "lastService": "Pelo menos um serviço (que não seja combo) precisa continuar à venda.",
+      "saveFailed": {
+        "stale": "A tabela foi alterada em outra janela. Mostrando os preços novos; confira e tente de novo.",
+        "last_service": "Pelo menos um serviço precisa continuar à venda.",
+        "signed_out": "Entre para salvar a tabela.",
+        "forbidden": "Só o dono pode alterar a tabela de preços.",
+        "demo": "Modo demonstração: a tabela não foi salva.",
+        "error": "Não foi possível salvar a tabela. Tente de novo."
+      }
     },
     "statuses": {
       "title": "Status dos pedidos",
