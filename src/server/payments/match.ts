@@ -20,7 +20,11 @@
  *   `onOrderPaid` (payout accrual, margin snapshot) in the same transaction;
  * - an active Pix QR of an order that waits for its money is withdrawn at the
  *   bank first, as for a payment recorded by hand, so the client cannot pay
- *   the old amount again.
+ *   the old amount again;
+ * - an order the owner marked paid by hand with money missing (B-42e) takes
+ *   the rest too: it stays `paid`, `onOrderPaid` is not run again, the
+ *   partner's commission is topped up and the mark is cleared once the money
+ *   is complete (`afterLateMoney`, `./late-money.ts`).
  *
  * One transaction inside the caller's `withAudit`, a journal entry for every
  * write (invariant 7). The person is checked again (the active owner); the
@@ -40,6 +44,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
+import { afterLateMoney, takesLateMoney, type LateMoneyResult } from "./late-money";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
 import type { PixProvider } from "./types";
 
@@ -86,6 +91,8 @@ export interface MatchedPix {
   /** The active Pix QR that was withdrawn, if there was one. */
   closedChargeTxid: string | null;
   paid: OrderPaidResult | null;
+  /** An order marked paid by hand taking the rest (B-42e): its top-up and whether the mark was cleared. */
+  late: LateMoneyResult | null;
 }
 
 /** Orders that may take money: accepted and not yet paid in full (as for a payment recorded by hand). */
@@ -129,13 +136,28 @@ export async function matchUnmatchedPix(
       status: schema.orders.status,
       finalAmountCents: schema.orders.finalAmountCents,
       deletedAt: schema.orders.deletedAt,
+      paidAt: schema.orders.paidAt,
+      paidOverrideBy: schema.orders.paidOverrideBy,
+      paidOverrideReason: schema.orders.paidOverrideReason,
     })
     .from(schema.orders)
     .where(eq(schema.orders.id, request.orderId))
     .for("update");
   if (!order || order.deletedAt) throw new PixMatchError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
-  if (!(PAYABLE as readonly string[]).includes(order.status) || order.finalAmountCents === null)
+  const confirmedOf = async () => {
+    const [sums] = await tx
+      .select({
+        confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
+        lastAt: max(schema.payments.paidAt),
+      })
+      .from(schema.payments)
+      .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
+    return { confirmed: Number(sums.confirmed), lastAt: sums.lastAt };
+  };
+  // A paid order takes money only when the owner marked it paid by hand with money missing (B-42e).
+  const late = takesLateMoney(order, (await confirmedOf()).confirmed);
+  if ((!late && !(PAYABLE as readonly string[]).includes(order.status)) || order.finalAmountCents === null)
     throw new PixMatchError("NOT_PAYABLE", `Order ${label} takes no payment in status ${order.status}`);
   // Its active charge next, before the inbox, payment and ledger rows: the order of Finish, the
   // booking and a payment recorded by hand (order, then charge). `closeActiveCharge` below asks
@@ -167,16 +189,6 @@ export async function matchUnmatchedPix(
   if (!entry || entry.type !== "income" || entry.orderId !== null)
     throw new PixMatchError("NOT_FOUND", "This Pix has no income row to link");
 
-  const confirmedOf = async () => {
-    const [sums] = await tx
-      .select({
-        confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-        lastAt: max(schema.payments.paidAt),
-      })
-      .from(schema.payments)
-      .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-    return { confirmed: Number(sums.confirmed), lastAt: sums.lastAt };
-  };
   const dueBefore = order.finalAmountCents - (await confirmedOf()).confirmed;
   if (dueBefore !== request.expectedDueCents)
     throw new PixMatchError("STALE", `Order ${label} owes ${dueBefore}, not ${request.expectedDueCents}`);
@@ -226,7 +238,7 @@ export async function matchUnmatchedPix(
   const orderStatus =
     order.status === "job_scheduled"
       ? ("job_scheduled" as const)
-      : dueCents <= 0
+      : late || dueCents <= 0
         ? ("paid" as const)
         : ("partially_paid" as const);
   const orderPaidAt = orderStatus === "paid" ? (after.lastAt ?? payment.paidAt) : null;
@@ -244,7 +256,7 @@ export async function matchUnmatchedPix(
     entityId: payment.id,
     summaryRu: `Pix ${formatMoney(cents)}${payer} сопоставлен с заказом ${label}${
       order.status === "job_scheduled" ? " (аванс)" : ""
-    }, сопоставил владелец`,
+    }${late ? " (доплата)" : ""}, сопоставил владелец`,
     diff: {
       before: { orderId: null },
       after: {
@@ -305,7 +317,18 @@ export async function matchUnmatchedPix(
       },
     });
 
-  const paid = orderStatus === "paid" ? await onOrderPaid(tx, audit, order.id, now) : null;
+  // An order marked paid by hand already ran `onOrderPaid` at the mark: never twice.
+  const paid = !late && orderStatus === "paid" ? await onOrderPaid(tx, audit, order.id, now) : null;
+  const lateResult = late
+    ? await afterLateMoney(
+        tx,
+        audit,
+        { ...order, finalAmountCents: order.finalAmountCents },
+        { id: payment.id, amountCents: cents },
+        after.confirmed,
+        now,
+      )
+    : null;
   return {
     paymentId: payment.id,
     ledgerEntryId: entry.id,
@@ -316,5 +339,6 @@ export async function matchUnmatchedPix(
     dueCents,
     closedChargeTxid,
     paid,
+    late: lateResult,
   };
 }

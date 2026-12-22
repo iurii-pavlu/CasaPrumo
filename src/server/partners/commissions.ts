@@ -27,6 +27,9 @@
  * - **Correction** (`correctPartnerCommission`, B-42d): the owner's plus or
  *   minus on an order's commission, a row of its own with a reason, paid with
  *   the next payout; a paid row is never rewritten.
+ * - **Top-up** (`topUpPartnerCommission`, B-42e): money that came after the
+ *   owner marked the order paid by hand earns the partner the rest of the
+ *   commission, one row per payment, at the accrual's partner and rate.
  *
  * Commissions are the owner's: only the active owner pays or cancels them
  * (row security lets only the owner and the server write the table). Every
@@ -400,8 +403,8 @@ export async function cancelPartnerCommission(
   if (row.status !== "accrued")
     throw new CommissionError("NOT_ACCRUED", "Only an accrued commission is cancelled");
   const live = await liveRowsOf(tx, row.orderId);
-  if (row.kind === "accrual" && live.some((r) => r.kind === "correction"))
-    throw new CommissionError("INVALID", "Cancel the order's corrections first");
+  if (row.kind === "accrual" && live.some((r) => r.kind !== "accrual"))
+    throw new CommissionError("INVALID", "Cancel the order's corrections and top-ups first");
   if (sumCents(live.filter((r) => r.id !== row.id).map((r) => r.amountCents)) < 0)
     throw new CommissionError("INVALID", "The order's commission would become negative");
   await tx
@@ -413,7 +416,7 @@ export async function cancelPartnerCommission(
     action: "update",
     entityType: "partner_commission",
     entityId: row.id,
-    summaryRu: `${row.kind === "correction" ? "Корректировка комиссии" : "Комиссия"} партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${signedMoney(row.amountCents, row.kind)}) отменена: ${reason}`,
+    summaryRu: `${KIND_RU[row.kind]} партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${signedMoney(row.amountCents, row.kind)}) отменена: ${reason}`,
     diff: { before: { status: "accrued" }, after: { status: "cancelled", reason } },
   });
 }
@@ -522,7 +525,13 @@ async function liveRowsOf(tx: DbExecutor, orderId: string) {
     .for("update");
 }
 
-/** "+R$ 10,00" / "−R$ 10,00" for a correction, the plain amount for an accrual. */
+const KIND_RU = {
+  accrual: "Комиссия",
+  correction: "Корректировка комиссии",
+  top_up: "Доначисление комиссии",
+} as const;
+
+/** "+R$ 10,00" / "−R$ 10,00" for a correction, the plain amount for an accrual or top-up. */
 function signedMoney(cents: number, kind: "accrual" | "correction" | "top_up"): string {
   if (kind !== "correction") return formatMoney(cents);
   return `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents))}`;
@@ -535,8 +544,8 @@ function signedMoney(cents: number, kind: "accrual" | "correction" | "top_up"): 
  * never rewritten. `commissionId` names the order's accrual (accrued or
  * paid). The order's commission (its accrual and corrections still counting)
  * may not become negative. `expectedOrderTotalCents` is the order's total the
- * screen showed: another total under the row locks (a correction, payout
- * undo or cancel saved meanwhile, a second tap) is refused as STALE, so a
+ * screen showed: another total under the row locks (a correction, cancel
+ * or top-up saved meanwhile, a second tap) is refused as STALE, so a
  * correction is never stacked on a figure the owner did not see. Refused:
  * FORBIDDEN, NOT_FOUND, INVALID (zero, too large, a reason of other than
  * 5–300 characters, the total below zero), NOT_ACCRUED (the accrual was
@@ -620,4 +629,151 @@ export async function correctPartnerCommission(
     },
   });
   return { correctionId: inserted!.id, orderTotalCents: total };
+}
+
+export type TopUpOutcome =
+  | { toppedUp: true; commissionId: string; amountCents: number; orderTotalCents: number }
+  | { toppedUp: false; reason: "no_partner" | "no_accrual" | "accrual_cancelled" | "already_covered" };
+
+const NOT_TOPPED_UP_RU = {
+  no_accrual: "при отметке «оплачено» комиссия не была начислена; позднее начисление ждёт решения владельца",
+  accrual_cancelled: "комиссия по заказу отменена владельцем",
+} as const;
+
+/**
+ * The commission on money that came after the owner marked the order paid by
+ * hand (B-42e, docs/BACKEND.md §4.4): call in the transaction that booked the
+ * payment, with the order row locked and the `system` row scope. Target =
+ * `percentOf(min(received so far, final), rate)` at the rate copied on the
+ * order's accrual; handled so far = the accrual plus every top-up, cancelled
+ * ones included (corrections are the owner's and do not count). The
+ * difference, when above zero, is one `top_up` row for `paymentId` (unique,
+ * so the same payment never tops up twice), the accrual's partner and rate,
+ * base = the payment. The accrual row is locked first, so a cancel of the
+ * accrual and a top-up never both pass (a cancel is refused while a top-up
+ * counts). No accrual, or only a cancelled one: nothing, journalled on the
+ * order when the order has a partner (a late first accrual is the owner's
+ * open decision).
+ */
+export async function topUpPartnerCommission(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: { id: string; number: number; finalAmountCents: number },
+  payment: { id: string; amountCents: number },
+  receivedCents: number,
+): Promise<TopUpOutcome> {
+  const label = orderNumber(order.number);
+  const [accrual] = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      partnerId: schema.partnerCommissions.partnerId,
+      rateBp: schema.partnerCommissions.rateBp,
+      partnerName: schema.partners.name,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .where(
+      and(
+        eq(schema.partnerCommissions.orderId, order.id),
+        eq(schema.partnerCommissions.kind, "accrual"),
+        ne(schema.partnerCommissions.status, "cancelled"),
+      ),
+    )
+    .for("update", { of: schema.partnerCommissions });
+  if (!accrual) {
+    const [cancelled] = await tx
+      .select({ partnerId: schema.partnerCommissions.partnerId, partnerName: schema.partners.name })
+      .from(schema.partnerCommissions)
+      .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+      .where(
+        and(eq(schema.partnerCommissions.orderId, order.id), eq(schema.partnerCommissions.kind, "accrual")),
+      )
+      .limit(1);
+    const [client] = cancelled
+      ? [undefined]
+      : await tx
+          .select({ partnerId: schema.partners.id, partnerName: schema.partners.name })
+          .from(schema.orders)
+          .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
+          .innerJoin(schema.partners, eq(schema.partners.id, schema.clients.partnerId))
+          .where(and(eq(schema.orders.id, order.id), isNull(schema.partners.deletedAt)));
+    const who = cancelled ?? client;
+    if (!who) return { toppedUp: false, reason: "no_partner" };
+    const reason = cancelled ? ("accrual_cancelled" as const) : ("no_accrual" as const);
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Доплата ${formatMoney(payment.amountCents)} по заказу ${label}, комиссия партнёру «${who.partnerName}» не доначислена: ${NOT_TOPPED_UP_RU[reason]}`,
+      diff: {
+        after: {
+          partnerId: who.partnerId,
+          reason,
+          paymentId: payment.id,
+          paymentCents: payment.amountCents,
+          receivedCents,
+          finalAmountCents: order.finalAmountCents,
+        },
+      },
+    });
+    return { toppedUp: false, reason };
+  }
+
+  const rows = await tx
+    .select({
+      kind: schema.partnerCommissions.kind,
+      status: schema.partnerCommissions.status,
+      amountCents: schema.partnerCommissions.amountCents,
+    })
+    .from(schema.partnerCommissions)
+    .where(eq(schema.partnerCommissions.orderId, order.id));
+  const handled = sumCents(
+    rows
+      .filter((r) => r.kind === "top_up" || (r.kind === "accrual" && r.status !== "cancelled"))
+      .map((r) => r.amountCents),
+  );
+  const target = commissionCents(Math.min(receivedCents, order.finalAmountCents), accrual.rateBp);
+  const amount = target - handled;
+  if (amount <= 0) return { toppedUp: false, reason: "already_covered" };
+  const [inserted] = await tx
+    .insert(schema.partnerCommissions)
+    .values({
+      partnerId: accrual.partnerId,
+      orderId: order.id,
+      baseCents: payment.amountCents,
+      rateBp: accrual.rateBp,
+      amountCents: amount,
+      status: "accrued",
+      kind: "top_up",
+      paymentId: payment.id,
+    })
+    .onConflictDoNothing()
+    .returning({ id: schema.partnerCommissions.id });
+  if (!inserted) return { toppedUp: false, reason: "already_covered" };
+  const orderTotal =
+    sumCents(rows.filter((r) => r.status !== "cancelled").map((r) => r.amountCents)) + amount;
+  audit.record({
+    section: "partners",
+    action: "create",
+    entityType: "partner_commission",
+    entityId: inserted.id,
+    summaryRu: `Доначислена комиссия партнёру «${accrual.partnerName}» за заказ ${label}: ${formatMoney(amount)} (${rateText(accrual.rateBp)} от доплаты ${formatMoney(payment.amountCents)}), итого по заказу ${formatMoney(orderTotal)}`,
+    diff: {
+      after: {
+        partnerId: accrual.partnerId,
+        orderId: order.id,
+        accrualId: accrual.id,
+        paymentId: payment.id,
+        baseCents: payment.amountCents,
+        rateBp: accrual.rateBp,
+        amountCents: amount,
+        receivedCents,
+        finalAmountCents: order.finalAmountCents,
+        orderTotalCents: orderTotal,
+        status: "accrued",
+      },
+    },
+  });
+  return { toppedUp: true, commissionId: inserted.id, amountCents: amount, orderTotalCents: orderTotal };
 }

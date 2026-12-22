@@ -144,8 +144,9 @@ export function cancelLocally(list: readonly PartnerCommission[], id: string): P
 }
 
 /**
- * The order's commission still counting (its accrual and corrections that are
- * not cancelled): a correction may not take it below zero (the server's rule).
+ * The order's commission still counting (its accrual, corrections and top-ups
+ * that are not cancelled): a correction may not take it below zero (the
+ * server's rule).
  */
 export function orderTotal(list: readonly PartnerCommission[], orderNumber: string): number {
   return sumCents(
