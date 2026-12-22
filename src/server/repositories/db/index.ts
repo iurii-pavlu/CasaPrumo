@@ -67,7 +67,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       review: () => read("goals", (tx) => loadFridayReview(tx)),
     },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
-    partners: { load: () => read("partners", (tx) => loadPartnersData(tx)) },
+    // The partners' commission rates are the owner's alone (B-42).
+    partners: {
+      load: () =>
+        read("partners", (tx) => loadPartnersData(tx, new Date(), { rates: scope.role === "owner" })),
+    },
     mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
     metrics: { load: () => read("metrics", (tx) => loadMetricsData(tx)) },
     // No tables before Phase C (ads, GA4) and D5 (social): the demo set until then,

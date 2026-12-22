@@ -34,7 +34,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
 export type CommissionErrorCode =
-  "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "NOT_ACCRUED" | "STALE" | "NOTHING_TO_PAY";
+  "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "NOT_ACCRUED" | "STALE" | "NOTHING_TO_PAY" | "DUPLICATE";
 
 /** The commission cannot be changed as asked; nothing was written. */
 export class CommissionError extends Error {

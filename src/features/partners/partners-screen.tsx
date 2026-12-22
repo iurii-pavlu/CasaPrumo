@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 import type { PartnersData } from "./data";
 import { NewPartnerSheet } from "./new-partner-sheet";
 import { PartnerStatusChip } from "./parts";
+import { createPartnerAction } from "./actions";
 import { usePartners } from "./use-partners";
 
 /** Partners B2B (S-19): KR strip, partner table, "+ Партнёр". */
@@ -38,8 +40,9 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const tCities = useTranslations("cities");
   const locale = useLocale();
   const [role] = useDemoRole();
+  const router = useRouter();
   const [city] = useCityFilter();
-  const { partners, add } = usePartners(data.partners);
+  const { partners, add } = usePartners(data.partners, { local: !data.onServer });
   const [formOpen, setFormOpen] = useState(false);
 
   const all = partnerRows(partners, data.orders, data.ledger, data.clientPartner);
@@ -50,10 +53,33 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const target = data.partnersTarget;
   const cityLabel = city === "all" ? t("allCities") : tCities(city);
 
-  const save = (form: NewPartnerForm) => {
+  /** True when the partner was added (the sheet then closes; otherwise it stays open with the form). */
+  const save = async (form: NewPartnerForm): Promise<boolean> => {
+    if (data.onServer) {
+      // B-42b: saved on the server with its journal entry; the list reloads from it.
+      let result: Awaited<ReturnType<typeof createPartnerAction>>;
+      try {
+        result = await createPartnerAction(form);
+      } catch {
+        // The request may or may not have reached the server: reload and say so.
+        toast.error(t("serverErrors.network"));
+        router.refresh();
+        return false;
+      }
+      if (result.status === "ok") {
+        toast(t("form.saved", { name: form.name.trim() }));
+        router.refresh();
+        return true;
+      }
+      if (result.status !== "demo") {
+        toast.error(t(`serverErrors.${result.status}`));
+        return false;
+      }
+    }
     const partner = addPartner(role, form, partners, company.today);
     add(partner);
     toast(t("form.saved", { name: partner.name }));
+    return true;
   };
 
   const columns: Column<PartnerRow>[] = [
@@ -186,6 +212,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
           defaultCityId={city === "all" ? "blumenau" : city}
           canSetTerms={canEditPartnerTerms(role)}
           onSave={save}
+          onServer={data.onServer}
         />
       </div>
     </ScreenState>
