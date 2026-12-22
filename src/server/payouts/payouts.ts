@@ -8,8 +8,10 @@
  *   year ahead). A model never starts in the past: the accruals and the margins
  *   of orders already paid were counted with the model of their day, and a
  *   back-dated model would make the nightly margin disagree with the pay already
- *   accrued. A second model on the same day replaces the first only while no
- *   accrual uses it (`IN_USE` otherwise). Monthly pay (`fixed`,
+ *   accrued. For the same reason it never starts on a day on which the person
+ *   already has pay accrued (an order paid earlier today): then it starts
+ *   tomorrow (`IN_USE`). A second model on the same day replaces the first only
+ *   while no accrual uses it (`IN_USE` otherwise). Monthly pay (`fixed`,
  *   `fixed_plus_bonus`) is payroll, Phase D.
  * - **Payout** (`payInstallerPayout`): the owner pays one person's month
  *   (`payouts` row, status `due`) at once, as the partner payout (B-42a): the
@@ -181,6 +183,28 @@ export async function setPayModel(
   const sameAsBefore =
     inForce?.type === "pct_of_job" && (inForce.params as { share_bp?: unknown }).share_bp === shareBp;
   if (sameAsBefore) throw new PayoutError("INVALID", "This model is already in force on that day");
+
+  // B-47 review: the nightly margin counts an order with the model in force on the day it was
+  // paid. A model from a day on which this person already has pay accrued (by the model before)
+  // would make the margin disagree with that pay (R$ 180,00 accrued, R$ 225,00 in the margin), so
+  // it starts the next day at the earliest. The accrual reads the model under the same lock
+  // (shared), so an order paid while this saves is accrued either before (and refuses this day)
+  // or with this model.
+  const [accruedFromThatDay] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.payoutAccruals)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.payoutAccruals.orderId))
+    .where(
+      and(
+        eq(schema.payoutAccruals.userId, person.id),
+        sql`(${schema.orders.paidAt} at time zone 'America/Sao_Paulo')::date >= ${effectiveFrom}::date`,
+      ),
+    );
+  if ((accruedFromThatDay?.n ?? 0) > 0)
+    throw new PayoutError(
+      "IN_USE",
+      "This person already has pay accrued on that day or later; the new model starts the next day",
+    );
 
   let payModelId: string;
   let replaced = false;

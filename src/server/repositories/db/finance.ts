@@ -158,6 +158,13 @@ export async function loadFinanceData(
     .select()
     .from(schema.payouts)
     .orderBy(asc(schema.payouts.periodStart), asc(schema.payouts.dueOn));
+  // The day the money left is the date of the payout's expense (B-47 review), not when it was
+  // recorded (`payouts.paid_at`); a payout paid before saved payouts (B-47 B2) has no expense.
+  const payoutExpenseRows = await db
+    .select({ payoutId: schema.ledgerEntries.payoutId, date: schema.ledgerEntries.date })
+    .from(schema.ledgerEntries)
+    .where(and(isNotNull(schema.ledgerEntries.payoutId), isNull(schema.ledgerEntries.deletedAt)));
+  const paidOnOf = new Map(payoutExpenseRows.map((r) => [r.payoutId!, r.date]));
   const payouts: Payout[] = payoutRows.map((p) => ({
     id: p.id,
     personId: p.userId,
@@ -170,7 +177,7 @@ export async function loadFinanceData(
     accruedCents: p.amountCents,
     dueDate: p.dueOn,
     status: p.status,
-    ...(p.paidAt && { paidOn: localDate(p.paidAt) }),
+    ...(p.paidAt && { paidOn: paidOnOf.get(p.id) ?? localDate(p.paidAt) }),
     ...(p.method && { method: p.method }),
     ...(p.proofFileId && { proof: true }),
   }));

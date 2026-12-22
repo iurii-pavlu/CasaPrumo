@@ -9,7 +9,7 @@ import { seedDemo } from "@/db/seed/demo";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { systemContext, withAudit } from "@/server/audit";
 import { accrueOrderPayouts } from "@/server/payouts/accrual";
-import { payInstallerPayout, PayoutError, undoInstallerPayout } from "@/server/payouts/payouts";
+import { payInstallerPayout, PayoutError, setPayModel, undoInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
 
@@ -164,6 +164,41 @@ describe("installer payouts under concurrent requests (B-47 B2)", () => {
         ]);
       else expect(list.map((p) => [p.status, p.amount])).toEqual([["due", "36000"]]);
     }
+  }, 60_000);
+
+  it("a new percentage from today while an order is paid today, many rounds: the pay accrued always uses the model the margin counts", async () => {
+    const today = localDate(new Date());
+    const results = new Set<string>();
+    for (let round = 0; round < 15; round += 1) {
+      const userId = await installer();
+      const order = await paidOrder(userId);
+      const save = () =>
+        withAudit(drizzle({ client: scratchApp, schema }), { ...ctx, actorId: ownerId }, (tx, audit) =>
+          setPayModel(tx, audit, ownerId, { userId, shareBp: 5_000, effectiveFrom: today }),
+        );
+      const [saved, accrued] = await Promise.all([
+        outcome(save()),
+        (async () => {
+          await new Promise((r) => setTimeout(r, round % 4));
+          return outcome(accrue(order));
+        })(),
+      ]);
+      expect(accrued).toBe("saved");
+      expect(["saved", "IN_USE"]).toContain(saved);
+      results.add(saved);
+      // The model the nightly margin takes for today's order is the one the accrual used.
+      const { rows } = await scratchOwner.query<{ accrued: number; in_force: number }>(
+        `select a.rate_bp as accrued,
+                (select (m.params ->> 'share_bp')::int from pay_models m
+                  where m.user_id = $1 and m.effective_from <= $2 order by m.effective_from desc limit 1) as in_force
+           from payout_accruals a where a.order_id = $3`,
+        [userId, today, order.id],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.accrued).toBe(rows[0]!.in_force);
+    }
+    // Both orders of events happened at least once is likely but not certain; either one is right.
+    expect(results.size).toBeGreaterThan(0);
   }, 60_000);
 
   it("two payouts of the same month at once: one pays with one expense, the other is refused", async () => {
