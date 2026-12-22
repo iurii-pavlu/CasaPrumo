@@ -200,7 +200,8 @@
           "NOT_FOUND": "versão não encontrada",
           "FAILED": "erro no servidor",
           "other": "código {code}",
-          "PREVIOUS_CHANGED": "a versão para voltar mudou no servidor"
+          "PREVIOUS_CHANGED": "a versão para voltar mudou no servidor",
+          "STATUS_UNAVAILABLE": "não foi possível perguntar ao servidor qual versão é a de volta; a volta não foi enviada"
         },
         "stalled": "O comando «{command}» não foi para o servidor em 5 minutos: parece que as tarefas em segundo plano (worker) não estão rodando. Ele não será executado; verifique o servidor.",
         "serverSays": "mensagem do servidor: {message}"

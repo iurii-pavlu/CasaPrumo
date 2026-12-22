@@ -256,6 +256,24 @@ describe("updater requests (B-43b)", () => {
         sql`select summary_ru from audit_events where action = 'updater_rollback_refused'`,
       );
       expect(entry!.summary_ru).toContain("v0.2.9");
+
+      // T2: the server cannot be asked which version it keeps: not sent, and not "nothing to go back to".
+      const { id: secondId } = await ask(tx, owner.id, "rollback", { version: "0.3.1" });
+      const silent = fakeAgent({ status: { ok: false, error: "NO_ANSWER", message: "-" } });
+      await processUpdaterRequests(tx, silent.agent, () => NOW);
+      expect(silent.sent.map((s) => s.command)).toEqual(["status"]);
+      const [notAsked] = await rows<{ ok: boolean; error_code: string }>(
+        tx,
+        sql`select ok, error_code from updater_requests where id = ${secondId}`,
+      );
+      expect(notAsked).toEqual({ ok: false, error_code: "STATUS_UNAVAILABLE" });
+      const [why] = await rows<{ summary_ru: string; error_code: string }>(
+        tx,
+        sql`select summary_ru, error_code from audit_events where action = 'updater_rollback_refused' and entity_id = ${secondId}`,
+      );
+      expect(why!.summary_ru).toContain("не удалось спросить сервер");
+      expect(why!.summary_ru).not.toContain("нет версии");
+      expect(why!.error_code).toBe("NO_ANSWER");
     });
   });
 
@@ -568,7 +586,16 @@ describe("updater sync and night check (B-43b)", () => {
         startedAt: new Date(NOW.getTime() - startedMinutesAgo * 60_000).toISOString(),
         outcome,
       });
-      const agentWith = (history: unknown[], containers: unknown[] = health.containers) =>
+      // The real list: the named services, and the migrate that finished at the start (not a problem).
+      const stack = ["postgres", "backup-agent", "storage", "app", "worker", "caddy", "migrate"].map(
+        (service) => ({
+          service,
+          state: service === "migrate" ? "exited" : "running",
+          health: ["postgres", "backup-agent", "storage", "app"].includes(service) ? "healthy" : null,
+          exitCode: 0,
+        }),
+      );
+      const agentWith = (history: unknown[], containers: unknown[] = stack) =>
         fakeAgent({
           status: { ok: true, result: { busy: false, run: null, history, previous: null } },
           health: { ok: true, result: { ...health, containers } },
@@ -585,10 +612,13 @@ describe("updater sync and night check (B-43b)", () => {
       const healthy = await told();
       expect(healthy).toHaveLength(1);
       expect(healthy[0]!.event_type).toBe("serverUpdate");
-      expect(healthy[0]!.texts.ru).toContain("сервер перезагрузился, все сервисы работают (панель v0.4.0)");
+      // U1: the finished migrate does not spoil the report; it names the moment of the restart.
+      expect(healthy[0]!.texts.ru).toMatch(
+        /сервер перезагрузился \d\d\.\d\d в \d\d:\d\d, все сервисы работают \(панель v0\.4\.0\)/,
+      );
 
       // A second restart: the worker is down. Within 10 minutes of the start, wait; after, urgent.
-      const broken = [{ service: "worker", state: "exited", health: null, exitCode: 1 }];
+      const broken = stack.map((c) => (c.service === "worker" ? { ...c, state: "exited", exitCode: 1 } : c));
       await minute(4);
       await syncUpdater(tx, agentWith([reboot(20), reboot(15)], broken), NOW);
       expect(await told()).toHaveLength(1);
@@ -599,10 +629,28 @@ describe("updater sync and night check (B-43b)", () => {
       const failed = all.find((t) => t.event_type === "serverUpdateFailed")!;
       expect(failed.texts.ru).toContain("не всё работает: worker (exited)");
 
+      // U2: a service missing from the list is a problem, never «all work».
+      await minute(12);
+      await syncUpdater(
+        tx,
+        agentWith(
+          [reboot(20), reboot(15), reboot(14)],
+          stack.filter((c) => c.service !== "app" && c.service !== "caddy"),
+        ),
+        NOW,
+      );
+      const missing = (await told()).filter((t) => t.event_type === "serverUpdateFailed");
+      expect(missing).toHaveLength(2);
+      expect(missing.map((t) => t.texts.ru).join("\n")).toContain("app (—), caddy (—)");
+
       // A restart cancelled afterwards is not followed.
       await minute(3);
-      await syncUpdater(tx, agentWith([reboot(20), reboot(15), reboot(10), reboot(9, "cancelled")]), NOW);
-      expect(await told()).toHaveLength(2);
+      await syncUpdater(
+        tx,
+        agentWith([reboot(20), reboot(15), reboot(14), reboot(10), reboot(9, "cancelled")]),
+        NOW,
+      );
+      expect(await told()).toHaveLength(3);
     });
   });
 

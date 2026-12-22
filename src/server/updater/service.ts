@@ -235,20 +235,31 @@ export async function processUpdaterRequests(
     // A rollback goes only to the version the owner confirmed: the agent's own target is read first.
     if (command === "rollback") {
       const status = await ask("status");
-      const kept = status.ok ? readStatus(status.result)?.previous?.version : undefined;
-      if (kept !== args.version) {
+      const read = status.ok ? readStatus(status.result) : null;
+      // Not known when the server could not be asked: say so, never "nothing to go back to".
+      const notAsked = !read;
+      const kept = read?.previous?.version ?? null;
+      if (notAsked || kept !== args.version) {
+        const code = notAsked ? "STATUS_UNAVAILABLE" : "PREVIOUS_CHANGED";
+        const why = status.ok ? "BAD_ANSWER" : status.error;
         await asSystem(db, async (tx) => {
-          await answerIn(tx, picked.id, now(), false, "PREVIOUS_CHANGED", {
-            message: kept ? `The agent now keeps ${kept}` : "The agent keeps no earlier version",
+          await answerIn(tx, picked.id, now(), false, code, {
+            message: notAsked
+              ? `The server could not be asked which version it keeps (${why}); the rollback was not sent`
+              : kept
+                ? `The agent now keeps ${kept}`
+                : "The agent keeps no earlier version",
           });
           await recordAuditEvent(tx, systemContext("job"), {
             section: "settings",
             action: "updater_rollback_refused",
             entityType: "updater_request",
             entityId: picked.id,
-            summaryRu: `Возврат к v${args.version} не отправлен: на сервере сейчас для возврата ${kept ? `v${kept}` : "нет версии"}`,
+            summaryRu: notAsked
+              ? `Возврат к v${args.version} не отправлен: не удалось спросить сервер, какая версия для возврата (${why})`
+              : `Возврат к v${args.version} не отправлен: на сервере сейчас для возврата ${kept ? `v${kept}` : "нет версии"}`,
             result: "error",
-            errorCode: "PREVIOUS_CHANGED",
+            errorCode: notAsked ? why : code,
           });
         });
         continue;
@@ -438,15 +449,16 @@ export function runTexts(run: Finished): {
       return {
         event: "serverUpdate",
         texts: {
-          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления.`,
-          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações.`,
+          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления. Если через 15 минут после перезагрузки не придёт отчёт, проверьте сервер.`,
+          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações. Se 15 minutos depois do reinício não chegar um relatório, verifique o servidor.`,
         },
       };
     return {
       event: "serverUpdate",
       texts: {
-        ru: "Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут.",
-        "pt-BR": "Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos.",
+        ru: "Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут. Если через 15 минут не придёт отчёт, проверьте сервер.",
+        "pt-BR":
+          "Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos. Se em 15 minutos não chegar um relatório, verifique o servidor.",
       },
     };
   }
@@ -530,7 +542,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
   const [statusReply, healthReply] = [await ask("status"), await ask("health")];
   if (!statusReply.ok) {
     await saveState(db, { syncError: statusReply.error });
-    await reportRestart(db, null, now);
+    await reportRestart(db, "unreachable", now);
     return { reached: false, newRuns: 0 };
   }
   const status = readStatus(statusReply.result);
@@ -630,7 +642,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
     });
     if (inserted) newRuns += 1;
   }
-  await reportRestart(db, health?.success ? health.data : null, now);
+  await reportRestart(db, health?.success ? health.data : health ? "bad_answer" : "unreachable", now);
   return { reached: true, newRuns };
 }
 
@@ -639,22 +651,39 @@ const RESTART_GRACE_MS = 10 * 60_000;
 /** A restart asked for longer ago than this is not followed any more. */
 const RESTART_FOLLOW_MS = 26 * 3_600_000;
 
-/** What is wrong with the stack in the agent's health, or null when every service runs (and is healthy if it says). */
-export function stackProblem(health: AgentHealth | null): NotificationTexts | null {
-  if (!health)
+/** The stack's services the restart report checks, as the agent's own health watch does (B-43a). */
+const MUST_BE_HEALTHY = ["postgres", "backup-agent", "storage", "app"] as const;
+const MUST_RUN = ["worker", "caddy"] as const;
+
+/** What the worker read from the agent's `health`: the answer, no answer, or an answer in an unknown shape. */
+export type HealthReading = AgentHealth | "unreachable" | "bad_answer";
+
+/**
+ * What is wrong with the stack, or null when every named service is there and runs (and is
+ * healthy where it must be). A service that is missing is a problem; anything not named, such
+ * as the `migrate` service that runs once at each start and stays finished, is not looked at.
+ */
+export function stackProblem(health: HealthReading): NotificationTexts | null {
+  if (health === "unreachable")
     return { ru: "агент обновлений не отвечает", "pt-BR": "o agente de atualizações não responde" };
+  if (health === "bad_answer")
+    return {
+      ru: "агент обновлений ответил в незнакомом формате",
+      "pt-BR": "o agente de atualizações respondeu num formato desconhecido",
+    };
   if (health.containersError)
     return { ru: "список сервисов недоступен", "pt-BR": "a lista de serviços não está disponível" };
-  if (health.containers.length === 0)
-    return { ru: "сервисы не запущены", "pt-BR": "os serviços não estão rodando" };
-  const bad = health.containers.filter(
-    (c) => c.state !== "running" || (c.health !== null && c.health !== "healthy"),
-  );
+  const byName = new Map(health.containers.map((c) => [c.service, c]));
+  const bad: string[] = [];
+  for (const name of [...MUST_BE_HEALTHY, ...MUST_RUN]) {
+    const c = byName.get(name);
+    if (!c) bad.push(`${name} (—)`);
+    else if (c.state !== "running") bad.push(`${name} (${c.state ?? "?"})`);
+    else if ((MUST_BE_HEALTHY as readonly string[]).includes(name) && c.health !== "healthy")
+      bad.push(`${name} (${c.health ?? "no healthcheck"})`);
+  }
   if (bad.length === 0) return null;
-  const list = bad
-    .map((c) => `${c.service ?? "?"} (${c.health && c.health !== "healthy" ? c.health : (c.state ?? "?")})`)
-    .join(", ");
-  return { ru: list, "pt-BR": list };
+  return { ru: bad.join(", "), "pt-BR": bad.join(", ") };
 }
 
 /**
@@ -665,7 +694,7 @@ export function stackProblem(health: AgentHealth | null): NotificationTexts | nu
  * after the start, which ones do not (urgent). Told once per restart, with its
  * journal entry, in one transaction.
  */
-export async function reportRestart(db: DbExecutor, health: AgentHealth | null, now: Date = new Date()) {
+export async function reportRestart(db: DbExecutor, health: HealthReading, now: Date = new Date()) {
   return asSystem(db, async (tx) => {
     const reboots = await tx
       .select({
@@ -681,7 +710,10 @@ export async function reportRestart(db: DbExecutor, health: AgentHealth | null, 
         ),
       )
       .orderBy(desc(schema.updateRuns.startedAt))
-      .limit(1);
+      .limit(1)
+      // The minute job and the request loop can sync at once: the restart's row is locked, so the
+      // second waits and then finds the first one's message, and the owner is told once.
+      .for("update");
     const asked = reboots[0];
     // The newest restart entry decides: a cancellation after it means no restart is expected.
     if (!asked || asked.outcome !== "scheduled") return null;
@@ -707,16 +739,19 @@ export async function reportRestart(db: DbExecutor, health: AgentHealth | null, 
     if (bootedAt.getTime() <= asked.startedAt.getTime()) return null; // not restarted yet
     const problem = stackProblem(health);
     if (problem && now.getTime() - bootedAt.getTime() < RESTART_GRACE_MS) return null; // still starting
-    const version = health?.version ? ` (панель v${health.version})` : "";
-    const versionPt = health?.version ? ` (painel v${health.version})` : "";
+    const running = typeof health === "object" ? health.version : null;
+    const version = running ? ` (панель v${running})` : "";
+    const versionPt = running ? ` (painel v${running})` : "";
+    // The message may wait for the end of quiet hours: it names the moment it reports on.
+    const at = { ru: whenText(bootedAt, "ru"), "pt-BR": whenText(bootedAt, "pt-BR") };
     await recordAuditEvent(tx, systemContext("job"), {
       section: "settings",
       action: problem ? "server_restart_unhealthy" : "server_restart_healthy",
       entityType: "update_run",
       entityId: asked.runId,
       summaryRu: problem
-        ? `Сервер перезагрузился, но не всё работает: ${problem.ru}`
-        : `Сервер перезагрузился, все сервисы работают${version}`,
+        ? `Сервер перезагрузился ${at.ru}, но не всё работает: ${problem.ru}`
+        : `Сервер перезагрузился ${at.ru}, все сервисы работают${version}`,
       diff: { after: { bootedAt: bootedAt.toISOString(), problem: problem?.ru ?? null } },
       ...(problem ? { result: "error" as const, errorCode: "RESTART_UNHEALTHY" } : {}),
     });
@@ -728,12 +763,12 @@ export async function reportRestart(db: DbExecutor, health: AgentHealth | null, 
         entityId: asked.runId,
         texts: problem
           ? {
-              ru: `Casa Prumo: сервер перезагрузился, но не всё работает: ${problem.ru}. Проверьте Настройки → Сервер и обновления (RUNBOOK_UPDATE).`,
-              "pt-BR": `Casa Prumo: o servidor reiniciou, mas nem tudo funciona: ${problem["pt-BR"]}. Veja Configurações → Servidor e atualizações (RUNBOOK_UPDATE).`,
+              ru: `Casa Prumo: сервер перезагрузился ${at.ru}, но не всё работает: ${problem.ru}. Проверьте Настройки → Сервер и обновления (RUNBOOK_UPDATE).`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou ${at["pt-BR"]}, mas nem tudo funciona: ${problem["pt-BR"]}. Veja Configurações → Servidor e atualizações (RUNBOOK_UPDATE).`,
             }
           : {
-              ru: `Casa Prumo: сервер перезагрузился, все сервисы работают${version}.`,
-              "pt-BR": `Casa Prumo: o servidor reiniciou e todos os serviços funcionam${versionPt}.`,
+              ru: `Casa Prumo: сервер перезагрузился ${at.ru}, все сервисы работают${version}.`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou ${at["pt-BR"]} e todos os serviços funcionam${versionPt}.`,
             },
       },
       now,

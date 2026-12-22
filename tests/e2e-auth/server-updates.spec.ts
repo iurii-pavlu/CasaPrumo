@@ -72,6 +72,7 @@ const seed = () =>
             { service: "app", state: "running", health: "healthy" },
             { service: "worker", state: "running", health: null },
             { service: "postgres", state: "running", health: "healthy" },
+            { service: "migrate", state: "exited", health: null },
           ],
           certificate: { domain: "painel.example.com", notAfter: "2027-03-01T12:00:00+00:00" },
           reboot: { required: true, packages: ["linux-image-6.8.0-51"], scheduledFor: null },
@@ -150,6 +151,8 @@ test("owner: Settings → Server shows the updater and sends an install after th
     await expect(page.getByTestId("update-history")).toContainText("база изменена");
     await expect(page.getByTestId("reboot-banner")).toContainText("linux-image-6.8.0-51");
     await expect(page.getByTestId("server-services")).toContainText("postgres");
+    // The finished migrate is normal after every start: not listed, never red.
+    await expect(page.getByTestId("server-services")).not.toContainText("migrate");
     await expect(page.getByTestId("server-demo-note")).toHaveCount(0);
     await shoot(page, "server");
     await page.setViewportSize({ width: 390, height: 844 });

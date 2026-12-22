@@ -87,6 +87,7 @@ export async function loadServerUpdates(db: DbExecutor, now: Date = new Date()):
         version: typeof args.version === "string" ? args.version : null,
         at: typeof args.at === "string" ? args.at : null,
         requestedAt: req.requestedAt.toISOString(),
+        sentAt: iso(req.sentAt),
         answeredAt: iso(req.answeredAt),
         waiting: req.answeredAt === null,
         ok: req.ok,
@@ -125,11 +126,14 @@ export async function loadServerUpdates(db: DbExecutor, now: Date = new Date()):
       scheduledFor: h?.reboot.scheduledFor ?? null,
     },
     certificateUntil: h?.certificate?.notAfter ?? null,
-    containers: (h?.containers ?? []).map((x) => ({
-      service: x.service ?? "?",
-      state: x.state,
-      health: x.health,
-    })),
+    // `migrate` runs once at each start and stays finished (RUNBOOK_UPDATE step 10): not a service to watch.
+    containers: (h?.containers ?? [])
+      .filter((x) => x.service !== "migrate")
+      .map((x) => ({
+        service: x.service ?? "?",
+        state: x.state,
+        health: x.health,
+      })),
     request,
     history: runs.map(({ run, by }) => ({
       id: run.runId,
