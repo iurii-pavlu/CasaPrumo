@@ -205,12 +205,25 @@ export async function reconcileReceivedPix(
       console.warn(`[pix] reconcile: still not booked (journalled before): ${[...seen].join(", ")}`);
     const leftOut = newSkipped.length + newUnreadable.length;
     if (booked.length === 0 && leftOut === 0 && newFailed.length === 0 && !capped) return false;
-    if (leftOut > 0 || newFailed.length > 0 || capped)
+    // A cut window is told once per day it starts on (B-47 S2 review): while payout settings stay
+    // broken, every run fails and stays cut, and the owner must not get the same message every 15 min.
+    const cappedBefore = capped ? localDate(from) : null;
+    const cutToldBefore =
+      cappedBefore !== null &&
+      (
+        await tx.execute(sql`
+          select 1 from audit_events
+          where entity_type = 'pix_reconcile' and action = 'job_run'
+            and diff -> 'after' ->> 'cappedBefore' = ${cappedBefore}
+          limit 1`)
+      ).rows.length > 0;
+    const newCut = cappedBefore !== null && !cutToldBefore;
+    if (leftOut > 0 || newFailed.length > 0 || newCut)
       alert = {
         notBookable: newSkipped.length,
         unreadable: newUnreadable.length,
         retry: newFailed.length,
-        cappedBefore: capped ? localDate(from) : null,
+        cappedBefore: newCut ? cappedBefore : null,
       };
 
     const parts = [
@@ -236,6 +249,7 @@ export async function reconcileReceivedPix(
             from: from.toISOString(),
             to: to.toISOString(),
             capped,
+            cappedBefore,
             listed: listed.length,
             booked: count("booked"),
             unmatched: count("unmatched"),

@@ -14,14 +14,12 @@
  * says it once.
  */
 import { eq } from "drizzle-orm";
-import { orderInstallers, orders, payments } from "@/db/schema";
+import { orderInstallers } from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { queueNotification } from "@/server/notifications/outbox";
-import { orderNumber } from "@/server/repositories/db/shared";
 import type { BotLocale } from "@/server/telegram";
-import type { RefundsReported } from "./booking";
 import type { ReconcileAlert } from "./reconcile";
 import type { BookedPix } from "./webhook-intake";
 
@@ -68,8 +66,8 @@ export function pixReceivedText(item: BookedPix, locale: BotLocale): string | nu
  * Queues one notification per new Pix (B-32a): `pixReceived` for a Pix booked
  * to an order (told to the owner, and to the order's installers when the rule
  * says so), `unmatchedPayment` for one waiting in the inbox (urgent by default:
- * it passes quiet hours), and `pixAttention` for refunds reported for the first
- * time (B-47 S2). Repeats are not announced. The dispatch job sends
+ * it passes quiet hours). Repeats are not announced; a refund's urgent
+ * `pixAttention` is queued by the booking itself (`reportRefunds`, B-47 S2). The dispatch job sends
  * them by the rules. Never throws; returns how many rows were queued.
  */
 export async function queuePixNotifications(
@@ -77,7 +75,7 @@ export async function queuePixNotifications(
   items: BookedPix[],
   now: Date = new Date(),
 ): Promise<number> {
-  let queued = await queueRefundAlerts(db, items, now);
+  let queued = 0;
   for (const item of items) {
     const { outcome } = item;
     if (outcome.kind === "duplicate") continue;
@@ -119,20 +117,38 @@ export async function queuePixNotifications(
 
 // ── B-47 S2: what the owner must look at now ─────────────────────────────
 
-/** A refund the bank reported on a Pix: how much, of what, on which order (when it has one). */
+const REFUND_STATE: Record<BotLocale, Record<string, string>> = {
+  ru: { DEVOLVIDO: "выполнен", EM_PROCESSAMENTO: "в обработке", NAO_REALIZADO: "не выполнен" },
+  "pt-BR": { DEVOLVIDO: "devolvido", EM_PROCESSAMENTO: "em processamento", NAO_REALIZADO: "não realizado" },
+};
+const UNKNOWN_STATE: Record<BotLocale, string> = { ru: "статус неизвестен", "pt-BR": "status desconhecido" };
+
+/** A refund the bank says did not happen (`NAO_REALIZADO`) is not money given back. */
+export const countsAsRefunded = (refund: { status: string }) => refund.status !== "NAO_REALIZADO";
+
+/**
+ * A refund report on a Pix (B-47 S2): each refund with the state the bank gives
+ * (done, in progress, not done, unknown), the payment and its order.
+ */
 export function pixRefundText(
-  refund: { refundCents: number; paidCents: number; orderNumber: string | null },
+  report: {
+    refunds: readonly { amountCents: number; status: string }[];
+    paidCents: number;
+    orderNumber: string | null;
+  },
   locale: BotLocale,
 ): string {
-  const refunded = formatMoney(refund.refundCents);
-  const paid = formatMoney(refund.paidCents);
+  const items = report.refunds
+    .map((r) => `${formatMoney(r.amountCents)} (${REFUND_STATE[locale][r.status] ?? UNKNOWN_STATE[locale]})`)
+    .join(", ");
+  const paid = formatMoney(report.paidCents);
   if (locale === "ru")
-    return `Casa Prumo: банк сообщил о возврате по Pix: ${refunded} из ${paid}${
-      refund.orderNumber ? `, заказ ${refund.orderNumber}` : ", Pix без заказа"
-    }. Проверьте эту оплату в банке и в «Финансах».`;
-  return `Casa Prumo: o banco informou uma devolução de Pix: ${refunded} de ${paid}${
-    refund.orderNumber ? `, pedido ${refund.orderNumber}` : ", Pix sem pedido"
-  }. Confira este pagamento no banco e em «Finanças».`;
+    return `Casa Prumo: банк сообщил о возврате по Pix на ${paid}${
+      report.orderNumber ? `, заказ ${report.orderNumber}` : ", Pix без заказа"
+    }: ${items}. Проверьте эту оплату в банке и в «Финансах».`;
+  return `Casa Prumo: o banco informou uma devolução do Pix de ${paid}${
+    report.orderNumber ? `, pedido ${report.orderNumber}` : ", Pix sem pedido"
+  }: ${items}. Confira este pagamento no banco e em «Finanças».`;
 }
 
 const dayText = (day: string, locale: BotLocale) => {
@@ -168,63 +184,6 @@ export function reconcileAlertText(alert: ReconcileAlert, locale: BotLocale): st
   return ru
     ? `Casa Prumo: сверка Pix с банком требует проверки: ${parts.join("; ")}. Подробности в журнале действий.`
     : `Casa Prumo: a conciliação de Pix com o banco precisa de atenção: ${parts.join("; ")}. Detalhes no histórico de ações.`;
-}
-
-/** The refunds this booking reported for the first time, if any. */
-function refundsOf(item: BookedPix): RefundsReported | null {
-  const { outcome } = item;
-  const refunds =
-    outcome.kind === "duplicate"
-      ? { count: outcome.refundsReported, cents: outcome.refundCentsReported }
-      : outcome.refunds;
-  return refunds && refunds.count > 0 ? refunds : null;
-}
-
-/**
- * Queues one urgent `pixAttention` per Pix whose refunds the bank reported for
- * the first time. Never throws; returns how many rows were queued.
- */
-export async function queueRefundAlerts(
-  db: DbExecutor,
-  items: BookedPix[],
-  now: Date = new Date(),
-): Promise<number> {
-  let queued = 0;
-  for (const item of items) {
-    const refunds = refundsOf(item);
-    if (!refunds) continue;
-    const { outcome } = item;
-    try {
-      queued += await db.transaction(async (tx) => {
-        await setRowScope(tx, systemScope);
-        let label: string | null = outcome.kind === "duplicate" ? null : outcome.orderNumber;
-        if (outcome.kind === "duplicate") {
-          const [row] = await tx
-            .select({ number: orders.number })
-            .from(payments)
-            .innerJoin(orders, eq(orders.id, payments.orderId))
-            .where(eq(payments.id, outcome.paymentId));
-          label = row ? orderNumber(row.number) : null;
-        }
-        const refund = { refundCents: refunds.cents, paidCents: item.pix.amountCents, orderNumber: label };
-        const result = await queueNotification(
-          tx,
-          {
-            event: "pixAttention",
-            entityType: "payment",
-            entityId: outcome.paymentId,
-            texts: { ru: pixRefundText(refund, "ru"), "pt-BR": pixRefundText(refund, "pt-BR") },
-          },
-          now,
-          { inTransaction: true },
-        );
-        return result.queued;
-      });
-    } catch (error) {
-      console.error("[pix] refund alert not queued:", (error as Error).name);
-    }
-  }
-  return queued;
 }
 
 /** Queues the urgent `pixAttention` of a reconcile run (one per run). Never throws. */

@@ -432,10 +432,11 @@ describe("Pix reconcile with the bank (B-25a)", () => {
         sql`select number from orders where id = ${w.orderB}`,
       );
       const label = `#${String(order!.number).padStart(4, "0")}`;
-      const sent = await attention(tx);
+      // Both are queued in one test transaction (one now()): compare them by kind.
+      const sent = (await attention(tx)).sort((a, b) => a.entity_type.localeCompare(b.entity_type));
       expect(sent).toEqual([
         {
-          text: `Casa Prumo: банк сообщил о возврате по Pix: R$ 100,00 из R$ 450,00, заказ ${label}. Проверьте эту оплату в банке и в «Финансах».`,
+          text: `Casa Prumo: банк сообщил о возврате по Pix на R$ 450,00, заказ ${label}: R$ 100,00 (выполнен). Проверьте эту оплату в банке и в «Финансах».`,
           urgent: true,
           entity_type: "payment",
         },
@@ -448,6 +449,65 @@ describe("Pix reconcile with the bank (B-25a)", () => {
       // The same refund and the same records next run: nothing new for the owner.
       await runJobOnce();
       expect(await attention(tx)).toHaveLength(2);
+    });
+  });
+
+  it("tells each refund report once, with its state, even two within minutes or an id the journal masks (B-47 S2 review)", async () => {
+    await inWorld(async (tx, w) => {
+      const bank = sharedBank();
+      const { txid } = await finishB(tx, w, bank.app);
+      const paid = bank.client.simulatePayment({ txid });
+      await receivePixWebhook(tx, bank.app, delivery(paid.webhookBody));
+      const listing = (refunds: ReceivedPix["refunds"]): PixProvider =>
+        Object.assign(Object.create(bank.worker) as PixProvider, {
+          listReceivedPix: async () => ({ payments: [{ ...paid.pix, refunds }], page: 0, pageCount: 1 }),
+        });
+      // An all-digit id, as BCB allows, that the journal's masking changes (it looks like a phone).
+      const d1 = { id: "47999990000", amountCents: 10_000, status: "EM_PROCESSAMENTO" };
+      await reconcileReceivedPix(tx, listing([d1]), windowNow());
+      // Within the same minutes: D1 is now done and a second refund D2 did not happen.
+      const d1done = { ...d1, status: "DEVOLVIDO" };
+      const d2 = { id: "D0000000000000000000000002", amountCents: 5_000, status: "NAO_REALIZADO" };
+      await reconcileReceivedPix(tx, listing([d1done, d2]), windowNow());
+      // The same again, three times: nothing new in the journal or for the owner.
+      for (let i = 0; i < 3; i += 1) await reconcileReceivedPix(tx, listing([d1done, d2]), windowNow());
+
+      const texts = (await attention(tx)).map((a) => a.text);
+      // One test transaction gives both one now(): compare them as a set.
+      expect(texts).toHaveLength(2);
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining(": R$ 100,00 (в обработке)."),
+          expect.stringContaining(": R$ 100,00 (выполнен), R$ 50,00 (не выполнен)."),
+        ]),
+      );
+      const journal = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where action = 'refund_reported' and entity_id = ${
+          (await rows<{ id: string }>(tx, sql`select id from payments where e2e_id = ${paid.pix.e2eId}`))[0]!
+            .id
+        } order by seq`,
+      );
+      expect(journal).toHaveLength(2);
+      // A refund that did not happen is not counted as money given back.
+      expect(journal[1]!.summary_ru).toMatch(/^Банк сообщил о возврате Pix на R\$ 100,00 из R\$ 450,00 /);
+    });
+  });
+
+  it("tells the owner of a window cut at 7 days once a day, even when every run fails (B-47 S2 review)", async () => {
+    await inWorld(async (tx) => {
+      const bank = sharedBank();
+      const now = new Date();
+      const window = reconcileWindow(now, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+      const first = await reconcileReceivedPix(tx, bank.worker, window, now);
+      const second = await reconcileReceivedPix(
+        tx,
+        bank.worker,
+        window,
+        new Date(now.getTime() + 15 * 60_000),
+      );
+      expect(first.alert).toMatchObject({ cappedBefore: localDate(window.from) });
+      expect(second.alert).toBeNull();
     });
   });
 

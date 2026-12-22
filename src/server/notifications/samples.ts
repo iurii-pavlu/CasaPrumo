@@ -191,7 +191,16 @@ export function notificationSamples(): NotificationSample[] {
     {
       event: "pixAttention",
       label: "банк сообщил о возврате Pix (срочно)",
-      text: both((l) => pixRefundText({ refundCents: 45_000, paidCents: 45_000, orderNumber: "#0142" }, l)),
+      text: both((l) =>
+        pixRefundText(
+          {
+            refunds: [{ amountCents: 45_000, status: "DEVOLVIDO" }],
+            paidCents: 45_000,
+            orderNumber: "#0142",
+          },
+          l,
+        ),
+      ),
     },
   ];
   return samples.map((s) => ({
