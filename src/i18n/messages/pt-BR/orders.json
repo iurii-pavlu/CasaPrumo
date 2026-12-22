@@ -90,6 +90,7 @@
         "invalid": "Digite os quilômetros, por exemplo 12,4",
         "demo": "Na demonstração a distância não é salva",
         "forbidden": "A distância é alterada pelo dono e pelo gerente.",
+        "paidOwnerOnly": "Pedido pago: só o dono altera a distância.",
         "failed": "Não foi possível salvar. Tente de novo."
       }
     },

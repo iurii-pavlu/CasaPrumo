@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { kmText, mapsRouteUrl, parseKm } from "./travel-distance";
+import { distanceReadOnly, kmText, mapsRouteUrl, parseKm } from "./travel-distance";
 
 describe("order distance field (B-49b)", () => {
+  it("is read-only for the manager once the order is paid, never for the owner", () => {
+    expect(distanceReadOnly("manager", true)).toBe(true);
+    expect(distanceReadOnly("manager", false)).toBe(false);
+    expect(distanceReadOnly("owner", true)).toBe(false);
+  });
+
   it("reads kilometres with a comma or a point, one decimal at most", () => {
     expect(parseKm("12,4")).toBe(12_400);
     expect(parseKm(" 70 ")).toBe(70_000);

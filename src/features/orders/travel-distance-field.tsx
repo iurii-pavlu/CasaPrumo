@@ -20,11 +20,14 @@ export function TravelDistanceField({
   origin,
   metres,
   destination,
+  readOnly = false,
 }: {
   orderNumber: string;
   origin: string;
   metres: number | null;
   destination: string | null;
+  /** A paid order, seen by the manager: only the owner changes the distance. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("orders.drawer.travel");
   const locale = useLocale() as Locale;
@@ -49,6 +52,7 @@ export function TravelDistanceField({
       } else if (result.status === "unchanged") toast(t("unchanged"));
       else if (result.status === "invalid") setError(t("invalid"));
       else if (result.status === "demo") toast(t("demo"));
+      else if (result.status === "paid_owner_only") setError(t("paidOwnerOnly"));
       else
         setError(t(result.status === "forbidden" || result.status === "signed_out" ? "forbidden" : "failed"));
     });
@@ -64,20 +68,28 @@ export function TravelDistanceField({
             className="min-h-11 w-full rounded-md border border-input bg-card px-2 tabular-nums"
             inputMode="decimal"
             value={text}
+            readOnly={readOnly}
             onChange={(e) => setText(e.target.value)}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? `travel-${orderNumber}-error` : undefined}
           />
-          <Button
-            variant="outline"
-            className="min-h-11 shrink-0"
-            onClick={save}
-            disabled={pending || text === opened}
-          >
-            {t("save")}
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="outline"
+              className="min-h-11 shrink-0"
+              onClick={save}
+              disabled={pending || text === opened}
+            >
+              {t("save")}
+            </Button>
+          )}
         </div>
       </label>
+      {readOnly && (
+        <span className="text-xs text-ink-soft" data-testid="travel-paid-locked">
+          {t("paidOwnerOnly")}
+        </span>
+      )}
       {error ? (
         <span id={`travel-${orderNumber}-error`} className="text-xs text-destructive" role="alert">
           {error}

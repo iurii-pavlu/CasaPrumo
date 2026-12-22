@@ -36,7 +36,7 @@ interface Props {
   /** LGPD actions (owner only): data export and erasure on request. */
   lgpd?: { onExport: () => void; onErase: () => void };
   /** The order's distance for the fuel (B-49b, owner and manager, database only). */
-  travel?: { origin: string; metres: number | null; destination: string | null };
+  travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
 }
 
 const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
@@ -169,6 +169,7 @@ export function ClientPanel({
           origin={travel.origin}
           metres={travel.metres}
           destination={travel.destination}
+          readOnly={travel.readOnly}
         />
       )}
 

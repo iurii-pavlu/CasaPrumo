@@ -11,6 +11,12 @@ export function parseKm(text: string): number | null | undefined {
   return metres > FUEL_LIMITS.maxDistanceM ? undefined : metres;
 }
 
+/**
+ * Once the order is paid only the owner changes its distance (BACKEND §4.5):
+ * the nightly margin recompute reads it again, so the manager sees it read-only.
+ */
+export const distanceReadOnly = (role: string, paid: boolean) => paid && role !== "owner";
+
 export const kmText = (metres: number, locale: Locale) =>
   (metres / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 

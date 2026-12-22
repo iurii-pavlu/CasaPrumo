@@ -16,7 +16,16 @@ import { saveTravelDistance, TravelDistanceError } from "@/server/orders/travel-
 import { appDb, dataSource } from "@/server/repositories";
 
 export type TravelDistanceResult = {
-  status: "ok" | "unchanged" | "invalid" | "not_found" | "demo" | "signed_out" | "forbidden" | "error";
+  status:
+    | "ok"
+    | "unchanged"
+    | "invalid"
+    | "not_found"
+    | "demo"
+    | "signed_out"
+    | "forbidden"
+    | "paid_owner_only"
+    | "error";
 };
 
 const input = z
@@ -56,6 +65,7 @@ export async function saveTravelDistanceAction(
         NOT_FOUND: "not_found",
         INVALID: "invalid",
         UNCHANGED: "unchanged",
+        PAID_OWNER_ONLY: "paid_owner_only",
       } as const;
       return { status: map[error.code] };
     }

@@ -51,6 +51,7 @@ import { averageTicketSince, demoOrdersKpi, paidSince, type OrdersKpi } from "./
 import { priceTestRows } from "./price-test";
 import { buildClientRows, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
+import { distanceReadOnly } from "./travel-distance";
 
 // A-37b: tabs other than the pipeline and the closed sheets and dialogs load on demand, so the
 // first visit downloads less JS on a slow phone. Tabs keep server rendering for ?tab= links.
@@ -651,6 +652,7 @@ export function OrdersScreen({
                 origin: data.travel.origin,
                 metres: data.travel.orders[selectedOrder.number]?.metres ?? null,
                 destination: data.travel.orders[selectedOrder.number]?.destination ?? null,
+                readOnly: distanceReadOnly(role, data.travel.orders[selectedOrder.number]?.paid ?? false),
               }
             : undefined
         }

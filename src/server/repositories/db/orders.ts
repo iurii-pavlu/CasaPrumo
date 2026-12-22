@@ -291,12 +291,17 @@ export async function loadOrdersData(
 
   // The order's distance field (B-49b): the origin of the fuel settings and the client's address.
   const clientById = new Map(clientRows.map((c) => [c.id, c]));
-  const travelOrders: Record<string, { metres: number | null; destination: string | null }> = {};
+  const travelOrders: Record<string, { metres: number | null; destination: string | null; paid: boolean }> =
+    {};
   for (const { order } of orderRows) {
     const c = clientById.get(order.clientId);
     const city = cityNames.get(order.cityId);
     const destination = c?.address ? [c.address, c.district, city, "SC"].filter(Boolean).join(", ") : null;
-    travelOrders[orderNumber(order.number)] = { metres: order.travelDistanceM, destination };
+    travelOrders[orderNumber(order.number)] = {
+      metres: order.travelDistanceM,
+      destination,
+      paid: order.paidAt !== null,
+    };
   }
 
   return {

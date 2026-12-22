@@ -63,6 +63,10 @@ export interface OrdersData {
 export interface OrdersTravel {
   /** Where distances are measured from (`travel.fuel` → `origin`). */
   origin: string;
-  /** By order number: the one-way distance in metres (null until entered) and the client's address for the map. */
-  orders: Readonly<Record<string, { metres: number | null; destination: string | null }>>;
+  /**
+   * By order number: the one-way distance in metres (null until entered), the
+   * client's address for the map, and whether the order is paid (then only the
+   * owner changes the distance).
+   */
+  orders: Readonly<Record<string, { metres: number | null; destination: string | null; paid: boolean }>>;
 }
