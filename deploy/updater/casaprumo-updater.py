@@ -174,6 +174,10 @@ class Config:
         self.api = get("GITHUB_API", "https://api.github.com").rstrip("/")
         self.registry = get("IMAGE_REGISTRY", "ghcr.io")
         self.project = get("COMPOSE_PROJECT", "casa-prumo-prod")
+        # The Compose files, relative to the panel's folder and joined by ":" as COMPOSE_FILE takes
+        # them. The server has only deploy/compose.yml; CI's update rehearsal adds its own override
+        # (the stand-in for Backblaze B2), as deploy/backup.sh and deploy/panel.sh read it.
+        self.compose_files = get("COMPOSE_FILES", "deploy/compose.yml")
         self.state_dir = get("STATE_DIR", "/var/lib/casaprumo-updater")
         self.log_file = get("LOG_FILE", "/var/log/casaprumo-updater.log")
         self.reboot_file = get("REBOOT_REQUIRED_FILE", "/var/run/reboot-required")
@@ -203,6 +207,9 @@ class Config:
             raise SystemExit("PANEL_DIR must be the panel's folder (with deploy/compose.yml)")
         if len(self.secret) < 32:
             raise SystemExit("SHARED_SECRET must have at least 32 characters")
+        files = self.compose_files.split(":")
+        if files[0] != "deploy/compose.yml" or any(not re.fullmatch(r"[A-Za-z0-9._/-]+\.ya?ml", f) or ".." in f for f in files):
+            raise SystemExit("COMPOSE_FILES must start with deploy/compose.yml; each file a plain .yml path")
 
     @staticmethod
     def read(path: str) -> "Config":
@@ -326,7 +333,7 @@ class Agent:
     def run(self, argv: list[str], timeout: int = 600, as_owner: bool = False, cwd: str | None = None) -> subprocess.CompletedProcess:
         """Runs an argument list (no shell) in the panel's folder; never raises on a non-zero exit."""
         env = dict(os.environ)
-        env["COMPOSE_FILE"] = "deploy/compose.yml"
+        env["COMPOSE_FILE"] = self.c.compose_files
         env["COMPOSE_PROJECT_NAME"] = self.c.project
         extra: dict = {}
         if as_owner and os.geteuid() == 0:

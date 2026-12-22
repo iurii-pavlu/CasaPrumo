@@ -1,7 +1,8 @@
 name: Install rehearsal
 
 # B-46a: docs/RUNBOOK_INSTALL.md followed on a clean machine, from Docker (step 15) to
-# the first restore test (step 30), the starting data (step 31) and the restart check of the go-live list. Each step runs the
+# the first restore test (step 30), the starting data (step 31), the restart check of the go-live list
+# and the updater (step 35), which then installs two releases (B-43c, see «Update rehearsal»). Each step runs the
 # runbook's own commands (.github/scripts/install-rehearsal.sh says what CI changes in them and
 # why) and checks what the runbook says it prints. Stand-ins for what a runner cannot be: images
 # from a registry on the runner instead of ghcr.io (built from this commit, pinned by digest and
@@ -23,6 +24,7 @@ on:
       - scripts/owner-create.mts
       - scripts/starting-data.mts
       - scripts/backup.mts
+      - .github/scripts/update-rehearsal.py
       - src/server/auth/**
       - src/server/backups/**
       - src/server/setup/**
@@ -42,6 +44,7 @@ on:
       - scripts/owner-create.mts
       - scripts/starting-data.mts
       - scripts/backup.mts
+      - .github/scripts/update-rehearsal.py
       - src/server/auth/**
       - src/server/backups/**
       - src/server/setup/**
@@ -65,7 +68,7 @@ jobs:
   install:
     name: Install rehearsal on a clean machine (RUNBOOK_INSTALL)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 80
     services:
       # Stands in for ghcr.io: the images of this commit, pulled by digest like a release.
       registry:
@@ -75,6 +78,11 @@ jobs:
       INSTALL_EMAIL: dono@ensaio.example
       # The commit under test (on a pull request, the merge commit actions/checkout checks out).
       CI_REV: ${{ github.sha }}
+      # The version the rehearsal installs first (step 16's v0.2.0), and the two that the updater
+      # installs after it (B-43c): numbers no real release will have.
+      V1: 90.0.1
+      V2: 90.0.2
+      V3: 90.0.3
     steps:
       - uses: actions/checkout@v4
       - name: The English and Russian runbooks have the same steps and commands
@@ -101,23 +109,27 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         with:
           driver-opts: network=host
+      # Named and labelled as .github/workflows/release.yml names them on ghcr.io, so the updater
+      # (step 35) reads the running version from the image and accepts the later releases.
       - id: app
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: localhost:5000/casaprumo-app:ci
+          tags: localhost:5000/iurii-pavlu/casaprumo-app:${{ env.V1 }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
       - id: pg
         uses: docker/build-push-action@v6
         with:
           context: docker/postgres
           push: true
-          tags: localhost:5000/casaprumo-postgres:${{ steps.tag.outputs.pg }}
+          tags: localhost:5000/iurii-pavlu/casaprumo-postgres:${{ steps.tag.outputs.pg }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
       - name: The two lines of the release page
         run: |
           {
-            echo "CP_APP_IMAGE=localhost:5000/casaprumo-app:ci@${{ steps.app.outputs.digest }}"
-            echo "CP_POSTGRES_IMAGE=localhost:5000/casaprumo-postgres:${{ steps.tag.outputs.pg }}@${{ steps.pg.outputs.digest }}"
+            echo "CP_APP_IMAGE=localhost:5000/iurii-pavlu/casaprumo-app:$V1@${{ steps.app.outputs.digest }}"
+            echo "CP_POSTGRES_IMAGE=localhost:5000/iurii-pavlu/casaprumo-postgres:${{ steps.tag.outputs.pg }}@${{ steps.pg.outputs.digest }}"
           } | tee "$RUNNER_TEMP/release-lines.txt"
           # A clean machine has none of the panel's images: step 21 must download them.
           docker image ls --format '{{.Repository}}' | grep -E 'casaprumo|casa-prumo' && exit 1 || true
@@ -299,6 +311,185 @@ jobs:
           expect "WAL archiving OK"
           expect "Offsite copy ON"
           echo "| restart | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
+
+      - name: "Step 35: the updater"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 35
+          expect "Made /etc/casaprumo-updater/config with a new shared secret."
+          expect "Wrote UPDATER_SHARED_SECRET to deploy/.env."
+          expect "The updater is running: /run/casaprumo-updater/agent.sock"
+          expect '"ok": true'
+          # Step 16's version, read from the running panel's image.
+          expect "\"runningVersion\": \"$V1\""
+          grep -qE '^UPDATER_SHARED_SECRET=[0-9a-f]{64}$' deploy/.env
+          test "$(stat -c %a deploy/.env)" = 600
+          sudo sh deploy/updater/setup.sh status | tee "$OUT"
+          expect "active (running)"
+          # Without its secret the agent does not start at all.
+          sudo sh -c 'sed "s/^SHARED_SECRET=.*/SHARED_SECRET=/" /etc/casaprumo-updater/config > /etc/casaprumo-updater/no-secret.conf'
+          if sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py /etc/casaprumo-updater/no-secret.conf > "$OUT" 2>&1; then echo "::error::the agent started without a secret"; exit 1; fi
+          expect "SHARED_SECRET must have at least 32 characters"
+          sudo rm /etc/casaprumo-updater/no-secret.conf
+
+      - name: "Update rehearsal: requests without the right signature are refused"
+        run: |
+          sudo python3 .github/scripts/update-rehearsal.py requests
+          sudo grep -q 'denied: Wrong signature' /var/log/casaprumo-updater.log
+          sudo grep -q 'denied: The request is too old or from the future' /var/log/casaprumo-updater.log
+          sudo grep -q 'denied: The request was already used' /var/log/casaprumo-updater.log
+
+      - name: "Update rehearsal: two releases after the installed one, as release.yml would publish them"
+        run: |
+          set -euo pipefail
+          # Stands in for GitHub: the tags in the repository the server's files were cloned from (step 16),
+          # the images in the runner's registry, and the release pages from a local web server.
+          # v$V2 adds a migration; v$V3 adds another and its panel never becomes healthy.
+          git -C "$GITHUB_WORKSPACE" tag "v$V1" "$CI_REV"
+          git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/rel" "$CI_REV"
+          cd "$RUNNER_TEMP/rel"
+          git config user.name "CI release stand-in"
+          git config user.email "ci@ensaio.example"
+          pg="$(sed -n 's#^CP_POSTGRES_IMAGE=\(.*\):\([^:@]*\)@.*#\2#p' "$HOME/casa-prumo/deploy/.env")"
+          registry=localhost:5000/iurii-pavlu
+          mkdir -p "$RUNNER_TEMP/gh" "$RUNNER_TEMP/empty"
+          # The go-live restart stopped the registry that stands in for ghcr.io.
+          docker ps -aq --filter ancestor=registry:2 | xargs -r docker start
+          for i in $(seq 1 20); do curl -fsS http://localhost:5000/v2/ > /dev/null && break; sleep 1; done
+          for v in "$V2" "$V3"; do
+            tag="$(node -e '
+              const fs = require("fs"), f = "drizzle/meta/_journal.json", j = JSON.parse(fs.readFileSync(f, "utf8"));
+              const last = j.entries[j.entries.length - 1], idx = last.idx + 1;
+              const tag = String(idx).padStart(4, "0") + "_ci_update_" + process.argv[1].replace(/\./g, "_");
+              // drizzle applies a migration whose `when` is after the last applied one.
+              j.entries.push({ ...last, idx, when: Math.max(Date.now(), last.when + 1000), tag });
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+              process.stdout.write(tag);
+            ' "$v")"
+            if [ "$v" = "$V2" ]; then
+              printf 'CREATE TABLE "ci_update_rehearsal" ("note" text NOT NULL);\n--> statement-breakpoint\nINSERT INTO "ci_update_rehearsal" VALUES (%s);\n' "'v$v'" > "drizzle/$tag.sql"
+            else
+              printf 'INSERT INTO "ci_update_rehearsal" VALUES (%s);\n' "'v$v'" > "drizzle/$tag.sql"
+            fi
+            git add drizzle && git commit -q -m "ci: release v$v stand-in" && git tag "v$v"
+            sha="$(git rev-parse HEAD)"
+            {
+              echo "FROM $registry/casaprumo-app:$V1"
+              echo "COPY drizzle /app/drizzle"
+              echo "LABEL org.opencontainers.image.revision=$sha"
+              # v$V3: a release whose panel never answers its health check.
+              [ "$v" = "$V3" ] && echo 'HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=2 CMD ["node", "-e", "process.exit(1)"]'
+              true
+            } > "$RUNNER_TEMP/Dockerfile.app"
+            printf 'FROM %s\nLABEL org.opencontainers.image.revision=%s\n' "$registry/casaprumo-postgres:$pg" "$sha" > "$RUNNER_TEMP/Dockerfile.pg"
+            docker buildx build -q --push --provenance=false -f "$RUNNER_TEMP/Dockerfile.app" -t "$registry/casaprumo-app:$v" --metadata-file "$RUNNER_TEMP/app.json" .
+            docker buildx build -q --push --provenance=false -f "$RUNNER_TEMP/Dockerfile.pg" -t "$registry/casaprumo-postgres:$pg" --metadata-file "$RUNNER_TEMP/pg.json" "$RUNNER_TEMP/empty"
+            app_line="$registry/casaprumo-app:$v@$(node -p 'require(process.argv[1])["containerimage.digest"]' "$RUNNER_TEMP/app.json")"
+            pg_line="$registry/casaprumo-postgres:$pg@$(node -p 'require(process.argv[1])["containerimage.digest"]' "$RUNNER_TEMP/pg.json")"
+            echo "$app_line" > "$RUNNER_TEMP/app-$v.txt"
+            echo "$pg_line" > "$RUNNER_TEMP/pg-$v.txt"
+            echo "$tag" > "$RUNNER_TEMP/migration-$v.txt"
+            echo "$sha" > "$RUNNER_TEMP/sha-$v.txt"
+          done
+          # The first page of v$V2 is forged: its panel line names the image of v$V1 (pulled by its
+          # true digest, but built from another commit).
+          v1_digest="$(sed -n 's#^CP_APP_IMAGE=.*@##p' "$HOME/casa-prumo/deploy/.env")"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" release "$RUNNER_TEMP/gh" "$V2" \
+            "$registry/casaprumo-app:$V2@$v1_digest" "$(cat "$RUNNER_TEMP/pg-$V2.txt")" "$(cat "$RUNNER_TEMP/migration-$V2.txt")" latest
+          (cd "$RUNNER_TEMP/gh" && nohup python3 -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/gh.log" 2>&1 &)
+          for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:8765/repos/iurii-pavlu/CasaPrumo/releases/latest" > /dev/null && break; sleep 1; done
+          # CI only: the agent asks this stand-in instead of api.github.com, takes the runner's registry
+          # instead of ghcr.io, uses the CI override of step 21 (the stand-in for Backblaze B2), and
+          # watches a new version for 1 minute instead of 5.
+          printf 'GITHUB_API=http://127.0.0.1:8765\nIMAGE_REGISTRY=localhost:5000\nCOMPOSE_FILES=deploy/compose.yml:%s\nHEALTH_SECONDS=60\nHEALTH_POLL_SECONDS=5\n' "$HOME/ci-install.yml" \
+            | sudo tee -a /etc/casaprumo-updater/config
+          sudo systemctl restart casaprumo-updater
+          sleep 2
+          df -h / /var/lib/docker
+
+      - name: "Update rehearsal: a release whose image was built from another commit stops before anything changes"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          ask check | tee "$OUT"
+          expect '"updateAvailable": true'
+          expect "\"next\": \"$V2\""
+          expect "$(cat "$RUNNER_TEMP/migration-$V2.txt")"
+          before="$(sha256sum deploy/.env) $(git rev-parse HEAD) $(docker compose ps -q app)"
+          ask install "{\"version\": \"$V2\", \"by\": \"CI\"}"
+          sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+          expect '"outcome": "aborted"'
+          expect "Nothing was changed: the image .*casaprumo-app was not built from v$V2"
+          test "$(sha256sum deploy/.env) $(git rev-parse HEAD) $(docker compose ps -q app)" = "$before"
+          test "$(docker compose exec -T postgres psql -tAc "select to_regclass('ci_update_rehearsal') is null")" = t
+
+      - name: "Update rehearsal: v${{ env.V2 }} installs (backup, pull by digest, migration, restart, health)"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" release "$RUNNER_TEMP/gh" "$V2" \
+            "$(cat "$RUNNER_TEMP/app-$V2.txt")" "$(cat "$RUNNER_TEMP/pg-$V2.txt")" "$(cat "$RUNNER_TEMP/migration-$V2.txt")" latest
+          ask install "{\"version\": \"$V2\", \"by\": \"CI\"}"
+          sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+          expect '"outcome": "done"'
+          expect "\"message\": \"Updated to $V2\""
+          expect '"migrated": true'
+          test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/sha-$V2.txt")"
+          test "$(sed -n 's/^CP_APP_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/app-$V2.txt")"
+          test "$(sed -n 's/^CP_POSTGRES_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/pg-$V2.txt")"
+          test "$(docker compose exec -T postgres psql -tAc 'select note from ci_update_rehearsal')" = "v$V2"
+          ask health | tee "$OUT"
+          expect "\"runningVersion\": \"$V2\""
+          test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
+          sh deploy/backup.sh status | tee "$OUT"
+          expect "WAL archiving OK"
+          expect "Offsite copy ON"
+
+      - name: "Update rehearsal: back to v${{ env.V1 }} from the panel's button, and forward again"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          for target in "$V1" "$V2"; do
+            ask rollback '{"by": "CI"}'
+            sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+            expect '"outcome": "done"'
+            expect "\"message\": \"Back on $target\""
+            ask health | tee "$OUT"
+            expect "\"runningVersion\": \"$target\""
+            test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
+            # The database keeps v$V2's change on both versions.
+            test "$(docker compose exec -T postgres psql -tAc 'select note from ci_update_rehearsal')" = "v$V2"
+          done
+          test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/sha-$V2.txt")"
+
+      - name: "Update rehearsal: v${{ env.V3 }} is unhealthy, so the updater puts v${{ env.V2 }} back and leaves the database as it is"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" release "$RUNNER_TEMP/gh" "$V3" \
+            "$(cat "$RUNNER_TEMP/app-$V3.txt")" "$(cat "$RUNNER_TEMP/pg-$V3.txt")" "$(cat "$RUNNER_TEMP/migration-$V3.txt")" latest
+          users="$(docker compose exec -T postgres psql -tAc 'select count(*) from users')"
+          ask install "{\"version\": \"$V3\", \"by\": \"CI\"}"
+          sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+          expect '"outcome": "rolled_back"'
+          expect "Back on $V2"
+          expect '"migrated": true'
+          # The files, the image lines and the running version are v$V2's again, and it answers.
+          test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/sha-$V2.txt")"
+          test "$(sed -n 's/^CP_APP_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/app-$V2.txt")"
+          test "$(sed -n 's/^CP_POSTGRES_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/pg-$V2.txt")"
+          ask health | tee "$OUT"
+          expect "\"runningVersion\": \"$V2\""
+          test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
+          # The database was not restored (the owner's decision of 21/12/2026): v$V3's migration stays,
+          # and nothing entered before is lost.
+          test "$(docker compose exec -T postgres psql -tAc "select string_agg(note, ',' order by note) from ci_update_rehearsal")" = "v$V2,v$V3"
+          test "$(docker compose exec -T postgres psql -tAc 'select count(*) from users')" = "$users"
+          # After a failed release that changed the database, the button does not go two releases back.
+          if ask rollback '{"by": "CI"}' > "$OUT"; then echo "::error::a rollback to v$V1 must be refused now"; exit 1; fi
+          cat "$OUT"
+          expect "go back by hand"
+          sudo tail -n 30 /var/log/casaprumo-updater.log
 
       - name: Timings
         if: always()
