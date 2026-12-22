@@ -254,6 +254,50 @@ describe("Pix reconcile with the bank (B-25a)", () => {
     });
   });
 
+  it("books the rest of the window when one record from the bank cannot be read, and journals it once (B-47 S3)", async () => {
+    await inWorld(async (tx, w) => {
+      const bank = sharedBank();
+      const mark = await journalMark(tx);
+      const { txid } = await finishB(tx, w, bank.app);
+      const paid = bank.client.simulatePayment({ txid });
+      // The bank lists the payment and a record the panel cannot read (one with an EndToEndId, one without).
+      const odd = "E00000000202612201500ODDREC0001";
+      const bankWithOdd: PixProvider = Object.assign(Object.create(bank.worker) as PixProvider, {
+        listReceivedPix: async (from: Date, to: Date, page = 0) => ({
+          ...(await bank.worker.listReceivedPix(from, to, page)),
+          unreadable: [
+            { ref: odd, index: 1 },
+            { ref: "raw:0123456789abcdef", index: 2 },
+          ],
+        }),
+      });
+      const result = await reconcileReceivedPix(tx, bankWithOdd, windowNow());
+      expect(result).toMatchObject({
+        listed: 1,
+        unreadable: [odd, "raw:0123456789abcdef"],
+        journalled: true,
+      });
+      expect(result.booked[0]!.outcome).toMatchObject({ kind: "booked", orderStatus: "paid" });
+      expect(await rows(tx, sql`select e2e_id from payments where raw_ref like 'mock:%'`)).toEqual([
+        { e2e_id: paid.pix.e2eId },
+      ]);
+      const [entry] = await reconcileEntries(tx, mark);
+      expect(entry).toMatchObject({ result: "error", error_code: "NOT_BOOKABLE" });
+      expect(entry!.summary_ru).toContain("запись банка не прочитать 2");
+
+      // Later runs see the same records: nothing new in the journal, only the server log names them.
+      for (let i = 0; i < 2; i += 1) {
+        const again = await reconcileReceivedPix(tx, bankWithOdd, windowNow());
+        expect(again).toMatchObject({
+          booked: [],
+          unreadable: [odd, "raw:0123456789abcdef"],
+          journalled: false,
+        });
+      }
+      expect(await reconcileEntries(tx, mark)).toHaveLength(1);
+    });
+  });
+
   it("keeps a Pix the payout setting blocks in later windows, journalled once, until it is booked", async () => {
     await inWorld(async (tx, w) => {
       const bank = sharedBank();
