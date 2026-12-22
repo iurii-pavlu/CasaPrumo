@@ -110,6 +110,9 @@ NOT_SECRET = {
     "CP_APP_IMAGE", "CP_POSTGRES_IMAGE", "CP_DOMAIN", "POSTGRES_USER", "POSTGRES_DB", "APP_DB_USER",
     "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "INTER_API_BASE_URL", "INTER_CERT_PATH", "INTER_KEY_PATH",
     "TZ", "NODE_ENV",
+    # The panel's own file storage on the server (its access key's name is `casaprumo`, like the
+    # images: masked, every message about an image read «***-app»; the update rehearsal, B-43c).
+    "S3_ACCESS_KEY_ID", "S3_BUCKET",
 }
 
 

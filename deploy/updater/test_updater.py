@@ -467,7 +467,8 @@ class AgentTest(unittest.TestCase):
 
     def test_masking_keeps_plain_values_and_hides_commented_secrets(self) -> None:  # M10
         with open(os.path.join(self.panel, "deploy", ".env"), "a") as f:
-            f.write('POSTGRES_USER=casaprumo\nSMTP_PASSWORD="quoted-secret-1" # mail\nINTER_CLIENT_SECRET=plain-secret-2 # bank\n')
+            f.write('POSTGRES_USER=casaprumo\nS3_ACCESS_KEY_ID=casaprumo\nS3_BUCKET=casa-prumo-files\n'
+                    'SMTP_PASSWORD="quoted-secret-1" # mail\nINTER_CLIENT_SECRET=plain-secret-2 # bank\n')
         masked = self.agent.mask(f"ghcr.io/iurii-pavlu/casaprumo-app user casaprumo quoted-secret-1 plain-secret-2 {ENV_SECRET}")
         self.assertIn("casaprumo-app user casaprumo", masked)
         for secret in ("quoted-secret-1", "plain-secret-2", ENV_SECRET):
