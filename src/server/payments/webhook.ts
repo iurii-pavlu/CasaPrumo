@@ -12,6 +12,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { cutText, sanitizeText } from "@/server/audit/mask";
 import { PixError } from "./errors";
 import { decimalToCents, isValidE2eId, isValidTxid, maskPayerName } from "./format";
 import type {
@@ -87,13 +88,25 @@ const MAX_PAYER_NAME = 80;
 /** Longest refund status kept (BCB statuses are short words). */
 const MAX_REFUND_STATUS = 40;
 
-const textOrNull = (value: unknown, max: number): string | null =>
-  typeof value === "string" && value.trim().length > 0 ? value.slice(0, max) : null;
+/**
+ * A bank text as the database takes it: no NUL character (PostgreSQL refuses
+ * U+0000 in text, which would stop the whole booking run), no broken
+ * surrogate, cut without splitting a character (B-47 S3 review).
+ */
+const textOrNull = (value: unknown, max: number): string | null => {
+  if (typeof value !== "string") return null;
+  const clean = cutText(value, max);
+  return clean.trim().length > 0 ? clean : null;
+};
 
 const payerNameOf = (pagador: unknown): string | null => {
   const nome = pagador !== null && typeof pagador === "object" ? (pagador as { nome?: unknown }).nome : null;
-  return typeof nome === "string" ? nome : null;
+  return typeof nome === "string" ? sanitizeText(nome) : null;
 };
+
+/** A Pix exists since November 2020; a time outside these years is not a Pix record (PostgreSQL refuses year 0). */
+const FIRST_PIX_YEAR = 2020;
+const LAST_PIX_YEAR = 2999;
 
 /** One BCB `Pix` object (webhook entry or `GET /pix/{e2eid}` answer) → ReceivedPix; throws WEBHOOK_INVALID. */
 function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
@@ -101,12 +114,20 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
   const amountCents = decimalToCents(entry.valor);
   if (amountCents === null || amountCents <= 0) throw invalid("amount has the wrong format", { index });
   const paidAt = new Date(entry.horario);
-  if (Number.isNaN(paidAt.getTime())) throw invalid("time has the wrong format", { index });
+  if (
+    Number.isNaN(paidAt.getTime()) ||
+    paidAt.getUTCFullYear() < FIRST_PIX_YEAR ||
+    paidAt.getUTCFullYear() > LAST_PIX_YEAR
+  )
+    throw invalid("time has the wrong format", { index });
   const refunds = (entry.devolucoes ?? []).map((r, refundIndex) => {
     const cents = decimalToCents(r.valor);
     if (cents === null || cents <= 0)
       throw invalid("refund amount has the wrong format", { index, refundIndex });
-    return { id: r.id, amountCents: cents, status: r.status.slice(0, MAX_REFUND_STATUS) };
+    const id = cutText(r.id, 100);
+    const status = cutText(r.status, MAX_REFUND_STATUS);
+    if (!id || !status) throw invalid("refund id or status has the wrong format", { index, refundIndex });
+    return { id, amountCents: cents, status };
   });
   const refunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
   if (refunded > amountCents) throw invalid("refunds exceed the amount paid", { index });
@@ -119,7 +140,7 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
     paidAt,
     pixKey: textOrNull(entry.chave, 77),
     payerInfo: textOrNull(entry.infoPagador, MAX_PAYER_INFO),
-    payerNameMasked: maskPayerName(payerNameOf(entry.pagador))?.slice(0, MAX_PAYER_NAME) ?? null,
+    payerNameMasked: textOrNull(maskPayerName(payerNameOf(entry.pagador)), MAX_PAYER_NAME),
     refunds,
   };
 }
