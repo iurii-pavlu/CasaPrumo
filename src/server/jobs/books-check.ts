@@ -42,7 +42,9 @@ export function booksCheckJob(onMismatch: BooksAlert = alertBooksMismatch): JobD
           action: "books_check",
           entityType: "ledger_entries",
           summaryRu: booksSummaryRu(check),
-          diff: { after: { counted: check.counted, total: check.total, issues: check.issues } },
+          diff: {
+            after: { counted: check.counted, total: check.total, byKind: check.byKind, issues: check.issues },
+          },
           ...(check.ok ? {} : { result: "error" as const, errorCode: "BOOKS_MISMATCH" }),
         });
         // A difference is a finding, not a failed run: retrying would only journal it again.
