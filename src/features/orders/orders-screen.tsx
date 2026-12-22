@@ -663,7 +663,8 @@ export function OrdersScreen({
         onRecordPayment={role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         agreement={data.agreements?.[selectedOrder.number]}
         onAgree={() => setAgreeFor(selectedOrder.number)}
-        onChangeAmount={() => setAmountFor(selectedOrder.number)}
+        // An agreed amount is the owner's to change (owner's decision of 22/12/2026).
+        onChangeAmount={role === "owner" ? () => setAmountFor(selectedOrder.number) : undefined}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -903,6 +904,7 @@ export function OrdersScreen({
             agreement={data.agreements[agreeFor]}
             people={data.visitPeople ?? []}
             today={kpi.now.slice(0, 10)}
+            ownerAmount={role === "owner"}
             onClose={() => setAgreeFor(null)}
             onDone={() => {
               toast(t("agreement.saved", { number: agreeFor }));

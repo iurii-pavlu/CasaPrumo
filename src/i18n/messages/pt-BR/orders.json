@@ -504,8 +504,11 @@
         "demo": "No protótipo isso não é salvo.",
         "signed_out": "Entre de novo para salvar.",
         "forbidden": "Só o dono ou o gerente pode fazer isso.",
-        "error": "Não foi possível salvar o pedido {number}. Tente de novo."
-      }
+        "error": "Não foi possível salvar o pedido {number}. Tente de novo.",
+        "owner_only": "Só o dono define ou altera um valor diferente do orçamento."
+      },
+      "managerQuoteOnly": "Valor do orçamento. Outro valor só o dono define: se o serviço mudar, envie um novo orçamento.",
+      "noQuoteOwner": "Não há orçamento enviado: o aceite sem orçamento é registrado pelo dono. Envie um orçamento ao cliente."
     }
   }
 }

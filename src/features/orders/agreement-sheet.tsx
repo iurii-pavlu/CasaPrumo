@@ -20,6 +20,11 @@ interface AgreementProps {
   people: readonly VisitPerson[];
   /** São Paulo day, YYYY-MM-DD. */
   today: string;
+  /**
+   * The owner sets any amount; a manager agrees at the sent quote's total only, and an order
+   * with no sent quote is the owner's (owner's decision of 22/12/2026, checked by the server).
+   */
+  ownerAmount: boolean;
   onClose: () => void;
   onDone: () => void;
 }
@@ -39,7 +44,15 @@ function useFailure() {
  * the visit. The server checks everything again (B1a). Mount with a `key` per
  * order, so the form starts from that order.
  */
-export function AgreementSheet({ orderNumber, agreement, people, today, onClose, onDone }: AgreementProps) {
+export function AgreementSheet({
+  orderNumber,
+  agreement,
+  people,
+  today,
+  ownerAmount,
+  onClose,
+  onDone,
+}: AgreementProps) {
   const t = useTranslations("orders.agreement");
   const failureOf = useFailure();
   const [fields, setFields] = useState<AgreementFields>(() => initialFields(agreement, people, today));
@@ -49,7 +62,9 @@ export function AgreementSheet({ orderNumber, agreement, people, today, onClose,
   const set = (patch: Partial<AgreementFields>) => setFields((prev) => ({ ...prev, ...patch }));
   const setRow = (i: number, patch: Partial<AgreementFields["team"][number]>) =>
     set({ team: fields.team.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
-  const reason = needsReason(fields, agreement);
+  const reason = ownerAmount && needsReason(fields, agreement);
+  // A manager cannot agree an order with no sent quote: there is no total to agree at.
+  const blocked = !ownerAmount && !agreement.quote;
 
   const save = async () => {
     setFailure(null);
@@ -104,10 +119,16 @@ export function AgreementSheet({ orderNumber, agreement, people, today, onClose,
             name="amount"
             value={fields.amount}
             onChange={(e) => set({ amount: e.target.value })}
+            readOnly={!ownerAmount}
             inputMode="decimal"
             aria-invalid={errors.amount !== undefined}
-            className={fieldClass}
+            className={`${fieldClass} read-only:bg-surface read-only:text-muted-foreground`}
           />
+          {!ownerAmount && (
+            <span className="text-xs text-muted-foreground" data-testid="agreement-owner-amount">
+              {agreement.quote ? t("managerQuoteOnly") : t("noQuoteOwner")}
+            </span>
+          )}
           {error("amount")}
         </label>
         {reason && (
@@ -223,7 +244,7 @@ export function AgreementSheet({ orderNumber, agreement, people, today, onClose,
           </p>
         )}
         <div className="flex gap-2">
-          <Button type="submit" size="touch" className="flex-1" disabled={busy}>
+          <Button type="submit" size="touch" className="flex-1" disabled={busy || blocked}>
             {t("save")}
           </Button>
           <Button type="button" variant="outline" size="touch" onClick={onClose} disabled={busy}>
