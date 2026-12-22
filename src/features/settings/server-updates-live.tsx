@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -41,8 +41,28 @@ import {
   type UpdaterActionResult,
 } from "./updater-actions";
 
-/** How often the screen re-reads the database while a command or a run is going on. */
+/** How often the screen re-reads the database while a command or a run is going on, and otherwise. */
 const REFRESH_MS = 4_000;
+const IDLE_REFRESH_MS = 45_000;
+const PROBE_TIMEOUT_MS = 5_000;
+
+/**
+ * Whether the panel answers now. A refresh that meets an error page falls back to a full page
+ * load (Next.js), which would leave this screen for a 502 page while the panel restarts, so the
+ * screen asks the health endpoint first and re-reads only when it answers.
+ */
+async function panelAnswers(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch("/api/health", { cache: "no-store", signal: controller.signal });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const REBOOT_MINUTES = 2;
 
 const when = (instant: string) => `${formatDate(localDate(instant)).slice(0, 5)} ${localTime(instant)}`;
@@ -86,20 +106,27 @@ export function UpdatesPanel({
   const [pending, setPending] = useState<Pending | null>(null);
   const [checking, startCheck] = useTransition();
   const [now, setNow] = useState(() => new Date());
+  const [restarting, setRestarting] = useState(false);
 
-  const active = isActive(u);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => {
-      setNow(new Date());
+  const reread = useCallback(async () => {
+    setNow(new Date());
+    if (await panelAnswers()) {
+      setRestarting(false);
       router.refresh();
-    }, REFRESH_MS);
+    } else setRestarting(true);
+  }, [router]);
+
+  // Closely while something goes on, slowly otherwise: a link that comes back, or a run started
+  // elsewhere, shows by itself.
+  const active = isActive(u, now);
+  useEffect(() => {
+    const timer = setInterval(() => void reread(), active || restarting ? REFRESH_MS : IDLE_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [active, router]);
+  }, [active, restarting, reread]);
 
   const view = requestView(u, now);
-  const stop = blocker(u);
-  const target = installTarget(u);
+  const stop = blocker(u, now);
+  const target = installTarget(u, now);
   const commandName = (c: string) => tu(`request.commands.${c}` as "request.commands.check");
   const reason = (code: string) =>
     [
@@ -111,35 +138,53 @@ export function UpdatesPanel({
       "BAD_RELEASE",
       "NOT_FOUND",
       "FAILED",
+      "PREVIOUS_CHANGED",
     ].includes(code)
       ? tu(`request.codes.${code}` as "request.codes.BUSY")
       : tu("request.codes.other", { code });
 
   const check = () =>
     startCheck(async () => {
-      const result = await checkUpdatesAction();
-      if (result.status === "ok") toast(tu("checkSent"));
-      else toast.error(tu(`reauth.errors.${result.status}` as "reauth.errors.error"));
-      router.refresh();
+      let result: UpdaterActionResult | null = null;
+      try {
+        result = await checkUpdatesAction();
+      } catch {
+        // No connection, or a page from before an update: whether it was sent is not known.
+        toast.error(tu("reauth.errors.unknown_sent"));
+      }
+      if (result?.status === "ok") toast(tu("checkSent"));
+      else if (result) toast.error(tu(`reauth.errors.${result.status}` as "reauth.errors.error"));
+      await reread();
     });
 
-  const send = async (p: Pending, confirm: Confirm): Promise<UpdaterActionResult> => {
-    if (p.kind === "install") return installUpdateAction(p.version, confirm);
-    if (p.kind === "rollback") return rollbackUpdateAction(confirm);
-    if (p.kind === "rebootNow") return rebootServerAction("now", confirm);
-    if (p.kind === "rebootNight") return rebootServerAction(nightRebootAt(new Date()), confirm);
-    return rebootServerAction("cancel", confirm);
+  const send = async (p: Pending, confirm: Confirm): Promise<UpdaterActionResult | "unknown"> => {
+    try {
+      if (p.kind === "install") return await installUpdateAction(p.version, confirm);
+      if (p.kind === "rollback") return await rollbackUpdateAction(p.version, confirm);
+      if (p.kind === "rebootNow") return await rebootServerAction("now", confirm);
+      if (p.kind === "rebootNight") return await rebootServerAction(nightRebootAt(new Date()), confirm);
+      return await rebootServerAction("cancel", confirm);
+    } catch {
+      return "unknown";
+    }
   };
 
   const dialog = pending
     ? pending.kind === "install"
       ? {
           title: t("install.confirmTitle", { version: `v${pending.version}` }),
-          body: tu("install.body", {
-            version: `v${pending.version}`,
-            migrations: u.latest?.migrations ?? 0,
-            from: u.version ? `v${u.version}` : "—",
-          }),
+          // The count is the latest release's; when another goes first it is not that one's.
+          body:
+            u.latest && pending.version === u.latest.version
+              ? tu("install.body", {
+                  version: `v${pending.version}`,
+                  migrations: u.latest.migrations,
+                  from: u.version ? `v${u.version}` : "—",
+                })
+              : tu("install.bodyFirst", {
+                  version: `v${pending.version}`,
+                  from: u.version ? `v${u.version}` : "—",
+                }),
           confirm: t("install.confirm"),
           destructive: false,
         }
@@ -183,6 +228,15 @@ export function UpdatesPanel({
 
   return (
     <>
+      {restarting && (
+        <div
+          className="rounded-xl border border-[#E5B867] bg-[#FFF4E0] px-4 py-3 text-[13.5px] text-[#5C3B00]"
+          data-testid="panel-restarting"
+          role="status"
+        >
+          {tu("restarting")}
+        </div>
+      )}
       {agentNote && (
         <div
           className="rounded-xl border border-[#E5B867] bg-[#FFF4E0] px-4 py-3 text-[13.5px] text-[#5C3B00]"
@@ -261,7 +315,9 @@ export function UpdatesPanel({
           {view.kind === "refused"
             ? tu("request.refused", {
                 command: commandName(view.command),
-                reason: view.message ? `${reason(view.code)} (${view.message})` : reason(view.code),
+                reason: view.message
+                  ? `${reason(view.code)} (${tu("request.serverSays", { message: view.message })})`
+                  : reason(view.code),
               })
             : tu(`request.${view.kind}`, { command: commandName(view.command) })}
         </p>
@@ -270,13 +326,14 @@ export function UpdatesPanel({
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
         <VersionCard
           u={u}
+          now={now}
           target={target}
           checking={checking}
           onCheck={check}
           onInstall={(version) => setPending({ kind: "install", version })}
           onRollback={(version) => setPending({ kind: "rollback", version })}
         />
-        <RunCard run={u.run} />
+        <RunCard run={u.run} hasHistory={u.history.length > 0} />
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
@@ -293,11 +350,11 @@ export function UpdatesPanel({
           onCancel={() => setPending(null)}
           onSend={async (confirm) => {
             const result = await send(pending, confirm);
-            if (result.status === "ok") {
+            if (result !== "unknown" && result.status === "ok") {
               setPending(null);
               toast(tu("sent"));
-              router.refresh();
             }
+            if (result === "unknown" || result.status === "ok" || result.status === "stale") await reread();
             return result;
           }}
         />
@@ -308,6 +365,7 @@ export function UpdatesPanel({
 
 function VersionCard({
   u,
+  now,
   target,
   checking,
   onCheck,
@@ -315,6 +373,7 @@ function VersionCard({
   onRollback,
 }: {
   u: ServerUpdatesLive;
+  now: Date;
   target: string | null;
   checking: boolean;
   onCheck: () => void;
@@ -323,7 +382,7 @@ function VersionCard({
 }) {
   const t = useTranslations("server");
   const tu = useTranslations("server.updates");
-  const stop = blocker(u);
+  const stop = blocker(u, now);
   const lines = u.latest ? noteLines(u.latest.notes) : [];
   const installFirst = u.latest && u.next && u.next !== u.latest.version;
   return (
@@ -352,7 +411,9 @@ function VersionCard({
                 version: `v${u.latest.version}`,
                 date: u.latest.publishedAt ? formatDate(localDate(u.latest.publishedAt)).slice(0, 5) : "—",
               })
-            : t("version.latest")}
+            : u.lastCheckAt
+              ? t("version.latest")
+              : tu("version.notChecked")}
         </span>
       </div>
       {u.latest && (
@@ -394,7 +455,7 @@ function VersionCard({
           variant="outline"
           className="min-h-11"
           onClick={() => u.previousVersion && onRollback(u.previousVersion)}
-          disabled={!canRollback(u)}
+          disabled={!canRollback(u, now)}
         >
           {t("version.rollback")}
         </Button>
@@ -417,13 +478,13 @@ function VersionCard({
   );
 }
 
-function RunCard({ run }: { run: LiveRun | null }) {
+function RunCard({ run, hasHistory }: { run: LiveRun | null; hasHistory: boolean }) {
   const t = useTranslations("server");
   const tu = useTranslations("server.updates");
   if (!run)
     return (
       <Card className="gap-2.5 p-4 text-[13px] text-ink-soft" data-testid="update-run">
-        {tu("run.none")}
+        {hasHistory ? tu("run.nothingCurrent") : tu("run.none")}
       </Card>
     );
   const what =
@@ -487,26 +548,38 @@ function RunCard({ run }: { run: LiveRun | null }) {
           ? tu("run.outcomes.done", { minutes: minutesOf(run.seconds) ?? 1 })
           : run.outcome === "rolled_back"
             ? tu("run.outcomes.rolled_back", { from: run.fromVersion ? `v${run.fromVersion}` : "—" })
-            : tu(`run.outcomes.${run.outcome}`)}
+            : run.outcome === "running"
+              ? tu(run.kind === "rollback" ? "run.outcomes.runningRollback" : "run.outcomes.runningInstall")
+              : tu(`run.outcomes.${run.outcome}`)}
       </span>
       {note && (
         <p
           className={cn(
             "rounded-lg px-3 py-2 text-[12.5px]",
-            note === "unchanged" ? "bg-surface text-ink-soft" : "bg-[#FFF4E0] text-[#5C3B00]",
+            note === "unchanged"
+              ? "bg-surface text-ink-soft"
+              : note === "changedFailed"
+                ? "bg-[#FDECEC] text-destructive"
+                : "bg-[#FFF4E0] text-[#5C3B00]",
           )}
           data-testid="update-database"
           data-note={note}
         >
-          {note === "changed"
+          {note === "changed" || note === "changedFailed"
             ? run.beforeMigrationAt
-              ? tu("db.changed", { time: when(run.beforeMigrationAt) })
-              : tu("db.changedNoTime")
+              ? tu(`db.${note}`, { time: when(run.beforeMigrationAt) })
+              : tu(`db.${note}NoTime`)
             : tu(`db.${note}`)}
         </p>
       )}
     </Card>
   );
+}
+
+/** A planned restart's time from its history message («на 2026-12-23T04:15:00-03:00»), or null. */
+function plannedAt(message: string | null): string | null {
+  const iso = message?.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)/)?.[0];
+  return iso && !Number.isNaN(new Date(iso).getTime()) ? iso : null;
 }
 
 function HistoryCard({ rows }: { rows: LiveHistoryRow[] }) {
@@ -519,8 +592,8 @@ function HistoryCard({ rows }: { rows: LiveHistoryRow[] }) {
         ? t("history.rollbackTo", { version: `v${r.version ?? "?"}` })
         : r.outcome === "cancelled"
           ? tu("history.rebootCancelled")
-          : r.message && r.message !== "сейчас"
-            ? tu("history.rebootAt", { when: r.message.replace(/^на /, "") })
+          : plannedAt(r.message)
+            ? tu("history.rebootAt", { when: when(plannedAt(r.message)!) })
             : tu("history.rebootNow");
   return (
     <Card className="gap-0 overflow-hidden py-0" data-testid="update-history">
@@ -577,7 +650,7 @@ function HistoryCard({ rows }: { rows: LiveHistoryRow[] }) {
                       )}
                     >
                       {tu(`history.results.${r.outcome}`)}
-                      {note === "changed" && (
+                      {(note === "changed" || note === "changedFailed") && (
                         <span className="block text-[12px] font-normal text-[#8A5200]">
                           {tu("history.dbChanged")}
                         </span>
@@ -585,6 +658,11 @@ function HistoryCard({ rows }: { rows: LiveHistoryRow[] }) {
                       {note === "unknown" && (
                         <span className="block text-[12px] font-normal text-[#8A5200]">
                           {tu("history.dbUnknown")}
+                        </span>
+                      )}
+                      {note === "unchanged" && (
+                        <span className="block text-[12px] font-normal text-ink-soft">
+                          {tu("history.dbUnchanged")}
                         </span>
                       )}
                     </td>
@@ -688,7 +766,7 @@ function ReauthDialog({
   confirmLabel: string;
   destructive: boolean;
   onCancel: () => void;
-  onSend: (confirm: Confirm) => Promise<UpdaterActionResult>;
+  onSend: (confirm: Confirm) => Promise<UpdaterActionResult | "unknown">;
 }) {
   const t = useTranslations("server");
   const tu = useTranslations("server.updates");
@@ -700,7 +778,8 @@ function ReauthDialog({
     startSend(async () => {
       setError(null);
       const result = await onSend({ password, code: code.trim() });
-      if (result.status !== "ok") {
+      if (result === "unknown") setError("unknown_sent");
+      else if (result.status !== "ok") {
         setError(result.status);
         if (result.status === "wrong_code") setCode("");
       }

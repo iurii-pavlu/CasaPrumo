@@ -172,8 +172,18 @@ describe("updater requests (B-43b)", () => {
   it("a refused command is answered with the agent's code; a stale one is never sent", async () => {
     await inWorld(async (tx) => {
       const owner = await personOf(tx, "owner");
-      await ask(tx, owner.id, "rollback");
-      const { agent, sent } = fakeAgent({ rollback: { ok: false, error: "NOTHING", message: "nothing" } });
+      const status = {
+        ok: true as const,
+        result: { busy: false, run: null, history: [], previous: { version: "0.3.2", replacedBy: "0.4.0" } },
+      };
+      const { agent, sent } = fakeAgent({
+        rollback: { ok: false, error: "NOTHING", message: "nothing" },
+        status,
+        health: { ok: true, result: health },
+      });
+      await syncUpdater(tx, agent, NOW);
+      sent.length = 0;
+      await ask(tx, owner.id, "rollback", { version: "0.3.2" });
       await processUpdaterRequests(tx, agent, () => NOW);
       const [refused] = await rows<{ ok: boolean; error_code: string }>(
         tx,
@@ -183,7 +193,7 @@ describe("updater requests (B-43b)", () => {
       await ask(tx, owner.id, "install", { version: "0.4.0" });
       const later = () => new Date(NOW.getTime() + 6 * 60_000);
       expect(await processUpdaterRequests(tx, agent, later)).toBe(0);
-      expect(sent.map((s) => s.command)).toEqual(["rollback"]);
+      expect(sent.map((s) => s.command)).toEqual(["status", "rollback"]);
       const [stale] = await rows<{ error_code: string }>(
         tx,
         sql`select error_code from updater_requests order by id desc limit 1`,
@@ -206,6 +216,71 @@ describe("updater requests (B-43b)", () => {
         sql`select error_code from updater_requests order by id desc limit 1`,
       );
       expect(none!.error_code).toBe("NOT_SET_UP");
+    });
+  });
+
+  it("a rollback goes only to the version the owner confirmed (S4)", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const statusWith = (previous: string | null) => ({
+        ok: true as const,
+        result: {
+          busy: false,
+          run: null,
+          history: [],
+          previous: previous ? { version: previous, replacedBy: "0.4.0" } : null,
+        },
+      });
+      // The page was opened when 0.3.2 was kept; the screen's state says 0.3.1 now.
+      const first = fakeAgent({ status: statusWith("0.3.1"), health: { ok: true, result: health } });
+      await syncUpdater(tx, first.agent, NOW);
+      await expect(ask(tx, owner.id, "rollback", { version: "0.3.2" })).rejects.toMatchObject({
+        code: "STALE",
+      });
+      await expect(ask(tx, owner.id, "rollback", {})).rejects.toMatchObject({ code: "INVALID" });
+      // Accepted for 0.3.1, but the agent's own target changed before it was sent: not sent.
+      const { id } = await ask(tx, owner.id, "rollback", { version: "0.3.1" });
+      const second = fakeAgent({
+        status: statusWith("0.2.9"),
+        rollback: { ok: true, result: { run: "0123456789abcdef", version: "0.2.9" } },
+      });
+      await processUpdaterRequests(tx, second.agent, () => NOW);
+      expect(second.sent.map((s) => s.command)).toEqual(["status"]);
+      const [answered] = await rows<{ ok: boolean; error_code: string }>(
+        tx,
+        sql`select ok, error_code from updater_requests where id = ${id}`,
+      );
+      expect(answered).toEqual({ ok: false, error_code: "PREVIOUS_CHANGED" });
+      const [entry] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where action = 'updater_rollback_refused'`,
+      );
+      expect(entry!.summary_ru).toContain("v0.2.9");
+    });
+  });
+
+  it("an accepted restart is followed at once: its time and cancel show without a reload (S2)", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      await ask(tx, owner.id, "reboot", { at: "now" });
+      const { agent, sent } = fakeAgent({
+        reboot: { ok: true, result: { scheduled: "now", inMinutes: 1, at: "2026-12-22T07:31:00+00:00" } },
+        status: { ok: true, result: { busy: false, run: null, history: [], previous: null } },
+        health: {
+          ok: true,
+          result: {
+            ...health,
+            reboot: { required: true, packages: [], scheduledFor: "2026-12-22T07:31:00+00:00" },
+          },
+        },
+      });
+      await processUpdaterRequests(tx, agent, () => NOW);
+      expect(sent.map((s) => s.command)).toEqual(["reboot", "status", "health"]);
+      const [state] = await rows<{ health: { reboot: { scheduledFor: string } } }>(
+        tx,
+        sql`select health from updater_state`,
+      );
+      expect(state!.health.reboot.scheduledFor).toBe("2026-12-22T07:31:00+00:00");
     });
   });
 

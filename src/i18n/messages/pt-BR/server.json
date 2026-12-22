@@ -170,7 +170,8 @@
         "noPrevious": "Não há para onde voltar",
         "installFirst": "Saiu a {latest}, mas antes é preciso instalar a {next}: ela muda o banco e não pode ser pulada.",
         "neverChecked": "Ainda não houve verificação",
-        "footnote": "Antes de instalar, o painel faz uma cópia nova do banco. Se a verificação de saúde falhar, os arquivos e imagens da versão anterior voltam sozinhos; o banco o painel não restaura sozinho. Instalar, voltar e reiniciar pedem a senha e o código 2FA."
+        "footnote": "Antes de instalar, o painel faz uma cópia nova do banco. Se a verificação de saúde falhar, os arquivos e imagens da versão anterior voltam sozinhos; o banco o painel não restaura sozinho. Instalar, voltar e reiniciar pedem a senha e o código 2FA.",
+        "notChecked": "Não verificado"
       },
       "blocked": {
         "busy": "O servidor está fazendo uma atualização, uma volta ou um reinício agora.",
@@ -198,8 +199,11 @@
           "BAD_RELEASE": "a página da versão está incompleta",
           "NOT_FOUND": "versão não encontrada",
           "FAILED": "erro no servidor",
-          "other": "código {code}"
-        }
+          "other": "código {code}",
+          "PREVIOUS_CHANGED": "a versão para voltar mudou no servidor"
+        },
+        "stalled": "O comando «{command}» não foi para o servidor em 5 minutos: parece que as tarefas em segundo plano (worker) não estão rodando. Ele não será executado; verifique o servidor.",
+        "serverSays": "mensagem do servidor: {message}"
       },
       "run": {
         "none": "Ainda não houve atualizações pelo painel.",
@@ -213,14 +217,19 @@
           "done": "Pronto em {minutes, plural, one {# minuto} other {# minutos}}",
           "rolled_back": "Falhou: o painel voltou sozinho para a {from}",
           "aborted": "Parou antes de qualquer mudança: o painel e o banco seguem como antes",
-          "failed": "Terminou com erro: confira se o painel está funcionando (RUNBOOK_UPDATE)"
-        }
+          "failed": "Terminou com erro: confira se o painel está funcionando (RUNBOOK_UPDATE)",
+          "runningRollback": "Voltando para a versão anterior; durante o reinício o painel fica fora do ar por cerca de um minuto",
+          "runningInstall": "Instalando; durante o reinício o painel fica fora do ar por cerca de um minuto"
+        },
+        "nothingCurrent": "Nada em andamento agora. As atualizações anteriores estão no histórico."
       },
       "db": {
         "changed": "O banco já foi alterado pela nova versão. A versão anterior funciona nele e tudo o que foi lançado está salvo. O painel não restaura o banco sozinho; se for preciso, a restauração para {time} (o momento antes da mudança) é feita por você pelo RUNBOOK_RESTORE.",
         "changedNoTime": "O banco já foi alterado pela nova versão. A versão anterior funciona nele e tudo o que foi lançado está salvo. O painel não restaura o banco sozinho; se for preciso, a restauração é feita por você pelo RUNBOOK_RESTORE.",
         "unknown": "Não foi possível saber se a nova versão chegou a alterar o banco. O painel não restaura o banco sozinho; em caso de dúvida, veja o RUNBOOK_RESTORE.",
-        "unchanged": "O banco não foi alterado."
+        "unchanged": "O banco não foi alterado.",
+        "changedFailed": "O banco já foi alterado pela nova versão e a volta à versão anterior não terminou: não se sabe se o painel está funcionando agora. O painel não restaura o banco sozinho. Confira o painel pelo RUNBOOK_UPDATE; se for preciso, a restauração do banco para {time} é feita por você pelo RUNBOOK_RESTORE.",
+        "changedFailedNoTime": "O banco já foi alterado pela nova versão e a volta à versão anterior não terminou: não se sabe se o painel está funcionando agora. O painel não restaura o banco sozinho. Confira o painel pelo RUNBOOK_UPDATE; se for preciso, a restauração do banco é feita por você pelo RUNBOOK_RESTORE."
       },
       "history": {
         "results": {
@@ -238,7 +247,8 @@
         "dbChanged": "banco alterado",
         "dbUnknown": "banco: desconhecido",
         "empty": "Ainda não há registros.",
-        "bySystem": "servidor"
+        "bySystem": "servidor",
+        "dbUnchanged": "banco não alterado"
       },
       "reboot": {
         "packages": "Pedem: {list}",
@@ -251,7 +261,8 @@
         "cancelConfirm": "Cancelar o reinício"
       },
       "install": {
-        "body": "Primeiro o painel faz uma cópia nova do banco e dos arquivos, depois baixa a {version}, atualiza o banco ({migrations, plural, =0 {sem mudanças} one {# mudança} other {# mudanças}}) e reinicia os serviços. Leva cerca de 8 minutos. Se a verificação de saúde falhar, os arquivos e imagens da {from} voltam; o banco o painel não restaura sozinho."
+        "body": "Primeiro o painel faz uma cópia nova do banco e dos arquivos, depois baixa a {version}, atualiza o banco ({migrations, plural, =0 {sem mudanças} one {# mudança} other {# mudanças}}) e reinicia os serviços. Leva cerca de 8 minutos. Se a verificação de saúde falhar, os arquivos e imagens da {from} voltam; o banco o painel não restaura sozinho.",
+        "bodyFirst": "Primeiro o painel faz uma cópia nova do banco e dos arquivos, depois baixa a {version}, atualiza o banco e reinicia os serviços. Leva cerca de 8 minutos. Se a verificação de saúde falhar, os arquivos e imagens da {from} voltam; o banco o painel não restaura sozinho."
       },
       "rollback": {
         "body": "O painel reinicia na {version} em cerca de 2 minutos. Os dados no banco ficam como estão."
@@ -270,7 +281,9 @@
           "forbidden": "Só o dono pode fazer isso.",
           "signed_out": "A sessão terminou, entre de novo.",
           "error": "Não foi possível enviar o comando. Tente de novo.",
-          "demo": "No protótipo os comandos não são enviados."
+          "demo": "No protótipo os comandos não são enviados.",
+          "stale": "A versão para voltar mudou enquanto a página estava aberta. A tela vai se atualizar; confira para qual versão voltar.",
+          "unknown_sent": "Sem conexão com o painel: não se sabe se o comando chegou. A tela se atualiza sozinha quando a conexão voltar."
         }
       },
       "sent": "Comando enviado ao servidor",
@@ -285,7 +298,8 @@
         },
         "certificate": "Certificado HTTPS até {date}",
         "synced": "Dados do agente às {time}"
-      }
+      },
+      "restarting": "O painel está reiniciando ou sem conexão. Mostramos os últimos dados recebidos; a tela se atualiza sozinha."
     }
   }
 }

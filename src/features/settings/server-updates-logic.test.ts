@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ServerUpdatesLive } from "./server-updates-data";
 import {
+  awaitingSync,
   blocker,
   canCheck,
   canRollback,
@@ -42,6 +43,7 @@ const request = (patch: Partial<NonNullable<ServerUpdatesLive["request"]>>) => (
     version: "0.4.0",
     at: null,
     requestedAt: "2026-12-22T14:58:00Z",
+    answeredAt: "2026-12-22T14:58:05Z",
     waiting: false,
     ok: true,
     errorCode: null,
@@ -52,32 +54,32 @@ const request = (patch: Partial<NonNullable<ServerUpdatesLive["request"]>>) => (
 
 describe("server updates screen rules", () => {
   it("offers install, rollback and check only when the agent can take them", () => {
-    expect(installTarget(base)).toBe("0.4.0");
-    expect(canRollback(base)).toBe(true);
+    expect(installTarget(base, NOW)).toBe("0.4.0");
+    expect(canRollback(base, NOW)).toBe(true);
     expect(canCheck(base)).toBe(true);
     for (const agent of ["not_set_up", "unreachable", "bad_answer", "never"] as const) {
       const u = { ...base, agent };
-      expect(blocker(u)).toBe("agent");
-      expect(installTarget(u)).toBeNull();
-      expect(canRollback(u)).toBe(false);
+      expect(blocker(u, NOW)).toBe("agent");
+      expect(installTarget(u, NOW)).toBeNull();
+      expect(canRollback(u, NOW)).toBe(false);
       expect(canCheck(u)).toBe(false);
     }
     const waiting = request({ waiting: true, ok: null });
-    expect(blocker(waiting)).toBe("waiting");
+    expect(blocker(waiting, NOW)).toBe("waiting");
     expect(canCheck(waiting)).toBe(false);
-    expect(installTarget({ ...base, busy: true })).toBeNull();
+    expect(installTarget({ ...base, busy: true }, NOW)).toBeNull();
     const running = { ...base, run: { ...run, outcome: "running" as const } };
-    expect(blocker(running)).toBe("busy");
-    expect(isActive(running)).toBe(true);
-    expect(isActive(base)).toBe(false);
+    expect(blocker(running, NOW)).toBe("busy");
+    expect(isActive(running, NOW)).toBe(true);
+    expect(isActive(base, NOW)).toBe(false);
     // A scheduled restart stops install and rollback (the agent refuses them too).
     const scheduled = {
       ...base,
       reboot: { required: true, packages: [], scheduledFor: "2026-12-23T07:15:00Z" },
     };
-    expect(installTarget(scheduled)).toBeNull();
-    expect(canRollback(scheduled)).toBe(false);
-    expect(canRollback({ ...base, previousVersion: null })).toBe(false);
+    expect(installTarget(scheduled, NOW)).toBeNull();
+    expect(canRollback(scheduled, NOW)).toBe(false);
+    expect(canRollback({ ...base, previousVersion: null }, NOW)).toBe(false);
   });
 
   it("says what became of the newest command, never «refused» for silence", () => {
@@ -93,13 +95,43 @@ describe("server updates screen rules", () => {
       code: "BUSY",
       message: "busy",
     });
+    // Not sent after 5 minutes: the worker is probably down.
+    expect(
+      requestView(
+        request({ waiting: true, ok: null, answeredAt: null, requestedAt: "2026-12-22T14:50:00Z" }),
+        NOW,
+      ).kind,
+    ).toBe("stalled");
     // An old answer leaves the screen.
     expect(requestView(request({ requestedAt: "2026-12-22T14:00:00Z" }), NOW).kind).toBe("none");
+  });
+
+  it("keeps following an accepted command until the state is synced after it (S2)", () => {
+    for (const command of ["install", "rollback", "reboot"] as const) {
+      // Accepted at 14:58:05, last synced at 14:58:00: the screen does not know what started.
+      const accepted = { ...request({ command }), syncedAt: "2026-12-22T14:58:00Z" };
+      expect(awaitingSync(accepted, NOW)).toBe(true);
+      expect(isActive(accepted, NOW)).toBe(true);
+      expect(blocker(accepted, NOW)).toBe("waiting");
+      expect(installTarget(accepted, NOW)).toBeNull();
+      // Synced after the answer: back to normal.
+      const synced = { ...accepted, syncedAt: "2026-12-22T14:58:30Z" };
+      expect(awaitingSync(synced, NOW)).toBe(false);
+      expect(blocker(synced, NOW)).toBeNull();
+    }
+    // Silence after sending is followed too; a refusal is not, nor a check.
+    const unknown = { ...request({ ok: false, errorCode: "NO_ANSWER" }), syncedAt: "2026-12-22T14:58:00Z" };
+    expect(isActive(unknown, NOW)).toBe(true);
+    const refused = { ...request({ ok: false, errorCode: "BUSY" }), syncedAt: "2026-12-22T14:58:00Z" };
+    expect(isActive(refused, NOW)).toBe(false);
+    expect(isActive({ ...request({ command: "check" }), syncedAt: "2026-12-22T14:58:00Z" }, NOW)).toBe(false);
   });
 
   it("names the database after a failed install only", () => {
     expect(databaseNote({ kind: "install", outcome: "rolled_back", migrated: true })).toBe("changed");
     expect(databaseNote({ kind: "install", outcome: "failed", migrated: null })).toBe("unknown");
+    // The rollback did not finish either: nothing is known to run.
+    expect(databaseNote({ kind: "install", outcome: "failed", migrated: true })).toBe("changedFailed");
     expect(databaseNote({ kind: "install", outcome: "rolled_back", migrated: false })).toBe("unchanged");
     expect(databaseNote({ kind: "install", outcome: "done", migrated: true })).toBeNull();
     expect(databaseNote({ kind: "install", outcome: "aborted", migrated: false })).toBeNull();

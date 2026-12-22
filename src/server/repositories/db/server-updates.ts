@@ -87,6 +87,7 @@ export async function loadServerUpdates(db: DbExecutor, now: Date = new Date()):
         version: typeof args.version === "string" ? args.version : null,
         at: typeof args.at === "string" ? args.at : null,
         requestedAt: req.requestedAt.toISOString(),
+        answeredAt: iso(req.answeredAt),
         waiting: req.answeredAt === null,
         ok: req.ok,
         errorCode: req.errorCode,
