@@ -111,7 +111,9 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
   await expect(page.getByText("Выплата сохранена и добавлена в операции")).toBeVisible();
   // The tab shows the day the money left, not today.
   const [, m, d] = yesterday.split("-");
-  await expect(page.getByTestId("payouts-table").locator("tr", { hasText: name })).toContainText(`${d}.${m}`);
+  await expect(page.getByTestId("payouts-table").locator("tr", { hasText: name })).toContainText(
+    `выплачено ${d}/${m}`,
+  );
   await shoot(page, "paid");
 
   const expense = () =>
