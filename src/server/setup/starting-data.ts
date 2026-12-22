@@ -28,6 +28,8 @@ const reais = z
   .min(0)
   .max(MAX_REAIS)
   .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "at most 2 decimal places (centavos)");
+/** A price the client pays: at least R$ 0,01 (a free service is not a price list entry). */
+const price = reais.refine((v) => v >= 0.01, "a price above R$ 0");
 const percent = z.number().min(0).max(100).refine(Number.isInteger, "a whole percent");
 const text = (max: number) => z.string().trim().min(1).max(max);
 const source = z.string().trim().max(300).optional();
@@ -70,8 +72,8 @@ const serviceSchema = z
     /** "para instalar <ptPhrase>" in the PT-BR client message. */
     ptPhrase: text(200).nullable().optional(),
     unit: z.enum(schema.serviceUnit.enumValues).default("piece"),
-    basePrice: reais,
-    b2bPrice: reais,
+    basePrice: price,
+    b2bPrice: price,
     consumablesEstimate: reais,
     upsell: z.boolean().default(false),
     combo: z.boolean().default(false),

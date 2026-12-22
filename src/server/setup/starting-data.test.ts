@@ -93,6 +93,17 @@ describe("checkStartingData", () => {
     ]);
   });
 
+  it("refuses a price of R$ 0 and takes consumables of R$ 0", () => {
+    const file = filled();
+    file.services[0].basePrice = 0;
+    file.services[1].b2bPrice = 0;
+    file.services[2].consumablesEstimate = 0;
+    expect(problemsOf(file)).toEqual([
+      "services[tv-hidden-cable].basePrice: a price above R$ 0",
+      "services[roller-blind].b2bPrice: a price above R$ 0",
+    ]);
+  });
+
   it("refuses a base step that is not the list price itself", () => {
     const file = filled();
     file.priceSteps.find((s: { code: string }) => s.code === "base").percentOfList = 110;
