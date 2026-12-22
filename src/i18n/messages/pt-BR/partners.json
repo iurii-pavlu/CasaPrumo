@@ -132,7 +132,7 @@
         "open": "Alterar condições",
         "add": "Definir condições",
         "title": "Condições do acordo",
-        "lead": "Comissão sobre o valor do pedido pago e preços para os clientes do parceiro. Só o proprietário altera, e a alteração fica no registro.",
+        "lead": "Comissão sobre o dinheiro recebido pelo pedido (até o valor dele) e preços para os clientes do parceiro. Só o proprietário altera, e a alteração fica no registro.",
         "commission": "Comissão, %",
         "commissionError": "Número de 0 a 50, por exemplo 10 ou 7,5",
         "b2b": "Os clientes do parceiro recebem a tabela B2B",

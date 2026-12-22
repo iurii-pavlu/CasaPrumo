@@ -4,8 +4,10 @@
  *
  * - **Accrual** (`accruePartnerCommission`): when an order turns paid, in the
  *   paying transaction (`onOrderPaid`), a client brought by a partner earns
- *   that partner one commission: `final_amount_cents × commission_bp / 10000`,
- *   rounded once, half away from zero (`percentOf`). Only a partner who is
+ *   that partner one commission on the money the order received: base = its
+ *   confirmed payments, at most `final_amount_cents` (the owner's decision of
+ *   21/12/2026), amount = base × `commission_bp` / 10000, rounded once, half
+ *   away from zero (`percentOf`). Only a partner who is
  *   active, has agreed terms (`contract_since` on or before the São Paulo day
  *   of `paid_at`) and a rate above 0 earns one. Base and rate are copied, so a
  *   later change of terms does not rewrite it. Idempotent: one live
@@ -18,8 +20,13 @@
  *   total it showed: another total (a commission paid or cancelled meanwhile)
  *   is refused as STALE.
  * - **Cancel** (`cancelPartnerCommission`): the owner cancels an accrued
- *   commission with a reason (a refund, a deal with the partner); a paid one
- *   is not cancelled here.
+ *   commission or correction with a reason (a refund, a deal with the
+ *   partner); a paid one is not cancelled here.
+ * - **Undo a payout** (`undoPartnerPayout`): the owner, with a reason; its
+ *   commissions are due again and its expense is deleted.
+ * - **Correction** (`correctPartnerCommission`, B-42d): the owner's plus or
+ *   minus on an order's commission, a row of its own with a reason, paid with
+ *   the next payout; a paid row is never rewritten.
  *
  * Commissions are the owner's: only the active owner pays or cancels them
  * (row security lets only the owner and the server write the table). Every
