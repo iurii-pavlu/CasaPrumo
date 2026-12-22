@@ -22,6 +22,13 @@ import { cityCode, JobStatusBadge, useDuration } from "./parts";
 import { useJobsData } from "./jobs-context";
 import { useJobs } from "./use-jobs";
 import { askReviewAction, reviewReceivedAction } from "@/features/reviews/actions";
+import {
+  changeTeamAction,
+  rescheduleVisitAction,
+  type AgreementResult,
+} from "@/features/orders/agreement-actions";
+import { reassignLead } from "@/features/orders/agreement-ui";
+import { saoPauloDay } from "@/features/orders/agreement-form";
 
 function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -185,7 +192,34 @@ export function JobDetail({ id }: { id: string }) {
   const { people, orderNumbers, source } = useJobsData();
   const onServer = source === "db";
   const { jobs, move } = useJobs();
+  const router = useRouter();
+  const tAgreement = useTranslations("orders.agreement");
   const [dialog, setDialog] = useState<"reschedule" | "reassign" | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Saves a move or a reassignment on the server (B1b), then reloads the week. */
+  const onServerStep = async (step: () => Promise<AgreementResult>, done: () => void) => {
+    if (saving) return;
+    setSaving(true);
+    let result: AgreementResult;
+    try {
+      result = await step();
+    } catch {
+      result = { status: "error" };
+    }
+    setSaving(false);
+    if (result.status === "ok") {
+      done();
+      router.refresh();
+      return;
+    }
+    setDialog(null);
+    toast.error(
+      result.status === "invalid"
+        ? tAgreement("status.error", { number: job.orderNumber })
+        : tAgreement(`status.${result.status}`, { number: job.orderNumber }),
+    );
+    if (result.status === "stale" || result.status === "job_started") router.refresh();
+  };
   const job = jobs.find((j) => j.id === id) as ScheduledJob;
 
   const { weekday, date } = formatDayParts(job.date, locale);
@@ -375,12 +409,23 @@ export function JobDetail({ id }: { id: string }) {
 
       <RescheduleDialog
         job={dialog === "reschedule" ? job : null}
+        today={onServer ? saoPauloDay(new Date()) : undefined}
         jobs={jobs}
         onClose={() => setDialog(null)}
         onConfirm={(newDate, time) => {
-          move(job.id, { date: newDate, time, installerId: job.installerId });
-          setDialog(null);
-          toast(tJobs("rescheduleDialog.done", { number: job.orderNumber, when: when(newDate, time) }));
+          const done = () => {
+            setDialog(null);
+            toast(tJobs("rescheduleDialog.done", { number: job.orderNumber, when: when(newDate, time) }));
+          };
+          if (!onServer) {
+            move(job.id, { date: newDate, time, installerId: job.installerId });
+            done();
+            return;
+          }
+          void onServerStep(
+            () => rescheduleVisitAction(job.orderNumber, job.scheduledAtIso ?? null, newDate, time),
+            done,
+          );
         }}
       />
       <ReassignDialog
@@ -388,10 +433,21 @@ export function JobDetail({ id }: { id: string }) {
         jobs={jobs}
         onClose={() => setDialog(null)}
         onConfirm={(installerId) => {
-          move(job.id, { date: job.date, time: job.time, installerId });
-          setDialog(null);
-          const name = people.find((p) => p.id === installerId)?.displayName[locale] ?? "";
-          toast(tJobs("reassignDialog.done", { number: job.orderNumber, name }));
+          const done = () => {
+            setDialog(null);
+            const name = people.find((p) => p.id === installerId)?.displayName[locale] ?? "";
+            toast(tJobs("reassignDialog.done", { number: job.orderNumber, name }));
+          };
+          if (!onServer) {
+            move(job.id, { date: job.date, time: job.time, installerId });
+            done();
+            return;
+          }
+          const team = job.team ?? [];
+          void onServerStep(
+            () => changeTeamAction(job.orderNumber, team, reassignLead(team, installerId)),
+            done,
+          );
         }}
       />
     </ScreenState>
