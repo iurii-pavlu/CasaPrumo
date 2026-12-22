@@ -36,22 +36,27 @@ async function query<T extends Record<string, unknown>>(text: string, values: un
   }
 }
 
+/** Removes this spec's orders and everything hanging on them (the journal stays). */
+async function removeOrders(db: Client, title: string): Promise<void> {
+  const marked = `select id from orders where title like $1`;
+  await db.query(
+    `delete from follow_ups where quote_id in (select id from quotes where order_id in (${marked}))`,
+    [title],
+  );
+  await db.query(`delete from quotes where order_id in (${marked})`, [title]);
+  await db.query(`delete from jobs where order_id in (${marked})`, [title]);
+  await db.query(`delete from order_installers where order_id in (${marked})`, [title]);
+  await db.query(`delete from metric_events where order_id in (${marked})`, [title]);
+  await db.query(`delete from orders where title like $1`, [title]);
+}
+
 /** A fresh order of this project in «Смета отправлена» with a sent quote of R$ 450,00. */
 async function prepareOrder(title: string): Promise<{ number: number; id: string }> {
   const db = ownerDb();
   await db.connect();
   try {
     await db.query("begin");
-    const marked = `select id from orders where title = $1`;
-    await db.query(
-      `delete from follow_ups where quote_id in (select id from quotes where order_id in (${marked}))`,
-      [title],
-    );
-    await db.query(`delete from quotes where order_id in (${marked})`, [title]);
-    await db.query(`delete from jobs where order_id in (${marked})`, [title]);
-    await db.query(`delete from order_installers where order_id in (${marked})`, [title]);
-    await db.query(`delete from metric_events where order_id in (${marked})`, [title]);
-    await db.query(`delete from orders where title = $1`, [title]);
+    await removeOrders(db, title);
     const [order] = (
       await db.query<{ id: string; number: number }>(
         `insert into orders (client_id, city_id, title, status)
@@ -76,6 +81,25 @@ async function prepareOrder(title: string): Promise<{ number: number; id: string
     await db.end();
   }
 }
+
+// The visits of this spec would otherwise sit on the mestre's day for the specs that follow.
+test.afterEach(async () => {
+  const db = ownerDb();
+  await db.connect();
+  try {
+    await db.query("begin");
+    await removeOrders(db, `${MARK}%`);
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  } finally {
+    await db.end();
+  }
+});
+
+/** Tomorrow in São Paulo (UTC−3 all year), so the visit stays off today's agenda of other specs. */
+const tomorrow = () => new Date(Date.now() - 3 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
 
 const saved = (id: string) =>
   query<{
@@ -116,6 +140,7 @@ test("owner: «Клиент согласился» saves the amount, the install
   await expect(sheet.getByTestId("agreement-quote")).toHaveText("По отправленной смете: R$ 450,00.");
   await expect(sheet.getByLabel("Согласованная сумма, R$")).toHaveValue("450,00");
   await sheet.getByLabel("Ведущий мастер").selectOption({ label: mestre!.name });
+  await sheet.getByLabel("День выезда").fill(tomorrow());
   await sheet.getByLabel("Время").fill("10:00");
   await page.screenshot({ path: `test-results/screens/b1b-agreement-${desktop ? "1440" : "390"}.png` });
 
@@ -143,7 +168,7 @@ test("owner: «Клиент согласился» saves the amount, the install
   await page.goto(`/jobs/${before.job}`);
   await page.getByRole("button", { name: "Перенести" }).first().click();
   const dialog = page.getByRole("dialog", { name: `Перенести #${number}` });
-  await dialog.getByRole("radio").first().check();
+  await dialog.getByRole("radio").last().check();
   await dialog.getByRole("button", { name: "Перенести" }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await saved(order.id))!.at).not.toBe(before.at);
