@@ -4,8 +4,8 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { recordAuditEvent, systemContext, type DbExecutor } from "@/server/audit";
-import { checkBooks } from "@/server/finance/books-check";
-import { booksCheckJob } from "@/server/jobs/books-check";
+import { booksSummaryRu, checkBooks } from "@/server/finance/books-check";
+import { alertBooksMismatch, booksCheckJob } from "@/server/jobs/books-check";
 import type { JobContext } from "@/server/jobs/types";
 import { databaseUrl } from "../db/helpers";
 
@@ -117,6 +117,7 @@ describe("nightly books check (B-47 S4)", () => {
         ok: true,
         total: 0,
         issues: [],
+        byKind: {},
         counted: { payments: 1, payouts: 1, commissionExpenses: 1, commissions: 1, paidOrders: 1 },
       });
     }));
@@ -285,6 +286,45 @@ describe("nightly books check (B-47 S4)", () => {
         diff: { after: { partnerId: b.partner, reason: "not_received" } },
       });
       expect(await kinds()).toEqual([]);
+    }));
+
+  it("counts every difference by kind, also past the 50 it names", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      // 60 confirmed card payments of the paid order with no income, and one payout off its accruals.
+      await tx.execute(
+        sql`insert into payments (order_id, method, amount_cents, paid_at, status)
+            select ${b.a}, 'card', 100, '2026-12-10T15:00:00Z', 'confirmed' from generate_series(1, 60)`,
+      );
+      await tx.execute(sql`update payouts set amount_cents = 30001 where id = ${b.payout}`);
+      const check = await checkBooks(tx);
+      expect(check.total).toBe(62);
+      expect(check.issues).toHaveLength(50);
+      expect(check.byKind).toEqual({ payment_income: 60, payout_accruals: 1, payout_expense: 1 });
+      expect(booksSummaryRu(check)).toMatch(
+        /^Сверка книг: расхождений 62 \(платёж без своего дохода: 60; выплата мастеру не равна начислениям: 1; выплата мастеру без расхода: 1; в журнале названы первые 50 записей\)/,
+      );
+    }));
+
+  it("queues the owner's message through the real alert, not urgent", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      await tx.execute(
+        sql`insert into users (name, email, role, status) values ('Dono', 'dono@books.example', 'owner', 'active')`,
+      );
+      await tx.execute(sql`delete from ledger_entries where id = ${b.income}`);
+      await booksCheckJob(alertBooksMismatch).run({
+        db: tx,
+        data: {},
+        attempt: 1,
+        signal: new AbortController().signal,
+      } as unknown as JobContext);
+      const [row] = await tx
+        .select()
+        .from(schema.notificationOutbox)
+        .where(eq(schema.notificationOutbox.eventType, "booksMismatch"));
+      expect(row).toMatchObject({ urgent: false, entityType: "ledger_entries", status: "pending" });
+      expect((row!.texts as Record<string, string>).ru).toContain("расхождений: 1");
     }));
 
   it("journals every night and alerts the owner only on a difference", () =>

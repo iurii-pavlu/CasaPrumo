@@ -57,7 +57,10 @@ export interface BooksIssue {
 
 export interface BooksCheck {
   ok: boolean;
+  /** The first 50 differences (`BOOKS_ISSUES_LISTED`). */
   issues: BooksIssue[];
+  /** How many differences of each kind, all of them, not only the listed ones. */
+  byKind: Partial<Record<BooksCheckKind, number>>;
   /** How many rows each check looked at. */
   counted: Record<"payments" | "payouts" | "commissionExpenses" | "commissions" | "paidOrders", number>;
 }
@@ -168,6 +171,10 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
     ok: issues.length === 0,
     total: issues.length,
     issues: issues.slice(0, BOOKS_ISSUES_LISTED),
+    byKind: issues.reduce<Partial<Record<BooksCheckKind, number>>>(
+      (acc, i) => ({ ...acc, [i.kind]: (acc[i.kind] ?? 0) + 1 }),
+      {},
+    ),
     counted: {
       payments: Number(counts?.payments ?? 0),
       payouts: Number(counts?.payouts ?? 0),
@@ -194,10 +201,11 @@ export function booksSummaryRu(check: BooksCheck & { total: number }): string {
   const c = check.counted;
   const scope = `${c.payments} платежей, ${c.payouts} выплат мастерам, ${c.commissionExpenses} выплат партнёрам, ${c.commissions} комиссий, ${c.paidOrders} оплаченных заказов`;
   if (check.ok) return `Сверка книг: всё сходится (${scope})`;
-  const byKind = new Map<BooksCheckKind, number>();
-  for (const i of check.issues) byKind.set(i.kind, (byKind.get(i.kind) ?? 0) + 1);
-  const parts = [...byKind].map(([k, n]) => `${kindRu[k]}: ${n}`);
-  const more = check.total > check.issues.length ? `; всего ${check.total}` : "";
+  const parts = (Object.entries(check.byKind) as [BooksCheckKind, number][]).map(
+    ([k, n]) => `${kindRu[k]}: ${n}`,
+  );
+  const more =
+    check.total > check.issues.length ? `; в журнале названы первые ${check.issues.length} записей` : "";
   return `Сверка книг: расхождений ${check.total} (${parts.join("; ")}${more}). Проверено: ${scope}`;
 }
 
