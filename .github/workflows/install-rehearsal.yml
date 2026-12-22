@@ -1,7 +1,7 @@
 name: Install rehearsal
 
 # B-46a: docs/RUNBOOK_INSTALL.md followed on a clean machine, from Docker (step 15) to
-# the first restore test (step 30) and the restart check of the go-live list. Each step runs the
+# the first restore test (step 30), the starting data (step 31) and the restart check of the go-live list. Each step runs the
 # runbook's own commands (.github/scripts/install-rehearsal.sh says what CI changes in them and
 # why) and checks what the runbook says it prints. Stand-ins for what a runner cannot be: images
 # from a registry on the runner instead of ghcr.io (built from this commit, pinned by digest and
@@ -21,9 +21,11 @@ on:
       - Dockerfile
       - drizzle/**
       - scripts/owner-create.mts
+      - scripts/starting-data.mts
       - scripts/backup.mts
       - src/server/auth/**
       - src/server/backups/**
+      - src/server/setup/**
       - tests/e2e-install/**
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
@@ -38,9 +40,11 @@ on:
       - Dockerfile
       - drizzle/**
       - scripts/owner-create.mts
+      - scripts/starting-data.mts
       - scripts/backup.mts
       - src/server/auth/**
       - src/server/backups/**
+      - src/server/setup/**
       - tests/e2e-install/**
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
@@ -247,6 +251,36 @@ jobs:
           sh deploy/backup.sh offsite-restore --key - < "$RUNNER_TEMP/backup.key" 2>&1 | tee "$OUT"
           expect "Done: database .* file(s) decrypted"
           echo "| 30 | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
+      - name: "Step 31: the cities and the price list, once"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          # The file as committed: refused until the owner fills in the gaps and confirms it.
+          if run 31 1; then echo "::error::the committed starting data must be refused"; exit 1; fi
+          expect "The file is not ready (11 problem(s)); nothing changed:"
+          expect "services\[tv-hidden-cable\]\.b2bPrice: still empty (null), fill it in"
+          expect "travelByCity\.blumenau\.cost: still empty (null), fill it in"
+          expect "confirmedByOwner: "
+          # Block 2 is the owner's `nano`: here CI test values for every null, and the confirmation.
+          test "$(rb 31 2)" = "nano deploy/starting-data.local.json"
+          node -e '
+            const fs = require("fs"), f = "deploy/starting-data.local.json";
+            const data = JSON.parse(fs.readFileSync(f, "utf8"));
+            data.confirmedByOwner = true;
+            for (const s of data.services) { s.b2bPrice ??= Math.round(s.basePrice * 0.85); s.consumablesEstimate ??= 10; }
+            data.travelByCity.blumenau = { fee: 0, cost: 20 };
+            fs.writeFileSync(f, JSON.stringify(data, null, 2));
+          '
+          # The check again: the first block's second command.
+          check="$(rb 31 1 | sed -n 2p)"
+          case "$check" in *"--check") ;; *) echo "::error::block 1 line 2 is not the check: $check"; exit 1 ;; esac
+          bash -euo pipefail -c "$check" 2>&1 | tee "$OUT"
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          run 31 3
+          expect "Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates."
+          if run 31 3; then echo "::error::a second starting-data must refuse"; exit 1; fi
+          expect "Starting data is already there"
+          # What a lead and a quote need is now in the database.
+          test "$(docker compose exec -T postgres psql -tAc "select count(*) from cities where launched")" = 2
       - name: "Go-live list: after a restart the panel comes back by itself"
         run: |
           . .github/scripts/install-rehearsal.sh

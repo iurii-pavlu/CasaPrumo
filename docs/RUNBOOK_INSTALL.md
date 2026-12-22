@@ -4,7 +4,7 @@ Russian version: `RUNBOOK_INSTALL.ru.md` (same steps, same numbers). This guide 
 
 Plan about 3 hours for the first install, in a quiet moment: most of it is waiting (server creation, DNS, downloads). Do the steps in order and do not skip the checks: each one catches a problem while it is still easy to fix.
 
-CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal»: steps 3–14 on a fresh Ubuntu 24.04 server, steps 15–30 on a clean machine, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–30 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
+CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal»: steps 3–14 on a fresh Ubuntu 24.04 server, steps 15–31 on a clean machine, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–31 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
 
 Related guides: updating to a new version `RUNBOOK_UPDATE.md`, bringing the panel back on a new server `RUNBOOK_RESTORE.md`, a lost phone or password `RUNBOOK_2FA.md`.
 
@@ -263,18 +263,32 @@ The server already makes a backup every night and keeps the database's every cha
 
 ## Part 9. Before the team uses it
 
-31. **What still runs on a stand-in.** The panel starts with real sign-in and its own database; the outside services whose lines in `deploy/.env` are empty run on stand-ins until their task connects them:
+31. **Load the cities and the price list** (once; about 10 minutes). The panel starts with no cities, services or prices, so no lead or quote can be made yet. The file `deploy/starting-data.json` holds them, each value taken from the project's documents (its `source` says where), and `null` where the documents have no value yet: the B2B price and the consumables estimate of each service, and the travel fee and fuel cost for Blumenau. Make your own copy (git ignores it, so updates do not touch it) and check it. Server:
+    ```bash
+    cp deploy/starting-data.json deploy/starting-data.local.json
+    sh deploy/panel.sh starting-data deploy/starting-data.local.json --check
+    ```
+    **Expected:** `The file is not ready (11 problem(s)); nothing changed:` and one line per gap, like `services[tv-hidden-cable].b2bPrice: still empty (null), fill it in`, the last one `confirmedByOwner: …`. Open your copy:
+    ```bash
+    nano deploy/starting-data.local.json
+    ```
+    Replace each `null` with your value in reais (`320` is R$ 320,00; `12.5` is R$ 12,50, with a dot). Read every other price and name too: they come from the agreed screens, and you have not confirmed them yet. When all is right, change `"confirmedByOwner": false` to `"confirmedByOwner": true`. Save (Ctrl+O, Enter, Ctrl+X) and run the check again (the second command of the first block) until it prints `File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check).` Then load it. Server:
+    ```bash
+    sh deploy/panel.sh starting-data deploy/starting-data.local.json
+    ```
+    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал действий» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
+32. **What still runs on a stand-in.** The panel starts with real sign-in and its own database; the outside services whose lines in `deploy/.env` are empty run on stand-ins until their task connects them:
     - **Banco Inter Pix** (B-25b): the panel's Pix codes are not real yet. **Do not send a Pix code from the panel to a client** until Banco Inter is connected; take payments the way you do today.
     - **E-mail**: nothing is sent. Invite people with Settings → «Пользователи и права» → «+ Пригласить» and send them the link it shows yourself (WhatsApp); a forgotten password is reset on the server with `sh deploy/panel.sh set-password <their e-mail>`.
     - **Telegram** (B-31): no notifications yet.
-32. **Invite the team** (Settings → «Пользователи и права» → «+ Пригласить», one person at a time, with their role). Each person opens the link, sets a password, signs in and connects Google Authenticator as in step 24. Ask each to save their backup codes.
-33. **Set up the outside check** (10 minutes, free). The server warns you itself when its disk, memory or processor run short (Settings → Server, and an urgent Telegram message), but it cannot tell you that it is down. A free outside service can:
+33. **Invite the team** (Settings → «Пользователи и права» → «+ Пригласить», one person at a time, with their role). Each person opens the link, sets a password, signs in and connects Google Authenticator as in step 24. Ask each to save their backup codes.
+34. **Set up the outside check** (10 minutes, free). The server warns you itself when its disk, memory or processor run short (Settings → Server, and an urgent Telegram message), but it cannot tell you that it is down. A free outside service can:
     1. Create a free account at [UptimeRobot](https://uptimerobot.com) (the free plan allows business use, checks every 5 minutes and alerts by e-mail and the UptimeRobot phone app; Telegram alerts need a paid plan).
     2. **New monitor** → type **Keyword**, URL `https://<your domain>/api/health`, keyword `ok`, alert when the keyword is **not** found. Name it «Casa Prumo».
     3. Alert contacts: your e-mail; install the UptimeRobot app on your phone and turn on its notifications.
     4. **Check it:** the monitor shows **Up** within 5 minutes. To see an alert once, stop the panel at a quiet hour (`docker compose -f deploy/compose.yml stop app`), wait for the e-mail (up to 10 minutes), then `docker compose -f deploy/compose.yml start app`.
     `/api/health` answers only `ok` or `unavailable`, never anything about your data, so a public check is safe.
-34. **Go through the go-live checklist** below with the team's first day in mind.
+35. **Go through the go-live checklist** below with the team's first day in mind.
 
 ## Updates and routine care
 
@@ -296,9 +310,10 @@ Tick each before the team starts using the panel for real work:
 - [ ] The private age key is in the password manager **and** in a second place; step 30 opened the offsite copy with it.
 - [ ] The password manager has every line of «What is kept where» below.
 - [ ] Restart test: `sudo reboot`, wait 2 minutes, the panel opens and you can sign in.
-- [ ] The team members signed in with their own 2FA (step 32).
-- [ ] Everyone knows that Pix from the panel is not live yet (step 31).
-- [ ] The outside check shows **Up** and its alert reached your e-mail and phone (step 33).
+- [ ] The cities and the price list are loaded with your confirmed prices (step 31).
+- [ ] The team members signed in with their own 2FA (step 33).
+- [ ] Everyone knows that Pix from the panel is not live yet (step 32).
+- [ ] The outside check shows **Up** and its alert reached your e-mail and phone (step 34).
 
 **Rollback.** For the first week, keep your current way of working (spreadsheet, notes) alongside the panel for money matters. If the panel misbehaves in a way that blocks work: tell the team to go back to the old way, note what was entered on paper meanwhile, and send the developer `docker compose -f deploy/compose.yml logs --since 2h app worker` (copy from the window). Nothing entered in the panel is lost by stopping: `docker compose -f deploy/compose.yml down` stops it and keeps every byte; `up -d --no-build --wait` brings it back. A bad update goes back as `RUNBOOK_UPDATE.md` «If something goes wrong» says. Do not delete the server or its volumes while a rollback is possible.
 
@@ -316,6 +331,10 @@ Tick each before the team starts using the panel for real work:
 | The browser says the connection is not private, or `curl.exe` says `SSL` / `could not resolve` | The name does not point here yet, port 80 is closed, or a wrong AAAA record | Step 20 again; `sudo ufw status` must allow 80; remove a doubtful AAAA record. Then `docker compose -f deploy/compose.yml logs --tail 50 caddy` shows the certificate attempts. After 5 failed attempts in an hour Let's Encrypt makes you wait an hour: fix the cause, wait, then `docker compose -f deploy/compose.yml restart caddy`. |
 | `/api/health` answers `{"status":"unavailable"}` | The panel cannot reach the database | `docker compose -f deploy/compose.yml ps`; `docker compose -f deploy/compose.yml logs --tail 100 app postgres` to the developer. |
 | `owner-create`: `An owner already exists` | It was already made | Nothing to do. Lost password: `sh deploy/panel.sh set-password <your e-mail>`. |
+| `starting-data`: `The file is not ready` | A value is still `null`, `confirmedByOwner` is not `true`, or a typo (each line names the place) | `nano deploy/starting-data.local.json`, fix the named places, repeat step 31's check. Nothing was written. |
+| `starting-data`: `Cannot read … as JSON` | A comma, quote or bracket was lost while editing | The message names the place; compare your copy with `deploy/starting-data.json`. |
+| `starting-data`: `Starting data is already there` | It was already loaded | Nothing to do: it runs once. |
+| «+ Новая заявка» says the city is unknown, or the quote has no services | Step 31 was not done | Step 31. |
 | `The password must be 10 to 128 characters` | Too short | Repeat step 23 with a longer password. |
 | «Неверный e-mail или пароль» | Wrong password or e-mail | `sh deploy/panel.sh set-password <your e-mail>` sets a new one. |
 | The 6-digit code is always refused | The phone's clock is off | On the phone, set date and time to automatic. On the server, `timedatectl` must say `System clock synchronized: yes`. Lost phone: `RUNBOOK_2FA.md`. |
@@ -334,4 +353,5 @@ Tick each before the team starts using the panel for real work:
 | Copy of `deploy/.env` (all server passwords, `SECRETS_MASTER_KEY`, B2 key) | Password manager; the original only on the server | Restore, a new server |
 | Panel owner password and backup codes | Password manager | Signing in without the phone |
 | Backblaze login, bucket, endpoint, keyID, applicationKey | Password manager | Offsite backups, restore |
+| Your starting data (`deploy/starting-data.local.json`: prices, cities) | Server and password manager | Knowing what was loaded |
 | Backup private key (age, `AGE-SECRET-KEY-1…`) | Password manager **and** an offline copy; never on the server | Opening any offsite backup |
