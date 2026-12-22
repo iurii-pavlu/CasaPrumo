@@ -631,16 +631,16 @@ export function OrdersScreen({
   const paymentState = paymentOrder ? paymentOf(paymentOrder) : undefined;
   const paymentDone = (
     number: string,
-    payment: { cents: number; orderStatus: "job_scheduled" | "partially_paid" | "paid" },
+    payment: { cents: number; orderStatus: "job_scheduled" | "partially_paid" | "paid"; late?: boolean },
     onServer: boolean,
   ) => {
     setPaymentFor(null);
-    if (payment.orderStatus === "paid")
+    if (payment.orderStatus === "paid" && !payment.late)
       setBoard((b) => applyMove(b, number, "paid", { paidAt: kpi.now.slice(0, 10) }));
     if (onServer) router.refresh();
     else setDemoPaid((prev) => ({ ...prev, [number]: (prev[number] ?? 0) + payment.cents }));
     toast(
-      t(payment.orderStatus === "paid" ? "payment.savedPaid" : "payment.saved", { number }),
+      t(payment.late || payment.orderStatus !== "paid" ? "payment.saved" : "payment.savedPaid", { number }),
       onServer ? undefined : { description: t("payment.savedDemo") },
     );
   };
