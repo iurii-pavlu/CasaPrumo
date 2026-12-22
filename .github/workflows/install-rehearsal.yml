@@ -445,7 +445,7 @@ jobs:
           expect "WAL archiving OK"
           expect "Offsite copy ON"
 
-      - name: "Update rehearsal: back to v${{ env.V1 }} from the panel's button, and forward again"
+      - name: "Update rehearsal: back to v${{ env.V1 }} with the agent's rollback command, and forward again"
         run: |
           . .github/scripts/install-rehearsal.sh
           ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
@@ -490,6 +490,31 @@ jobs:
           cat "$OUT"
           expect "go back by hand"
           sudo tail -n 30 /var/log/casaprumo-updater.log
+
+      - name: "Update rehearsal: a restart set for later is scheduled by systemd, stops installs, and is cancelled"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          # 6 hours ahead: long after this job has ended. It is cancelled below, and the next step
+          # cancels it too whatever happens, so the runner never restarts.
+          at="$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%S+00:00)"
+          ask reboot "{\"at\": \"$at\", \"by\": \"CI\"}" | tee "$OUT"
+          expect '"inMinutes": 3[0-9][0-9]'
+          # systemd has it, set by the agent under the unit's hardening.
+          sudo grep -q '^MODE=reboot' /run/systemd/shutdown/scheduled
+          ask health | tee "$OUT"
+          expect '"scheduledFor": "20'
+          if ask install "{\"version\": \"$V3\", \"by\": \"CI\"}" > "$OUT"; then echo "::error::an install must wait while a restart is scheduled"; exit 1; fi
+          cat "$OUT"
+          expect "A server restart is scheduled"
+          ask reboot '{"at": "cancel", "by": "CI"}' | tee "$OUT"
+          expect '"cancelled": true'
+          if sudo test -e /run/systemd/shutdown/scheduled; then echo "::error::the restart is still scheduled"; exit 1; fi
+          ask health | tee "$OUT"
+          expect '"scheduledFor": null'
+      - name: The runner keeps no scheduled restart
+        if: always()
+        run: sudo shutdown -c 2> /dev/null || true
 
       - name: Timings
         if: always()
