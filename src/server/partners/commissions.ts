@@ -749,8 +749,19 @@ const NOT_TOPPED_UP_RU = {
   no_accrual: "при отметке «оплачено» комиссия не была начислена",
   accrual_cancelled: "комиссия по заказу отменена владельцем",
 } as const;
-/** Skipped at the mark for want of money: accrued late, on the terms of the day the money arrives. */
-const AWAITS_OWNER = new Set(["not_received", "zero_amount"]);
+/**
+ * Skipped at the mark for any reason the day of the money can change (no money, a paused or prospect
+ * partner, no terms, terms from a later day, a 0 % rate): the first accrual is checked again when money
+ * arrives, on that day's partner, status and terms (the owner's decision of 22/12/2026, B-47 review).
+ */
+const CHECKED_AGAIN = new Set([
+  "not_received",
+  "zero_amount",
+  "not_active",
+  "no_terms",
+  "terms_later",
+  "zero_rate",
+]);
 
 /**
  * The commission on money that came after the owner marked the order paid by
@@ -763,11 +774,11 @@ const AWAITS_OWNER = new Set(["not_received", "zero_amount"]);
  * so the same payment never tops up twice), the accrual's partner and rate,
  * base = the payment. Under the order lock the accrual row is locked, so a
  * cancel of the accrual and a top-up never both pass (a cancel is refused while a top-up
- * counts). No accrual because the mark had no money (`not_received`,
- * `zero_amount`): the order's first accrual now, on the partner, status and
- * terms of the day this payment arrived (the owner's decision of 22/12/2026).
- * No accrual for another reason, or only a cancelled one: nothing, journalled
- * on the order when the order has a partner.
+ * counts). No accrual because the mark had no money or the partner's terms
+ * gave nothing that day (`CHECKED_AGAIN`): the order's first accrual now, on
+ * the partner, status and terms of the day this payment arrived (the owner's
+ * decision of 22/12/2026). Only a cancelled accrual: nothing, journalled on
+ * the order.
  */
 export async function topUpPartnerCommission(
   tx: DbExecutor,
@@ -833,8 +844,7 @@ export async function topUpPartnerCommission(
           .orderBy(desc(schema.auditEvents.seq))
           .limit(1);
     const markReason = skip?.reason ?? null;
-    const awaitsOwner = markReason !== null && AWAITS_OWNER.has(markReason);
-    if (awaitsOwner) {
+    if (markReason !== null && CHECKED_AGAIN.has(markReason)) {
       // The owner's decision of 22/12/2026: a first accrual on the money that came, with the
       // partner, status and terms of the day it arrived (the payment's own time).
       const [paid] = await tx

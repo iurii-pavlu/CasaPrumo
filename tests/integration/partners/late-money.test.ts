@@ -397,21 +397,33 @@ describe("money after a hand-marked paid order (B-42e)", () => {
     });
   });
 
-  it("an order with no accrual at the mark for another reason than money gets none later (paused partner)", async () => {
+  it("a partner paused at the mark and active when the money comes gets the commission then; still paused, none (B-47 review)", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
-      await partnerOf(tx, w.orderA, { status: "paused" });
-      const { moved } = await markedPaid(tx, w, owner);
+      const partner = await partnerOf(tx, w.orderA, { status: "paused" });
+      const { moved, label } = await markedPaid(tx, w, owner);
       expect(moved.paid?.commission).toMatchObject({ accrued: false, reason: "not_active" });
-      const late = await pay(tx, owner, w.orderA, "250", 25_000);
-      expect(late.late).toMatchObject({
-        topUp: { toppedUp: false, reason: "no_accrual" },
+      // Still paused when R$ 100,00 comes: nothing, and the reason of that day is journalled.
+      const paused = await pay(tx, owner, w.orderA, "100", 25_000);
+      expect(paused.late).toMatchObject({ topUp: { toppedUp: false, reason: "no_accrual" } });
+      expect(await commissionsOf(tx, w.orderA)).toEqual([]);
+      expect(await journalLine(tx, w.orderA, "%не начислена на день поступления денег%")).toEqual([
+        `Доплата R$ 100,00 по заказу ${label}, комиссия партнёру «Estúdio Teste» не начислена на день поступления денег: партнёр на паузе`,
+      ]);
+      // Active again when the rest comes: 10 % of all received, R$ 450,00.
+      await rows(tx, sql`update partners set status = 'active' where id = ${partner}`);
+      const rest = await pay(tx, owner, w.orderA, "150", 15_000);
+      expect(rest.late).toMatchObject({
+        topUp: { toppedUp: true, amountCents: 4_500, lateAccrual: true },
         overrideCleared: true,
       });
-      expect(await commissionsOf(tx, w.orderA)).toEqual([]);
-      // Never a late accrual for a paused partner: the line does not say it waits for the owner.
-      expect(await journalLine(tx, w.orderA, "%не доначислена%")).toEqual([
-        expect.stringMatching(/не доначислена: при отметке «оплачено» комиссия не была начислена$/),
+      expect(await commissionsOf(tx, w.orderA)).toEqual([
+        expect.objectContaining({
+          kind: "accrual",
+          partner_id: partner,
+          base_cents: "45000",
+          amount_cents: "4500",
+        }),
       ]);
       await tx.execute(sql`set constraints all immediate`);
     });
