@@ -14,6 +14,7 @@
  */
 import { eq, sql } from "drizzle-orm";
 import { settings, users } from "@/db/schema";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import {
   parseOpeningCashDraft,
   type OpeningCashDraft,
@@ -120,6 +121,8 @@ export async function saveOpeningCash(
   at: Date = new Date(),
 ): Promise<SavedOpeningCash> {
   await assertOwner(tx, actorId);
+  // The database checks again that this transaction is the active owner's (migration 0032).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   if (request.mode !== "set" && request.mode !== "correct")
     throw new OpeningCashError("INVALID", "Unknown mode");
 

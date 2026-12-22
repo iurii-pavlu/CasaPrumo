@@ -15,6 +15,7 @@
  * Every save writes one journal entry with each change, in the same transaction.
  */
 import { eq, sql } from "drizzle-orm";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { settings, users } from "@/db/schema";
 import {
   diffCompanySettings,
@@ -132,6 +133,8 @@ export async function saveCompanySettings(
   at: Date = new Date(),
 ): Promise<SavedCompanySettings> {
   await assertOwner(tx, actorId);
+  // The database checks again that this transaction is the active owner's (migration 0032).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
 
   const rules = rulesValue.safeParse({
     targetTicketCents: next.targetTicketCents,
