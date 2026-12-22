@@ -328,11 +328,18 @@ export const partnerCommissions = pgTable(
     /**
      * `accrual` (one per order, when it is paid) or the owner's `correction`
      * (B-42d): a row of its own, plus or minus, with a reason, paid in a
-     * later payout; a paid row is never rewritten.
+     * later payout; a paid row is never rewritten. `top_up` (B-42e): the
+     * commission on money that came after the owner marked the order paid by
+     * hand, one per such payment, at the accrual's partner and rate.
      */
     kind: commissionKind("kind").notNull().default("accrual"),
     /** The owner's reason, for a correction (5–300 characters). */
     reason: text("reason"),
+    /**
+     * The later payment that brought the money a `top_up` is for (B-42e): one
+     * top-up per payment, ever, so a replayed booking cannot top up twice.
+     */
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "restrict" }),
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
@@ -354,6 +361,9 @@ export const partnerCommissions = pgTable(
       .on(t.orderId)
       .where(sql`${t.status} <> 'cancelled' and ${t.kind} = 'accrual'`),
     index("partner_commissions_partner_idx").on(t.partnerId, t.status),
+    // A top-up names its payment, nothing else does; one top-up per payment, cancelled ones too.
+    uniqueIndex("partner_commissions_top_up_payment").on(t.paymentId),
+    check("partner_commissions_top_up_payment", sql`(${t.kind} = 'top_up') = (${t.paymentId} is not null)`),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),
     // An accrual is never negative; a correction is never zero and has its reason; a top-up is

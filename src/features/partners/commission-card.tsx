@@ -29,6 +29,9 @@ import {
 } from "./commissions";
 import { commissionText } from "./logic";
 
+/** Test ids of the rows by kind. */
+const KIND_TESTID = { accrual: "commission", correction: "correction", top_up: "top-up" } as const;
+
 const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-[13px] md:min-h-9";
 
 export interface PayRequest {
@@ -133,7 +136,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
             <li
               key={c.id}
               className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 last:border-b-0 last:pb-0"
-              data-testid={`${c.kind === "correction" ? "correction" : "commission"}-${c.orderNumber.slice(1)}`}
+              data-testid={`${KIND_TESTID[c.kind]}-${c.orderNumber.slice(1)}`}
               data-status={c.status}
             >
               <label className="flex min-h-11 items-center gap-2.5">
@@ -154,7 +157,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
                   <span className="text-xs text-muted-foreground">
                     {c.kind === "correction"
                       ? t("correctionOf", { reason: c.reason ?? "" })
-                      : t("rateOf", {
+                      : t(c.kind === "top_up" ? "topUpOf" : "rateOf", {
                           rate: commissionText(c.rateBp, locale),
                           base: formatMoney(c.baseCents),
                         })}

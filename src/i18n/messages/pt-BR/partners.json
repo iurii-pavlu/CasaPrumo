@@ -86,6 +86,7 @@
         "none": "Ainda não há comissões: são calculadas quando o pedido de um cliente do parceiro é pago.",
         "pick": "Selecionar pedido {number}",
         "rateOf": "{rate} de {base}",
+        "topUpOf": "Complemento: {rate} do pagamento posterior de {base}",
         "cancel": "Cancelar",
         "cancelled": "cancelada",
         "paidOn": "paga em {date} · {method}",
