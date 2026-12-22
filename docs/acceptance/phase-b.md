@@ -15,7 +15,7 @@ Roadmap task B-40, the gate of Phase B (`docs/06_roadmap.md`, `docs/plans/phase-
   - **Inter** — the Banco Inter PJ account and its Pix API credentials (B-25b).
 - Evidence names files in the repository, CI jobs (`.github/workflows/`) and runbook steps (`docs/RUNBOOK_*.md`).
 
-Status at the time of writing (22/12/2026): `main` at `cac2c76`. Of the 18 PRs the owner approved on 22/12, 8 are in `main` (#127, #130, #159, #160, #161, #162, #167, #172); the other 10 are approved and queued. PRs that are not yet in `main` are named as **open** below; they do not count as evidence until they are merged and green.
+Status at the time of writing (22/12/2026, evening): `main` at `aceb039`. Of the 18 PRs the owner approved on 22/12, 11 are in `main` (#127, #130, #159, #160, #161, #162, #163, #167, #169, #171, #172); the other 7 are approved and queued. PRs that are not yet in `main` are named as **open** below; they do not count as evidence until they are merged and green.
 
 ## 2. Gate 1 — the full order lifecycle
 
@@ -38,7 +38,7 @@ Status at the time of writing (22/12/2026): `main` at `cac2c76`. Of the 18 PRs t
 
 **Still open:**
 - [ ] One test over the **whole** path in one go, with totals worked out by hand: `tests/integration/payments/money-path.test.ts` in **#168** (B-47, approved, queued after #161). It uses the server's own «Клиент согласился» step only once **#170** (B1a) is in `main` (the B-47 thread then replaces the test's agree step and repeats the review).
-- [ ] Installer pay models and saved payouts end to end: **#169**, **#171** (B2, approved, queued).
+- [x] Installer pay models and saved payouts: **#169**, **#171** (B2), merged 22/12/2026; all 9 checks **seen passing** on `main` at `dcf5c1d`.
 - [ ] **One real Pix** end to end on the server: a real charge paid from a real bank app, the webhook received, the order paid, the income in the books, the payout accrued (B-25b). **Waits for:** Inter, VPS, Domain (the webhook needs the public HTTPS address). **Owner:** opens the Inter PJ account, issues the API certificate, pays the test Pix from his phone.
 
 ## 3. Gate 2 — restore from backup, rehearsed and timed
@@ -65,7 +65,7 @@ Status at the time of writing (22/12/2026): `main` at `cac2c76`. Of the 18 PRs t
 **Still open:**
 - [ ] `https://<domain>` opens the panel with a real certificate. **Waits for:** Domain, VPS. **Owner:** buys the domain, points the DNS (subdomain approved).
 - [ ] The first nightly backup and the first offsite copy on the server, seen in Reports → «Журнал и копии» the next morning. **Waits for:** VPS, the B2 account.
-- [ ] Telegram alerts reach the owner from the server (backup failed, server short of resources, journal chain). **Owner:** revokes the test bot token posted in the chat on 21/12, makes the real bot, runs `npm run telegram:check` (`docs/RUNBOOK_TELEGRAM.md`).
+- [ ] Telegram alerts reach the owner from the server (backup failed, server short of resources, journal chain, a background job failed or missed its run once **#188** is in `main`). **Owner:** revokes the test bot token posted in the chat on 21/12, makes the real bot, runs `npm run telegram:check` (`docs/RUNBOOK_TELEGRAM.md`).
 
 ## 5. Gate 4 — sign-in and what each role may not do
 
@@ -78,7 +78,8 @@ Status at the time of writing (22/12/2026): `main` at `cac2c76`. Of the 18 PRs t
 
 **Still open:**
 - [ ] The database's own check on who may change roles and settings: **#186** (S5, open, in review).
-- [ ] Buttons hidden by role where the server already refuses: **#163** (approved, queued).
+- [ ] Buttons hidden by role where the server already refuses: **#163**, merged 22/12/2026 (`aceb039`); the checks on `main` were still running when this was written, so it is not ticked yet.
+- [ ] Unmarked writes to people, roles and settings refused too: **#189** (S5b, open, in review).
 - [ ] Every real person on the server signs in once with password and Google Authenticator. **Owner:** creates his account on the server (`sh deploy/panel.sh owner-create`, `docs/RUNBOOK_INSTALL.md`), enrols his phone (`docs/RUNBOOK_2FA.md`), invites the team; each person enrols their own phone. **Waits for:** VPS, Domain, the SMTP account (Brevo, approved) for the invitation e-mails.
 
 ## 6. Gate 5 — the install runbook
@@ -101,13 +102,14 @@ Status at the time of writing (22/12/2026): `main` at `cac2c76`. Of the 18 PRs t
 **Where it stands:** the review is written (`docs/reviews/money-path-b.md`, in **#168**, approved, queued). It found the sums correct and **not ready for real money**: three blockers (B1–B3) and five safety items (S1–S5).
 
 - [ ] B1 «Клиент согласился» on the server: **#170** (B1a, approved, queued), **#179**, **#177** (B1b, approved, wait for the owner's merge word).
-- [ ] B2 installer pay models and saved payouts: **#169**, **#171** (approved, queued).
+- [x] B2 installer pay models and saved payouts: **#169**, **#171**, merged 22/12/2026, checks green on `main` at `dcf5c1d`.
 - [x] B3 starting data of a new installation: **#172**, merged 22/12/2026 (`5456cd0`), CI green.
 - [ ] S1 refunds and mistaken payments: rules agreed by the owner on 22/12; not built yet.
 - [ ] S2 Telegram alerts on refunds: **#178** (approved, waits for the owner's merge word).
 - [ ] S3 one bad Pix record no longer stops the reconcile: **#174** (approved, waits for the owner's merge word).
-- [ ] S4 nightly books check: **#187** (open, in review).
-- [ ] S5 database write guard on roles and settings: **#186** (open, in review).
+- [ ] S4 nightly books check: **#187** (open; the reviewer's two changes are pushed, back in review).
+- [ ] S5 database write guard on roles and settings: **#186** (open, approved by the reviewer, waits for the owner's word), and its follow-up S5b **#189** (open, in review).
+- [ ] S6 the owner told when a background job fails or misses its run, and an outside check for a stopped worker: **#188** (open, in review).
 - [ ] The B-47 reviewer repeats the review once these are in `main`, and closes it with no open blockers.
 
 ## 8. Gate 7 — the owner's signature
