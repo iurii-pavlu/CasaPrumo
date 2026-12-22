@@ -14,7 +14,8 @@ const krTone: Partial<Record<string, "gold">> = { kr4: "gold" };
 
 interface Props {
   objective: Objective;
-  onCheckIn: (kr: KeyResult) => void;
+  /** Absent when the person may not change Goals: the key results only show. */
+  onCheckIn?: (kr: KeyResult) => void;
 }
 
 /** Objective card: area, title, score chip and clickable KR bars (check-in). */
@@ -36,7 +37,8 @@ export function ObjectiveCard({ objective, onCheckIn }: Props) {
         <button
           key={kr.id}
           type="button"
-          onClick={() => onCheckIn(kr)}
+          onClick={onCheckIn ? () => onCheckIn(kr) : undefined}
+          disabled={!onCheckIn}
           aria-label={t("kr.checkInFor", { kr: kr.label[locale] })}
           className="-mx-1.5 rounded-md px-1.5 py-1 text-left hover:bg-surface"
         >

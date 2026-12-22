@@ -17,6 +17,7 @@
     "auth:set-password": "node --import ./scripts/ts-paths.mts scripts/set-password.mts",
     "auth:reset-2fa": "node --import ./scripts/ts-paths.mts scripts/reset-2fa.mts",
     "owner:create": "node --import ./scripts/ts-paths.mts scripts/owner-create.mts",
+    "starting-data": "node --import ./scripts/ts-paths.mts scripts/starting-data.mts",
     "backup": "node --import ./scripts/ts-paths.mts scripts/backup.mts",
     "pix:pay": "node --import ./scripts/ts-paths.mts scripts/pix-pay.mts",
     "telegram:check": "node --import ./scripts/ts-paths.mts scripts/telegram-check.mts",
