@@ -18,7 +18,7 @@ import {
 } from "@/demo/settings";
 
 /** The events the server queues: the screen's, and alerts that only the owner gets. */
-export type ServerEvent = NotificationEvent | "auditChainBroken" | "serverHealth";
+export type ServerEvent = NotificationEvent | "auditChainBroken" | "serverHealth" | "booksMismatch";
 
 export interface Rule {
   event: ServerEvent;
@@ -49,6 +49,15 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
+  // S4 (B-47): the nightly books check found a difference; the owner's, not urgent (morning).
+  {
+    event: "booksMismatch",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -56,7 +65,11 @@ export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
 );
 
 /** Events whose rule the owner may not switch off or delay. */
-export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set(["auditChainBroken", "serverHealth"]);
+export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
+  "auditChainBroken",
+  "serverHealth",
+  "booksMismatch",
+]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;
 

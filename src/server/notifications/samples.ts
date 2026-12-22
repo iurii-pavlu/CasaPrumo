@@ -4,6 +4,7 @@
  * his own bot exactly what each event looks like. Invented data only (LGPD). Each sample is marked
  * «[Образец]» / «[Exemplo]» so it is never taken for a real event.
  */
+import { booksAlertTexts } from "@/server/finance/books-check";
 import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
 import { morningDigestText } from "@/server/digest/morning";
@@ -163,6 +164,7 @@ export function notificationSamples(): NotificationSample[] {
       ),
     },
     { event: "auditChainBroken", label: "журнал действий нарушен (срочно)", text: chainBreakTexts(1234) },
+    { event: "booksMismatch", label: "сверка книг нашла расхождение", text: booksAlertTexts(2) },
     {
       event: "morningDigest",
       label: "утренняя сводка",
