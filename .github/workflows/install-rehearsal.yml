@@ -7,7 +7,10 @@ name: Install rehearsal
 # from a registry on the runner instead of ghcr.io (built from this commit, pinned by digest and
 # pulled as the server does), CP_DOMAIN=localhost with Caddy's own certificate instead of DNS and
 # Let's Encrypt, and an S3 bucket behind https with a CI certificate authority instead of B2.
-# Steps 7–14 (updates, user, SSH and firewall settings) are B-46b.
+# Steps 3–14 (SSH from the PC, updates, the user `casa`, SSH and firewall settings, automatic
+# updates, fail2ban) would cut the runner's own access, so the second job (B-46b) runs them in a
+# throwaway Ubuntu 24.04 machine with systemd (a privileged container), reached over SSH from the
+# runner, which plays the owner's PC.
 
 on:
   pull_request:
@@ -279,3 +282,121 @@ jobs:
           path: |
             test-results/
           if-no-files-found: ignore
+
+  server:
+    name: Server preparation rehearsal (RUNBOOK_INSTALL steps 3–14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      INSTALL_EMAIL: dono@ensaio.example
+      CI_REV: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Step 1: a rented server: Ubuntu 24.04 with systemd, SSH and a root password, as a host's template"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vps"
+          cat > "$RUNNER_TEMP/vps/Dockerfile" <<'DOCKERFILE'
+          FROM ubuntu:24.04
+          # What a host's Ubuntu 24.04 server template has, and a root login with a password. No rsyslog,
+          # so fail2ban (step 14) must work from the system journal, as on a server without log files.
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                systemd systemd-sysv dbus openssh-server sudo ufw iptables curl ca-certificates tzdata python3 \
+              && printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/50-host-template.conf \
+              && systemctl enable ssh
+          CMD ["/sbin/init"]
+          DOCKERFILE
+          docker build -q -t ci-vps "$RUNNER_TEMP/vps"
+          docker run -d --name vps --hostname srv123456 --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            --tmpfs /run --tmpfs /run/lock ci-vps
+          root_pw="$(openssl rand -hex 16)"
+          casa_pw="$(openssl rand -hex 16)"
+          # Masked before they reach the job's variables, whose values every later step's log header shows.
+          echo "::add-mask::$root_pw"
+          echo "::add-mask::$casa_pw"
+          for i in $(seq 1 30); do docker exec vps systemctl is-system-running --wait > /dev/null 2>&1 && break; sleep 1; done
+          printf 'root:%s\n' "$root_pw" | docker exec -i vps chpasswd
+          ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' vps)"
+          { echo "SERVER_IP=$ip"; echo "ROOT_PW=$root_pw"; echo "CASA_PW=$casa_pw"; } >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do timeout 2 bash -c "</dev/tcp/$ip/22" 2> /dev/null && break; sleep 1; done
+          sudo apt-get install -y sshpass > /dev/null
+      - name: "Steps 3–6: the PC's key pair, put on the server with the root password, then a key login"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          # Step 4 in PowerShell asks a passphrase; here none, so CI can log in without a terminal.
+          test "$(rb 4 1 powershell)" = 'ssh-keygen -t ed25519 -C "casa-prumo"'
+          mkdir -p -m 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -C "casa-prumo" -N "" -f "$HOME/.ssh/id_ed25519"
+          printf 'Host %s\n  StrictHostKeyChecking accept-new\n' "$SERVER_IP" >> "$HOME/.ssh/config"
+          # Step 5's own command: PowerShell's Get-Content is cat, and sshpass types the root password.
+          code="$(rb 5 1 powershell | sed -e 's#^Get-Content \$HOME\\.ssh\\id_ed25519.pub | ssh #cat ~/.ssh/id_ed25519.pub | sshpass -e ssh #')"
+          echo "$code"
+          SSHPASS="$ROOT_PW" bash -euo pipefail -c "$code"
+          test "$(rb 6 1 powershell)" = "ssh root@$SERVER_IP"
+          ssh -o BatchMode=yes "root@$SERVER_IP" true
+      - name: "Steps 7–9 as root: updates, Brazil's time, the user casa"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on root 7
+          run_on root 8
+          expect "Time zone: America/Sao_Paulo"
+          # Step 9 asks casa's new password twice at the terminal; CI has none, so it sets the same password with chpasswd.
+          test "$(rb 9 1)" = 'adduser --gecos "" casa'
+          printf 'adduser --gecos "" --disabled-password casa\nprintf "casa:%%s\\n" "%s" | chpasswd\n' "$CASA_PW" | ssh "root@$SERVER_IP" 'bash -euo pipefail -s'
+          run_on root 9 2
+          expect "^-rw------- 1 casa casa .* authorized_keys$"
+      - name: "Step 10: casa logs in with the key, and sudo takes casa's password"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ssh -o BatchMode=yes "casa@$SERVER_IP" true
+          test "$(rb 10 1)" = "sudo whoami"
+          test "$(printf '%s\n' "$CASA_PW" | ssh "casa@$SERVER_IP" 'sudo -S -p "" whoami')" = root
+          # From here CI runs casa's blocks without a terminal to type that password into.
+          ssh "root@$SERVER_IP" 'echo "casa ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-ci && chmod 440 /etc/sudoers.d/90-ci'
+      - name: "Steps 11–12: keys only, no root; casa still gets in, root does not"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 11
+          expect "^permitrootlogin no$"
+          expect "^passwordauthentication no$"
+          expect "^kbdinteractiveauthentication no$"
+          rb 12 1 powershell | sed -n 1p > "$RUNNER_TEMP/casa.sh"
+          rb 12 1 powershell | sed -n 2p > "$RUNNER_TEMP/root.sh"
+          test "$(bash "$RUNNER_TEMP/casa.sh")" = ok
+          if bash "$RUNNER_TEMP/root.sh" > "$OUT" 2>&1; then echo "::error::root still logs in"; exit 1; fi
+          expect "Permission denied (publickey)"
+          # No password is asked any more, for anyone.
+          if SSHPASS="$CASA_PW" sshpass -e ssh -o PubkeyAuthentication=no "casa@$SERVER_IP" true 2> "$OUT"; then echo "::error::a password still logs in"; exit 1; fi
+          expect "Permission denied (publickey)"
+      - name: "Step 13: the firewall lets in only 22, 80 and 443"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 13
+          expect "^Status: active"
+          expect "Default: deny (incoming), allow (outgoing)"
+          expect "^22/tcp (OpenSSH) *ALLOW IN"
+          expect "^80/tcp *ALLOW IN"
+          expect "^443 *ALLOW IN"
+          # Something listening on 80 is reachable, on 8080 it is not, and SSH still works.
+          ssh "casa@$SERVER_IP" 'for p in 80 8080; do sudo setsid python3 -m http.server "$p" < /dev/null > /dev/null 2>&1 & done; sleep 2'
+          curl -sS -o /dev/null --max-time 5 "http://$SERVER_IP/"
+          if curl -sS -o /dev/null --max-time 5 "http://$SERVER_IP:8080/" 2> /dev/null; then echo "::error::port 8080 is reachable"; exit 1; fi
+          ssh -o BatchMode=yes "casa@$SERVER_IP" true
+      - name: "Step 14: automatic security updates and fail2ban"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 14
+          expect 'APT::Periodic::Unattended-Upgrade "1";'
+          expect "^backend = systemd$"
+          expect "Status for the jail: sshd"
+          expect "Journal matches:"
+          expect "Currently banned:"
+          ssh "casa@$SERVER_IP" 'systemctl is-enabled unattended-upgrades fail2ban' | tee "$OUT"
+          test "$(grep -c '^enabled$' "$OUT")" = 2
+      - name: Timings
+        if: always()
+        run: |
+          { echo "### RUNBOOK_INSTALL.md steps 3–14 on a fresh server"; echo; cat "$RUNNER_TEMP/timings.md" 2> /dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The server's log
+        if: failure()
+        run: docker exec vps journalctl --no-pager -n 200 || true

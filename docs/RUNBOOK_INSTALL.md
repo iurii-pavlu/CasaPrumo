@@ -4,7 +4,7 @@ Russian version: `RUNBOOK_INSTALL.ru.md` (same steps, same numbers). This guide 
 
 Plan about 3 hours for the first install, in a quiet moment: most of it is waiting (server creation, DNS, downloads). Do the steps in order and do not skip the checks: each one catches a problem while it is still easy to fix.
 
-CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal», steps 15–30, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–30 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
+CI follows this guide on a clean machine on every change to it or to the server files, and every Monday (workflow «Install rehearsal»: steps 3–14 on a fresh Ubuntu 24.04 server, steps 15–30 on a clean machine, with the time of each step in its summary); the English and Russian versions must keep the same commands. In its runs of December 2026 the commands of steps 15–30 took about 3 minutes together: Docker about 75 seconds (step 15), downloading and starting the panel about 30 seconds (step 21), each backup step under 10 seconds (steps 27–30). On your server the downloads in steps 15 and 21 may take a few minutes more.
 
 Related guides: updating to a new version `RUNBOOK_UPDATE.md`, bringing the panel back on a new server `RUNBOOK_RESTORE.md`, a lost phone or password `RUNBOOK_2FA.md`.
 
@@ -113,11 +113,12 @@ From here until step 12, keep this window open: if a later step locks you out, i
     **Expected:** `Status: active`, `Default: deny (incoming), allow (outgoing)`, and `ALLOW IN` lines for `22/tcp (OpenSSH)`, `80/tcp` and `443`, each also with `(v6)`. (Docker opens ports by itself, past this firewall; the panel's settings open only 80 and 443, the same ports, and the database and file storage are not reachable from outside at all. Step 21 checks it.)
 14. **Install security updates automatically, and block password guessing.** Server:
     ```bash
-    sudo apt-get install -y unattended-upgrades fail2ban
+    sudo apt-get install -y unattended-upgrades fail2ban python3-systemd
     printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | sudo tee /etc/apt/apt.conf.d/20auto-upgrades
-    sudo systemctl enable --now fail2ban && sleep 3 && sudo fail2ban-client status sshd
+    printf '[sshd]\nbackend = systemd\n' | sudo tee /etc/fail2ban/jail.d/casa-prumo.local
+    sudo systemctl enable fail2ban && sudo systemctl restart fail2ban && sleep 3 && sudo fail2ban-client status sshd
     ```
-    **Expected:** the two `APT::Periodic` lines, then `Status for the jail: sshd` with `Currently banned: 0` (or a small number: bots try all the time; those addresses are blocked for 10 minutes). The server installs security fixes every day by itself. It does not restart by itself: when you connect and see `*** System restart required ***`, run `sudo reboot` at a quiet hour; the panel starts again by itself within about 2 minutes (the go-live checklist tests it).
+    **Expected:** the two `APT::Periodic` lines, `[sshd]` and `backend = systemd` (fail2ban reads the sign-in attempts from the system journal, so it works whether or not the server keeps the old log files), then `Status for the jail: sshd` with `Journal matches:` and `Currently banned: 0` (or a small number: bots try all the time; those addresses are blocked for 10 minutes). The server installs security fixes every day by itself. It does not restart by itself: when you connect and see `*** System restart required ***`, run `sudo reboot` at a quiet hour; the panel starts again by itself within about 2 minutes (the go-live checklist tests it).
 
 ## Part 4. Docker
 
