@@ -12,6 +12,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
+import { orderFuelCost, type FuelCost } from "@/lib/fuel";
 import {
   marginInContext,
   type MarginBreakdown,
@@ -22,6 +23,7 @@ import {
 import type { DbExecutor } from "@/server/audit/types";
 import { loadTravelByCity } from "@/server/quotes/rules";
 import { localDate } from "@/server/repositories/db/shared";
+import { loadFuelSettings } from "@/server/settings/fuel";
 import { MarginError } from "./errors";
 import { loadMarginRules } from "./rules";
 
@@ -104,6 +106,24 @@ async function consumablesUsedCents(db: DbExecutor, orderId: string): Promise<nu
 }
 
 /**
+ * The order's fuel by distance (B-49): its one-way distance, its installers'
+ * cars and the litre prices of `travel.fuel` in force at `at`, so a later
+ * litre price never changes the margin of an earlier moment.
+ */
+async function fuelOf(db: DbExecutor, orderId: string, oneWayM: number | null, at: Date): Promise<FuelCost> {
+  const settings = await loadFuelSettings(db, at);
+  const installers = await db
+    .select({ userId: schema.orderInstallers.userId, orderShareBp: schema.orderInstallers.shareBp })
+    .from(schema.orderInstallers)
+    .where(eq(schema.orderInstallers.orderId, orderId));
+  const [visits] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.orderId, orderId), isNull(schema.jobs.deletedAt)));
+  return orderFuelCost({ settings, oneWayM, installers, visits: visits?.n ?? 0 });
+}
+
+/**
  * Only the owner and the server's own work (`system`, B-19b) read a margin. Row
  * security hides pay models from a manager, so a margin read under the
  * manager's scope would quietly fall back to the default share: refuse it
@@ -125,7 +145,11 @@ export async function loadOrderMarginContext(
 ): Promise<OrderMarginContext | null> {
   await assertMarginReader(db);
   const [order] = await db
-    .select({ id: schema.orders.id, citySlug: schema.cities.slug })
+    .select({
+      id: schema.orders.id,
+      citySlug: schema.cities.slug,
+      travelDistanceM: schema.orders.travelDistanceM,
+    })
     .from(schema.orders)
     .innerJoin(schema.cities, eq(schema.cities.id, schema.orders.cityId))
     .where(and(eq(schema.orders.id, orderId), isNull(schema.orders.deletedAt)))
@@ -133,11 +157,16 @@ export async function loadOrderMarginContext(
   if (!order) return null;
   const rules = await loadMarginRules(db, at);
   const travel = await loadTravelByCity(db, at);
+  const fuel = await fuelOf(db, order.id, order.travelDistanceM, at);
   return {
     installers: await orderInstallers(db, order.id, at),
     consumablesActualCents: await consumablesUsedCents(db, order.id),
+    // The fuel by distance when it can be priced (B-49); else the city's tariff, an estimate.
     // A city with no tariff is marked, not counted as a free road (B-19b).
-    travelCostCents: travel[order.citySlug]?.costCents ?? null,
+    ...(fuel.kind === "distance"
+      ? { travelCostCents: fuel.cents, travelSource: "distance" as const }
+      : { travelCostCents: travel[order.citySlug]?.costCents ?? null, travelSource: "city_tariff" as const }),
+    fuel,
     adCostCents: null,
     rules,
   };
