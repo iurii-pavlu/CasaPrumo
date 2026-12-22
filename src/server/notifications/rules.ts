@@ -22,6 +22,7 @@ export type ServerEvent =
   | NotificationEvent
   | "auditChainBroken"
   | "serverHealth"
+  | "booksMismatch"
   | "pixAttention"
   | "serverUpdate"
   | "serverUpdateFailed";
@@ -54,6 +55,15 @@ const serverRules: readonly Rule[] = [
     delivery: "instant",
     at: null,
     urgent: true,
+  },
+  // S4 (B-47): the nightly books check found a difference; the owner's, not urgent (morning).
+  {
+    event: "booksMismatch",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
   },
   // B-47 S2: money the owner must look at now: a Pix the bank reports refunded, a Pix the reconcile
   // could not book, a reconcile window cut at 7 days. The owner's, urgent, cannot be switched off.
@@ -96,6 +106,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "pixAttention",
   "serverUpdate",
   "serverUpdateFailed",
+  "booksMismatch",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;
