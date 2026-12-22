@@ -67,6 +67,14 @@ async function finishB(tx: DbExecutor, w: World, bank: PixProvider, first = true
 const journalMark = async (tx: DbExecutor) =>
   Number((await rows<{ seq: string | null }>(tx, sql`select max(seq) as seq from audit_events`))[0].seq ?? 0);
 
+/** The urgent `pixAttention` messages queued (B-47 S2), Russian text. */
+const attention = (tx: DbExecutor) =>
+  rows<{ text: string; urgent: boolean; entity_type: string }>(
+    tx,
+    sql`select texts ->> 'ru' as text, urgent, entity_type from notification_outbox
+        where event_type = 'pixAttention' order by created_at, id`,
+  );
+
 const reconcileEntries = (tx: DbExecutor, after: number) =>
   rows<{ result: string; error_code: string | null; summary_ru: string; channel: string }>(
     tx,
@@ -353,6 +361,77 @@ describe("Pix reconcile with the bank (B-25a)", () => {
       const [entry] = await reconcileEntries(tx, mark);
       expect(entry).toMatchObject({ result: "error", error_code: "WINDOW_CAPPED" });
       expect(entry.summary_ru).toContain("сверка не шла больше 7 дней");
+    });
+  });
+
+  it("as the scheduled job, tells the owner at once of a refund and of a record left out, each once (B-47 S2)", async () => {
+    await inWorld(async (tx, w) => {
+      const bank = sharedBank();
+      const { txid } = await finishB(tx, w, bank.app);
+      const paid = bank.client.simulatePayment({ txid });
+      await receivePixWebhook(tx, bank.app, delivery(paid.webhookBody));
+      expect(await attention(tx)).toEqual([]);
+
+      const refunded: ReceivedPix = {
+        ...paid.pix,
+        refunds: [{ id: "D0000000000000000000000001", amountCents: 10_000, status: "DEVOLVIDO" }],
+      };
+      const broken: ReceivedPix = { ...paid.pix, e2eId: "E00000000202612201500BROKEN00009", amountCents: 0 };
+      const odd: PixProvider = Object.assign(Object.create(bank.worker) as PixProvider, {
+        listReceivedPix: async () => ({
+          payments: [refunded, broken],
+          page: 0,
+          pageCount: 1,
+          unreadable: [{ ref: "raw:00000000000000aa", index: 2 }],
+        }),
+      });
+      const job = pixReconcileJob(() => odd);
+      const runJobOnce = () =>
+        job.run({
+          db: tx as unknown as Database,
+          data: {},
+          attempt: 1,
+          signal: new AbortController().signal,
+        });
+      await runJobOnce();
+      const [order] = await rows<{ number: number }>(
+        tx,
+        sql`select number from orders where id = ${w.orderB}`,
+      );
+      const label = `#${String(order!.number).padStart(4, "0")}`;
+      const sent = await attention(tx);
+      expect(sent).toEqual([
+        {
+          text: `Casa Prumo: банк сообщил о возврате по Pix: R$ 100,00 из R$ 450,00, заказ ${label}. Проверьте эту оплату в банке и в «Финансах».`,
+          urgent: true,
+          entity_type: "payment",
+        },
+        {
+          text: "Casa Prumo: сверка Pix с банком требует проверки: не удалось записать Pix: 1; записи банка, которые не прочитать: 1. Подробности в журнале действий.",
+          urgent: true,
+          entity_type: "pix_reconcile",
+        },
+      ]);
+      // The same refund and the same records next run: nothing new for the owner.
+      await runJobOnce();
+      expect(await attention(tx)).toHaveLength(2);
+    });
+  });
+
+  it("tells the owner at once when the window was cut at 7 days (B-47 S2)", async () => {
+    await inWorld(async (tx) => {
+      const bank = sharedBank();
+      const now = new Date();
+      const window = reconcileWindow(now, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+      const result = await reconcileReceivedPix(tx, bank.worker, window, now);
+      expect(result.alert).toEqual({
+        notBookable: 0,
+        unreadable: 0,
+        retry: 0,
+        cappedBefore: localDate(window.from),
+      });
+      const clean = await reconcileReceivedPix(tx, bank.worker, windowNow());
+      expect(clean.alert).toBeNull();
     });
   });
 

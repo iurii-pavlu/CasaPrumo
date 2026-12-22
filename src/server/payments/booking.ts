@@ -47,6 +47,12 @@ export interface BookingSource {
 
 export type UnmatchedReason = "no_txid" | "unknown_txid" | "charge_closed";
 
+/** Refunds the bank reported that the journal had not seen (B-24a), for the owner's alert (B-47 S2). */
+export interface RefundsReported {
+  count: number;
+  cents: number;
+}
+
 export type BookingOutcome =
   | {
       kind: "booked";
@@ -59,9 +65,17 @@ export type BookingOutcome =
       finalAmountCents: number;
       /** Set when this payment made the order paid. */
       paid: OrderPaidResult | null;
+      /** Refunds the bank already reported on its first record, if any. */
+      refunds?: RefundsReported;
     }
-  | { kind: "unmatched"; paymentId: string; reason: UnmatchedReason; orderNumber: string | null }
-  | { kind: "duplicate"; paymentId: string; refundsReported: number };
+  | {
+      kind: "unmatched";
+      paymentId: string;
+      reason: UnmatchedReason;
+      orderNumber: string | null;
+      refunds?: RefundsReported;
+    }
+  | { kind: "duplicate"; paymentId: string; refundsReported: number; refundCentsReported: number };
 
 export type BookingErrorCode = "INVALID_PIX";
 
@@ -122,11 +136,12 @@ async function reportRefunds(
   audit: AuditRecorder,
   pix: ReceivedPix,
   payment: { id: string; amountCents: number; orderId: string | null },
-): Promise<number> {
-  if (pix.refunds.length === 0) return 0;
+): Promise<RefundsReported> {
+  const none = { count: 0, cents: 0 };
+  if (pix.refunds.length === 0) return none;
   const seen = await reportedRefunds(tx, payment.id);
   const fresh: PixRefund[] = pix.refunds.filter((r) => !seen.has(`${r.id}:${r.status}`));
-  if (fresh.length === 0) return 0;
+  if (fresh.length === 0) return none;
   const total = fresh.reduce((sum, r) => sum + r.amountCents, 0);
   audit.record({
     section: "finance",
@@ -142,7 +157,7 @@ async function reportRefunds(
       },
     },
   });
-  return fresh.length;
+  return { count: fresh.length, cents: total };
 }
 
 /** A known Pix again: books nothing; new refunds are journalled once. */
@@ -152,8 +167,13 @@ async function repeat(
   pix: ReceivedPix,
   payment: { id: string; amountCents: number; orderId: string | null },
 ): Promise<BookingOutcome> {
-  const refundsReported = await reportRefunds(tx, audit, pix, payment);
-  return { kind: "duplicate", paymentId: payment.id, refundsReported };
+  const reported = await reportRefunds(tx, audit, pix, payment);
+  return {
+    kind: "duplicate",
+    paymentId: payment.id,
+    refundsReported: reported.count,
+    refundCentsReported: reported.cents,
+  };
 }
 
 async function insertPayment(
@@ -319,8 +339,18 @@ export async function bookReceivedPix(
     });
     await insertIncome(tx, audit, pix, paymentId, null);
     // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
-    await reportRefunds(tx, audit, pix, { id: paymentId, amountCents: pix.amountCents, orderId: null });
-    return { kind: "unmatched", paymentId, reason, orderNumber: label };
+    const refunds = await reportRefunds(tx, audit, pix, {
+      id: paymentId,
+      amountCents: pix.amountCents,
+      orderId: null,
+    });
+    return {
+      kind: "unmatched",
+      paymentId,
+      reason,
+      orderNumber: label,
+      ...(refunds.count > 0 && { refunds }),
+    };
   }
 
   // Matched: an active charge of an order that waits for money.
@@ -408,7 +438,7 @@ export async function bookReceivedPix(
   });
   await insertIncome(tx, audit, pix, paymentId, matchedOrder);
   // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
-  await reportRefunds(tx, audit, pix, {
+  const refunds = await reportRefunds(tx, audit, pix, {
     id: paymentId,
     amountCents: pix.amountCents,
     orderId: matchedOrder.id,
@@ -424,6 +454,7 @@ export async function bookReceivedPix(
     confirmedCents,
     finalAmountCents,
     paid,
+    ...(refunds.count > 0 && { refunds }),
   };
 }
 

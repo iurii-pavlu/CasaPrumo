@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { jobRuns } from "@/db/schema";
 import type { DbExecutor } from "@/server/audit/types";
 import { appPixProvider } from "@/server/payments/app-provider";
-import { queuePixNotifications } from "@/server/payments/pix-alert";
+import { queuePixNotifications, queueReconcileAlert } from "@/server/payments/pix-alert";
 import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconcile";
 import type { PixProvider } from "@/server/payments/types";
 import type { JobDefinition } from "./types";
@@ -57,6 +57,8 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
       // A Pix the webhook missed reaches the owner like one it brought; a failed message never fails the run.
       // Queued for notification_dispatch (B-32a); queuing never throws.
       if (result.booked.length > 0) await queuePixNotifications(db, result.booked, now);
+      // B-47 S2: a Pix left out, an unreadable record or a cut window is urgent for the owner, once.
+      if (result.alert) await queueReconcileAlert(db, result.alert, result.to.toISOString(), now);
       // A Pix left for the next run (broken payout setting) fails the run, so `lastGoodRun` stays
       // before it and the next windows keep covering it past 24 hours, until it is booked (≤ 7 days).
       // A record that can never be booked does not: it would hold the window at 7 days for good.

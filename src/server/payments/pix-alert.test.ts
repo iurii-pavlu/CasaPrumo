@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pixReceivedText } from "./pix-alert";
+import { pixReceivedText, pixRefundText, reconcileAlertText } from "./pix-alert";
 import type { ReceivedPix } from "./types";
 import type { BookedPix } from "./webhook-intake";
 
@@ -67,7 +67,34 @@ describe("owner's Pix message (B-24b)", () => {
 
   it("stays silent on a repeat", () => {
     expect(
-      pixReceivedText(booked({ kind: "duplicate", paymentId: "p", refundsReported: 0 }), "ru"),
+      pixReceivedText(
+        booked({ kind: "duplicate", paymentId: "p", refundsReported: 0, refundCentsReported: 0 }),
+        "ru",
+      ),
     ).toBeNull();
+  });
+});
+
+describe("urgent Pix alerts for the owner (B-47 S2)", () => {
+  it("names the refund, the payment and the order, never the payer", () => {
+    const refund = { refundCents: 10_000, paidCents: 45_000, orderNumber: "#0142" };
+    expect(pixRefundText(refund, "ru")).toBe(
+      "Casa Prumo: банк сообщил о возврате по Pix: R$ 100,00 из R$ 450,00, заказ #0142. Проверьте эту оплату в банке и в «Финансах».",
+    );
+    expect(pixRefundText({ ...refund, orderNumber: null }, "pt-BR")).toBe(
+      "Casa Prumo: o banco informou uma devolução de Pix: R$ 100,00 de R$ 450,00, Pix sem pedido. Confira este pagamento no banco e em «Finanças».",
+    );
+  });
+
+  it("says what a reconcile run left out and when its window was cut", () => {
+    const alert = { notBookable: 1, unreadable: 2, retry: 0, cappedBefore: "2026-12-15" };
+    expect(reconcileAlertText(alert, "ru")).toBe(
+      "Casa Prumo: сверка Pix с банком требует проверки: не удалось записать Pix: 1; записи банка, которые не прочитать: 2; сверка не шла больше 7 дней, Pix до 15.12.2026 сверьте в банке. Подробности в журнале действий.",
+    );
+    expect(
+      reconcileAlertText({ ...alert, notBookable: 0, unreadable: 0, retry: 3, cappedBefore: null }, "pt-BR"),
+    ).toBe(
+      "Casa Prumo: a conciliação de Pix com o banco precisa de atenção: Pix aguardando a próxima conciliação (configuração de repasses): 3. Detalhes no histórico de ações.",
+    );
   });
 });

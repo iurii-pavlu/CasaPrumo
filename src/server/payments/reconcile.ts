@@ -68,6 +68,18 @@ export function reconcileWindow(now: Date, lastGoodRunAt: Date | null): Required
   return { from: new Date(from), to: new Date(to), capped };
 }
 
+/** What a run left for the owner to look at (B-47 S2), each counted once, as journalled. */
+export interface ReconcileAlert {
+  /** Pix left out for the first time because their record cannot be booked. */
+  notBookable: number;
+  /** Records from the bank that cannot be read, left out for the first time. */
+  unreadable: number;
+  /** Pix left for the next run (a broken payout setting), for the first time. */
+  retry: number;
+  /** São Paulo day before which the window was cut (7 days), or null. */
+  cappedBefore: string | null;
+}
+
 export interface ReconcileResult {
   from: Date;
   to: Date;
@@ -87,6 +99,8 @@ export interface ReconcileResult {
   capped: boolean;
   /** Whether this run wrote its journal entry. */
   journalled: boolean;
+  /** Something the owner must look at now, or null (B-47 S2: an urgent message). */
+  alert: ReconcileAlert | null;
 }
 
 /** Serialises the journal step of reconcile runs, so two runs at once journal a left-out Pix once. */
@@ -179,6 +193,7 @@ export async function reconcileReceivedPix(
   const refunds = booked.filter((b) => b.outcome.kind === "duplicate").length;
   const total = fresh.reduce((sum, b) => sum + b.pix.amountCents, 0);
 
+  let alert: ReconcileAlert | null = null;
   const journalled = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JOURNAL_LOCK}, 0))`);
     // A Pix left out by an earlier run is already in the journal: only the server log names it again.
@@ -190,6 +205,13 @@ export async function reconcileReceivedPix(
       console.warn(`[pix] reconcile: still not booked (journalled before): ${[...seen].join(", ")}`);
     const leftOut = newSkipped.length + newUnreadable.length;
     if (booked.length === 0 && leftOut === 0 && newFailed.length === 0 && !capped) return false;
+    if (leftOut > 0 || newFailed.length > 0 || capped)
+      alert = {
+        notBookable: newSkipped.length,
+        unreadable: newUnreadable.length,
+        retry: newFailed.length,
+        cappedBefore: capped ? localDate(from) : null,
+      };
 
     const parts = [
       count("booked") > 0 ? `по заказам ${count("booked")}` : null,
@@ -244,5 +266,6 @@ export async function reconcileReceivedPix(
     unreadable,
     capped,
     journalled,
+    alert,
   };
 }
