@@ -7,6 +7,7 @@
 import type { LedgerEntry } from "@/demo/finance";
 import type { Partner } from "@/demo/partners";
 import type { Client, Order } from "@/demo/types";
+import type { PartnerCommission } from "./commissions";
 
 export interface PartnersData {
   partners: readonly Partner[];
@@ -18,4 +19,13 @@ export interface PartnersData {
   ledger: readonly LedgerEntry[];
   /** Target of the Goals key result on active partners; null without such a KR. */
   partnersTarget: number | null;
+  /**
+   * Partner commissions (B-42): the owner's and the accountant's to read
+   * (row security gives anyone else none), so a manager's card shows none.
+   */
+  commissions: readonly PartnerCommission[];
+  /** True when partners, terms and commissions are saved on the server (B-42b). */
+  onServer: boolean;
+  /** São Paulo today (the demo's own calendar day in the demo): the latest payout or terms day. */
+  today: string;
 }

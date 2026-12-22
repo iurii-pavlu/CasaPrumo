@@ -16,7 +16,10 @@ interface Props {
   defaultCityId: CityId;
   /** Owner only: commission and B2B prices (`canEditPartnerTerms`). */
   canSetTerms: boolean;
-  onSave: (form: NewPartnerForm) => void;
+  /** Resolves true when the partner was saved: only then does the sheet close and clear. */
+  onSave: (form: NewPartnerForm) => Promise<boolean>;
+  /** Saved on the server (B-42b): the "this browser only" hint goes. */
+  onServer?: boolean;
 }
 
 const activeCities = cities.filter((c) => c.status === "active").map((c) => c.id);
@@ -34,7 +37,14 @@ const emptyForm = (cityId: CityId): NewPartnerForm => ({
 const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-[13px] md:min-h-9";
 
 /** "+ Партнёр" (S-19): a new partner enters as a prospect. */
-export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms, onSave }: Props) {
+export function NewPartnerSheet({
+  open,
+  onOpenChange,
+  defaultCityId,
+  canSetTerms,
+  onSave,
+  onServer = false,
+}: Props) {
   const t = useTranslations("partners.form");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
@@ -54,13 +64,19 @@ export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms
     onOpenChange(next);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const found = validatePartner(form);
     setErrors(found);
     if (found.length) return;
-    onSave(canSetTerms ? form : { ...form, commission: "" });
-    close(false);
+    setSaving(true);
+    try {
+      if (await onSave(canSetTerms ? form : { ...form, commission: "" })) close(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const errorText = (k: NewPartnerError) =>
@@ -76,7 +92,7 @@ export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms
     <Drawer open={open} onOpenChange={close} title={t("title")} description={t("description")}>
       <form
         className="flex flex-col gap-3 text-[13px]"
-        onSubmit={submit}
+        onSubmit={(e) => void submit(e)}
         noValidate
         data-testid="new-partner-form"
       >
@@ -187,8 +203,8 @@ export function NewPartnerSheet({ open, onOpenChange, defaultCityId, canSetTerms
           />
         </label>
 
-        <p className="text-xs text-muted-foreground">{t("prospectHint")}</p>
-        <Button type="submit" size="touch">
+        {!onServer && <p className="text-xs text-muted-foreground">{t("prospectHint")}</p>}
+        <Button type="submit" size="touch" disabled={saving}>
           {t("save")}
         </Button>
       </form>

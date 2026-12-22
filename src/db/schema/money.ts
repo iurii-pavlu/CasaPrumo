@@ -16,6 +16,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   check,
   date,
@@ -305,8 +306,9 @@ export const payoutAccruals = pgTable(
 /**
  * Commission owed to a partner for an order of one of their clients. Rate and
  * base are copied from the partner terms and the order at accrual, so a later
- * change of terms does not rewrite history. Accrual, payout and the journal
- * entry on a terms change come in B-42.
+ * change of terms does not rewrite history. Accrued when the order is paid,
+ * paid out by the owner with one ledger expense, cancelled with a reason
+ * (B-42, `src/server/partners/commissions.ts`).
  */
 export const partnerCommissions = pgTable(
   "partner_commissions",
@@ -325,10 +327,19 @@ export const partnerCommissions = pgTable(
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
+    /**
+     * The ledger expense of the payout that paid it (B-42): one payout to a
+     * partner pays one or more commissions with one expense row.
+     */
+    ledgerEntryId: uuid("ledger_entry_id").references((): AnyPgColumn => ledgerEntries.id, {
+      onDelete: "restrict",
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("partner_commissions_ledger_idx").on(t.ledgerEntryId),
+    check("partner_commissions_paid_ledger", sql`(${t.status} = 'paid') = (${t.ledgerEntryId} is not null)`),
     // One live commission per order; a cancelled one can be replaced.
     uniqueIndex("partner_commissions_one_per_order")
       .on(t.orderId)
