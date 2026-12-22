@@ -25,6 +25,13 @@ export interface PartnerCommission {
   method: CommissionMethod | null;
   /** The payout that paid it (its ledger expense), when paid: one payout may pay several. */
   payoutId: string | null;
+  /**
+   * The order's accrual, the owner's correction on it (plus or minus, B-42d),
+   * or a top-up when more of the order's money arrived later (B-42e).
+   */
+  kind: "accrual" | "correction" | "top_up";
+  /** The owner's reason, for a correction. */
+  reason: string | null;
 }
 
 export interface CommissionTotals {
@@ -83,6 +90,8 @@ export function demoCommissions(
         paidOn: null,
         method: null,
         payoutId: null,
+        kind: "accrual" as const,
+        reason: null,
       },
     ];
   });
@@ -132,4 +141,38 @@ export function preselected(list: readonly PartnerCommission[]): Set<string> {
 
 export function cancelLocally(list: readonly PartnerCommission[], id: string): PartnerCommission[] {
   return list.map((c) => (c.id === id && c.status === "accrued" ? { ...c, status: "cancelled" } : c));
+}
+
+/**
+ * The order's commission still counting (its accrual and corrections that are
+ * not cancelled): a correction may not take it below zero (the server's rule).
+ */
+export function orderTotal(list: readonly PartnerCommission[], orderNumber: string): number {
+  return sumCents(
+    list.filter((c) => c.orderNumber === orderNumber && c.status !== "cancelled").map((c) => c.amountCents),
+  );
+}
+
+/** The demo's correction: a row of its own on the accrual's order, accrued. */
+export function correctLocally(
+  list: readonly PartnerCommission[],
+  accrual: PartnerCommission,
+  amountCents: number,
+  reason: string,
+  id: string,
+): PartnerCommission[] {
+  return [
+    ...list,
+    {
+      ...accrual,
+      id,
+      amountCents,
+      status: "accrued",
+      paidOn: null,
+      method: null,
+      payoutId: null,
+      kind: "correction",
+      reason: reason.replace(/\s+/g, " ").trim(),
+    },
+  ];
 }

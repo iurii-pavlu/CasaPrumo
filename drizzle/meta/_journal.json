@@ -197,6 +197,13 @@
       "when": 1797896301386,
       "tag": "0027_partner_status_client_links",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797911414996,
+      "tag": "0028_partner_commission_corrections",
+      "breakpoints": true
     }
   ]
 }

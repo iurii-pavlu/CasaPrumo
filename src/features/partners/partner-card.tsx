@@ -20,6 +20,7 @@ import { canEditPartnerTerms } from "@/lib/permissions";
 import type { PartnerContract, PartnerStatus } from "@/demo/partners";
 import {
   cancelCommissionAction,
+  correctCommissionAction,
   payCommissionsAction,
   setClientPartnerAction,
   setPartnerStatusAction,
@@ -27,7 +28,14 @@ import {
   undoPayoutAction,
 } from "./actions";
 import { CommissionCard, type PayRequest } from "./commission-card";
-import { cancelLocally, commissionsOf, payLocally, undoLocally, type PartnerCommission } from "./commissions";
+import {
+  cancelLocally,
+  commissionsOf,
+  correctLocally,
+  payLocally,
+  undoLocally,
+  type PartnerCommission,
+} from "./commissions";
 import { TermsDialog, type TermsValue } from "./terms-dialog";
 import type { PartnersData } from "./data";
 import { commissionText, partnerRows } from "./logic";
@@ -208,6 +216,39 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
       setBusy(false);
     }
   };
+  const correct = async (
+    accrual: PartnerCommission,
+    amountCents: number,
+    reason: string,
+    expectedOrderTotalCents: number,
+  ): Promise<boolean> => {
+    setBusy(true);
+    const done = () => toast(t("commissions.toastCorrected", { number: accrual.orderNumber }));
+    try {
+      if (data.onServer) {
+        const result = await server(() =>
+          correctCommissionAction(accrual.id, amountCents, reason, expectedOrderTotalCents),
+        );
+        if (!result) return false;
+        if (result.status === "ok") {
+          done();
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalCommissions((list) =>
+        correctLocally(list, accrual, amountCents, reason, `demo-correction-${list.length + 1}`),
+      );
+      done();
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
   const saveStatus = async (status: PartnerStatus): Promise<boolean> => {
     setBusy(true);
     try {
@@ -368,6 +409,7 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                 onPay={pay}
                 onCancel={cancel}
                 onUndo={undo}
+                onCorrect={correct}
               />
             )}
             {isOwner && (

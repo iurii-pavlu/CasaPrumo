@@ -199,6 +199,29 @@ test("B-42b: the owner undoes a payout with a reason, and the order is due again
   await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
 });
 
+test("B-42d: the owner corrects a commission with a reason; it is paid with the next payout", async ({
+  page,
+}) => {
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  await box.getByTestId("commission-0130").getByRole("button", { name: "Корректировка" }).click();
+  const dialog = page.getByTestId("correct-commission");
+  await dialog.getByLabel("Как изменить").selectOption("minus");
+  await dialog.getByLabel("Сумма, R$").fill("80");
+  await expect(dialog.getByRole("alert")).toContainText("меньше нуля");
+  await dialog.getByLabel("Сумма, R$").fill("10");
+  await expect(dialog).toContainText("Станет по заказу: R$ 60,00");
+  await dialog.getByLabel("Причина (от 5 символов)").fill("Desconto combinado");
+  await shoot(page, "correct");
+  await dialog.getByRole("button", { name: "Сохранить корректировку" }).click();
+  await expect(dialog).toBeHidden();
+  const correction = box.getByTestId("correction-0130");
+  await expect(correction).toContainText("−R$ 10,00");
+  await expect(correction).toContainText("Корректировка: Desconto combinado");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 60,00");
+  await expect(box.getByRole("button", { name: "Выплатить R$ 60,00" })).toBeEnabled();
+});
+
 test("B-42c: the owner pauses a partner and links and unlinks a client (demo: kept on the page)", async ({
   page,
 }) => {
