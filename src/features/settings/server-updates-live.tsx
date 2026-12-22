@@ -139,6 +139,7 @@ export function UpdatesPanel({
       "NOT_FOUND",
       "FAILED",
       "PREVIOUS_CHANGED",
+      "STATUS_UNAVAILABLE",
     ].includes(code)
       ? tu(`request.codes.${code}` as "request.codes.BUSY")
       : tu("request.codes.other", { code });

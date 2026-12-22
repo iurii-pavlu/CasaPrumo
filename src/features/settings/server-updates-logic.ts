@@ -30,10 +30,17 @@ export type RequestView =
 export function requestView(u: ServerUpdatesLive, now: Date): RequestView {
   const r = u.request;
   if (!r) return { kind: "none" };
-  if (r.waiting)
-    return now.getTime() - new Date(r.requestedAt).getTime() > SEND_LIMIT_MS
-      ? { kind: "stalled", command: r.command }
+  if (r.waiting) {
+    // Never sent within 5 minutes: it will not be (the worker drops it). Sent and still not
+    // answered: it may be running, so unknown; a check may take up to 6 minutes, so it waits.
+    if (!r.sentAt)
+      return now.getTime() - new Date(r.requestedAt).getTime() > SEND_LIMIT_MS
+        ? { kind: "stalled", command: r.command }
+        : { kind: "waiting", command: r.command };
+    return r.command !== "check" && now.getTime() - new Date(r.sentAt).getTime() > SEND_LIMIT_MS
+      ? { kind: "unknown", command: r.command }
       : { kind: "waiting", command: r.command };
+  }
   if (now.getTime() - new Date(r.requestedAt).getTime() > RECENT_MS) return { kind: "none" };
   if (r.ok) return { kind: "accepted", command: r.command };
   if (r.errorCode === "NO_ANSWER" || r.errorCode === "LOST" || r.errorCode === "BAD_ANSWER")

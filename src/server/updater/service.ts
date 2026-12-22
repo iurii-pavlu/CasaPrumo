@@ -234,20 +234,31 @@ export async function processUpdaterRequests(
     // A rollback goes only to the version the owner confirmed: the agent's own target is read first.
     if (command === "rollback") {
       const status = await ask("status");
-      const kept = status.ok ? readStatus(status.result)?.previous?.version : undefined;
-      if (kept !== args.version) {
+      const read = status.ok ? readStatus(status.result) : null;
+      // Not known when the server could not be asked: say so, never "nothing to go back to".
+      const notAsked = !read;
+      const kept = read?.previous?.version ?? null;
+      if (notAsked || kept !== args.version) {
+        const code = notAsked ? "STATUS_UNAVAILABLE" : "PREVIOUS_CHANGED";
+        const why = status.ok ? "BAD_ANSWER" : status.error;
         await asSystem(db, async (tx) => {
-          await answerIn(tx, picked.id, now(), false, "PREVIOUS_CHANGED", {
-            message: kept ? `The agent now keeps ${kept}` : "The agent keeps no earlier version",
+          await answerIn(tx, picked.id, now(), false, code, {
+            message: notAsked
+              ? `The server could not be asked which version it keeps (${why}); the rollback was not sent`
+              : kept
+                ? `The agent now keeps ${kept}`
+                : "The agent keeps no earlier version",
           });
           await recordAuditEvent(tx, systemContext("job"), {
             section: "settings",
             action: "updater_rollback_refused",
             entityType: "updater_request",
             entityId: picked.id,
-            summaryRu: `Возврат к v${args.version} не отправлен: на сервере сейчас для возврата ${kept ? `v${kept}` : "нет версии"}`,
+            summaryRu: notAsked
+              ? `Возврат к v${args.version} не отправлен: не удалось спросить сервер, какая версия для возврата (${why})`
+              : `Возврат к v${args.version} не отправлен: на сервере сейчас для возврата ${kept ? `v${kept}` : "нет версии"}`,
             result: "error",
-            errorCode: "PREVIOUS_CHANGED",
+            errorCode: notAsked ? why : code,
           });
         });
         continue;

@@ -62,6 +62,7 @@ const health = {
   containers: [
     { service: "app", state: "running", health: "healthy" },
     { service: "worker", state: "running", health: null },
+    { service: "migrate", state: "exited", health: null },
   ],
   certificate: { domain: "painel.example.com", notAfter: "2027-03-01T12:00:00+00:00" },
   reboot: { required: true, packages: ["linux-image-6.8"], scheduledFor: null },
@@ -126,6 +127,7 @@ describe("Settings → Server with the database (B-43b-2)", () => {
       expect(u.next).toBe("0.5.1");
       expect(u.reboot).toEqual({ required: true, packages: ["linux-image-6.8"], scheduledFor: null });
       expect(u.certificateUntil).toBe("2027-03-01T12:00:00+00:00");
+      // T3: the finished migrate is not a service to watch.
       expect(u.containers.map((c) => c.service)).toEqual(["app", "worker"]);
       expect(u.run).toMatchObject({ outcome: "rolled_back", migrated: true, migrations: 1 });
       expect(u.run!.steps.find((s) => s.step === "health")).toMatchObject({ status: "failed" });

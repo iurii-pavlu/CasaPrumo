@@ -43,6 +43,7 @@ const request = (patch: Partial<NonNullable<ServerUpdatesLive["request"]>>) => (
     version: "0.4.0",
     at: null,
     requestedAt: "2026-12-22T14:58:00Z",
+    sentAt: "2026-12-22T14:58:02Z",
     answeredAt: "2026-12-22T14:58:05Z",
     waiting: false,
     ok: true,
@@ -95,13 +96,15 @@ describe("server updates screen rules", () => {
       code: "BUSY",
       message: "busy",
     });
-    // Not sent after 5 minutes: the worker is probably down.
-    expect(
-      requestView(
-        request({ waiting: true, ok: null, answeredAt: null, requestedAt: "2026-12-22T14:50:00Z" }),
-        NOW,
-      ).kind,
-    ).toBe("stalled");
+    // Not sent after 5 minutes: the worker is probably down, and it will not be sent.
+    const old = { waiting: true, ok: null, answeredAt: null, requestedAt: "2026-12-22T14:50:00Z" };
+    expect(requestView(request({ ...old, sentAt: null }), NOW).kind).toBe("stalled");
+    // Sent, then no answer for 5 minutes: it may be running, never "will not run" (T1).
+    expect(requestView(request({ ...old, sentAt: "2026-12-22T14:50:02Z" }), NOW).kind).toBe("unknown");
+    // A check may take up to 6 minutes: it keeps waiting.
+    expect(requestView(request({ ...old, command: "check", sentAt: "2026-12-22T14:50:02Z" }), NOW).kind).toBe(
+      "waiting",
+    );
     // An old answer leaves the screen.
     expect(requestView(request({ requestedAt: "2026-12-22T14:00:00Z" }), NOW).kind).toBe("none");
   });

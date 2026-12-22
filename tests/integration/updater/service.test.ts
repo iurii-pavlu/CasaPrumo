@@ -256,6 +256,24 @@ describe("updater requests (B-43b)", () => {
         sql`select summary_ru from audit_events where action = 'updater_rollback_refused'`,
       );
       expect(entry!.summary_ru).toContain("v0.2.9");
+
+      // T2: the server cannot be asked which version it keeps: not sent, and not "nothing to go back to".
+      const { id: secondId } = await ask(tx, owner.id, "rollback", { version: "0.3.1" });
+      const silent = fakeAgent({ status: { ok: false, error: "NO_ANSWER", message: "-" } });
+      await processUpdaterRequests(tx, silent.agent, () => NOW);
+      expect(silent.sent.map((s) => s.command)).toEqual(["status"]);
+      const [notAsked] = await rows<{ ok: boolean; error_code: string }>(
+        tx,
+        sql`select ok, error_code from updater_requests where id = ${secondId}`,
+      );
+      expect(notAsked).toEqual({ ok: false, error_code: "STATUS_UNAVAILABLE" });
+      const [why] = await rows<{ summary_ru: string; error_code: string }>(
+        tx,
+        sql`select summary_ru, error_code from audit_events where action = 'updater_rollback_refused' and entity_id = ${secondId}`,
+      );
+      expect(why!.summary_ru).toContain("не удалось спросить сервер");
+      expect(why!.summary_ru).not.toContain("нет версии");
+      expect(why!.error_code).toBe("NO_ANSWER");
     });
   });
 
