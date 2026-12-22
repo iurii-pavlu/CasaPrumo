@@ -273,9 +273,13 @@ export async function loadOrdersData(
         ? "advance"
         : order.status === "awaiting_payment" || order.status === "partially_paid"
           ? "due"
-          : null;
+          : order.status === "paid" && order.paidOverrideBy !== null
+            ? "late"
+            : null;
     if (stage === null || order.finalAmountCents === null) continue;
     const confirmedCents = paidBy.get(order.id) ?? 0;
+    // Marked paid by hand (B-42e): it takes money only while some is still missing.
+    if (stage === "late" && confirmedCents >= order.finalAmountCents) continue;
     payments[orderNumber(order.number)] = {
       orderId: order.id,
       stage,
