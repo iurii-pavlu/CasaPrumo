@@ -471,6 +471,66 @@ describe("updater sync and night check (B-43b)", () => {
     });
   });
 
+  it("after a restart from the panel, tells once that all services run, or what does not (§18.3)", async () => {
+    await inWorld(async (tx) => {
+      const minute = (bootedMinutesAgo: number) =>
+        asOwner(tx, async () => {
+          await tx.execute(sql`delete from server_metrics`);
+          const ts = new Date(NOW.getTime() - 60_000);
+          await tx.execute(
+            sql`insert into server_metrics (resolution, ts, uptime_seconds) values ('minute', ${ts}, ${(bootedMinutesAgo - 1) * 60})`,
+          );
+        });
+      const told = () =>
+        rows<{ event_type: string; texts: { ru: string } }>(
+          tx,
+          sql`select event_type, texts from notification_outbox where entity_type = 'server_restart'`,
+        );
+      const reboot = (startedMinutesAgo: number, outcome = "scheduled") => ({
+        kind: "reboot",
+        at: outcome === "cancelled" ? "cancel" : "now",
+        by: null,
+        startedAt: new Date(NOW.getTime() - startedMinutesAgo * 60_000).toISOString(),
+        outcome,
+      });
+      const agentWith = (history: unknown[], containers = health.containers) =>
+        fakeAgent({
+          status: { ok: true, result: { busy: false, run: null, history, previous: null } },
+          health: { ok: true, result: { ...health, containers } },
+        }).agent;
+
+      // Asked 20 minutes ago, the server has run for 30: not restarted yet.
+      await minute(30);
+      await syncUpdater(tx, agentWith([reboot(20)]), NOW);
+      expect(await told()).toHaveLength(0);
+      // Started again 5 minutes ago and every service runs: told once.
+      await minute(5);
+      await syncUpdater(tx, agentWith([reboot(20)]), NOW);
+      await syncUpdater(tx, agentWith([reboot(20)]), NOW);
+      const healthy = await told();
+      expect(healthy).toHaveLength(1);
+      expect(healthy[0]!.event_type).toBe("serverUpdate");
+      expect(healthy[0]!.texts.ru).toContain("сервер перезагрузился, все сервисы работают (панель v0.4.0)");
+
+      // A second restart: the worker is down. Within 10 minutes of the start, wait; after, urgent.
+      const broken = [{ service: "worker", state: "exited", health: null, exitCode: 1 }];
+      await minute(4);
+      await syncUpdater(tx, agentWith([reboot(20), reboot(15)], broken), NOW);
+      expect(await told()).toHaveLength(1);
+      await minute(12);
+      await syncUpdater(tx, agentWith([reboot(20), reboot(15)], broken), NOW);
+      const all = await told();
+      expect(all).toHaveLength(2);
+      const failed = all.find((t) => t.event_type === "serverUpdateFailed")!;
+      expect(failed.texts.ru).toContain("не всё работает: worker (exited)");
+
+      // A restart cancelled afterwards is not followed.
+      await minute(3);
+      await syncUpdater(tx, agentWith([reboot(20), reboot(15), reboot(10), reboot(9, "cancelled")]), NOW);
+      expect(await told()).toHaveLength(2);
+    });
+  });
+
   it("an old run is recorded quietly; an unreachable agent is noted", async () => {
     await inWorld(async (tx) => {
       const old = run({ startedAt: "2026-11-01T10:00:00+00:00", endedAt: "2026-11-01T10:07:00+00:00" });

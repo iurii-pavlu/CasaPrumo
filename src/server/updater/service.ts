@@ -11,7 +11,7 @@
  * worker missed meanwhile it picks up from the agent's history at the next sync.
  */
 import { createHash } from "node:crypto";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { recordAuditEvent, systemContext, type AuditRecorder } from "@/server/audit";
@@ -23,6 +23,7 @@ import {
   readStatus,
   type AgentCheck,
   type AgentCommand,
+  type AgentHealth,
   type AgentRebootEntry,
   type AgentRun,
   type AskAgent,
@@ -487,6 +488,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
   const [statusReply, healthReply] = [await ask("status"), await ask("health")];
   if (!statusReply.ok) {
     await saveState(db, { syncError: statusReply.error });
+    await reportRestart(db, null, now);
     return { reached: false, newRuns: 0 };
   }
   const status = readStatus(statusReply.result);
@@ -586,7 +588,117 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
     });
     if (inserted) newRuns += 1;
   }
+  await reportRestart(db, health?.success ? health.data : null, now);
   return { reached: true, newRuns };
+}
+
+/** After a restart the stack gets this long to come up before a problem is told. */
+const RESTART_GRACE_MS = 10 * 60_000;
+/** A restart asked for longer ago than this is not followed any more. */
+const RESTART_FOLLOW_MS = 26 * 3_600_000;
+
+/** What is wrong with the stack in the agent's health, or null when every service runs (and is healthy if it says). */
+export function stackProblem(health: AgentHealth | null): NotificationTexts | null {
+  if (!health)
+    return { ru: "агент обновлений не отвечает", "pt-BR": "o agente de atualizações não responde" };
+  if (health.containersError)
+    return { ru: "список сервисов недоступен", "pt-BR": "a lista de serviços não está disponível" };
+  if (health.containers.length === 0)
+    return { ru: "сервисы не запущены", "pt-BR": "os serviços não estão rodando" };
+  const bad = health.containers.filter(
+    (c) => c.state !== "running" || (c.health !== null && c.health !== "healthy"),
+  );
+  if (bad.length === 0) return null;
+  const list = bad
+    .map((c) => `${c.service ?? "?"} (${c.health && c.health !== "healthy" ? c.health : (c.state ?? "?")})`)
+    .join(", ");
+  return { ru: list, "pt-BR": list };
+}
+
+/**
+ * The health report after a restart from the panel (§18.3): once the server has
+ * started again after the restart the owner asked for (its uptime, from the
+ * server's own minute in `server_metrics`, begins after the request), the owner
+ * is told on Telegram that all services run, or, if they still do not 10 minutes
+ * after the start, which ones do not (urgent). Told once per restart, with its
+ * journal entry, in one transaction.
+ */
+export async function reportRestart(db: DbExecutor, health: AgentHealth | null, now: Date = new Date()) {
+  return asSystem(db, async (tx) => {
+    const reboots = await tx
+      .select({
+        runId: schema.updateRuns.runId,
+        outcome: schema.updateRuns.outcome,
+        startedAt: schema.updateRuns.startedAt,
+      })
+      .from(schema.updateRuns)
+      .where(
+        and(
+          eq(schema.updateRuns.kind, "reboot"),
+          sql`${schema.updateRuns.startedAt} > ${new Date(now.getTime() - RESTART_FOLLOW_MS)}`,
+        ),
+      )
+      .orderBy(desc(schema.updateRuns.startedAt))
+      .limit(1);
+    const asked = reboots[0];
+    // The newest restart entry decides: a cancellation after it means no restart is expected.
+    if (!asked || asked.outcome !== "scheduled") return null;
+    const [told] = await tx
+      .select({ id: schema.notificationOutbox.id })
+      .from(schema.notificationOutbox)
+      .where(
+        and(
+          eq(schema.notificationOutbox.entityType, "server_restart"),
+          eq(schema.notificationOutbox.entityId, asked.runId),
+        ),
+      )
+      .limit(1);
+    if (told) return null;
+    const [minute] = await tx
+      .select({ ts: schema.serverMetrics.ts, uptime: schema.serverMetrics.uptimeSeconds })
+      .from(schema.serverMetrics)
+      .where(eq(schema.serverMetrics.resolution, "minute"))
+      .orderBy(desc(schema.serverMetrics.ts))
+      .limit(1);
+    if (!minute || minute.uptime === null || now.getTime() - minute.ts.getTime() > 5 * 60_000) return null;
+    const bootedAt = new Date(minute.ts.getTime() - minute.uptime * 1000);
+    if (bootedAt.getTime() <= asked.startedAt.getTime()) return null; // not restarted yet
+    const problem = stackProblem(health);
+    if (problem && now.getTime() - bootedAt.getTime() < RESTART_GRACE_MS) return null; // still starting
+    const version = health?.version ? ` (панель v${health.version})` : "";
+    const versionPt = health?.version ? ` (painel v${health.version})` : "";
+    await recordAuditEvent(tx, systemContext("job"), {
+      section: "settings",
+      action: problem ? "server_restart_unhealthy" : "server_restart_healthy",
+      entityType: "update_run",
+      entityId: asked.runId,
+      summaryRu: problem
+        ? `Сервер перезагрузился, но не всё работает: ${problem.ru}`
+        : `Сервер перезагрузился, все сервисы работают${version}`,
+      diff: { after: { bootedAt: bootedAt.toISOString(), problem: problem?.ru ?? null } },
+      ...(problem ? { result: "error" as const, errorCode: "RESTART_UNHEALTHY" } : {}),
+    });
+    await queueNotification(
+      tx,
+      {
+        event: problem ? "serverUpdateFailed" : "serverUpdate",
+        entityType: "server_restart",
+        entityId: asked.runId,
+        texts: problem
+          ? {
+              ru: `Casa Prumo: сервер перезагрузился, но не всё работает: ${problem.ru}. Проверьте Настройки → Сервер и обновления (RUNBOOK_UPDATE).`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou, mas nem tudo funciona: ${problem["pt-BR"]}. Veja Configurações → Servidor e atualizações (RUNBOOK_UPDATE).`,
+            }
+          : {
+              ru: `Casa Prumo: сервер перезагрузился, все сервисы работают${version}.`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou e todos os serviços funcionam${versionPt}.`,
+            },
+      },
+      now,
+      { inTransaction: true },
+    );
+    return problem ? "unhealthy" : "healthy";
+  });
 }
 
 /**
