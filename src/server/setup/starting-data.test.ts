@@ -93,6 +93,12 @@ describe("checkStartingData", () => {
     ]);
   });
 
+  it("refuses a base step that is not the list price itself", () => {
+    const file = filled();
+    file.priceSteps.find((s: { code: string }) => s.code === "base").percentOfList = 110;
+    expect(problemsOf(file)).toEqual(["priceSteps[base].percentOfList: must be 100 (the list price itself)"]);
+  });
+
   it("refuses a B2B step that is not the list price, extra fields and a file that is not an object", () => {
     const file = filled();
     file.priceSteps.find((s: { code: string }) => s.code === "b2b").percentOfList = 90;

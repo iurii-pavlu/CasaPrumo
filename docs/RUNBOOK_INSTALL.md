@@ -263,9 +263,9 @@ The server already makes a backup every night and keeps the database's every cha
 
 ## Part 9. Before the team uses it
 
-31. **Load the cities and the price list** (once; about 10 minutes). The panel starts with no cities, services or prices, so no lead or quote can be made yet. The file `deploy/starting-data.json` holds them, each value taken from the project's documents (its `source` says where), and `null` where the documents have no value yet: the B2B price and the consumables estimate of each service, and the travel fee and fuel cost for Blumenau. Make your own copy (git ignores it, so updates do not touch it) and check it. Server:
+31. **Load the cities and the price list** (once; about 10 minutes). The panel starts with no cities, services or prices, so no lead or quote can be made yet. The file `deploy/starting-data.json` holds them, each value taken from the project's documents (its `source` says where), and `null` where the documents have no value yet: the B2B price and the consumables estimate of each service, and the travel fee and fuel cost for Blumenau. Make your own copy (git ignores it, so updates do not touch it; `--update=none` never overwrites a copy you already filled in) and check it. Server:
     ```bash
-    cp deploy/starting-data.json deploy/starting-data.local.json
+    cp --update=none deploy/starting-data.json deploy/starting-data.local.json
     sh deploy/panel.sh starting-data deploy/starting-data.local.json --check
     ```
     **Expected:** `The file is not ready (11 problem(s)); nothing changed:` and one line per gap, like `services[tv-hidden-cable].b2bPrice: still empty (null), fill it in`, the last one `confirmedByOwner: …`. Open your copy:
@@ -276,7 +276,7 @@ The server already makes a backup every night and keeps the database's every cha
     ```bash
     sh deploy/panel.sh starting-data deploy/starting-data.local.json
     ```
-    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал действий» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
+    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал и копии» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
 32. **What still runs on a stand-in.** The panel starts with real sign-in and its own database; the outside services whose lines in `deploy/.env` are empty run on stand-ins until their task connects them:
     - **Banco Inter Pix** (B-25b): the panel's Pix codes are not real yet. **Do not send a Pix code from the panel to a client** until Banco Inter is connected; take payments the way you do today.
     - **E-mail**: nothing is sent. Invite people with Settings → «Пользователи и права» → «+ Пригласить» and send them the link it shows yourself (WhatsApp); a forgotten password is reset on the server with `sh deploy/panel.sh set-password <their e-mail>`.

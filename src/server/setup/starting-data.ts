@@ -255,6 +255,9 @@ export function checkStartingData(input: unknown): CheckResult {
   for (const code of schema.priceStepCode.enumValues)
     if (!file.priceSteps.some((s) => s.code === code))
       problems.push(`priceSteps: the step ${code} is missing`);
+  const base = file.priceSteps.find((s) => s.code === "base");
+  if (base && base.percentOfList !== 100)
+    problems.push("priceSteps[base].percentOfList: must be 100 (the list price itself)");
   const b2b = file.priceSteps.find((s) => s.code === "b2b");
   if (b2b && b2b.percentOfList !== 100)
     problems.push("priceSteps[b2b].percentOfList: must be 100 (B2B clients pay the B2B column as it is)");
