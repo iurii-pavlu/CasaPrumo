@@ -113,11 +113,12 @@ CI проходит эту инструкцию на чистой машине �
     **Ожидается:** `Status: active`, `Default: deny (incoming), allow (outgoing)` и строки `ALLOW IN` для `22/tcp (OpenSSH)`, `80/tcp` и `443`, каждая ещё и с `(v6)`. (Docker открывает порты сам, в обход этого файрвола; настройки панели открывают только 80 и 443, те же порты, а база данных и файловое хранилище снаружи недоступны вовсе. Шаг 21 это проверяет.)
 14. **Включите автоматические обновления безопасности и защиту от подбора паролей.** Сервер:
     ```bash
-    sudo apt-get install -y unattended-upgrades fail2ban
+    sudo apt-get install -y unattended-upgrades fail2ban python3-systemd
     printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | sudo tee /etc/apt/apt.conf.d/20auto-upgrades
-    sudo systemctl enable --now fail2ban && sleep 3 && sudo fail2ban-client status sshd
+    printf '[sshd]\nbackend = systemd\n' | sudo tee /etc/fail2ban/jail.d/casa-prumo.local
+    sudo systemctl enable fail2ban && sudo systemctl restart fail2ban && sleep 3 && sudo fail2ban-client status sshd
     ```
-    **Ожидается:** две строки `APT::Periodic`, затем `Status for the jail: sshd` с `Currently banned: 0` (или небольшим числом: боты пробуют постоянно, такие адреса блокируются на 10 минут). Сервер сам ставит исправления безопасности каждый день. Сам он не перезагружается: когда при входе видите `*** System restart required ***`, выполните `sudo reboot` в спокойный час; панель запустится сама примерно за 2 минуты (это проверяется в чек-листе).
+    **Ожидается:** две строки `APT::Periodic`, `[sshd]` и `backend = systemd` (fail2ban читает попытки входа из системного журнала, поэтому работает независимо от того, ведёт ли сервер старые файлы журналов), затем `Status for the jail: sshd` с `Journal matches:` и `Currently banned: 0` (или небольшим числом: боты пробуют постоянно, такие адреса блокируются на 10 минут). Сервер сам ставит исправления безопасности каждый день. Сам он не перезагружается: когда при входе видите `*** System restart required ***`, выполните `sudo reboot` в спокойный час; панель запустится сама примерно за 2 минуты (это проверяется в чек-листе).
 
 ## Часть 4. Docker
 

@@ -298,28 +298,31 @@ jobs:
           mkdir -p "$RUNNER_TEMP/vps"
           cat > "$RUNNER_TEMP/vps/Dockerfile" <<'DOCKERFILE'
           FROM ubuntu:24.04
-          # What a host's Ubuntu 24.04 server template has, and a root login with a password.
+          # What a host's Ubuntu 24.04 server template has, and a root login with a password. No rsyslog,
+          # so fail2ban (step 14) must work from the system journal, as on a server without log files.
           RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                systemd systemd-sysv dbus openssh-server sudo ufw iptables curl ca-certificates tzdata rsyslog python3 \
+                systemd systemd-sysv dbus openssh-server sudo ufw iptables curl ca-certificates tzdata python3 \
               && printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/50-host-template.conf \
-              && systemctl enable ssh rsyslog
+              && systemctl enable ssh
           CMD ["/sbin/init"]
           DOCKERFILE
           docker build -q -t ci-vps "$RUNNER_TEMP/vps"
           docker run -d --name vps --hostname srv123456 --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
             --tmpfs /run --tmpfs /run/lock ci-vps
           root_pw="$(openssl rand -hex 16)"
+          casa_pw="$(openssl rand -hex 16)"
+          # Masked before they reach the job's variables, whose values every later step's log header shows.
           echo "::add-mask::$root_pw"
+          echo "::add-mask::$casa_pw"
           for i in $(seq 1 30); do docker exec vps systemctl is-system-running --wait > /dev/null 2>&1 && break; sleep 1; done
           printf 'root:%s\n' "$root_pw" | docker exec -i vps chpasswd
           ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' vps)"
-          { echo "SERVER_IP=$ip"; echo "ROOT_PW=$root_pw"; echo "CASA_PW=$(openssl rand -hex 16)"; } >> "$GITHUB_ENV"
+          { echo "SERVER_IP=$ip"; echo "ROOT_PW=$root_pw"; echo "CASA_PW=$casa_pw"; } >> "$GITHUB_ENV"
           for i in $(seq 1 30); do timeout 2 bash -c "</dev/tcp/$ip/22" 2> /dev/null && break; sleep 1; done
           sudo apt-get install -y sshpass > /dev/null
       - name: "Steps 3–6: the PC's key pair, put on the server with the root password, then a key login"
         run: |
           . .github/scripts/install-rehearsal.sh
-          echo "::add-mask::$CASA_PW"
           # Step 4 in PowerShell asks a passphrase; here none, so CI can log in without a terminal.
           test "$(rb 4 1 powershell)" = 'ssh-keygen -t ed25519 -C "casa-prumo"'
           mkdir -p -m 700 "$HOME/.ssh"
@@ -384,7 +387,9 @@ jobs:
           . .github/scripts/install-rehearsal.sh
           run_on casa 14
           expect 'APT::Periodic::Unattended-Upgrade "1";'
+          expect "^backend = systemd$"
           expect "Status for the jail: sshd"
+          expect "Journal matches:"
           expect "Currently banned:"
           ssh "casa@$SERVER_IP" 'systemctl is-enabled unattended-upgrades fail2ban' | tee "$OUT"
           test "$(grep -c '^enabled$' "$OUT")" = 2

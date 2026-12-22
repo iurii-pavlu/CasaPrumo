@@ -113,11 +113,12 @@ From here until step 12, keep this window open: if a later step locks you out, i
     **Expected:** `Status: active`, `Default: deny (incoming), allow (outgoing)`, and `ALLOW IN` lines for `22/tcp (OpenSSH)`, `80/tcp` and `443`, each also with `(v6)`. (Docker opens ports by itself, past this firewall; the panel's settings open only 80 and 443, the same ports, and the database and file storage are not reachable from outside at all. Step 21 checks it.)
 14. **Install security updates automatically, and block password guessing.** Server:
     ```bash
-    sudo apt-get install -y unattended-upgrades fail2ban
+    sudo apt-get install -y unattended-upgrades fail2ban python3-systemd
     printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | sudo tee /etc/apt/apt.conf.d/20auto-upgrades
-    sudo systemctl enable --now fail2ban && sleep 3 && sudo fail2ban-client status sshd
+    printf '[sshd]\nbackend = systemd\n' | sudo tee /etc/fail2ban/jail.d/casa-prumo.local
+    sudo systemctl enable fail2ban && sudo systemctl restart fail2ban && sleep 3 && sudo fail2ban-client status sshd
     ```
-    **Expected:** the two `APT::Periodic` lines, then `Status for the jail: sshd` with `Currently banned: 0` (or a small number: bots try all the time; those addresses are blocked for 10 minutes). The server installs security fixes every day by itself. It does not restart by itself: when you connect and see `*** System restart required ***`, run `sudo reboot` at a quiet hour; the panel starts again by itself within about 2 minutes (the go-live checklist tests it).
+    **Expected:** the two `APT::Periodic` lines, `[sshd]` and `backend = systemd` (fail2ban reads the sign-in attempts from the system journal, so it works whether or not the server keeps the old log files), then `Status for the jail: sshd` with `Journal matches:` and `Currently banned: 0` (or a small number: bots try all the time; those addresses are blocked for 10 minutes). The server installs security fixes every day by itself. It does not restart by itself: when you connect and see `*** System restart required ***`, run `sudo reboot` at a quiet hour; the panel starts again by itself within about 2 minutes (the go-live checklist tests it).
 
 ## Part 4. Docker
 
