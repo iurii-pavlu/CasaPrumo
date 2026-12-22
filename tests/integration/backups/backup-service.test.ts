@@ -18,6 +18,7 @@ import {
   type BaseBackup,
 } from "@/server/backups";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-36a, docs/BACKEND.md §9, on a real PostgreSQL as the app's own login. Every test runs in a
 // transaction that is rolled back; WAL-G is a fake driver and Telegram is the mock.
@@ -42,6 +43,8 @@ async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> 
 /** An owner and a manager, each with a linked Telegram chat; returns their chat ids. */
 async function people(tx: DbExecutor) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const chat = () => 100_000_000 + randomBytes(3).readUIntBE(0, 3);
   const add = async (role: "owner" | "manager", locale: "ru" | "pt-BR") => {
     const [row] = await tx

@@ -21,6 +21,7 @@ import {
   type RestoreSession,
 } from "@/server/backups";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-36b part 2 `backup_verify`, on a real PostgreSQL as the app's own login. Every test runs in a
 // transaction that is rolled back; WAL-G and age are a fake driver, the bucket is in memory and
@@ -55,6 +56,8 @@ async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> 
 
 async function owner(tx: DbExecutor) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const [row] = await tx
     .insert(users)
     .values({

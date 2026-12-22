@@ -7,6 +7,7 @@
  */
 import { eq, sql } from "drizzle-orm";
 import { authSessions, users } from "@/db/schema";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import { systemContext, withAudit, type DbExecutor } from "../audit";
 import { hashPassword } from "./password";
 import { passwordProblem, storePassword } from "./service";
@@ -32,6 +33,8 @@ export async function setPasswordFromConsole(
   const passwordHash = await hashPassword(password);
   const activated = person.status === "invited";
   await withAudit(db, systemContext("system"), async (tx, audit) => {
+    // A console command marks its writes as the server's (S5b: unmarked writes are refused).
+    await setRowScope(tx, systemScope);
     await storePassword(tx, person.id, passwordHash);
     if (activated) await tx.update(users).set({ status: "active" }).where(eq(users.id, person.id));
     const ended = await tx
@@ -96,6 +99,7 @@ export async function createFirstOwner(
   const passwordHash = await hashPassword(input.password);
   try {
     return await withAudit(db, systemContext("system"), async (tx, audit) => {
+      await setRowScope(tx, systemScope);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('casa-prumo:owner-create'))`);
       const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.role, "owner")).limit(1);
       if (owner) throw new OwnerRefused("owner_exists");
