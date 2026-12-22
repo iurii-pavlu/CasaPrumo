@@ -10,6 +10,7 @@ import { withAudit } from "@/server/audit";
 import {
   cancelPartnerCommission,
   CommissionError,
+  correctPartnerCommission,
   payPartnerCommissions,
   undoPartnerPayout,
 } from "@/server/partners/commissions";
@@ -182,5 +183,109 @@ describe("partner commission payouts under concurrent requests (B-42)", () => {
       [commission, payout.ledgerEntryId],
     );
     expect(rows[0]).toEqual({ status: "accrued", deleted: true, undos: "1" });
+  });
+
+  describe("corrections (B-42d)", () => {
+    const correct = (commissionId: string, amountCents: number, expectedOrderTotalCents: number) =>
+      withAudit(drizzle({ client: scratchApp, schema }), { ...ctx, actorId: ownerId }, (tx, audit) =>
+        correctPartnerCommission(tx, audit, ownerId, {
+          commissionId,
+          amountCents,
+          reason: "Acordo com o parceiro",
+          expectedOrderTotalCents,
+        }),
+      );
+    /** The order's rows, oldest first: kind, amount, status. */
+    const rowsOf = async (commissionId: string) =>
+      (
+        await scratchOwner.query<{ kind: string; amount: string; status: string }>(
+          `select kind, amount_cents::text as amount, status from partner_commissions
+           where order_id = (select order_id from partner_commissions where id = $1)
+           order by created_at, kind`,
+          [commissionId],
+        )
+      ).rows.map((r) => [r.kind, Number(r.amount), r.status]);
+    const liveTotal = async (commissionId: string) =>
+      (await rowsOf(commissionId))
+        .filter(([, , status]) => status !== "cancelled")
+        .reduce((sum, [, amount]) => sum + (amount as number), 0);
+
+    it("two reductions at once that together would go below zero: one is saved, the other refused", async () => {
+      const commission = await accruedCommission();
+      const results = await Promise.all(
+        [correct(commission, -3_000, 4_500), correct(commission, -3_000, 4_500)].map(outcome),
+      );
+      expect(results.filter((r) => r === "saved")).toHaveLength(1);
+      expect(results.filter((r) => r === "STALE" || r === "INVALID")).toHaveLength(1);
+      expect(await liveTotal(commission)).toBe(1_500);
+    });
+
+    it("a correction and a payout at once: both are saved, the payout pays what it showed", async () => {
+      const before = await payoutExpenses();
+      const commission = await accruedCommission();
+      const results = await Promise.all([
+        outcome(pay(commission)),
+        outcome(correct(commission, 1_000, 4_500)),
+      ]);
+      expect(results).toEqual(["saved", "saved"]);
+      expect(await rowsOf(commission)).toEqual([
+        ["accrual", 4_500, "paid"],
+        ["correction", 1_000, "accrued"],
+      ]);
+      expect((await payoutExpenses()) - before).toBe(1);
+    });
+
+    it("a correction and an undo of the payout at once: both are saved, nothing is lost", async () => {
+      const commission = await accruedCommission();
+      const payout = await pay(commission);
+      const undo = withAudit(
+        drizzle({ client: scratchApp, schema }),
+        { ...ctx, actorId: ownerId },
+        (tx, audit) =>
+          undoPartnerPayout(tx, audit, ownerId, {
+            ledgerEntryId: payout.ledgerEntryId,
+            reason: "Pix devolvido",
+          }),
+      );
+      const results = await Promise.all([outcome(undo), outcome(correct(commission, -1_000, 4_500))]);
+      expect(results).toEqual(["saved", "saved"]);
+      expect(await rowsOf(commission)).toEqual([
+        ["accrual", 4_500, "accrued"],
+        ["correction", -1_000, "accrued"],
+      ]);
+      const { rows } = await scratchOwner.query<{ deleted: boolean }>(
+        `select deleted_at is not null as deleted from ledger_entries where id = $1`,
+        [payout.ledgerEntryId],
+      );
+      expect(rows[0]).toEqual({ deleted: true });
+    });
+
+    it("a correction and a cancel of its accrual at once: exactly one of them happens", async () => {
+      const commission = await accruedCommission();
+      const cancel = withAudit(
+        drizzle({ client: scratchApp, schema }),
+        { ...ctx, actorId: ownerId },
+        (tx, audit) =>
+          cancelPartnerCommission(tx, audit, ownerId, {
+            commissionId: commission,
+            reason: "Pedido devolvido",
+          }),
+      );
+      const [cancelled, corrected] = await Promise.all([
+        outcome(cancel),
+        outcome(correct(commission, 1_000, 4_500)),
+      ]);
+      expect([cancelled, corrected].filter((r) => r === "saved")).toHaveLength(1);
+      if (cancelled === "saved") {
+        expect(corrected).toBe("NOT_ACCRUED");
+        expect(await rowsOf(commission)).toEqual([["accrual", 4_500, "cancelled"]]);
+      } else {
+        expect(cancelled).toBe("INVALID");
+        expect(await rowsOf(commission)).toEqual([
+          ["accrual", 4_500, "accrued"],
+          ["correction", 1_000, "accrued"],
+        ]);
+      }
+    });
   });
 });

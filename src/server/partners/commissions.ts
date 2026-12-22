@@ -523,8 +523,8 @@ async function liveRowsOf(tx: DbExecutor, orderId: string) {
 }
 
 /** "+R$ 10,00" / "−R$ 10,00" for a correction, the plain amount for an accrual. */
-function signedMoney(cents: number, kind: "accrual" | "correction"): string {
-  if (kind === "accrual") return formatMoney(cents);
+function signedMoney(cents: number, kind: "accrual" | "correction" | "top_up"): string {
+  if (kind !== "correction") return formatMoney(cents);
   return `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents))}`;
 }
 
@@ -534,9 +534,13 @@ function signedMoney(cents: number, kind: "accrual" | "correction"): string {
  * with the next payout like any commission; the accrual and any paid row are
  * never rewritten. `commissionId` names the order's accrual (accrued or
  * paid). The order's commission (its accrual and corrections still counting)
- * may not become negative. Refused: FORBIDDEN, NOT_FOUND, INVALID (zero, too
- * large, a reason of other than 5–300 characters, the total below zero),
- * NOT_ACCRUED (the accrual was cancelled). Journal: section partners,
+ * may not become negative. `expectedOrderTotalCents` is the order's total the
+ * screen showed: another total under the row locks (a correction, payout
+ * undo or cancel saved meanwhile, a second tap) is refused as STALE, so a
+ * correction is never stacked on a figure the owner did not see. Refused:
+ * FORBIDDEN, NOT_FOUND, INVALID (zero, too large, a reason of other than
+ * 5–300 characters, the total below zero), NOT_ACCRUED (the accrual was
+ * cancelled), STALE. Journal: section partners,
  * `create` on the correction, with the amount, the order's new total and
  * the reason.
  */
@@ -544,7 +548,7 @@ export async function correctPartnerCommission(
   tx: DbExecutor,
   audit: AuditRecorder,
   actorId: string,
-  request: { commissionId: string; amountCents: number; reason: string },
+  request: { commissionId: string; amountCents: number; reason: string; expectedOrderTotalCents: number },
   now: Date = new Date(),
 ): Promise<{ correctionId: string; orderTotalCents: number }> {
   await assertOwner(tx, actorId);
@@ -576,7 +580,10 @@ export async function correctPartnerCommission(
   if (target.status === "cancelled")
     throw new CommissionError("NOT_ACCRUED", "A cancelled commission is not corrected");
   const live = await liveRowsOf(tx, target.orderId);
-  const total = sumCents([...live.map((r) => r.amountCents), amount]);
+  const before = sumCents(live.map((r) => r.amountCents));
+  if (before !== request.expectedOrderTotalCents)
+    throw new CommissionError("STALE", "The order's commission changed since the page was loaded");
+  const total = before + amount;
   if (total < 0) throw new CommissionError("INVALID", "The order's commission would become negative");
 
   const [inserted] = await tx

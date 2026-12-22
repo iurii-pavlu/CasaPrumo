@@ -356,11 +356,14 @@ export const partnerCommissions = pgTable(
     index("partner_commissions_partner_idx").on(t.partnerId, t.status),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),
-    // An accrual is never negative; a correction is never zero and has its reason.
+    // An accrual is never negative; a correction is never zero and has its reason; a top-up is
+    // always above zero and has none.
     check(
       "partner_commissions_amount",
-      sql`case when ${t.kind} = 'accrual' then ${t.amountCents} >= 0 and ${t.reason} is null
-               else ${t.amountCents} <> 0 and ${t.reason} is not null end`,
+      sql`case ${t.kind}
+            when 'accrual' then ${t.amountCents} >= 0 and ${t.reason} is null
+            when 'correction' then ${t.amountCents} <> 0 and ${t.reason} is not null
+            else ${t.amountCents} > 0 and ${t.reason} is null end`,
     ),
     check(
       "partner_commissions_paid",

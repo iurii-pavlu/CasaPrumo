@@ -48,7 +48,12 @@ interface Props {
   /** Undoes the payout `payoutId` (every commission it paid). */
   onUndo: (payoutId: string, totalCents: number, reason: string) => Promise<boolean>;
   /** The owner's correction on the order of `accrual` (centavos, plus or minus). */
-  onCorrect: (accrual: PartnerCommission, amountCents: number, reason: string) => Promise<boolean>;
+  onCorrect: (
+    accrual: PartnerCommission,
+    amountCents: number,
+    reason: string,
+    expectedOrderTotalCents: number,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -413,7 +418,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
               }
               onClick={async () => {
                 if (!correcting || delta === null) return;
-                if (await onCorrect(correcting, delta, reason)) closeCorrection();
+                if (await onCorrect(correcting, delta, reason, currentTotal)) closeCorrection();
               }}
             >
               {t("correctConfirm")}

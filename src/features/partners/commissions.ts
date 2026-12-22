@@ -25,8 +25,11 @@ export interface PartnerCommission {
   method: CommissionMethod | null;
   /** The payout that paid it (its ledger expense), when paid: one payout may pay several. */
   payoutId: string | null;
-  /** The order's accrual, or the owner's correction on it (plus or minus, B-42d). */
-  kind: "accrual" | "correction";
+  /**
+   * The order's accrual, the owner's correction on it (plus or minus, B-42d),
+   * or a top-up when more of the order's money arrived later (B-42e).
+   */
+  kind: "accrual" | "correction" | "top_up";
   /** The owner's reason, for a correction. */
   reason: string | null;
 }
