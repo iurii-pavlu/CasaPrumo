@@ -85,7 +85,8 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   });
 
   const db = createDb(options.url, 4);
-  const onFinalFailure = options.onFinalFailure ?? finalFailureAlert(db);
+  const onFinalFailure =
+    options.onFinalFailure ?? finalFailureAlert(db, (name) => list.find((job) => job.name === name));
   try {
     await boss.start({ attempts: 3 });
 

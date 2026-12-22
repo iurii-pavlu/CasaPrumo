@@ -133,9 +133,9 @@ describe("background job problems (S6)", () => {
       // A failed attempt still means the run happened (the failure has its own message).
       await run(tx, "nightly", "failed", new Date("2026-12-22T05:30:20Z"));
       expect(await findMissedRuns(tx, list, NOW, since)).toEqual([]);
-      // At 09:30 the 09:15 quarter (12:15Z) is 15 minutes late.
+      // At 09:30 the 09:00 and 09:15 quarters (12:00Z, 12:15Z) both did not start.
       expect(await findMissedRuns(tx, list, new Date("2026-12-22T12:30:00Z"), since)).toEqual([
-        { kind: "missed", job: "quarterly", dueAt: new Date("2026-12-22T12:15:00Z") },
+        { kind: "missed", job: "quarterly", dueAt: new Date("2026-12-22T12:00:00Z") },
       ]);
       // The real pg-boss table answers for the registry (whatever it holds now).
       const real = await scheduledSince(
@@ -145,10 +145,88 @@ describe("background job problems (S6)", () => {
       expect(real).toBeInstanceOf(Map);
     }));
 
+  it("waits for 15 minutes of runs before a frequent schedule counts as missed (the 04:15 restart)", () =>
+    rolledBack(async (tx) => {
+      const list: JobDefinition[] = [
+        { name: "quarterly", description: "t", schedule: "*/15 * * * *", async run() {} },
+        { name: "minutely", description: "t", schedule: "* * * * *", async run() {} },
+      ];
+      const since = async () =>
+        new Map([
+          ["quarterly", new Date("2026-12-01T00:00:00Z")],
+          ["minutely", new Date("2026-12-01T00:00:00Z")],
+        ]);
+      // Ran at 04:00 São Paulo (07:00Z); the 04:15 run fell in the restart and pg-boss skipped it.
+      await run(tx, "quarterly", "ok", new Date("2026-12-22T07:00:05Z"));
+      await run(tx, "minutely", "ok", new Date("2026-12-22T07:14:00Z"));
+      // 04:30: one quarter skipped and minutes not run since 04:14: no alarm yet.
+      expect(await findMissedRuns(tx, list, new Date("2026-12-22T07:30:00Z"), since)).toEqual([]);
+      // 04:45 with nothing since: the 04:15 and 04:30 quarters and 15 minutes of minutes did not start.
+      expect(await findMissedRuns(tx, list, new Date("2026-12-22T07:45:00Z"), since)).toEqual([
+        { kind: "missed", job: "quarterly", dueAt: new Date("2026-12-22T07:15:00Z") },
+        { kind: "missed", job: "minutely", dueAt: new Date("2026-12-22T07:20:00Z") },
+      ]);
+    }));
+
+  it("leaves a long run alone within its limit and reports it once it was cut off", () =>
+    rolledBack(async (tx) => {
+      const offsite: JobDefinition = {
+        name: "offsite_like",
+        description: "t",
+        schedule: "*/5 * * * *",
+        retryLimit: 0,
+        timeoutSeconds: 3 * 3600,
+        async run() {},
+      };
+      const since = async () => new Map([["offsite_like", new Date("2026-12-01T00:00:00Z")]]);
+      // The first full copy started at 14:00Z and is still going.
+      await tx.execute(
+        sql`insert into job_runs (job, attempt, started_at, status) values ('offsite_like', 1, '2026-12-22T14:00:00Z', 'running')`,
+      );
+      expect(await findMissedRuns(tx, [offsite], new Date("2026-12-22T14:30:00Z"), since)).toEqual([]);
+      expect(await findMissedRuns(tx, [offsite], new Date("2026-12-22T17:05:00Z"), since)).toEqual([]);
+      // Past 3 h and 10 minutes with no end written: the worker was killed mid-run.
+      expect(await findMissedRuns(tx, [offsite], new Date("2026-12-22T17:15:00Z"), since)).toEqual([
+        { kind: "cutoff", job: "offsite_like", startedAt: new Date("2026-12-22T14:00:00Z") },
+      ]);
+      const named = await alertJobProblems(
+        tx,
+        await findMissedRuns(tx, [offsite], new Date("2026-12-22T17:15:00Z"), since),
+        new Date("2026-12-22T17:15:00Z"),
+      );
+      expect(named).toEqual(["offsite_like"]);
+      expect(((await queued(tx))[0]!.texts as Record<string, string>).ru).toContain(
+        "прервалась и не завершилась: offsite_like (начата 22/12, 11:00)",
+      );
+    }));
+
+  it("tells a last failure again when its message was not queued, never for a job that tells itself", () =>
+    rolledBack(async (tx) => {
+      const own: JobDefinition = {
+        name: "tells_itself",
+        description: "t",
+        retryLimit: 0,
+        ownFailureAlert: true,
+        async run() {},
+      };
+      const plain: JobDefinition = { name: "plain_job", description: "t", retryLimit: 0, async run() {} };
+      await run(tx, "tells_itself", "failed", new Date("2026-12-22T11:00:00Z"));
+      await run(tx, "plain_job", "failed", new Date("2026-12-22T11:00:00Z"));
+      const problems = await findMissedRuns(tx, [own, plain], NOW, async () => new Map());
+      expect(problems).toEqual([{ kind: "failed", job: "plain_job", attempts: 1 }]);
+      expect(await alertJobProblems(tx, problems, NOW)).toEqual(["plain_job"]);
+      // The next quarter finds it again, already told: no second message.
+      expect(await alertJobProblems(tx, problems, new Date(NOW.getTime() + 900_000))).toEqual([]);
+      expect(await queued(tx)).toHaveLength(1);
+    }));
+
   it("the worker's last-failure hook logs and queues the owner's message", () =>
     rolledBack(async (tx) => {
       const log = (await import("vitest")).vi.spyOn(console, "error").mockImplementation(() => {});
-      await finalFailureAlert(tx as never)({
+      await finalFailureAlert(
+        tx,
+        () => undefined,
+      )({
         job: "pix_reconcile",
         bossJobId: "x",
         attempts: 4,
@@ -159,6 +237,14 @@ describe("background job problems (S6)", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ event: "jobProblem", entity: "pix_reconcile" });
       expect(JSON.stringify(rows[0]!.texts)).not.toContain("bank down");
+      // A job that tells the owner itself gets no second message from the hook.
+      await finalFailureAlert(tx, () => ({
+        name: "backup_verify",
+        description: "t",
+        ownFailureAlert: true,
+        async run() {},
+      }))({ job: "backup_verify", bossJobId: "y", attempts: 1, error: "x" });
+      expect(await queued(tx)).toHaveLength(1);
     }));
 
   it("lets the outside monitor see that the worker stopped", () =>

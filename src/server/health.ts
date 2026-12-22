@@ -57,8 +57,9 @@ export type JobsHealth = {
 
 /**
  * `/api/health?jobs=1` (S6): whether the background worker is alive, for the outside uptime
- * monitor, since the worker cannot report its own absence. Healthy when some job started within
- * the last 5 minutes (`job_runs`, which the app's login reads). Never throws.
+ * monitor, since the worker cannot report its own absence. Healthy when `server_metrics_collect`
+ * (every minute) started within the last 5 minutes (`job_runs`, read by its job-and-time index,
+ * which the app's login may read). Never throws.
  */
 export async function checkJobsHealth(
   source: DataSource,
@@ -75,7 +76,7 @@ export async function checkJobsHealth(
     const read = (async () => {
       const db = await database();
       const { rows } = await db.execute<{ last: Date | string | null }>(
-        sql`select max(started_at) as last from job_runs`,
+        sql`select max(started_at) as last from job_runs where job = 'server_metrics_collect'`,
       );
       return rows[0]?.last ? new Date(rows[0].last) : null;
     })();
