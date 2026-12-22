@@ -10,6 +10,7 @@ import {
   unaccruedOrders,
   undoInstallerPayout,
 } from "@/server/payouts/payouts";
+import { loadFinanceData } from "@/server/repositories/db/finance";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, readyToFinish, run } from "../installer/world";
 
@@ -56,6 +57,12 @@ const code = async (p: Promise<unknown>) => {
 
 const bank = () => new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
 const today = () => localDate(new Date());
+/** The São Paulo day `n` days from today. */
+const at = (n: number) => {
+  const d = new Date(`${today()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
 
 /** Finishes the job and records the whole R$ 450,00 by transfer: the order turns paid. */
 async function payOrder(tx: DbExecutor, owner: string, installer: string, job: string, orderId: string) {
@@ -87,11 +94,6 @@ describe("installer pay models and payouts (B-47 B2)", () => {
     await inWorld(async (tx, w) => {
       const owner = await personOf(tx, "owner");
       const manager = await personOf(tx, "manager");
-      const at = (n: number) => {
-        const d = new Date(`${today()}T12:00:00Z`);
-        d.setUTCDate(d.getUTCDate() + n);
-        return d.toISOString().slice(0, 10);
-      };
 
       const saved = await setModel(tx, owner, w.installerB, 4_000);
       expect(saved.replaced).toBe(false);
@@ -202,6 +204,18 @@ describe("installer pay models and payouts (B-47 B2)", () => {
       // The installer's model saved today is in force for an order paid today: R$ 180,00 accrued.
       expect((await asOwner(tx, () => unaccruedOrders(tx))).some((u) => u.orderId === w.orderB)).toBe(false);
 
+      // B-47 review: a new percentage from today would make tonight's margin count R$ 225,00 for the
+      // order already accrued at R$ 180,00. It starts tomorrow at the earliest.
+      expect(await code(setModel(tx, owner, w.installerB, 5_000))).toBe("IN_USE");
+      expect(await code(setModel(tx, owner, w.installerB, 5_000, at(1)))).toBe("saved");
+      expect(
+        await rows(
+          tx,
+          sql`select 1 from pay_models where user_id = ${w.installerB} and effective_from = ${today()}
+                           and params ->> 'share_bp' = '5000'`,
+        ),
+      ).toEqual([]);
+
       const pay = (expected: number, patch: Partial<{ method: string; paidOn: string }> = {}) =>
         as(tx, owner, "owner", (inner, audit) =>
           payInstallerPayout(inner, audit, owner, {
@@ -216,8 +230,11 @@ describe("installer pay models and payouts (B-47 B2)", () => {
       expect(await code(pay(18_000, { paidOn: "2019-12-31" }))).toBe("INVALID");
       expect(await code(pay(18_000, { paidOn: "2099-01-01" }))).toBe("INVALID");
 
-      const paid = await pay(18_000);
+      // Paid yesterday, recorded today: the tab shows the day the money left (B-47 review).
+      const paid = await pay(18_000, { paidOn: at(-1) });
       expect(paid.amountCents).toBe(18_000);
+      const tab = await asOwner(tx, () => loadFinanceData(tx));
+      expect(tab.payouts.find((p) => p.id === payout!.id)).toMatchObject({ status: "paid", paidOn: at(-1) });
       const [entry] = await rows<{
         type: string;
         category: string;
@@ -241,7 +258,7 @@ describe("installer pay models and payouts (B-47 B2)", () => {
         type: "expense",
         category: "payouts",
         amount_cents: "18000",
-        date: today(),
+        date: at(-1),
         method: "pix",
         payout_id: payout!.id,
         person_id: w.installerB,
