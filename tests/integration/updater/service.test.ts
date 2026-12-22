@@ -493,7 +493,7 @@ describe("updater sync and night check (B-43b)", () => {
         startedAt: new Date(NOW.getTime() - startedMinutesAgo * 60_000).toISOString(),
         outcome,
       });
-      const agentWith = (history: unknown[], containers = health.containers) =>
+      const agentWith = (history: unknown[], containers: unknown[] = health.containers) =>
         fakeAgent({
           status: { ok: true, result: { busy: false, run: null, history, previous: null } },
           health: { ok: true, result: { ...health, containers } },
