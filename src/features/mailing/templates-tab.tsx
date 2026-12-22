@@ -17,10 +17,11 @@ interface Props {
   /** Templates in the archive (B-35b). */
   archived: readonly MailingTemplate[];
   onUse: (code: string) => void;
-  onNew: () => void;
-  onEdit: (template: MailingTemplate) => void;
-  onArchive: (template: MailingTemplate) => void;
-  onRestore: (template: MailingTemplate) => void;
+  /** Absent when the person may not change Mailing: the buttons go. */
+  onNew?: () => void;
+  onEdit?: (template: MailingTemplate) => void;
+  onArchive?: (template: MailingTemplate) => void;
+  onRestore?: (template: MailingTemplate) => void;
 }
 
 /**
@@ -34,10 +35,12 @@ export function TemplatesTab({ templates, archived, onUse, onNew, onEdit, onArch
 
   return (
     <div className="flex flex-col gap-3">
-      <Button variant="outline" className="min-h-11 self-start font-semibold" onClick={onNew}>
-        <Plus aria-hidden="true" />
-        {t("new")}
-      </Button>
+      {onNew && (
+        <Button variant="outline" className="min-h-11 self-start font-semibold" onClick={onNew}>
+          <Plus aria-hidden="true" />
+          {t("new")}
+        </Button>
+      )}
       {templates.length === 0 && (
         <p className="text-[13px] text-muted-foreground" data-testid="templates-empty">
           {t("empty")}
@@ -86,14 +89,18 @@ export function TemplatesTab({ templates, archived, onUse, onNew, onEdit, onArch
               <Button variant="outline" className="min-h-11 font-semibold" onClick={() => onUse(tpl.code)}>
                 {t("use")}
               </Button>
-              <Button variant="ghost" className="min-h-11" onClick={() => onEdit(tpl)}>
-                <Pencil aria-hidden="true" />
-                {t("edit")}
-              </Button>
-              <Button variant="ghost" className="min-h-11" onClick={() => onArchive(tpl)}>
-                <Archive aria-hidden="true" />
-                {t("archive")}
-              </Button>
+              {onEdit && (
+                <Button variant="ghost" className="min-h-11" onClick={() => onEdit(tpl)}>
+                  <Pencil aria-hidden="true" />
+                  {t("edit")}
+                </Button>
+              )}
+              {onArchive && (
+                <Button variant="ghost" className="min-h-11" onClick={() => onArchive(tpl)}>
+                  <Archive aria-hidden="true" />
+                  {t("archive")}
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -107,10 +114,12 @@ export function TemplatesTab({ templates, archived, onUse, onNew, onEdit, onArch
                 <span>
                   <span className="font-mono">{tpl.code}</span> · {tpl.name[locale]}
                 </span>
-                <Button variant="ghost" className="min-h-11" onClick={() => onRestore(tpl)}>
-                  <Undo2 aria-hidden="true" />
-                  {t("restore")}
-                </Button>
+                {onRestore && (
+                  <Button variant="ghost" className="min-h-11" onClick={() => onRestore(tpl)}>
+                    <Undo2 aria-hidden="true" />
+                    {t("restore")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
