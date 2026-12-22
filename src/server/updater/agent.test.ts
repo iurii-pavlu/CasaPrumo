@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentClient, readAgentEnv, signRequest } from "./agent";
+import { agentClient, readStatus, readAgentEnv, signRequest } from "./agent";
 import { commandArgs, runTexts, UpdaterError } from "./service";
 
 // B-43b: the worker's side of the updater agent's socket (deploy/updater/casaprumo-updater.py).
@@ -105,10 +105,43 @@ describe("agentClient", () => {
     expect(await agentClient({ socketPath: shape, secret: SECRET })("status")).toMatchObject({
       error: "BAD_ANSWER",
     });
+    // Once the command is written, silence is not a refusal: it may be running.
     const silent = await fakeAgent(() => null);
-    expect(await agentClient({ socketPath: silent, secret: SECRET }, 200)("status")).toMatchObject({
-      error: "AGENT_UNREACHABLE",
+    expect(
+      await agentClient({ socketPath: silent, secret: SECRET }, { install: 200 })("install", {
+        version: "0.2.0",
+      }),
+    ).toMatchObject({ error: "NO_ANSWER" });
+  });
+});
+
+describe("readStatus", () => {
+  const run = {
+    id: "0123456789abcdef",
+    kind: "install",
+    version: "0.2.0",
+    startedAt: "2026-12-22T07:20:00+00:00",
+    outcome: "failed",
+  };
+  it("leaves out an entry that does not fit and cuts long texts", () => {
+    const status = readStatus({
+      busy: false,
+      run: { ...run, outcome: "strange" },
+      history: [
+        { ...run, message: "x".repeat(5000), seconds: -30 },
+        { kind: "install", id: "nope" },
+        { kind: "reboot", at: "cancel", startedAt: "2026-12-22T08:00:00+00:00", outcome: "cancelled" },
+      ],
+      previous: null,
     });
+    expect(status).not.toBeNull();
+    expect(status!.skipped).toBe(2);
+    expect(status!.run).toBeNull();
+    expect(status!.history).toHaveLength(2);
+    const first = status!.history[0] as { message: string; seconds: number };
+    expect(first.message).toHaveLength(2000);
+    expect(first.seconds).toBe(0);
+    expect(readStatus({ busy: "no" })).toBeNull();
   });
 });
 
@@ -205,5 +238,37 @@ describe("runTexts", () => {
     expect(runTexts({ ...base, outcome: "aborted" }).texts.ru).toContain("до изменений");
     expect(runTexts({ ...base, outcome: "failed" }).texts.ru).toContain("Проверьте её сейчас");
     expect(runTexts({ ...base, kind: "reboot", outcome: "scheduled" }).event).toBe("serverUpdate");
+  });
+
+  it("says what happened to the database where it matters, and nowhere else", () => {
+    // The worst case: the rollback did not finish either, and the database had changed.
+    const failed = runTexts({ ...base, outcome: "failed", migrated: true }).texts;
+    expect(failed.ru).toContain("Проверьте её сейчас");
+    expect(failed.ru).toContain("База уже изменена");
+    expect(failed.ru).toContain("RUNBOOK_RESTORE");
+    expect(failed["pt-BR"]).toContain("O banco já foi alterado");
+    expect(runTexts({ ...base, outcome: "failed", migrated: null }).texts.ru).toContain("Не удалось узнать");
+    // An abort changed nothing, whatever an older agent left in `migrated`.
+    const aborted = runTexts({ ...base, outcome: "aborted", migrated: null }).texts.ru;
+    expect(aborted).toContain("Панель и база работают как раньше");
+    expect(aborted).not.toContain("Не удалось узнать");
+    // A manual rollback runs no migrations: nothing is said about the database.
+    const rollback = runTexts({ ...base, kind: "rollback", outcome: "failed", migrated: null }).texts.ru;
+    expect(rollback).toContain("возврат к прошлой версии");
+    expect(rollback).not.toContain("баз");
+  });
+
+  it("names the time of a restart planned for later, and its cancellation", () => {
+    const later = runTexts({
+      ...base,
+      kind: "reboot",
+      outcome: "scheduled",
+      rebootAt: new Date("2026-12-23T07:15:00Z"),
+    }).texts;
+    expect(later.ru).toContain("запланирована на 23.12 в 04:15");
+    expect(later["pt-BR"]).toContain("programado para 23/12 às 04:15");
+    expect(later.ru).not.toContain("перезагружается");
+    expect(runTexts({ ...base, kind: "reboot", outcome: "scheduled" }).texts.ru).toContain("перезагружается");
+    expect(runTexts({ ...base, kind: "reboot", outcome: "cancelled" }).texts.ru).toContain("отменена");
   });
 });

@@ -33,6 +33,9 @@ export type UpdaterActionResult =
         | "error";
     };
 
+/** The 2FA code was used up meanwhile (another tab): rolls the transaction back. */
+class CodeUsed extends Error {}
+
 const confirmInput = z.object({ password: z.string().max(200), code: z.string().max(64) }).strict();
 
 async function send(
@@ -67,13 +70,14 @@ async function send(
     const db = await appDb();
     const context = auditContextFromRequest(incoming, routeActor(viewer));
     return await withAudit(db, context, async (tx, audit) => {
-      // The code works once: a second tab with the same code is refused here.
-      if (useUp && !(await useUp(tx))) return { status: "wrong_code" } as const;
+      // The code works once: a second tab with the same code is refused here (nothing is committed).
+      if (useUp && !(await useUp(tx))) throw new CodeUsed();
       await setRowScope(tx, rowScopeOf(viewer));
       const { id } = await requestUpdaterCommand(tx, audit, viewer.personId, command, args);
       return { status: "ok", requestId: id } as const;
     });
   } catch (error) {
+    if (error instanceof CodeUsed) return { status: "wrong_code" };
     if (error instanceof UpdaterError) return { status: error.code === "BUSY" ? "busy" : "invalid" };
     console.error(`[settings] updater ${command} failed:`, errorLabel(error));
     return { status: "error" };

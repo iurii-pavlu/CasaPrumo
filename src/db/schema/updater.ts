@@ -58,7 +58,7 @@ export const updateRuns = pgTable(
     startedAt: instant("started_at").notNull(),
     endedAt: instant("ended_at"),
     seconds: integer("seconds"),
-    /** `done`, `rolled_back`, `aborted`, `failed`, `scheduled` (a reboot). */
+    /** `done`, `rolled_back`, `aborted`, `failed`, `scheduled` or `cancelled` (a reboot). */
     outcome: text("outcome").notNull(),
     message: text("message"),
     /**
@@ -76,7 +76,7 @@ export const updateRuns = pgTable(
     check("update_runs_kind", sql`${t.kind} in ('install', 'rollback', 'reboot')`),
     check(
       "update_runs_outcome",
-      sql`${t.outcome} in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled')`,
+      sql`${t.outcome} in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled', 'cancelled')`,
     ),
     index("update_runs_started").on(t.startedAt),
   ],

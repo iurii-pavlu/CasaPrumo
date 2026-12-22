@@ -15,7 +15,7 @@ export const updaterSync: JobDefinition = {
   retryLimit: 0,
   timeoutSeconds: 50,
   async run({ db }) {
-    const result = await syncUpdater(db, agentClient(readAgentEnv(), 20_000));
+    const result = await syncUpdater(db, agentClient(readAgentEnv()));
     if (result.newRuns > 0)
       console.log(JSON.stringify({ level: "info", msg: "updater runs recorded", ...result }));
   },
@@ -30,7 +30,7 @@ export const updaterDailyCheck: JobDefinition = {
   retryDelaySeconds: 600,
   timeoutSeconds: 120,
   async run({ db }) {
-    const result = await dailyUpdateCheck(db, agentClient(readAgentEnv(), 60_000));
+    const result = await dailyUpdateCheck(db, agentClient(readAgentEnv()));
     console.log(JSON.stringify({ level: "info", msg: "updater daily check", ...result }));
   },
 };

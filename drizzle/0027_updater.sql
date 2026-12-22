@@ -19,7 +19,7 @@ CREATE TABLE "update_runs" (
 	"requires_reboot" boolean DEFAULT false NOT NULL,
 	"steps" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	CONSTRAINT "update_runs_kind" CHECK ("update_runs"."kind" in ('install', 'rollback', 'reboot')),
-	CONSTRAINT "update_runs_outcome" CHECK ("update_runs"."outcome" in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled'))
+	CONSTRAINT "update_runs_outcome" CHECK ("update_runs"."outcome" in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled', 'cancelled'))
 );
 --> statement-breakpoint
 CREATE TABLE "updater_requests" (

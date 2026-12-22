@@ -13,7 +13,10 @@ export type AgentAnswer =
   | { ok: true; result: unknown }
   | {
       ok: false;
-      /** The agent's code, or the worker's: NOT_SET_UP, AGENT_UNREACHABLE, BAD_ANSWER. */
+      /**
+       * The agent's code, or the worker's: NOT_SET_UP, AGENT_UNREACHABLE (not sent), BAD_ANSWER, or
+       * NO_ANSWER (sent, but no answer came: the agent may have accepted it).
+       */
       error: string;
       message: string;
     };
@@ -54,8 +57,27 @@ export function readAgentEnv(env: Record<string, string | undefined> = process.e
 
 export type AskAgent = (command: AgentCommand, args?: Record<string, unknown>) => Promise<AgentAnswer>;
 
-/** Sends one command; never throws: an unreachable or garbled agent is an answer with an error code. */
-export function agentClient(env: AgentEnv | null, timeoutMs = 30_000): AskAgent {
+/**
+ * How long to wait for each command's answer. Before answering, `check` may fetch the repository's
+ * tags (up to 5 minutes) and ask GitHub; `install` asks GitHub and reads the containers.
+ */
+export const AGENT_TIMEOUTS: Record<AgentCommand, number> = {
+  check: 360_000,
+  install: 120_000,
+  rollback: 90_000,
+  reboot: 60_000,
+  health: 45_000,
+  status: 20_000,
+};
+
+/**
+ * Sends one command; never throws: an unreachable or garbled agent is an answer with an error code.
+ * Once the request is written, a missing answer is NO_ANSWER, never a refusal.
+ */
+export function agentClient(
+  env: AgentEnv | null,
+  timeouts: Partial<Record<AgentCommand, number>> = {},
+): AskAgent {
   return (command, args = {}) =>
     new Promise((resolve) => {
       if (!env) {
@@ -68,6 +90,12 @@ export function agentClient(env: AgentEnv | null, timeoutMs = 30_000): AskAgent 
       }
       let data = "";
       let settled = false;
+      let written = false;
+      const noAnswer = (why: string): AgentAnswer => ({
+        ok: false,
+        error: "NO_ANSWER",
+        message: `The updater agent got the command but ${why}; it may be running`,
+      });
       const done = (answer: AgentAnswer) => {
         if (settled) return;
         settled = true;
@@ -76,10 +104,17 @@ export function agentClient(env: AgentEnv | null, timeoutMs = 30_000): AskAgent 
       };
       const socket = createConnection(env.socketPath);
       socket.setEncoding("utf8");
-      socket.setTimeout(timeoutMs, () =>
-        done({ ok: false, error: "AGENT_UNREACHABLE", message: "The updater agent did not answer in time" }),
+      socket.setTimeout(timeouts[command] ?? AGENT_TIMEOUTS[command], () =>
+        done(
+          written
+            ? noAnswer("did not answer in time")
+            : { ok: false, error: "AGENT_UNREACHABLE", message: "The updater agent did not answer in time" },
+        ),
       );
-      socket.on("connect", () => socket.write(signRequest(env.secret, command, args)));
+      socket.on("connect", () => {
+        written = true;
+        socket.write(signRequest(env.secret, command, args));
+      });
       socket.on("data", (chunk: string) => {
         data += chunk;
         if (data.length > MAX_ANSWER)
@@ -98,15 +133,17 @@ export function agentClient(env: AgentEnv | null, timeoutMs = 30_000): AskAgent 
         }
       });
       socket.on("error", (error: NodeJS.ErrnoException) =>
-        done({
-          ok: false,
-          error: "AGENT_UNREACHABLE",
-          message: `The updater agent cannot be reached (${error.code ?? "error"})`,
-        }),
+        done(
+          written
+            ? noAnswer(`the connection broke (${error.code ?? "error"})`)
+            : {
+                ok: false,
+                error: "AGENT_UNREACHABLE",
+                message: `The updater agent cannot be reached (${error.code ?? "error"})`,
+              },
+        ),
       );
-      socket.on("end", () =>
-        done({ ok: false, error: "BAD_ANSWER", message: "The agent closed without an answer" }),
-      );
+      socket.on("end", () => done(noAnswer("closed without an answer")));
     });
 }
 
@@ -114,13 +151,25 @@ export function agentClient(env: AgentEnv | null, timeoutMs = 30_000): AskAgent 
 
 const isoOrNull = z.string().max(40).nullable().optional();
 
+/** A text the agent writes freely (Docker's and git's output): cut to `max`, never refused. */
+const clipped = (max: number) =>
+  z.string().transform((text) => (text.length > max ? text.slice(0, max - 1) + "…" : text));
+
+/** A duration: never negative (the clock may be corrected during a run). */
+const duration = z
+  .number()
+  .int()
+  .transform((n) => Math.max(0, n))
+  .nullable()
+  .optional();
+
 export const stepSchema = z.object({
   step: z.enum(["backup", "pull", "migrate", "restart", "health"]),
   status: z.enum(["pending", "running", "done", "failed"]),
   startedAt: isoOrNull,
   endedAt: isoOrNull,
-  seconds: z.number().int().nonnegative().nullable().optional(),
-  detail: z.string().max(500).nullable().optional(),
+  seconds: duration,
+  detail: clipped(500).nullable().optional(),
 });
 
 export const runSchema = z.object({
@@ -131,9 +180,9 @@ export const runSchema = z.object({
   by: z.string().max(200).nullable().optional(),
   startedAt: z.string().max(40),
   endedAt: isoOrNull,
-  seconds: z.number().int().nonnegative().nullable().optional(),
+  seconds: duration,
   outcome: z.enum(["running", "done", "rolled_back", "aborted", "failed"]),
-  message: z.string().max(2000).nullable().optional(),
+  message: clipped(2000).nullable().optional(),
   migrated: z.boolean().nullable().optional(),
   requiresReboot: z.boolean().nullable().optional(),
   beforeMigrationAt: isoOrNull,
@@ -142,25 +191,66 @@ export const runSchema = z.object({
 });
 export type AgentRun = z.infer<typeof runSchema>;
 
-const rebootEntrySchema = z.object({
+export const rebootEntrySchema = z.object({
   kind: z.literal("reboot"),
+  /** `now`, the ISO time asked for, or `cancel`. */
   at: z.string().max(40),
   inMinutes: z.number().int().optional(),
+  /** When the restart happens (UTC), for a scheduled one. */
+  rebootAt: isoOrNull,
   by: z.string().max(200).nullable().optional(),
   startedAt: z.string().max(40),
-  outcome: z.literal("scheduled"),
+  outcome: z.enum(["scheduled", "cancelled"]),
 });
+export type AgentRebootEntry = z.infer<typeof rebootEntrySchema>;
 
-export const statusSchema = z.object({
+const historyEntrySchema = z.union([runSchema, rebootEntrySchema]);
+
+/** The frame of `status`; the run and each history entry are read one by one (`readStatus`). */
+const statusFrameSchema = z.object({
   busy: z.boolean(),
-  run: runSchema.nullable(),
-  history: z.array(z.union([runSchema, rebootEntrySchema])).max(100),
+  run: z.unknown(),
+  history: z.array(z.unknown()).max(200),
   previous: z
-    .object({ version: z.string().max(20).nullable().optional() })
+    .object({
+      version: z.string().max(20).nullable().optional(),
+      replacedBy: z.string().max(20).nullable().optional(),
+    })
     .passthrough()
     .nullable(),
 });
-export type AgentStatus = z.infer<typeof statusSchema>;
+
+export interface AgentStatus {
+  busy: boolean;
+  run: AgentRun | null;
+  history: (AgentRun | AgentRebootEntry)[];
+  previous: { version?: string | null; replacedBy?: string | null } | null;
+  /** History entries (and a current run) that did not fit and were left out. */
+  skipped: number;
+}
+
+/**
+ * The agent's `status`, or null when its frame is wrong. One entry that does not fit is left out
+ * and counted, so it cannot stop every other run from being recorded.
+ */
+export function readStatus(raw: unknown): AgentStatus | null {
+  const frame = statusFrameSchema.safeParse(raw);
+  if (!frame.success) return null;
+  let skipped = 0;
+  const history: AgentStatus["history"] = [];
+  for (const entry of frame.data.history) {
+    const parsed = historyEntrySchema.safeParse(entry);
+    if (parsed.success) history.push(parsed.data);
+    else skipped += 1;
+  }
+  let run: AgentRun | null = null;
+  if (frame.data.run !== null && frame.data.run !== undefined) {
+    const parsed = runSchema.safeParse(frame.data.run);
+    if (parsed.success) run = parsed.data;
+    else skipped += 1;
+  }
+  return { busy: frame.data.busy, run, history, previous: frame.data.previous, skipped };
+}
 
 export const healthSchema = z.object({
   agentVersion: z.string().max(10),
@@ -168,7 +258,7 @@ export const healthSchema = z.object({
   version: z.string().max(20).nullable(),
   runningVersion: z.string().max(20).nullable().optional(),
   configuredVersion: z.string().max(20).nullable().optional(),
-  containersError: z.string().max(1000).nullable().optional(),
+  containersError: clipped(1000).nullable().optional(),
   containers: z
     .array(
       z.object({

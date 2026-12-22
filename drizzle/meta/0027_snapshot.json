@@ -1,5 +1,5 @@
 {
-  "id": "62cc0180-7620-4e81-b8f5-64ab2fc00531",
+  "id": "14ea7a38-bf69-48b4-8553-7ea8b69d331a",
   "prevId": "4c391be3-b616-4200-a5e4-35acbffeca82",
   "version": "7",
   "dialect": "postgresql",
@@ -8885,7 +8885,7 @@
         },
         "update_runs_outcome": {
           "name": "update_runs_outcome",
-          "value": "\"update_runs\".\"outcome\" in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled')"
+          "value": "\"update_runs\".\"outcome\" in ('done', 'rolled_back', 'aborted', 'failed', 'scheduled', 'cancelled')"
         }
       },
       "isRLSEnabled": false
