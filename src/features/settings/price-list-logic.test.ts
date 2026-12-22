@@ -48,4 +48,19 @@ describe("price list editor (B-48b)", () => {
     for (const row of rows) if (!row.combo) off[row.code] = { ...off[row.code]!, active: false };
     expect(parsePriceDraft(rows, off)).toEqual({ ok: false, errors: { list: "lastService" } });
   });
+
+  it("lets the owner fix a service stored at R$ 0 and save the others around it", () => {
+    const broken = rows.map((r) => (r.code === "roller-blind" ? { ...r, basePriceCents: 0 } : r));
+    const draft = priceDraftFrom(broken);
+    draft["tv-hidden-cable"] = { ...draft["tv-hidden-cable"]!, base: "390" };
+    const others = parsePriceDraft(broken, draft);
+    expect(others.ok && others.changes.map((c) => c.code)).toEqual(["tv-hidden-cable"]);
+    draft["roller-blind"] = { ...draft["roller-blind"]!, base: "150" };
+    const fixed = parsePriceDraft(broken, draft);
+    expect(fixed.ok && fixed.changes.find((c) => c.code === "roller-blind")).toEqual({
+      code: "roller-blind",
+      from: { basePriceCents: 0, b2bPriceCents: 12_000, consumablesCents: 700, active: true },
+      to: { basePriceCents: 15_000, b2bPriceCents: 12_000, consumablesCents: 700, active: true },
+    });
+  });
 });

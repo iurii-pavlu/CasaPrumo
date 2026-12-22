@@ -86,7 +86,16 @@ export function parsePriceDraft(rows: readonly PriceRow[], draft: PriceDraft): P
   const after: { combo: boolean; active: boolean }[] = [];
   for (const row of rows) {
     const d = draft[row.code];
-    if (!d) {
+    const opened = priceDraftFrom([row])[row.code]!;
+    // A row left as it was opened is not checked: a service stored with an amount out of range
+    // must not stop the owner from saving the others.
+    if (
+      !d ||
+      (d.base === opened.base &&
+        d.b2b === opened.b2b &&
+        d.consumables === opened.consumables &&
+        d.active === opened.active)
+    ) {
       after.push(row);
       continue;
     }

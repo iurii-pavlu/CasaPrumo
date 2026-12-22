@@ -89,7 +89,9 @@ export async function savePriceList(
   const codes = changes.map((c) => c.code);
   if (changes.length > MAX_CHANGES || new Set(codes).size !== codes.length)
     throw new PriceListError("INVALID", "Too many or repeated services");
-  if (!changes.every((c) => validPriceValues(c.from) && validPriceValues(c.to)))
+  // Only the new values are checked: the old ones are compared with the row below (STALE), so a
+  // service stored with a price out of range (by hand, or before this check) can still be fixed.
+  if (!changes.every((c) => validPriceValues(c.to)))
     throw new PriceListError("INVALID", "An amount is out of range");
   const real = changes.filter((c) => !same(c.from, c.to));
   if (real.length === 0) throw new PriceListError("UNCHANGED", "Nothing changed");

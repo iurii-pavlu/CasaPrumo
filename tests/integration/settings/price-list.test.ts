@@ -211,4 +211,29 @@ describe("price list", () => {
         .where(and(eq(schema.services.combo, false), eq(schema.services.active, true)));
       expect(active.length).toBe(singles.length);
     }));
+
+  it("fixes a service stored with a price of R$ 0", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      await tx
+        .update(schema.services)
+        .set({ basePriceCents: 0 })
+        .where(eq(schema.services.code, "roller-blind"));
+      const broken = plain(await valuesOf(tx, "roller-blind"));
+      expect(broken.basePriceCents).toBe(0);
+      const written = await save(tx, owner, "owner", [
+        { code: "roller-blind", from: broken, to: { ...broken, basePriceCents: 15_000 } },
+      ]);
+      expect(written).toHaveLength(1);
+      expect((await valuesOf(tx, "roller-blind")).basePriceCents).toBe(15_000);
+      // A new price of R$ 0 is still refused.
+      const fixedNow = plain(await valuesOf(tx, "roller-blind"));
+      expect(
+        await codeOf(
+          save(tx, owner, "owner", [
+            { code: "roller-blind", from: fixedNow, to: { ...fixedNow, basePriceCents: 0 } },
+          ]),
+        ),
+      ).toBe("INVALID");
+    }));
 });
