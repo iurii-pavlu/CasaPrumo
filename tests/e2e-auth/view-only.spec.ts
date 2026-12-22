@@ -92,7 +92,10 @@ test("manager with Orders view only: the quote and the orders list offer no chan
   await expect(page.getByTestId("read-only-note")).toBeVisible();
   // The quote is shown, nothing on it can be changed or sent.
   await expect(page.getByTestId("quote-total")).toBeVisible();
-  await expect(page.getByTestId("quote-editor")).toBeDisabled();
+  // The editor is a disabled fieldset: every input and button in it is disabled.
+  await expect(page.getByTestId("quote-editor")).toHaveAttribute("disabled", "");
+  for (const button of await page.getByTestId("quote-editor").getByRole("button").all())
+    await expect(button).toBeDisabled();
   await expect(page.getByRole("textbox", { name: /Сообщение/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Сохранить черновик" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Отправить в WhatsApp" })).toHaveCount(0);
