@@ -273,7 +273,7 @@ export async function agreeOrder(
 
   // The newest sent quote is the default amount; the screen names the one it showed.
   const [quote] = await tx
-    .select({ id: schema.quotes.id, totalCents: schema.quotes.totalCents })
+    .select({ id: schema.quotes.id, totalCents: schema.quotes.totalCents, response: schema.quotes.response })
     .from(schema.quotes)
     .where(
       and(
@@ -316,6 +316,13 @@ export async function agreeOrder(
     })
     .where(eq(schema.orders.id, order.id));
 
+  // The client accepted the sent quote, at its total or at the amount agreed with a reason (the
+  // amount itself is on the order): the price test and the funnel count it (BACKEND §11.1).
+  if (quote)
+    await tx
+      .update(schema.quotes)
+      .set({ response: "accepted", respondedAt: now, refusalReason: null, updatedAt: now })
+      .where(eq(schema.quotes.id, quote.id));
   if (order.status === "quote_sent") await cancelPendingFollowUps(tx, audit, order, "клиент согласился", now);
   await recordOrderStep(tx, order.id, "quote_accepted", now);
 
@@ -343,6 +350,7 @@ export async function agreeOrder(
         finalAmountCents: amountCents,
         quoteId: quote?.id ?? null,
         quoteTotalCents: quote?.totalCents ?? null,
+        ...(quote && { quoteResponse: { before: quote.response, after: "accepted" } }),
         ...(amountReason !== null && { amountReason }),
         team,
         scheduledAt: when.at.toISOString(),

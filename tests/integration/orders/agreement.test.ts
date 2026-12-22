@@ -139,6 +139,17 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       expect(
         await rows(tx, sql`select installer_id, planned_minutes from jobs where order_id = ${order.id}`),
       ).toEqual([{ installer_id: w.installerA, planned_minutes: 120 }]);
+      // The quote is accepted in the same step (the price test counts it), and the journal says so.
+      const [answered] = await rows<{ response: string; responded: boolean }>(
+        tx,
+        sql`select response, responded_at is not null as responded from quotes where id = ${order.quoteId}`,
+      );
+      expect(answered).toEqual({ response: "accepted", responded: true });
+      const [diff] = await rows<{ diff: { after: { quoteResponse: unknown } } }>(
+        tx,
+        sql`select diff from audit_events where entity_id = ${order.id} and summary_ru like '%клиент согласился на%'`,
+      );
+      expect(diff!.diff.after.quoteResponse).toEqual({ before: null, after: "accepted" });
       // The client answered: the quote's reminder is no longer due; the funnel counts the agreement.
       expect(await rows(tx, sql`select status from follow_ups where quote_id = ${order.quoteId}`)).toEqual([
         { status: "cancelled" },
@@ -193,6 +204,10 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       expect(entry!.summary_ru).toContain(
         "на R$ 400,00 вместо R$ 450,00 по смете. Причина: Desconto de Natal",
       );
+      // An agreement at another amount still accepts the quote: the amount itself is on the order.
+      expect(await rows(tx, sql`select response from quotes where id = ${order.quoteId}`)).toEqual([
+        { response: "accepted" },
+      ]);
 
       // A lead agreed by phone, with no quote in the app.
       const [lead] = await rows<{ number: number }>(
@@ -245,6 +260,9 @@ describe("«Клиент согласился» on the server (B1a)", () => {
         ),
       ).toBe("INVALID");
       expect(await auditCount(tx)).toBe(before);
+      expect(await rows(tx, sql`select response from quotes where id = ${order.quoteId}`)).toEqual([
+        { response: null },
+      ]);
 
       await agree(tx, owner, order.label, draft);
       expect(await code(agree(tx, owner, order.label, draft))).toBe("ALREADY_AGREED");
