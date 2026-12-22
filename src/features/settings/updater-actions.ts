@@ -30,6 +30,7 @@ export type UpdaterActionResult =
         | "wrong_password"
         | "wrong_code"
         | "rate_limited"
+        | "stale"
         | "error";
     };
 
@@ -78,7 +79,8 @@ async function send(
     });
   } catch (error) {
     if (error instanceof CodeUsed) return { status: "wrong_code" };
-    if (error instanceof UpdaterError) return { status: error.code === "BUSY" ? "busy" : "invalid" };
+    if (error instanceof UpdaterError)
+      return { status: error.code === "BUSY" ? "busy" : error.code === "STALE" ? "stale" : "invalid" };
     console.error(`[settings] updater ${command} failed:`, errorLabel(error));
     return { status: "error" };
   }
@@ -103,12 +105,12 @@ export async function installUpdateAction(
   return send("install", { version }, confirm);
 }
 
-/** «Вернуть прошлую версию», after the password and the 2FA code. */
-export async function rollbackUpdateAction(confirm: {
-  password: string;
-  code: string;
-}): Promise<UpdaterActionResult> {
-  return send("rollback", {}, confirm);
+/** «Вернуть vX.Y.Z», after the password and the 2FA code: only to the version the owner saw and confirmed. */
+export async function rollbackUpdateAction(
+  version: string,
+  confirm: { password: string; code: string },
+): Promise<UpdaterActionResult> {
+  return send("rollback", { version }, confirm);
 }
 
 /** «Перезагрузить сервер»: `now` or an ISO time with offset in the next 24 hours, after the password and 2FA. */

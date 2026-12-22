@@ -181,6 +181,17 @@ test("owner: Settings → Server shows the updater and sends an install after th
     );
     expect(waiting.rows).toEqual([{ command: "install", args: { version: "0.5.1" } }]);
     await shoot(page, "waiting");
+
+    // S1: while the panel restarts its health check fails; the screen stays, keeps the last
+    // state and says so, instead of a full page load onto an error page.
+    await page.route("**/api/health", (route) => route.fulfill({ status: 502, body: "Bad Gateway" }));
+    await expect(page.getByTestId("panel-restarting")).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/settings\/server$/);
+    await expect(version).toContainText("Установлена v0.4.0");
+    await shoot(page, "restarting");
+    await page.unroute("**/api/health");
+    await expect(page.getByTestId("panel-restarting")).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByTestId("updater-request")).toHaveAttribute("data-kind", "waiting");
   } finally {
     await clean();
   }

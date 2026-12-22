@@ -64,6 +64,7 @@ export interface LiveRequest {
   version: string | null;
   at: string | null;
   requestedAt: string;
+  answeredAt: string | null;
   /** Not answered yet: the worker sends it within seconds. */
   waiting: boolean;
   ok: boolean | null;

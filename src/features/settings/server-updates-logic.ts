@@ -12,10 +12,14 @@ const SAO_PAULO_OFFSET = "-03:00";
 
 /** A command's outcome stays on screen this long, so the owner sees what became of it. */
 const RECENT_MS = 15 * 60_000;
+/** A command the worker has not sent within this is never sent (REQUEST_TTL_MS in the service). */
+const SEND_LIMIT_MS = 5 * 60_000;
 
 export type RequestView =
   | { kind: "none" }
   | { kind: "waiting"; command: string }
+  /** Still not sent after 5 minutes: the worker is probably not running; it will not be sent. */
+  | { kind: "stalled"; command: string }
   /** Sent, but no answer: it may be running; the history will tell. */
   | { kind: "unknown"; command: string }
   /** Not sent within 5 minutes, so never run. */
@@ -26,7 +30,10 @@ export type RequestView =
 export function requestView(u: ServerUpdatesLive, now: Date): RequestView {
   const r = u.request;
   if (!r) return { kind: "none" };
-  if (r.waiting) return { kind: "waiting", command: r.command };
+  if (r.waiting)
+    return now.getTime() - new Date(r.requestedAt).getTime() > SEND_LIMIT_MS
+      ? { kind: "stalled", command: r.command }
+      : { kind: "waiting", command: r.command };
   if (now.getTime() - new Date(r.requestedAt).getTime() > RECENT_MS) return { kind: "none" };
   if (r.ok) return { kind: "accepted", command: r.command };
   if (r.errorCode === "NO_ANSWER" || r.errorCode === "LOST" || r.errorCode === "BAD_ANSWER")
@@ -35,29 +42,41 @@ export function requestView(u: ServerUpdatesLive, now: Date): RequestView {
   return { kind: "refused", command: r.command, code: r.errorCode ?? "FAILED", message: r.message };
 }
 
-/** Something is happening that the screen should follow (it refreshes every few seconds). */
-export function isActive(u: ServerUpdatesLive): boolean {
-  return u.busy || u.request?.waiting === true || u.run?.outcome === "running";
+/**
+ * The agent took a command (or may have) after the state the screen shows was synced: until the
+ * next sync the screen does not know what it started, so it keeps following and the buttons stay off.
+ */
+export function awaitingSync(u: ServerUpdatesLive, now: Date): boolean {
+  const r = u.request;
+  if (!r || r.waiting || !r.answeredAt || r.command === "check") return false;
+  if (!r.ok && !["NO_ANSWER", "BAD_ANSWER", "LOST"].includes(r.errorCode ?? "")) return false;
+  if (now.getTime() - new Date(r.answeredAt).getTime() > RECENT_MS) return false;
+  return !u.syncedAt || new Date(u.syncedAt).getTime() <= new Date(r.answeredAt).getTime();
+}
+
+/** Something is happening that the screen should follow closely (every few seconds). */
+export function isActive(u: ServerUpdatesLive, now: Date): boolean {
+  return u.busy || u.request?.waiting === true || u.run?.outcome === "running" || awaitingSync(u, now);
 }
 
 export type Blocker = "agent" | "busy" | "waiting" | "reboot" | null;
 
 /** Why install, rollback and restart are not offered now; null when they are. */
-export function blocker(u: ServerUpdatesLive): Blocker {
+export function blocker(u: ServerUpdatesLive, now: Date): Blocker {
   if (u.agent !== "ok") return "agent";
-  if (u.request?.waiting) return "waiting";
+  if (u.request?.waiting || awaitingSync(u, now)) return "waiting";
   if (u.busy || u.run?.outcome === "running") return "busy";
   return null;
 }
 
 /** «Установить vX»: the release to install next, when the agent can take it. */
-export function installTarget(u: ServerUpdatesLive): string | null {
-  if (blocker(u) !== null || u.reboot.scheduledFor) return null;
+export function installTarget(u: ServerUpdatesLive, now: Date): string | null {
+  if (blocker(u, now) !== null || u.reboot.scheduledFor) return null;
   return u.next;
 }
 
-export function canRollback(u: ServerUpdatesLive): boolean {
-  return blocker(u) === null && !u.reboot.scheduledFor && u.previousVersion !== null;
+export function canRollback(u: ServerUpdatesLive, now: Date): boolean {
+  return blocker(u, now) === null && !u.reboot.scheduledFor && u.previousVersion !== null;
 }
 
 /** «Проверить обновления» needs only the agent and no other waiting command. */
@@ -65,7 +84,8 @@ export function canCheck(u: ServerUpdatesLive): boolean {
   return u.agent === "ok" && !u.request?.waiting;
 }
 
-export type DatabaseNote = "changed" | "unknown" | "unchanged" | null;
+/** `changedFailed`: the database changed and the rollback did not finish either: nothing is known to run. */
+export type DatabaseNote = "changed" | "changedFailed" | "unknown" | "unchanged" | null;
 
 /**
  * What to say about the database after an install that did not finish (§18: say clearly when
@@ -75,7 +95,8 @@ export function databaseNote(
   run: Pick<LiveRun | LiveHistoryRow, "kind" | "outcome" | "migrated">,
 ): DatabaseNote {
   if (run.kind !== "install" || (run.outcome !== "rolled_back" && run.outcome !== "failed")) return null;
-  return run.migrated === true ? "changed" : run.migrated === null ? "unknown" : "unchanged";
+  if (run.migrated === true) return run.outcome === "failed" ? "changedFailed" : "changed";
+  return run.migrated === null ? "unknown" : "unchanged";
 }
 
 /** The release page's notes as short plain lines: its list items, without Markdown. */

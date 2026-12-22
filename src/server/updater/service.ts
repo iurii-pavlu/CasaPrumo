@@ -31,8 +31,9 @@ import {
 export type UpdaterCommand = "check" | "install" | "rollback" | "reboot";
 
 export class UpdaterError extends Error {
-  readonly code: "BUSY" | "INVALID";
-  constructor(code: "BUSY" | "INVALID", message: string) {
+  /** STALE: the version the owner confirmed to go back to is no longer the one the agent keeps. */
+  readonly code: "BUSY" | "INVALID" | "STALE";
+  constructor(code: "BUSY" | "INVALID" | "STALE", message: string) {
     super(message);
     this.code = code;
   }
@@ -52,6 +53,12 @@ export function commandArgs(command: UpdaterCommand, input: Record<string, unkno
   if (command === "install") {
     if (typeof input.version !== "string" || !VERSION.test(input.version))
       throw new UpdaterError("INVALID", "The version is X.Y.Z");
+    return { version: input.version };
+  }
+  if (command === "rollback") {
+    // The version the owner saw and confirmed: the worker sends the rollback only while it is still the one kept.
+    if (typeof input.version !== "string" || !VERSION.test(input.version))
+      throw new UpdaterError("INVALID", "The version to go back to is X.Y.Z");
     return { version: input.version };
   }
   if (command === "reboot") {
@@ -95,6 +102,15 @@ export async function requestUpdaterCommand(
     )
     .limit(1);
   if (waiting) throw new UpdaterError("BUSY", "Another command is waiting for the server");
+  if (command === "rollback") {
+    const [state] = await tx
+      .select({ previous: schema.updaterState.previousVersion })
+      .from(schema.updaterState)
+      .where(eq(schema.updaterState.id, 1))
+      .limit(1);
+    if (state?.previous !== args.version)
+      throw new UpdaterError("STALE", "The version to go back to has changed since the page was opened");
+  }
   const [row] = await tx
     .insert(schema.updaterRequests)
     .values({ command, args, requestedBy: personId, requestedAt: now })
@@ -108,7 +124,7 @@ export async function requestUpdaterCommand(
       command === "install"
         ? `Запрошена установка обновления v${args.version} (пароль и 2FA подтверждены)`
         : command === "rollback"
-          ? "Запрошен возврат к прошлой версии панели (пароль и 2FA подтверждены)"
+          ? `Запрошен возврат к версии v${args.version} (пароль и 2FA подтверждены)`
           : command === "reboot"
             ? args.at === "cancel"
               ? "Запрошена отмена запланированной перезагрузки сервера (пароль и 2FA подтверждены)"
@@ -215,9 +231,31 @@ export async function processUpdaterRequests(
       await asSystem(db, (tx) => answerIn(tx, picked.id, now(), false, "INVALID", null));
       continue;
     }
+    // A rollback goes only to the version the owner confirmed: the agent's own target is read first.
+    if (command === "rollback") {
+      const status = await ask("status");
+      const kept = status.ok ? readStatus(status.result)?.previous?.version : undefined;
+      if (kept !== args.version) {
+        await asSystem(db, async (tx) => {
+          await answerIn(tx, picked.id, now(), false, "PREVIOUS_CHANGED", {
+            message: kept ? `The agent now keeps ${kept}` : "The agent keeps no earlier version",
+          });
+          await recordAuditEvent(tx, systemContext("job"), {
+            section: "settings",
+            action: "updater_rollback_refused",
+            entityType: "updater_request",
+            entityId: picked.id,
+            summaryRu: `Возврат к v${args.version} не отправлен: на сервере сейчас для возврата ${kept ? `v${kept}` : "нет версии"}`,
+            result: "error",
+            errorCode: "PREVIOUS_CHANGED",
+          });
+        });
+        continue;
+      }
+    }
     const reply = await ask(
       command as AgentCommand,
-      command === "check" ? {} : { ...args, by: picked.email },
+      command === "check" ? {} : command === "rollback" ? { by: picked.email } : { ...args, by: picked.email },
     );
     // Sent, but no usable answer: the command may be running, so it is "unknown", never "refused".
     const unknown = !reply.ok && (reply.error === "NO_ANSWER" || reply.error === "BAD_ANSWER");
@@ -250,8 +288,8 @@ export async function processUpdaterRequests(
         ...(reply.ok ? {} : { result: "error" as const, errorCode: reply.error }),
       });
     });
-    if ((reply.ok || unknown) && (command === "install" || command === "rollback"))
-      await syncUpdater(db, ask, now());
+    // The screen follows from the synced state: a restart shows its time and «Отменить» at once.
+    if ((reply.ok || unknown) && command !== "check") await syncUpdater(db, ask, now());
   }
 }
 
