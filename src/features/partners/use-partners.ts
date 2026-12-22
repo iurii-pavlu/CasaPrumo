@@ -33,16 +33,22 @@ function read(): readonly Partner[] {
 }
 
 /**
- * Partners loaded on the server plus the ones added with "+ Партнёр".
- * Prototype only: added partners stay in this browser until the partner
- * service writes the `partners` table (A-30 review list).
+ * Partners loaded on the server plus, in the demo, the ones added with
+ * "+ Партнёр" in this browser. With the database (`local: false`) the server's
+ * list is the whole truth: anything a demo session left in this browser's
+ * storage is ignored, so it never shows up as a real partner (B-42b).
  */
-export function usePartners(seed: readonly Partner[]): {
+export function usePartners(
+  seed: readonly Partner[],
+  { local }: { local: boolean },
+): {
   partners: readonly Partner[];
   add: (partner: Partner) => void;
 } {
-  const added = useSyncExternalStore(subscribe, read, () => EMPTY);
+  const stored = useSyncExternalStore(subscribe, read, () => EMPTY);
+  const added = local ? stored : EMPTY;
   const add = (partner: Partner) => {
+    if (!local) return;
     window.localStorage.setItem(KEY, JSON.stringify([...read(), partner]));
     listeners.forEach((l) => l());
   };

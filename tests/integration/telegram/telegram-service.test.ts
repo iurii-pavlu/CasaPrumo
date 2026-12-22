@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, asc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
@@ -88,15 +88,19 @@ async function people(tx: DbExecutor) {
 
 /** Journal entries of this transaction for a Telegram entity type. */
 async function journal(tx: DbExecutor, entityType: string) {
-  return tx
-    .select({
-      action: auditEvents.action,
-      summaryRu: auditEvents.summaryRu,
-      diff: auditEvents.diff,
-      result: auditEvents.result,
-    })
-    .from(auditEvents)
-    .where(and(eq(auditEvents.entityType, entityType), sql`${auditEvents.occurredAt} >= now()`));
+  return (
+    tx
+      .select({
+        action: auditEvents.action,
+        summaryRu: auditEvents.summaryRu,
+        diff: auditEvents.diff,
+        result: auditEvents.result,
+      })
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityType, entityType), sql`${auditEvents.occurredAt} >= now()`))
+      // In journal order: without it PostgreSQL may return the rows in any order.
+      .orderBy(asc(auditEvents.seq))
+  );
 }
 
 /** Makes a deep link as `actorId` and returns its code, read back from the URL. */

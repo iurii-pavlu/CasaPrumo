@@ -1,16 +1,32 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
+import { useDemoRole } from "@/components/shell/demo-role";
 import { DiscussButton } from "@/components/shell/discuss-button";
+import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { offeredServices } from "@/features/quote/price-list";
 import { usePriceList } from "@/features/quote/price-list-context";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
-import { formatMoneyWhole } from "@/lib/format";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
+import { canEditPartnerTerms } from "@/lib/permissions";
+import type { PartnerContract } from "@/demo/partners";
+import {
+  cancelCommissionAction,
+  payCommissionsAction,
+  setPartnerTermsAction,
+  undoPayoutAction,
+} from "./actions";
+import { CommissionCard, type PayRequest } from "./commission-card";
+import { cancelLocally, commissionsOf, payLocally, undoLocally, type PartnerCommission } from "./commissions";
+import { TermsDialog, type TermsValue } from "./terms-dialog";
 import type { PartnersData } from "./data";
 import { commissionText, partnerRows } from "./logic";
 import { PartnerStatusChip } from "./parts";
@@ -49,8 +65,19 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   const tCities = useTranslations("cities");
   const tStatus = useTranslations("orders.status");
   const locale = useLocale() as Locale;
-  const { partners } = usePartners(data.partners);
-  const partner = partners.find((p) => p.id === id);
+  const { partners } = usePartners(data.partners, { local: !data.onServer });
+  const found = partners.find((p) => p.id === id);
+  const [role] = useDemoRole();
+  const router = useRouter();
+  const isOwner = canEditPartnerTerms(role);
+  // The demo keeps changes on this page; with the database the page reloads from the server.
+  const [localCommissions, setLocalCommissions] = useState<readonly PartnerCommission[]>(data.commissions);
+  const [localContract, setLocalContract] = useState<PartnerContract | null | undefined>(undefined);
+  const [editingTerms, setEditingTerms] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const partner =
+    found && !data.onServer && localContract !== undefined ? { ...found, contract: localContract } : found;
+  const today = data.today;
 
   const skeleton = (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -72,6 +99,133 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   }
 
   const [row] = partnerRows([partner], data.orders, data.ledger, data.clientPartner);
+  const commissions = commissionsOf(data.onServer ? data.commissions : localCommissions, partner.id);
+  const refused = (status: string) => {
+    toast.error(tPartners(`serverErrors.${status}` as "serverErrors.error"));
+    if (status === "stale" || status === "not_accrued" || status === "not_found") router.refresh();
+  };
+  /**
+   * Calls the server; a dropped connection (the request may or may not have
+   * been saved) says so and reloads the page from the server, never a silent
+   * failure. Null then.
+   */
+  const server = async <T,>(call: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await call();
+    } catch {
+      toast.error(tPartners("serverErrors.network"));
+      router.refresh();
+      return null;
+    }
+  };
+
+  const pay = async (request: PayRequest): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() =>
+          payCommissionsAction({
+            partnerId: partner.id,
+            commissionIds: request.ids,
+            expectedTotalCents: request.totalCents,
+            method: request.method,
+            paidOn: request.paidOn,
+          }),
+        );
+        if (!result) return false;
+        if (result.status === "ok") {
+          toast(t("commissions.toastPaid", { total: formatMoney(request.totalCents) }));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalCommissions((list) => payLocally(list, new Set(request.ids), request.method, request.paidOn));
+      toast(t("commissions.toastPaid", { total: formatMoney(request.totalCents) }));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = async (commission: PartnerCommission, reason: string): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() => cancelCommissionAction(commission.id, reason));
+        if (!result) return false;
+        if (result.status === "ok") {
+          toast(t("commissions.toastCancelled", { number: commission.orderNumber }));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalCommissions((list) => cancelLocally(list, commission.id));
+      toast(t("commissions.toastCancelled", { number: commission.orderNumber }));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undo = async (payoutId: string, totalCents: number, reason: string): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() => undoPayoutAction(payoutId, reason));
+        if (!result) return false;
+        if (result.status === "ok") {
+          toast(t("commissions.toastUndone", { total: formatMoney(totalCents) }));
+          router.refresh();
+          return true;
+        }
+        if (result.status !== "demo") {
+          refused(result.status);
+          return false;
+        }
+      }
+      setLocalCommissions((list) => undoLocally(list, payoutId));
+      toast(t("commissions.toastUndone", { total: formatMoney(totalCents) }));
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveTerms = async (terms: TermsValue | null) => {
+    setBusy(true);
+    try {
+      if (data.onServer) {
+        const result = await server(() => setPartnerTermsAction(partner.id, terms));
+        if (!result) return;
+        if (result.status === "ok" || result.status === "unchanged") {
+          toast(t(result.status === "ok" ? "termsEdit.saved" : "termsEdit.unchanged"));
+          setEditingTerms(false);
+          router.refresh();
+          return;
+        }
+        if (result.status !== "demo") return refused(result.status);
+      }
+      setLocalContract(
+        terms
+          ? {
+              since: terms.since,
+              commissionBp: terms.commissionBp,
+              b2bPrices: terms.b2bPrices,
+              note: partner.contract?.note ?? { ru: "", "pt-BR": "" },
+            }
+          : null,
+      );
+      setEditingTerms(false);
+      toast(t("termsEdit.saved"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const contract = partner.contract;
   const clientName = (clientId: string) => data.clients.find((c) => c.id === clientId)?.firstName ?? "—";
 
@@ -120,8 +274,27 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                   {t("noTerms")}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">{t("commissionNote")}</p>
+              {isOwner && (
+                <Button
+                  variant="outline"
+                  className="min-h-11 self-start font-semibold"
+                  onClick={() => setEditingTerms(true)}
+                >
+                  {contract ? t("termsEdit.open") : t("termsEdit.add")}
+                </Button>
+              )}
             </Card>
+            {isOwner && (
+              <CommissionCard
+                key={commissions.map((c) => `${c.id}:${c.status}`).join(",")}
+                commissions={commissions}
+                today={today}
+                busy={busy}
+                onPay={pay}
+                onCancel={cancel}
+                onUndo={undo}
+              />
+            )}
           </div>
 
           <Card className="gap-3 p-4" data-testid="partner-orders">
@@ -185,6 +358,14 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
             <p className="text-xs text-muted-foreground">{t("priceListNote")}</p>
           </Card>
         </div>
+        <TermsDialog
+          open={editingTerms}
+          contract={contract}
+          today={today}
+          busy={busy}
+          onClose={() => setEditingTerms(false)}
+          onSave={(terms) => void saveTerms(terms)}
+        />
       </div>
     </ScreenState>
   );

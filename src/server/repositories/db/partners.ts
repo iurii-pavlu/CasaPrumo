@@ -8,14 +8,28 @@
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { Partner } from "@/demo/partners";
+import type { CommissionMethod, PartnerCommission } from "@/features/partners/commissions";
 import type { PartnersData } from "@/features/partners/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { ACTIVE_PARTNERS_METRIC } from "@/server/goals/metric-keys";
 import { loadFinanceData } from "./finance";
 import { loadSprintObjectives } from "./goals";
-import { citySlugs, displayPhone, typed } from "./shared";
+import { citySlugs, displayPhone, localDate, orderNumber, typed } from "./shared";
 
-export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): Promise<PartnersData> {
+export interface PartnersLoadOptions {
+  /**
+   * The partner's commission rate is the owner's (B-42): only the owner's page
+   * carries it; anyone else gets the terms without it (`commissionBp: null`).
+   * Defaults to false, so a caller that forgets leaks nothing.
+   */
+  rates?: boolean;
+}
+
+export async function loadPartnersData(
+  db: DbExecutor,
+  now: Date = new Date(),
+  options: PartnersLoadOptions = {},
+): Promise<PartnersData> {
   const finance = await loadFinanceData(db);
   const cities = await citySlugs(db);
   const rows = await db
@@ -34,7 +48,7 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
     contract: p.contractSince
       ? {
           since: p.contractSince,
-          commissionBp: p.commissionBp,
+          commissionBp: options.rates === true ? p.commissionBp : null,
           b2bPrices: p.b2bPrices,
           note: typed(""),
         }
@@ -69,6 +83,37 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
           .limit(1);
   const target = bound ? keyResults.find((kr) => kr.id === bound.id)?.target : undefined;
 
+  // Row security leaves the list empty for anyone but the owner and the accountant (B-42).
+  const commissionRows = await db
+    .select({
+      id: schema.partnerCommissions.id,
+      partnerId: schema.partnerCommissions.partnerId,
+      number: schema.orders.number,
+      baseCents: schema.partnerCommissions.baseCents,
+      rateBp: schema.partnerCommissions.rateBp,
+      amountCents: schema.partnerCommissions.amountCents,
+      status: schema.partnerCommissions.status,
+      method: schema.partnerCommissions.method,
+      paidOn: schema.ledgerEntries.date,
+      payoutId: schema.partnerCommissions.ledgerEntryId,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
+    .leftJoin(schema.ledgerEntries, eq(schema.ledgerEntries.id, schema.partnerCommissions.ledgerEntryId))
+    .orderBy(asc(schema.orders.number), asc(schema.partnerCommissions.createdAt));
+  const commissions: PartnerCommission[] = commissionRows.map((c) => ({
+    id: c.id,
+    partnerId: c.partnerId,
+    orderNumber: orderNumber(c.number),
+    baseCents: c.baseCents,
+    rateBp: c.rateBp,
+    amountCents: c.amountCents,
+    status: c.status,
+    paidOn: c.paidOn,
+    method: (c.method as CommissionMethod | null) ?? null,
+    payoutId: c.payoutId,
+  }));
+
   return {
     partners,
     clientPartner,
@@ -76,5 +121,8 @@ export async function loadPartnersData(db: DbExecutor, now: Date = new Date()): 
     clients: finance.clients,
     ledger: finance.ledger,
     partnersTarget: target ?? null,
+    commissions,
+    onServer: true,
+    today: localDate(now),
   };
 }

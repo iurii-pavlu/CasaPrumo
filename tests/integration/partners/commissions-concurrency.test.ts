@@ -1,0 +1,186 @@
+import { randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as schema from "@/db/schema";
+import { seedDemo } from "@/db/seed/demo";
+import { withAudit } from "@/server/audit";
+import {
+  cancelPartnerCommission,
+  CommissionError,
+  payPartnerCommissions,
+  undoPartnerPayout,
+} from "@/server/partners/commissions";
+import { localDate } from "@/server/repositories/db/shared";
+import { appDatabaseUrl, databaseUrl } from "../db/helpers";
+
+// B-42 under real concurrency: two owner tabs pay the same partner commission at
+// the same moment, or one pays while the other cancels, or two undo the same
+// payout. Each request is its own committed transaction on the app login, so
+// only the row locks keep the books right: one wins, the other is refused, and
+// exactly one ledger expense (or none) is left. A scratch database, dropped at
+// the end, because these transactions commit.
+
+const name = `casaprumo_b42_${randomBytes(4).toString("hex")}`;
+const scratchUrl = (base: string) => {
+  const url = new URL(base);
+  url.pathname = `/${name}`;
+  return url.toString();
+};
+
+const ownerPool = new pg.Pool({ connectionString: databaseUrl(), max: 1 });
+let scratchOwner: pg.Pool;
+let scratchApp: pg.Pool;
+
+let ownerId = "";
+let partnerId = "";
+let clientId = "";
+let cityId = "";
+
+beforeAll(async () => {
+  await ownerPool.query(`create database ${name}`);
+  scratchOwner = new pg.Pool({ connectionString: scratchUrl(databaseUrl()), max: 2 });
+  scratchOwner.on("error", () => {});
+  const owner = drizzle({ client: scratchOwner, schema });
+  await migrate(owner, { migrationsFolder: "drizzle" });
+  await owner.transaction(async (tx) => {
+    await seedDemo(tx);
+    ownerId = (
+      await tx.execute<{ id: string }>(
+        sql`insert into users (name, email, role, status) values ('Dona Paralela', 'dona.paralela@test.example', 'owner', 'active') returning id`,
+      )
+    ).rows[0]!.id;
+    partnerId = (
+      await tx.execute<{ id: string }>(
+        sql`insert into partners (name, type, status, commission_bp, b2b_prices, contract_since)
+            values ('Estúdio Paralelo', 'designer', 'active', 1000, false, '2026-01-01') returning id`,
+      )
+    ).rows[0]!.id;
+    const [client] = (
+      await tx.execute<{ id: string; city_id: string }>(
+        sql`select id, city_id from clients where city_id is not null order by name limit 1`,
+      )
+    ).rows;
+    clientId = client!.id;
+    cityId = client!.city_id;
+    await tx.execute(sql`update clients set partner_id = ${partnerId} where id = ${clientId}`);
+  });
+  scratchApp = new pg.Pool({ connectionString: scratchUrl(appDatabaseUrl()), max: 8 });
+  scratchApp.on("error", () => {});
+}, 120_000);
+
+afterAll(async () => {
+  await scratchApp?.end();
+  await scratchOwner?.end();
+  await ownerPool.query(`drop database if exists ${name} with (force)`);
+  await ownerPool.end();
+});
+
+/** An order of the partner's client with an accrued R$ 45,00 commission (how it was paid does not matter here). */
+async function accruedCommission(): Promise<string> {
+  const { rows: orders } = await scratchOwner.query<{ id: string }>(
+    `insert into orders (client_id, city_id, title, status, final_amount_cents)
+     values ($1, $2, 'Persiana no escritório', 'awaiting_payment', 45000) returning id`,
+    [clientId, cityId],
+  );
+  const { rows } = await scratchOwner.query<{ id: string }>(
+    `insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents)
+     values ($1, $2, 45000, 1000, 4500) returning id`,
+    [partnerId, orders[0]!.id],
+  );
+  return rows[0]!.id;
+}
+
+const ctx = { actorType: "user", actorRole: "owner", channel: "web" } as const;
+
+const outcome = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "saved";
+  } catch (error) {
+    if (error instanceof CommissionError) return error.code;
+    throw error;
+  }
+};
+
+const pay = (commissionId: string, method = "pix") =>
+  withAudit(drizzle({ client: scratchApp, schema }), { ...ctx, actorId: ownerId }, (tx, audit) =>
+    payPartnerCommissions(tx, audit, ownerId, {
+      partnerId,
+      commissionIds: [commissionId],
+      expectedTotalCents: 4_500,
+      method,
+      paidOn: localDate(new Date()),
+    }),
+  );
+
+const statusOf = async (commissionId: string) =>
+  (
+    await scratchOwner.query<{ status: string }>(`select status from partner_commissions where id = $1`, [
+      commissionId,
+    ])
+  ).rows[0]!.status;
+
+/** Live payout expenses in the books. */
+const payoutExpenses = async () =>
+  Number(
+    (
+      await scratchOwner.query<{ n: string }>(
+        `select count(*) as n from ledger_entries where deleted_at is null and category = 'payouts'`,
+      )
+    ).rows[0]!.n,
+  );
+
+describe("partner commission payouts under concurrent requests (B-42)", () => {
+  it("two payouts of the same commission at once: one pays with one expense, the other is refused", async () => {
+    const before = await payoutExpenses();
+    const commission = await accruedCommission();
+    const results = await Promise.all([pay(commission, "pix"), pay(commission, "cash")].map(outcome));
+    expect(results.sort()).toEqual(["NOT_ACCRUED", "saved"]);
+    expect(await statusOf(commission)).toBe("paid");
+    const after = await payoutExpenses();
+    expect(after - before).toBe(1);
+  });
+
+  it("a payout and a cancel of the same commission at once: exactly one of them happens", async () => {
+    const before = await payoutExpenses();
+    const commission = await accruedCommission();
+    const cancel = withAudit(
+      drizzle({ client: scratchApp, schema }),
+      { ...ctx, actorId: ownerId },
+      (tx, audit) =>
+        cancelPartnerCommission(tx, audit, ownerId, { commissionId: commission, reason: "Pedido devolvido" }),
+    );
+    const results = await Promise.all([outcome(pay(commission)), outcome(cancel)]);
+    expect(results.filter((r) => r === "saved")).toHaveLength(1);
+    expect(results.filter((r) => r === "NOT_ACCRUED")).toHaveLength(1);
+    const status = await statusOf(commission);
+    const after = await payoutExpenses();
+    // Paid → one expense; cancelled → none.
+    expect(after - before).toBe(status === "paid" ? 1 : 0);
+    expect(["paid", "cancelled"]).toContain(status);
+  });
+
+  it("two undos of the same payout at once: one undoes it, the other is refused", async () => {
+    const commission = await accruedCommission();
+    const payout = await pay(commission);
+    const undo = () =>
+      withAudit(drizzle({ client: scratchApp, schema }), { ...ctx, actorId: ownerId }, (tx, audit) =>
+        undoPartnerPayout(tx, audit, ownerId, {
+          ledgerEntryId: payout.ledgerEntryId,
+          reason: "Pix devolvido",
+        }),
+      );
+    const results = await Promise.all([outcome(undo()), outcome(undo())]);
+    expect(results.sort()).toEqual(["NOT_ACCRUED", "saved"]);
+    const { rows } = await scratchOwner.query<{ status: string; deleted: boolean; undos: string }>(
+      `select (select status from partner_commissions where id = $1) as status,
+              (select deleted_at is not null from ledger_entries where id = $2) as deleted,
+              (select count(*) from audit_events where entity_id = $2::text and action = 'delete') as undos`,
+      [commission, payout.ledgerEntryId],
+    );
+    expect(rows[0]).toEqual({ status: "accrued", deleted: true, undos: "1" });
+  });
+});

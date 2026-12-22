@@ -15,12 +15,16 @@
  *    throws: planned for +2 h (setting `reviews.request`); one that cannot be
  *    planned is taken by the job `review_request_dispatch`.
  *
- * Commissions (B-42) join here later.
+ * 4. The partner's commission (`accruePartnerCommission`, B-42), in the
+ *    paying transaction like the installers' pay: a commission is money owed.
+ *    It cannot fail on its own data (rate and base are checked by the
+ *    database), so it never stops a payment.
  */
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { snapshotOnClose } from "@/server/margin/snapshot";
+import { accruePartnerCommission, type AccrualOutcome } from "@/server/partners/commissions";
 import { accrueOrderPayouts, type AccrualResult } from "@/server/payouts/accrual";
 import { queueOnPaid } from "@/server/reviews/service";
 import { orderNumber } from "@/server/repositories/db/shared";
@@ -29,6 +33,7 @@ export interface OrderPaidResult {
   accrual: AccrualResult;
   margin: Awaited<ReturnType<typeof snapshotOnClose>>;
   review: Awaited<ReturnType<typeof queueOnPaid>>;
+  commission: AccrualOutcome;
 }
 
 const REASON_RU = {
@@ -80,7 +85,8 @@ export async function onOrderPaid(
         },
       },
     });
+  const commission = await accruePartnerCommission(tx, audit, order);
   const margin = await snapshotOnClose(tx, audit, order.id, now);
   const review = await queueOnPaid(tx, audit, order.id, now);
-  return { accrual, margin, review };
+  return { accrual, margin, review, commission };
 }

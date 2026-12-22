@@ -49,6 +49,7 @@ import { followerWeeks, socialAccounts, socialCalendarStart, socialMedia, social
 import { clients, orders } from "@/demo/orders";
 import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/orders-board";
 import { clientPartner, partners } from "@/demo/partners";
+import { demoCommissions } from "@/features/partners/commissions";
 import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { quotes, travelByCity } from "@/demo/quotes";
 import { toolRecords } from "@/demo/stock";
@@ -164,6 +165,9 @@ const partnersData: PartnersData = {
   ledger: ledgerEntries,
   // Goals KR5 «Партнёры: дизайнеры и салоны».
   partnersTarget: objectives.flatMap((o) => o.keyResults).find((kr) => kr.id === "kr5")?.target ?? null,
+  commissions: demoCommissions(partners, orders, clientPartner),
+  onServer: false,
+  today: company.today,
 };
 
 const mailingData: MailingData = {
