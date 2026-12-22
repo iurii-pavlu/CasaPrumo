@@ -219,7 +219,8 @@ export async function processUpdaterRequests(
       command as AgentCommand,
       command === "check" ? {} : { ...args, by: picked.email },
     );
-    const unknown = !reply.ok && reply.error === "NO_ANSWER";
+    // Sent, but no usable answer: the command may be running, so it is "unknown", never "refused".
+    const unknown = !reply.ok && (reply.error === "NO_ANSWER" || reply.error === "BAD_ANSWER");
     await asSystem(db, async (tx) => {
       await answerIn(
         tx,
@@ -244,7 +245,7 @@ export async function processUpdaterRequests(
             ? "Проверка обновлений выполнена"
             : `Сервер принял команду: ${commandLabel[command]}`
           : unknown
-            ? `Сервер получил команду «${commandLabel[command]}», но не ответил вовремя: принята ли она, смотрите историю обновлений`
+            ? `Сервер получил команду «${commandLabel[command]}», но понятного ответа не пришло: принята ли она, смотрите историю обновлений`
             : `Сервер не принял команду «${commandLabel[command]}»: ${reply.error}`,
         ...(reply.ok ? {} : { result: "error" as const, errorCode: reply.error }),
       });

@@ -233,7 +233,7 @@ describe("updater requests (B-43b)", () => {
         sql`select action, summary_ru, error_code from audit_events where action like 'updater_install_%'`,
       );
       expect(entry).toMatchObject({ action: "updater_install_unanswered", error_code: "NO_ANSWER" });
-      expect(entry!.summary_ru).toContain("не ответил вовремя");
+      expect(entry!.summary_ru).toContain("понятного ответа не пришло");
       expect(entry!.summary_ru).not.toContain("не принял");
       const [state] = await rows<{ run: { outcome: string } }>(tx, sql`select run from updater_state`);
       expect(state!.run.outcome).toBe("running");

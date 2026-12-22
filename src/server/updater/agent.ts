@@ -153,7 +153,11 @@ const isoOrNull = z.string().max(40).nullable().optional();
 
 /** A text the agent writes freely (Docker's and git's output): cut to `max`, never refused. */
 const clipped = (max: number) =>
-  z.string().transform((text) => (text.length > max ? text.slice(0, max - 1) + "…" : text));
+  z.string().transform((raw) => {
+    // PostgreSQL cannot store NUL in text or jsonb, and Docker's output may carry one.
+    const text = raw.replaceAll("\u0000", "");
+    return text.length > max ? text.slice(0, max - 1) + "…" : text;
+  });
 
 /** A duration: never negative (the clock may be corrected during a run). */
 const duration = z

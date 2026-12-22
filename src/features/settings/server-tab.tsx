@@ -26,6 +26,8 @@ import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ServerHealthLive, ServerHealthPoint } from "./server-health-data";
+import type { ServerUpdatesLive } from "./server-updates-data";
+import { UpdatesPanel } from "./server-updates-live";
 import {
   advanceInstall,
   beginInstall,
@@ -89,7 +91,14 @@ function Meter({ tile, label, value, sub }: { tile: HealthTile; label: string; v
  * plays the five steps; add `?update=fail` to see the automatic rollback.
  * Nothing runs on a server in the prototype.
  */
-export function ServerTab({ live = null }: { live?: ServerHealthLive | null }) {
+export function ServerTab({
+  live = null,
+  updates = null,
+}: {
+  live?: ServerHealthLive | null;
+  /** B-43b-2: the updater agent's state from the database; null in the demo. */
+  updates?: ServerUpdatesLive | null;
+}) {
   const t = useTranslations("server");
   const locale = useLocale() as Locale;
   const [role] = useDemoRole();
@@ -203,7 +212,8 @@ export function ServerTab({ live = null }: { live?: ServerHealthLive | null }) {
       empty={{ text: t("demo") }}
     >
       <div className="flex flex-col gap-4" data-testid="server-tab">
-        {state.reboot.required && (
+        {updates && <UpdatesPanel updates={updates} />}
+        {!updates && state.reboot.required && (
           <div
             className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border border-[#E5B867] bg-[#FFF4E0] px-4 py-3 text-[13.5px] text-[#5C3B00]"
             data-testid="reboot-banner"
@@ -251,128 +261,132 @@ export function ServerTab({ live = null }: { live?: ServerHealthLive | null }) {
           </div>
         )}
 
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
-          <Card className="gap-3 p-4 text-[13.5px]" data-testid="version-card">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="flex flex-col">
-                <CardLabel>{t("version.label")}</CardLabel>
-                <h1 className="mt-1 text-[22px] font-bold">
-                  {t("version.installed", { version: state.installed })}
-                </h1>
-                <span className="text-muted-foreground">
-                  {t("version.meta", { date: installed ? formatDate(installed.releasedOn) : "—" })}
+        {!updates && (
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
+            <Card className="gap-3 p-4 text-[13.5px]" data-testid="version-card">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-col">
+                  <CardLabel>{t("version.label")}</CardLabel>
+                  <h1 className="mt-1 text-[22px] font-bold">
+                    {t("version.installed", { version: state.installed })}
+                  </h1>
+                  <span className="text-muted-foreground">
+                    {t("version.meta", { date: installed ? formatDate(installed.releasedOn) : "—" })}
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-xs font-bold",
+                    available ? "bg-[#E6F4EC] text-[#14532D]" : "bg-surface text-ink-soft",
+                  )}
+                  data-testid="version-badge"
+                >
+                  {available
+                    ? t("version.available", {
+                        version: available.version,
+                        date: formatDate(available.releasedOn).slice(0, 5),
+                      })
+                    : t("version.latest")}
                 </span>
               </div>
+              {available && (
+                <div
+                  className="flex flex-col gap-1.5 rounded-lg bg-[#F4F6F8] px-3.5 py-3"
+                  data-testid="release-notes"
+                >
+                  <b className="font-semibold">{t("version.notesTitle", { version: available.version })}</b>
+                  <ul className="flex flex-col gap-1">
+                    {available.notes.map((note) => (
+                      <li key={note.ru}>• {note[locale]}</li>
+                    ))}
+                  </ul>
+                  <span className="text-[12.5px] text-muted-foreground">
+                    {t("version.notesMeta", {
+                      migrations: available.migrations,
+                      reboot: available.requiresReboot ? "yes" : "no",
+                    })}
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="min-h-11" onClick={check} disabled={running}>
+                  {t("version.check")}
+                </Button>
+                {available && (
+                  <Button className="min-h-11" onClick={() => setPending("install")} disabled={running}>
+                    {t("version.install", { version: available.version })}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => setPending("rollback")}
+                  disabled={running || !state.previous}
+                >
+                  {t("version.rollback")}
+                </Button>
+              </div>
+              <span className="text-[12.5px] text-ink-soft">{t("version.footnote")}</span>
+              <span className="text-[12.5px] text-ink-soft" data-testid="last-check">
+                {t("version.lastCheck", {
+                  date: dayMonth(state.lastCheckAt),
+                  time: localTime(state.lastCheckAt),
+                })}
+              </span>
+            </Card>
+
+            <Card className="gap-2.5 p-4" data-testid="update-run" aria-live="polite">
+              <CardLabel>
+                {run.outcome === "running"
+                  ? t("run.running", { version: run.version })
+                  : t("run.last", {
+                      version: run.version,
+                      date: dayMonth(run.startedAt),
+                      time: localTime(run.startedAt),
+                    })}
+              </CardLabel>
+              <ol className="flex flex-col gap-2.5">
+                {run.steps.map((s) => (
+                  <li
+                    key={s.step}
+                    className={cn(
+                      "flex items-center gap-2.5 text-[13px]",
+                      s.status === "pending" && "text-ink-soft",
+                    )}
+                    data-status={s.status}
+                  >
+                    <StepIcon status={s.status} />
+                    <span className="flex-1">
+                      {s.step === "migrate"
+                        ? t("run.steps.migrate", { count: run.migrations })
+                        : t(`run.steps.${s.step}`)}
+                    </span>
+                    <span
+                      className={cn("text-muted-foreground", s.status === "failed" && "text-destructive")}
+                    >
+                      {s.status === "failed" ? t("run.status.failed") : stepDuration(s)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
               <span
                 className={cn(
-                  "rounded-full px-2.5 py-1 text-xs font-bold",
-                  available ? "bg-[#E6F4EC] text-[#14532D]" : "bg-surface text-ink-soft",
+                  "border-t border-border pt-1.5 text-[13px] font-semibold",
+                  run.outcome === "ok" && "text-success",
+                  run.outcome === "rolledBack" && "text-destructive",
+                  run.outcome === "running" && "text-ink-soft",
                 )}
-                data-testid="version-badge"
+                data-testid="update-outcome"
               >
-                {available
-                  ? t("version.available", {
-                      version: available.version,
-                      date: formatDate(available.releasedOn).slice(0, 5),
-                    })
-                  : t("version.latest")}
+                {run.outcome === "running"
+                  ? t("run.inProgress")
+                  : run.outcome === "ok"
+                    ? t("run.ok", { minutes: runMinutes(run.steps) })
+                    : t("run.rolledBack", { version: run.fromVersion })}
               </span>
-            </div>
-            {available && (
-              <div
-                className="flex flex-col gap-1.5 rounded-lg bg-[#F4F6F8] px-3.5 py-3"
-                data-testid="release-notes"
-              >
-                <b className="font-semibold">{t("version.notesTitle", { version: available.version })}</b>
-                <ul className="flex flex-col gap-1">
-                  {available.notes.map((note) => (
-                    <li key={note.ru}>• {note[locale]}</li>
-                  ))}
-                </ul>
-                <span className="text-[12.5px] text-muted-foreground">
-                  {t("version.notesMeta", {
-                    migrations: available.migrations,
-                    reboot: available.requiresReboot ? "yes" : "no",
-                  })}
-                </span>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" className="min-h-11" onClick={check} disabled={running}>
-                {t("version.check")}
-              </Button>
-              {available && (
-                <Button className="min-h-11" onClick={() => setPending("install")} disabled={running}>
-                  {t("version.install", { version: available.version })}
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                className="min-h-11"
-                onClick={() => setPending("rollback")}
-                disabled={running || !state.previous}
-              >
-                {t("version.rollback")}
-              </Button>
-            </div>
-            <span className="text-[12.5px] text-ink-soft">{t("version.footnote")}</span>
-            <span className="text-[12.5px] text-ink-soft" data-testid="last-check">
-              {t("version.lastCheck", {
-                date: dayMonth(state.lastCheckAt),
-                time: localTime(state.lastCheckAt),
-              })}
-            </span>
-          </Card>
-
-          <Card className="gap-2.5 p-4" data-testid="update-run" aria-live="polite">
-            <CardLabel>
-              {run.outcome === "running"
-                ? t("run.running", { version: run.version })
-                : t("run.last", {
-                    version: run.version,
-                    date: dayMonth(run.startedAt),
-                    time: localTime(run.startedAt),
-                  })}
-            </CardLabel>
-            <ol className="flex flex-col gap-2.5">
-              {run.steps.map((s) => (
-                <li
-                  key={s.step}
-                  className={cn(
-                    "flex items-center gap-2.5 text-[13px]",
-                    s.status === "pending" && "text-ink-soft",
-                  )}
-                  data-status={s.status}
-                >
-                  <StepIcon status={s.status} />
-                  <span className="flex-1">
-                    {s.step === "migrate"
-                      ? t("run.steps.migrate", { count: run.migrations })
-                      : t(`run.steps.${s.step}`)}
-                  </span>
-                  <span className={cn("text-muted-foreground", s.status === "failed" && "text-destructive")}>
-                    {s.status === "failed" ? t("run.status.failed") : stepDuration(s)}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <span
-              className={cn(
-                "border-t border-border pt-1.5 text-[13px] font-semibold",
-                run.outcome === "ok" && "text-success",
-                run.outcome === "rolledBack" && "text-destructive",
-                run.outcome === "running" && "text-ink-soft",
-              )}
-              data-testid="update-outcome"
-            >
-              {run.outcome === "running"
-                ? t("run.inProgress")
-                : run.outcome === "ok"
-                  ? t("run.ok", { minutes: runMinutes(run.steps) })
-                  : t("run.rolledBack", { version: run.fromVersion })}
-            </span>
-          </Card>
-        </div>
+            </Card>
+          </div>
+        )}
 
         <h2 className="mt-1 text-[17px] font-bold">{t("health.title")}</h2>
         {live && (
@@ -438,136 +452,142 @@ export function ServerTab({ live = null }: { live?: ServerHealthLive | null }) {
         </div>
         {live && <DayCard live={live} />}
 
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
-          <Card className="gap-0 overflow-hidden py-0" data-testid="server-services">
-            <div className="flex flex-wrap justify-between gap-2 border-b border-border px-4 py-3.5">
-              <b className="text-[15px] font-bold">{t("services.title")}</b>
-              <span className="text-[12.5px] text-ink-soft">
-                {t("services.meta", {
-                  days: live
-                    ? (uptimeDaysOf(live.now?.uptimeSeconds ?? null) ?? 0)
-                    : uptimeDays(state.upSince, now),
-                  incidents: live ? live.incidents30d : state.incidents30d,
-                })}
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse text-[13px]">
-                <thead>
-                  <tr className="text-left text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      {t("services.cols.service")}
-                    </th>
-                    <th scope="col" className="px-2 py-2.5 font-semibold">
-                      {t("services.cols.state")}
-                    </th>
-                    <th scope="col" className="px-2 py-2.5 font-semibold">
-                      {t("services.cols.restarts")}
-                    </th>
-                    <th scope="col" className="py-2.5 pr-4 pl-2 font-semibold">
-                      {t("services.cols.details")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.services.map((s, i) => (
-                    <tr key={s.id} className={cn("border-t border-border", i % 2 === 1 && "bg-[#FAFBFC]")}>
-                      <th scope="row" className="px-4 py-2.5 text-left font-semibold">
-                        {t(`services.names.${s.id}`)}
+        {!updates && (
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,1fr)]">
+            <Card className="gap-0 overflow-hidden py-0" data-testid="server-services">
+              <div className="flex flex-wrap justify-between gap-2 border-b border-border px-4 py-3.5">
+                <b className="text-[15px] font-bold">{t("services.title")}</b>
+                <span className="text-[12.5px] text-ink-soft">
+                  {t("services.meta", {
+                    days: live
+                      ? (uptimeDaysOf(live.now?.uptimeSeconds ?? null) ?? 0)
+                      : uptimeDays(state.upSince, now),
+                    incidents: live ? live.incidents30d : state.incidents30d,
+                  })}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse text-[13px]">
+                  <thead>
+                    <tr className="text-left text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
+                      <th scope="col" className="px-4 py-2.5 font-semibold">
+                        {t("services.cols.service")}
                       </th>
-                      <td
-                        className={cn(
-                          "px-2 py-2.5 font-semibold",
-                          s.state === "running" ? "text-success" : "text-destructive",
-                        )}
-                      >
-                        {t(`services.states.${s.state}`)}
-                      </td>
-                      <td className="px-2 py-2.5 tabular-nums">{s.restarts}</td>
-                      <td className="py-2.5 pr-4 pl-2 text-ink-soft">
-                        {s.id === "web"
-                          ? t("services.details.web", { version: state.installed })
-                          : s.id === "worker"
-                            ? t("services.details.worker", {
-                                count: live ? (live.now?.queue ?? 0) : state.queue,
-                              })
-                            : s.id === "db"
-                              ? t("services.details.db", {
-                                  size: number(
-                                    (live ? (live.now?.dbSizeMiB ?? 0) : state.dbSizeMiB) / 1024,
-                                    1,
-                                  ),
-                                  lag: live ? (live.now?.walLagMinutes ?? "—") : (lag?.minutes ?? "—"),
+                      <th scope="col" className="px-2 py-2.5 font-semibold">
+                        {t("services.cols.state")}
+                      </th>
+                      <th scope="col" className="px-2 py-2.5 font-semibold">
+                        {t("services.cols.restarts")}
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 pl-2 font-semibold">
+                        {t("services.cols.details")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.services.map((s, i) => (
+                      <tr key={s.id} className={cn("border-t border-border", i % 2 === 1 && "bg-[#FAFBFC]")}>
+                        <th scope="row" className="px-4 py-2.5 text-left font-semibold">
+                          {t(`services.names.${s.id}`)}
+                        </th>
+                        <td
+                          className={cn(
+                            "px-2 py-2.5 font-semibold",
+                            s.state === "running" ? "text-success" : "text-destructive",
+                          )}
+                        >
+                          {t(`services.states.${s.state}`)}
+                        </td>
+                        <td className="px-2 py-2.5 tabular-nums">{s.restarts}</td>
+                        <td className="py-2.5 pr-4 pl-2 text-ink-soft">
+                          {s.id === "web"
+                            ? t("services.details.web", { version: state.installed })
+                            : s.id === "worker"
+                              ? t("services.details.worker", {
+                                  count: live ? (live.now?.queue ?? 0) : state.queue,
                                 })
-                              : s.id === "proxy"
-                                ? t("services.details.proxy", { date: formatDate(state.certificateUntil) })
-                                : t("services.details.updater", { time: localTime(state.lastCheckAt) })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+                              : s.id === "db"
+                                ? t("services.details.db", {
+                                    size: number(
+                                      (live ? (live.now?.dbSizeMiB ?? 0) : state.dbSizeMiB) / 1024,
+                                      1,
+                                    ),
+                                    lag: live ? (live.now?.walLagMinutes ?? "—") : (lag?.minutes ?? "—"),
+                                  })
+                                : s.id === "proxy"
+                                  ? t("services.details.proxy", { date: formatDate(state.certificateUntil) })
+                                  : t("services.details.updater", { time: localTime(state.lastCheckAt) })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
 
-          <Card className="gap-0 overflow-hidden py-0" data-testid="update-history">
-            <div className="border-b border-border px-4 py-3.5">
-              <b className="text-[15px] font-bold">{t("history.title")}</b>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13px]">
-                <thead>
-                  <tr className="text-left text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      {t("history.cols.version")}
-                    </th>
-                    <th scope="col" className="px-2 py-2.5 font-semibold">
-                      {t("history.cols.when")}
-                    </th>
-                    <th scope="col" className="px-2 py-2.5 font-semibold">
-                      {t("history.cols.who")}
-                    </th>
-                    <th scope="col" className="px-2 py-2.5 font-semibold">
-                      {t("history.cols.duration")}
-                    </th>
-                    <th scope="col" className="py-2.5 pr-4 pl-2 font-semibold">
-                      {t("history.cols.result")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.history.map((e, i) => (
-                    <tr key={e.id} className={cn("border-t border-border", i % 2 === 1 && "bg-[#FAFBFC]")}>
-                      <th scope="row" className="px-4 py-2.5 text-left font-semibold whitespace-nowrap">
-                        {historyVersion(e)}
+            <Card className="gap-0 overflow-hidden py-0" data-testid="update-history">
+              <div className="border-b border-border px-4 py-3.5">
+                <b className="text-[15px] font-bold">{t("history.title")}</b>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr className="text-left text-[11px] tracking-[0.04em] text-muted-foreground uppercase">
+                      <th scope="col" className="px-4 py-2.5 font-semibold">
+                        {t("history.cols.version")}
                       </th>
-                      <td className="px-2 py-2.5 whitespace-nowrap">
-                        {dayMonth(e.at)} {localTime(e.at)}
-                      </td>
-                      <td className="px-2 py-2.5">{personName(e.by)}</td>
-                      <td className="px-2 py-2.5 whitespace-nowrap">{t("run.minutes", { n: e.minutes })}</td>
-                      <td
-                        className={cn(
-                          "py-2.5 pr-4 pl-2 font-semibold",
-                          e.result === "ok" && "text-success",
-                          e.result === "rolledBackThenOk" && "text-[#8A5200]",
-                          e.result === "rolledBack" && "text-destructive",
-                        )}
-                      >
-                        {t(`history.results.${e.result}`)}
-                      </td>
+                      <th scope="col" className="px-2 py-2.5 font-semibold">
+                        {t("history.cols.when")}
+                      </th>
+                      <th scope="col" className="px-2 py-2.5 font-semibold">
+                        {t("history.cols.who")}
+                      </th>
+                      <th scope="col" className="px-2 py-2.5 font-semibold">
+                        {t("history.cols.duration")}
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 pl-2 font-semibold">
+                        {t("history.cols.result")}
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </div>
+                  </thead>
+                  <tbody>
+                    {state.history.map((e, i) => (
+                      <tr key={e.id} className={cn("border-t border-border", i % 2 === 1 && "bg-[#FAFBFC]")}>
+                        <th scope="row" className="px-4 py-2.5 text-left font-semibold whitespace-nowrap">
+                          {historyVersion(e)}
+                        </th>
+                        <td className="px-2 py-2.5 whitespace-nowrap">
+                          {dayMonth(e.at)} {localTime(e.at)}
+                        </td>
+                        <td className="px-2 py-2.5">{personName(e.by)}</td>
+                        <td className="px-2 py-2.5 whitespace-nowrap">
+                          {t("run.minutes", { n: e.minutes })}
+                        </td>
+                        <td
+                          className={cn(
+                            "py-2.5 pr-4 pl-2 font-semibold",
+                            e.result === "ok" && "text-success",
+                            e.result === "rolledBackThenOk" && "text-[#8A5200]",
+                            e.result === "rolledBack" && "text-destructive",
+                          )}
+                        >
+                          {t(`history.results.${e.result}`)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        )}
 
         <span className="text-[12.5px] text-ink-soft">{t("alerts")}</span>
-        <span className="text-[12.5px] text-ink-soft" data-testid="server-demo-note">
-          {t("demo")}
-        </span>
+        {!updates && (
+          <span className="text-[12.5px] text-ink-soft" data-testid="server-demo-note">
+            {t("demo")}
+          </span>
+        )}
       </div>
 
       <ConfirmDialog
