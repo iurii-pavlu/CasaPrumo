@@ -10,6 +10,12 @@
  * (row security lets the owner and a manager write orders), the order row is
  * locked, and the journal says «было → стало». A save that changes nothing
  * writes nothing.
+ *
+ * The distance is not versioned, and the nightly margin recompute reads it
+ * again for paid orders (BACKEND §4.5). So once the order is paid only the
+ * owner may change it: a manager's save on a paid order is refused
+ * (`PAID_OWNER_ONLY`), and the owner's change shows in the margin at the next
+ * recompute and in the journal.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -19,7 +25,7 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { orderNumber } from "@/server/repositories/db/shared";
 
-export type TravelDistanceErrorCode = "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "UNCHANGED";
+export type TravelDistanceErrorCode = "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "UNCHANGED" | "PAID_OWNER_ONLY";
 
 export class TravelDistanceError extends Error {
   readonly code: TravelDistanceErrorCode;
@@ -76,11 +82,14 @@ export async function saveTravelDistance(
             id: schema.orders.id,
             number: schema.orders.number,
             metres: schema.orders.travelDistanceM,
+            paidAt: schema.orders.paidAt,
           })
           .from(schema.orders)
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
           .for("update");
   if (!order) throw new TravelDistanceError("NOT_FOUND", "No such order");
+  if (order.paidAt !== null && actor.role !== "owner")
+    throw new TravelDistanceError("PAID_OWNER_ONLY", "Only the owner changes the distance of a paid order");
   if (order.metres === metres) throw new TravelDistanceError("UNCHANGED", "Nothing changed");
 
   await tx.update(schema.orders).set({ travelDistanceM: metres }).where(eq(schema.orders.id, order.id));

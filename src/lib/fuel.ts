@@ -46,7 +46,7 @@ export interface FuelPolicy {
   cars: "lead" | "each";
 }
 
-/** The owner's answers pending (coordinator, Dec 22): one trip and one car per order. */
+/** The owner's choice (22/12/2026): one trip and one car per order. */
 export const defaultFuelPolicy: Readonly<FuelPolicy> = { trips: "per_order", cars: "lead" };
 
 export interface FuelSettings {
