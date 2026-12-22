@@ -9,6 +9,7 @@ import { pixReconcileJob } from "@/server/jobs/pix-reconcile";
 import { InterMockAdapter, PixError } from "@/server/payments";
 import { createFilePixStore } from "@/server/payments/mock-file-store";
 import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconcile";
+import { parseReceivedPixList } from "@/server/payments/webhook";
 import type { PixProvider, ReceivedPix } from "@/server/payments/types";
 import { receivePixWebhook } from "@/server/payments/webhook-intake";
 import { PAYOUT_RULES_KEY } from "@/server/payouts/accrual";
@@ -295,6 +296,38 @@ describe("Pix reconcile with the bank (B-25a)", () => {
         });
       }
       expect(await reconcileEntries(tx, mark)).toHaveLength(1);
+    });
+  });
+
+  it("books a Pix whose payer name carries a NUL character, and the Pix after it (B-47 S3 review)", async () => {
+    await inWorld(async (tx, w) => {
+      const bank = sharedBank();
+      const { txid } = await finishB(tx, w, bank.app);
+      const paid = bank.client.simulatePayment({ txid });
+      const stray = bank.client.simulatePayment({ amountCents: 8_000 });
+      const entryOf = (body: string) => (JSON.parse(body) as { pix: Record<string, unknown>[] }).pix[0]!;
+      // The bank's own list, read by the real parser: a NUL in a name and a year-0 record must not stop the run.
+      const list = {
+        parametros: { paginacao: { paginaAtual: 0, quantidadeDePaginas: 1 } },
+        pix: [
+          { ...entryOf(paid.webhookBody), pagador: { nome: "JO\u0000ANA SILVA" }, infoPagador: "a\u0000b" },
+          { ...entryOf(stray.webhookBody), horario: "0000-01-01T00:00:00Z" },
+          entryOf(stray.webhookBody),
+        ],
+      };
+      const fromBank: PixProvider = Object.assign(Object.create(bank.worker) as PixProvider, {
+        listReceivedPix: async () => parseReceivedPixList(list)!,
+      });
+      const result = await reconcileReceivedPix(tx, fromBank, windowNow());
+      expect(result.booked.map((b) => b.outcome.kind)).toEqual(["booked", "unmatched"]);
+      const booked = await rows<{ e2e_id: string; payer_name_masked: string | null }>(
+        tx,
+        sql`select e2e_id, payer_name_masked from payments where raw_ref like 'mock:%' order by paid_at`,
+      );
+      expect(booked).toEqual([
+        { e2e_id: paid.pix.e2eId, payer_name_masked: "Joana S." },
+        { e2e_id: stray.pix.e2eId, payer_name_masked: null },
+      ]);
     });
   });
 

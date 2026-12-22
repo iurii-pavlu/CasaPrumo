@@ -240,6 +240,25 @@ describe("webhook body: one unreadable entry (B-47 S3)", () => {
     });
   });
 
+  it("drops NUL characters and broken surrogates the database would refuse, and a time outside the Pix years", () => {
+    const [pix] = parseWebhookBody(
+      body([
+        {
+          ...entry,
+          chave: "chave\u0000",
+          infoPagador: "obrigado\u0000\uD800",
+          pagador: { nome: "JO\u0000ANA SILVA" },
+          devolucoes: [{ id: "D1\u0000", valor: "1.00", status: "DEVOLVIDO\u0000" }],
+        },
+      ]),
+    ).payments;
+    expect(pix).toMatchObject({ pixKey: "chave", payerInfo: "obrigado\uFFFD", payerNameMasked: "Joana S." });
+    expect(pix!.refunds).toEqual([{ id: "D1", amountCents: 100, status: "DEVOLVIDO" }]);
+    const year0 = parseWebhookBody(body([{ ...entry, horario: "0000-01-01T00:00:00Z" }, entry]));
+    expect(year0.unreadable).toEqual([{ ref: entry.endToEndId, index: 0 }]);
+    expect(year0.payments).toHaveLength(1);
+  });
+
   it("leaves the unreadable entry out and books the rest", () => {
     const second = { ...entry, endToEndId: entry.endToEndId.replace(/.$/, "Z"), valor: "10.00" };
     const batch = parseWebhookBody(
