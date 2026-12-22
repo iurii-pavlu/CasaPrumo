@@ -1,0 +1,155 @@
+{
+  "$comment": [
+    "Starting data of a new installation (docs/RUNBOOK_INSTALL.md, step 31): copy this file to deploy/starting-data.local.json, fill it in, then `sh deploy/panel.sh starting-data deploy/starting-data.local.json` loads it once.",
+    "Every value comes from the repository's docs, named in `source`. A value the docs do not fix is null: fill it in, or the command refuses and lists it.",
+    "Prices are in reais: 380 = R$ 380,00; 12.5 = R$ 12,50. Percents are whole numbers: 30 = 30 %.",
+    "Check every price and text, then set confirmedByOwner to true. The command runs once: running it again changes nothing.",
+    "No clients, orders or people here: those are entered in the panel. The CNPJ is not here: Settings, when it exists."
+  ],
+  "confirmedByOwner": false,
+  "cities": [
+    {
+      "slug": "blumenau",
+      "code": "BLU",
+      "name": "Blumenau",
+      "launched": true,
+      "source": "PLANNER_DEV §3.2 (Phase 0 city); code: docs/03_screens.md order card [BLU]; slug: the panel's city id"
+    },
+    {
+      "slug": "balneario-camboriu",
+      "code": "BC",
+      "name": "Balneário Camboriú",
+      "launched": true,
+      "source": "PLANNER_DEV §3.2 (Phase 0 city); code: docs/03_screens.md order card [BC]; slug: the panel's city id"
+    },
+    {
+      "slug": "itajai",
+      "code": "ITJ",
+      "name": "Itajaí",
+      "launched": false,
+      "source": "PLANNER_DEV §3.2 (Phases 2–3); code: not in docs, the panel's own (src/demo/company.ts)"
+    },
+    {
+      "slug": "itapema",
+      "code": "ITP",
+      "name": "Itapema",
+      "launched": false,
+      "source": "PLANNER_DEV §3.2 (Phases 2–3); code: not in docs, the panel's own (src/demo/company.ts)"
+    },
+    {
+      "slug": "florianopolis",
+      "code": "FLN",
+      "name": "Florianópolis",
+      "launched": false,
+      "source": "PLANNER_DEV §3.2 (Network stage); code: not in docs, the panel's own (src/demo/company.ts)"
+    }
+  ],
+  "stages": [
+    {
+      "name": "Stage 1",
+      "rule": "launched",
+      "cities": ["blumenau", "balneario-camboriu"],
+      "source": "PLANNER_DEV §3.2, Phase 0 and Phase 1"
+    },
+    {
+      "name": "Stage 2",
+      "rule": "okrAndProfit",
+      "cities": ["itajai", "itapema"],
+      "source": "PLANNER_DEV §3.2, Phases 2–3; launch rule: average OKR ≥ 0.7 and net profit > 0"
+    },
+    {
+      "name": "Stage 3",
+      "rule": "later",
+      "cities": ["florianopolis"],
+      "source": "PLANNER_DEV §3.2, Network (São Paulo is listed there too; the panel has no São Paulo yet)"
+    }
+  ],
+  "priceSteps": [
+    {
+      "code": "base",
+      "name": "Base",
+      "percentOfList": 100,
+      "source": "PLANNER_DEV §1 price test; names BACKEND §2"
+    },
+    { "code": "plus20", "name": "+20%", "percentOfList": 120, "source": "PLANNER_DEV §1 price test" },
+    { "code": "plus40", "name": "+40%", "percentOfList": 140, "source": "PLANNER_DEV §1 price test" },
+    { "code": "plus60", "name": "+60%", "percentOfList": 160, "source": "PLANNER_DEV §1 price test" },
+    {
+      "code": "b2b",
+      "name": "B2B",
+      "percentOfList": 100,
+      "source": "PLANNER_DEV §1 price test; B2B clients pay the B2B column of the price list as it is (BACKEND §4.2)"
+    }
+  ],
+  "services": [
+    {
+      "code": "tv-hidden-cable",
+      "nameRu": "Монтаж ТВ со скрытой укладкой кабеля",
+      "namePt": "Instalação de TV com cabos embutidos",
+      "ptPhrase": "a TV com cabos embutidos",
+      "basePrice": 380,
+      "b2bPrice": null,
+      "consumablesEstimate": null,
+      "upsell": false,
+      "combo": false,
+      "source": "docs/mockups/Quote.dc.html (name RU, R$ 380, «com cabos embutidos»); name PT: the panel's price list"
+    },
+    {
+      "code": "roller-blind",
+      "nameRu": "Рулонная штора",
+      "namePt": "Persiana rolô",
+      "ptPhrase": "a persiana rolô",
+      "basePrice": 150,
+      "b2bPrice": null,
+      "consumablesEstimate": null,
+      "upsell": false,
+      "combo": false,
+      "source": "docs/mockups/Quote.dc.html (name RU, R$ 150, «persiana rolô»)"
+    },
+    {
+      "code": "shelves-mirrors",
+      "nameRu": "Полки и зеркала, до 5 точек",
+      "namePt": "Prateleiras e espelhos, até 5 pontos",
+      "ptPhrase": "as prateleiras e espelhos",
+      "basePrice": 250,
+      "b2bPrice": null,
+      "consumablesEstimate": null,
+      "upsell": true,
+      "combo": false,
+      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (upsell chip, up to 5 points, R$ 250); name PT: the panel's price list"
+    },
+    {
+      "code": "combo-apartamento-novo",
+      "nameRu": "Комбо Apartamento Novo",
+      "namePt": "Combo Apartamento Novo",
+      "ptPhrase": "o combo Apartamento Novo (cortinas em até 4 janelas, TV e prateleiras)",
+      "basePrice": 1190,
+      "b2bPrice": null,
+      "consumablesEstimate": null,
+      "upsell": true,
+      "combo": true,
+      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (combo chip, R$ 1.190; curtains up to 4 windows, TV and shelves)"
+    }
+  ],
+  "quoteRules": {
+    "targetTicket": 750,
+    "highCeilingPercent": 30,
+    "porcelainPerPoint": 80,
+    "urgentPercent": 25,
+    "validityDays": 7,
+    "source": "BACKEND §4.2: target R$ 750, high ceiling +30 %, porcelain +R$ 80 a point, urgent +25 %, valid 7 days"
+  },
+  "travelByCity": {
+    "blumenau": {
+      "fee": null,
+      "cost": null,
+      "source": "not in docs: the fee the client pays for the visit, and your fuel cost"
+    },
+    "balneario-camboriu": {
+      "fee": 0,
+      "cost": 35,
+      "source": "docs/mockups/Quote.dc.html: visit to Balneário Camboriú R$ 0 (Monday); margin «Дорога, топливо» R$ 35"
+    }
+  },
+  "templates": []
+}
