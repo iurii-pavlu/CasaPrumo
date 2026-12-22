@@ -220,12 +220,15 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
     accrual: PartnerCommission,
     amountCents: number,
     reason: string,
+    expectedOrderTotalCents: number,
   ): Promise<boolean> => {
     setBusy(true);
     const done = () => toast(t("commissions.toastCorrected", { number: accrual.orderNumber }));
     try {
       if (data.onServer) {
-        const result = await server(() => correctCommissionAction(accrual.id, amountCents, reason));
+        const result = await server(() =>
+          correctCommissionAction(accrual.id, amountCents, reason, expectedOrderTotalCents),
+        );
         if (!result) return false;
         if (result.status === "ok") {
           done();

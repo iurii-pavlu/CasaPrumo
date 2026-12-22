@@ -1,5 +1,5 @@
 {
-  "id": "eb196328-34e6-416c-9af4-12639b00b045",
+  "id": "114e6c56-53ad-4c1d-8771-79dd04f252fd",
   "prevId": "531d042a-88e3-46fd-ad99-4e0caeb6cb99",
   "version": "7",
   "dialect": "postgresql",
@@ -4340,7 +4340,7 @@
         },
         "partner_commissions_amount": {
           "name": "partner_commissions_amount",
-          "value": "case when \"partner_commissions\".\"kind\" = 'accrual' then \"partner_commissions\".\"amount_cents\" >= 0 and \"partner_commissions\".\"reason\" is null\n               else \"partner_commissions\".\"amount_cents\" <> 0 and \"partner_commissions\".\"reason\" is not null end"
+          "value": "case \"partner_commissions\".\"kind\"\n            when 'accrual' then \"partner_commissions\".\"amount_cents\" >= 0 and \"partner_commissions\".\"reason\" is null\n            when 'correction' then \"partner_commissions\".\"amount_cents\" <> 0 and \"partner_commissions\".\"reason\" is not null\n            else \"partner_commissions\".\"amount_cents\" > 0 and \"partner_commissions\".\"reason\" is null end"
         },
         "partner_commissions_paid": {
           "name": "partner_commissions_paid",
@@ -8887,7 +8887,8 @@
       "schema": "public",
       "values": [
         "accrual",
-        "correction"
+        "correction",
+        "top_up"
       ]
     },
     "public.commission_status": {

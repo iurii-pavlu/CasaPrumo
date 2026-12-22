@@ -678,10 +678,35 @@ describe("partner commissions (B-42)", () => {
       const partner = await partnerOf(tx, w.orderA);
       await payOrderA(tx, w, owner);
       const [accrual] = await commissionsOf(tx, w.orderA);
-      const correct = (amountCents: number, reason = "Acordo com o parceiro", actor = owner) =>
-        as(tx, actor, actor === owner ? "owner" : "manager", (i, a) =>
-          correctPartnerCommission(i, a, actor, { commissionId: accrual!.id, amountCents, reason }),
+      // The order's live total, as the screen shows it.
+      const shown = async () =>
+        Number(
+          (
+            await rows<{ total: string }>(
+              tx,
+              sql`select coalesce(sum(amount_cents), 0)::text as total from partner_commissions
+                  where order_id = ${w.orderA} and status <> 'cancelled'`,
+            )
+          )[0]!.total,
         );
+      const correct = async (
+        amountCents: number,
+        reason = "Acordo com o parceiro",
+        actor = owner,
+        seen?: number,
+      ) => {
+        const expectedOrderTotalCents = seen ?? (await shown());
+        return as(tx, actor, actor === owner ? "owner" : "manager", (i, a) =>
+          correctPartnerCommission(i, a, actor, {
+            commissionId: accrual!.id,
+            amountCents,
+            reason,
+            expectedOrderTotalCents,
+          }),
+        );
+      };
+      // A page that showed another total (a second tap, a change on another device) is refused.
+      expect(await code(correct(1_000, "Acordo com o parceiro", owner, 9_999))).toBe("STALE");
 
       expect(await code(correct(1_000, "Acordo", manager))).toBe("FORBIDDEN");
       expect(await code(correct(0))).toBe("INVALID");

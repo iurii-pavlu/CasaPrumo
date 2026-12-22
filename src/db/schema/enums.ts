@@ -200,9 +200,12 @@ export const payoutStatus = pgEnum("payout_status", ["due", "paid"]);
 export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", "cancelled"]);
 /**
  * What a `partner_commissions` row is (B-42d): the commission accrued when
- * the order was paid, or the owner's correction (plus or minus) on it.
+ * the order was paid, the owner's correction (plus or minus) on it, or a
+ * top-up when more of the order's money arrives later (B-42e; the value is
+ * here already because a value added by ALTER TYPE cannot be used in the
+ * same migration run).
  */
-export const commissionKind = pgEnum("commission_kind", ["accrual", "correction"]);
+export const commissionKind = pgEnum("commission_kind", ["accrual", "correction", "top_up"]);
 
 // ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
 // Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.
