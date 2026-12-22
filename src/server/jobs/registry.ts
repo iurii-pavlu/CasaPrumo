@@ -10,6 +10,7 @@ import {
   backupWalCheck,
   restoreTest,
 } from "./backups";
+import { jobsMissedCheck } from "./job-alerts";
 import { marginRecalc } from "./margin";
 import { metricEventsSync } from "./metric-events";
 import { morningDigest } from "./morning-digest";
@@ -41,6 +42,7 @@ export const jobs: readonly JobDefinition[] = [
   morningDigest,
   serverMetricsCollect,
   serverMetricsRollup,
+  jobsMissedCheck(() => jobs),
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

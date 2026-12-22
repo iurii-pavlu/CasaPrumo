@@ -1,7 +1,8 @@
 import { PgBoss } from "pg-boss";
 import { createDb, type Database } from "@/db/client";
 import { assertValidJobs, jobs as registeredJobs } from "./registry";
-import { type FinalFailureAlert, logFinalFailure, runJob } from "./runner";
+import { finalFailureAlert } from "./job-alerts";
+import { type FinalFailureAlert, runJob } from "./runner";
 import { JOB_DEFAULTS, JOBS_SCHEMA, JOBS_TIME_ZONE, type JobDefinition } from "./types";
 
 export interface WorkerOptions {
@@ -84,6 +85,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   });
 
   const db = createDb(options.url, 4);
+  const onFinalFailure = options.onFinalFailure ?? finalFailureAlert(db);
   try {
     await boss.start({ attempts: 3 });
 
@@ -98,7 +100,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       await boss.work(
         job.name,
         { batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2 },
-        async ([queued]) => runJob(db, job, queued, options.onFinalFailure ?? logFinalFailure),
+        async ([queued]) => runJob(db, job, queued, onFinalFailure),
       );
     }
 

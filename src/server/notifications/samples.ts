@@ -8,6 +8,7 @@ import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
 import { morningDigestText } from "@/server/digest/morning";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
+import { jobProblemTexts } from "@/server/jobs/job-alerts";
 import { newLeadText } from "@/server/leads/lead-alert";
 import { pixReceivedText } from "@/server/payments/pix-alert";
 import { alertTexts as serverAlertTexts, type ServerMetricsRow } from "@/server/server-health/metrics";
@@ -187,6 +188,13 @@ export function notificationSamples(): NotificationSample[] {
       event: "serverHealth",
       label: "на сервере мало места (срочно)",
       text: serverAlertTexts("disk", sampleServer),
+    },
+    {
+      event: "jobProblem",
+      label: "фоновая задача не сработала",
+      text: jobProblemTexts([
+        { kind: "missed", job: "margin_recalc", dueAt: new Date("2026-12-21T05:30:00Z") },
+      ]),
     },
   ];
   return samples.map((s) => ({
