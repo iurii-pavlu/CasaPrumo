@@ -160,6 +160,9 @@ jobs:
           cp "$RUNNER_TEMP/env.good" deploy/.env
           run 18 3
           grep -qx 'deploy/.env OK' "$OUT"
+          # The owner's own check, without CI's registry swap, refuses image lines that are not from ghcr.io.
+          raw="$(node "$GITHUB_WORKSPACE/.github/scripts/runbook.mjs" block "$RUNBOOK" 18 3 | sed 's#docker compose -f deploy/compose.yml#docker compose#')"
+          test "$(bash -c "$raw")" = "deploy/.env NOT OK"
           test "$(stat -c %a deploy/.env)" = 600
       - name: "Step 21: download and start everything; only the web is reachable"
         run: |

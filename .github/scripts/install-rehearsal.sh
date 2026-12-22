@@ -6,6 +6,8 @@
 #     deploy/compose.yml plus a CI-only override (the worker joins the stand-in for Backblaze B2
 #     and trusts its certificate authority); deploy/*.sh read COMPOSE_FILE the same way;
 #   - the repository URL becomes this checkout, and the release tag becomes the commit under test;
+#   - step 18's check for image lines from ghcr.io checks for the runner's registry, which stands in
+#     for ghcr.io (localhost:5000);
 #   - <your e-mail> and <Your full name> become the rehearsal's owner, and the server user `casa`
 #     (made in step 9, B-46b) is the runner's own user.
 # What a person does by hand (nano, the hosting and Backblaze pages, the PowerShell checks from
@@ -20,11 +22,12 @@ if [ -d "$HOME/casa-prumo" ]; then cd "$HOME/casa-prumo"; fi
 rb() {
   node "$GITHUB_WORKSPACE/.github/scripts/runbook.mjs" block "$RUNBOOK" "$@" | sed \
     -e 's#docker compose -f deploy/compose.yml#docker compose#g' \
+    -e 's#IMAGE=ghcr\\\.io/#IMAGE=localhost:5000/#g' \
     -e "s#https://github.com/iurii-pavlu/CasaPrumo.git#$GITHUB_WORKSPACE#g" \
     -e "s#git checkout v0\.2\.0#git checkout $CI_REV#g" \
     -e "s#<your e-mail>#$INSTALL_EMAIL#g" \
     -e 's#<Your full name>#Dono do Ensaio#g' \
-    -e "s#usermod -aG docker casa#usermod -aG docker $USER#g"
+    -e "s#usermod -aG docker casa#usermod -aG docker ${USER:-$(id -un)}#g"
 }
 
 # run <step> [<n>]: shows the block, runs it (standard input passes through), keeps its output in

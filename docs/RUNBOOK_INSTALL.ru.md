@@ -162,9 +162,9 @@ CI проходит эту инструкцию на чистой машине �
 
     Все строки в разделе `Optional` пока оставьте пустыми (резервные копии заполняются в шаге 27; Telegram, Banco Inter и почта — в своих задачах). Сохраните: **Ctrl+O**, **Enter**, выйдите: **Ctrl+X**. Затем проверьте файл. Сервер:
     ```bash
-    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=[^ ]+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
+    docker compose -f deploy/compose.yml config -q && [ "$(grep -cE '^CP_(APP|POSTGRES)_IMAGE=ghcr\.io/.+@sha256:[0-9a-f]{64}$' deploy/.env)" = 2 ] && echo "deploy/.env OK" || echo "deploy/.env NOT OK"
     ```
-    **Ожидается:** `deploy/.env OK`. При `NOT OK`: строка над ним вида `required variable … is missing a value: set … in deploy/.env` называет ещё пустую строку; если такой строки нет, одна из двух строк `CP_…_IMAGE` скопирована не целиком (она начинается с `ghcr.io/` и должна заканчиваться на `@sha256:` и 64 символа). Откройте файл снова и исправьте.
+    **Ожидается:** `deploy/.env OK`. При `NOT OK`: строка над ним вида `required variable … is missing a value: set … in deploy/.env` называет ещё пустую строку; если такой строки нет, одна из двух строк `CP_…_IMAGE` скопирована не целиком (она должна начинаться с `ghcr.io/` и заканчиваться на `@sha256:` и 64 символа). Откройте файл снова и исправьте.
 19. **Сохраните копию `deploy/.env` в менеджере паролей.** Сервер:
     ```bash
     cat deploy/.env
