@@ -11,7 +11,7 @@ import { lazyPart } from "@/components/common/lazy-part";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
-import { useCanEdit } from "@/components/shell/module-access";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
 import { Button } from "@/components/ui/button";
@@ -692,6 +692,7 @@ export function OrdersScreen({
         empty={{ text: t("empty"), action: { label: t("newLead"), onClick: newLead } }}
       >
         <div className="flex flex-col gap-4" data-testid="orders-screen">
+          <ReadOnlyNote page="orders" />
           {city !== "all" && <p className="-mb-2 text-xs text-muted-foreground">{t("kpiAllCities")}</p>}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {kpis.map((k) => (
