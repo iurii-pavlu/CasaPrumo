@@ -109,6 +109,9 @@ describe("margin engine on the server (B-19)", () => {
         ],
         consumablesActualCents: null,
         travelCostCents: 3_500,
+        // No `travel.fuel` yet (B-49): the city's tariff, marked as such.
+        travelSource: "city_tariff",
+        fuel: { kind: "none", reason: "no_settings" },
         adCostCents: null,
         rules: { defaultInstallerShareBp: pricingSettings.installerShareBp, taxBp: pricingSettings.taxBp },
       });
