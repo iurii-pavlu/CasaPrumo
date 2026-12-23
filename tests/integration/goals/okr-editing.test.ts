@@ -251,6 +251,21 @@ describe("OKRs from the panel (B-51b)", () => {
       expect(await code(save({ id: seeded!.id, startsOn: seeded!.starts_on, endsOn: "2028-02-01" }))).toBe(
         "INVALID",
       );
+      // The main metric follows the kind of sprint: a preparation has none.
+      const omtm = async (id: string) =>
+        (
+          await rows<{ key: string | null }>(
+            tx,
+            sql`select omtm_metric_key as key from sprints where id = ${id}`,
+          )
+        )[0]!.key;
+      const later = { startsOn: "2028-05-01", endsOn: "2028-05-31" };
+      const other = await save({ ...later, name: "Май" });
+      expect(await omtm(other.id)).toBe("lead_to_agreed_quote");
+      await save({ ...later, name: "Май", id: other.id, preparation: true });
+      expect(await omtm(other.id)).toBeNull();
+      await save({ ...later, name: "Май", id: other.id });
+      expect(await omtm(other.id)).toBe("lead_to_agreed_quote");
       expect((await journal(tx, "sprint", created.id)).map((e) => [e.action, e.summary_ru])).toEqual([
         ["create", "Спринт «Спринт 2» создан: 01/02/2028–31/03/2028"],
         ["update", "Спринт «Спринт 2» изменён: 01/02/2028–31/03/2028 → 01/02/2028–15/04/2028"],
