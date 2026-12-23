@@ -303,6 +303,33 @@ describe("reporting views for the agents (B-41a)", () => {
       expect(ownerTerms[0]!.n).toBeGreaterThan(0);
       expect(managerTerms[0]!.n).toBe(0);
 
+      // Commission due (B-42f): accrued rows of every kind, never paid or cancelled ones; owner only.
+      const [partner] = await rows<{ id: string }>(
+        tx,
+        sql`insert into partners (name, type, status, commission_bp, b2b_prices, contract_since)
+            values ('Estúdio Devido', 'designer', 'active', 1000, false, '2026-01-01') returning id`,
+      );
+      await rows(
+        tx,
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, status, kind, reason)
+            values (${partner!.id}, ${w.orderA}, 45000, 1000, 4500, 'accrued', 'accrual', null),
+                   (${partner!.id}, ${w.orderA}, 45000, 1000, -500, 'accrued', 'correction', 'Desconto combinado'),
+                   (${partner!.id}, ${w.orderA}, 45000, 1000, 700, 'cancelled', 'correction', 'Lançado por engano'),
+                   (${partner!.id}, ${w.orderB}, 45000, 1000, 4500, 'cancelled', 'accrual', null)`,
+      );
+      const due = (person: string) =>
+        one(
+          person,
+          `select commission_due_cents as due from reporting.v_partners where partner = 'Estúdio Devido'`,
+        );
+      expect(await due(owner)).toEqual([{ due: "4000" }]);
+      expect(await due(manager)).toEqual([{ due: null }]);
+      const [none] = await one(
+        owner,
+        "select count(*)::int as n from reporting.v_partners where commission_due_cents is null",
+      );
+      expect(none!.n).toBe(0);
+
       // Consent to mailings: a client name only for a consented client.
       const [names] = await one(owner, "select count(client_name)::int as named from reporting.v_broadcasts");
       expect(names!.named).toBe(

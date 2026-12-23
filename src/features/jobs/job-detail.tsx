@@ -8,6 +8,7 @@ import { ArrowLeft, Camera, Check, Circle } from "lucide-react";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { DiscussButton } from "@/components/shell/discuss-button";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { installerStock } from "@/demo/installer";
@@ -190,6 +191,7 @@ export function JobDetail({ id }: { id: string }) {
 
   const { weekday, date } = formatDayParts(job.date, locale);
   const installer = people.find((p) => p.id === job.installerId);
+  const canEdit = useCanEdit("jobs");
   const changeable = canChange(job);
   const orderLink = orderHref(job.orderNumber, orderNumbers);
   const worked = job.startedAt && job.finishedAt ? minutesBetweenTimes(job.startedAt, job.finishedAt) : null;
@@ -220,6 +222,7 @@ export function JobDetail({ id }: { id: string }) {
   return (
     <ScreenState skeleton={skeleton} empty={{ text: tJobs("empty") }} errorText={tJobs("error")}>
       <div className="flex flex-col gap-4" data-testid="job-detail">
+        <ReadOnlyNote page="jobs" />
         <div className="flex flex-col gap-2">
           <Link
             href="/jobs"
@@ -328,7 +331,7 @@ export function JobDetail({ id }: { id: string }) {
                   {review}
                 </Row>
               </dl>
-              {onServer && job.orderId && job.status === "paid" && job.review !== "received" && (
+              {canEdit && onServer && job.orderId && job.status === "paid" && job.review !== "received" && (
                 <ReviewActions orderId={job.orderId} sent={job.review === "sent"} />
               )}
             </Card>
@@ -353,12 +356,16 @@ export function JobDetail({ id }: { id: string }) {
             <Card className="gap-2 p-4">
               <CardLabel>{t("actions")}</CardLabel>
               <div className="flex flex-col gap-2">
-                <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reschedule")}>
-                  {t("reschedule")}
-                </Button>
-                <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reassign")}>
-                  {t("reassign")}
-                </Button>
+                {canEdit && (
+                  <>
+                    <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reschedule")}>
+                      {t("reschedule")}
+                    </Button>
+                    <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reassign")}>
+                      {t("reassign")}
+                    </Button>
+                  </>
+                )}
                 {orderLink && (
                   <Button variant="ghost" asChild>
                     <Link href={orderLink} data-testid="job-open-order">
@@ -367,7 +374,7 @@ export function JobDetail({ id }: { id: string }) {
                   </Button>
                 )}
               </div>
-              {!changeable && <p className="text-xs text-muted-foreground">{t("locked")}</p>}
+              {canEdit && !changeable && <p className="text-xs text-muted-foreground">{t("locked")}</p>}
             </Card>
           </div>
         </div>

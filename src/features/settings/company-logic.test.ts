@@ -127,6 +127,31 @@ describe("min after-photos (jobs.rules)", () => {
     expect(readStoredSettings({ minPhotosAfter: 21 }).minPhotosAfter).toBe(2);
     expect(readStoredSettings({ minPhotosAfter: 5 }).minPhotosAfter).toBe(5);
   });
+
+  it("takes the case answer times in whole hours from 1 to 720", () => {
+    expect(defaultCompanySettings.complaintHours).toBe(24);
+    expect(defaultCompanySettings.warrantyHours).toBe(72);
+    expect(draftFrom(defaultCompanySettings)).toMatchObject({ complaintHours: "24", warrantyHours: "72" });
+    const ok = parseCompanyDraft(draft({ complaintHours: " 12 ", warrantyHours: "720" }));
+    expect(ok.ok && [ok.value.complaintHours, ok.value.warrantyHours]).toEqual([12, 720]);
+    expect(parseCompanyDraft(draft({ complaintHours: "0", warrantyHours: "721" }))).toEqual({
+      ok: false,
+      errors: { complaintHours: "range", warrantyHours: "range" },
+    });
+    for (const bad of ["", "1,5", "-1", "abc"])
+      expect(parseCompanyDraft(draft({ warrantyHours: bad }))).toEqual({
+        ok: false,
+        errors: { warrantyHours: "hours" },
+      });
+    const result = saveCompanySettings("owner", defaultCompanySettings, draft({ complaintHours: "48" }));
+    expect(result.ok && result.changes).toEqual([
+      { field: "complaintHours", kind: "hours", from: 24, to: 48 },
+    ]);
+    expect(readStoredSettings({ complaintHours: 0, warrantyHours: 100 })).toMatchObject({
+      complaintHours: 24,
+      warrantyHours: 100,
+    });
+  });
 });
 
 describe("saving", () => {
