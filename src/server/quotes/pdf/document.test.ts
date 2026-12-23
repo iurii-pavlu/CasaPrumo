@@ -44,6 +44,33 @@ describe("quote PDF document (B-16)", () => {
     expect(pdfTextLines(bytes)).toMatchSnapshot();
   });
 
+  it("washing prints m², the price per m² and no «instalação» in the payment line (B-50)", async () => {
+    const lines = pdfTextLines(
+      await renderQuotePdf({
+        ...sample,
+        lines: [
+          {
+            description: "Lavagem de piso externo com alta pressão",
+            qty: 999,
+            unitPriceCents: 1_440,
+            sumCents: 1_438_560,
+            perSquareMeter: true,
+          },
+        ],
+        subtotalCents: 1_438_560,
+        extras: [],
+        modifiersCents: 0,
+        travelFeeCents: 0,
+        totalCents: 1_438_560,
+        washing: true,
+      }),
+    );
+    // The page's words in order; react-pdf may write "999 m²" as two runs.
+    expect(lines.join(" ").replace(/\s+/g, " ")).toContain("alta pressão 999 m² R$ 14,40/m² R$ 14.385,60");
+    expect(lines).toContain("Pagamento via Pix após a conclusão do serviço.");
+    expect(lines).not.toContain("Pagamento via Pix após a instalação.");
+  });
+
   it("the extras, subtotal and travel rows carry the stored centavos", () => {
     expect(summaryRows(sample)).toEqual([
       ["Subtotal dos serviços", "R$ 860,00"],
@@ -53,6 +80,15 @@ describe("quote PDF document (B-16)", () => {
     expect(summaryRows({ ...sample, extras: [], modifiersCents: 0, travelFeeCents: 0 })).toEqual([
       ["Subtotal dos serviços", "R$ 860,00"],
       ["Deslocamento", "Grátis"],
+    ]);
+  });
+
+  it("the minimum order has its own row, naming the minimum (B-50)", () => {
+    const minimum = { topUpCents: 7_000, orderCents: 25_000 };
+    expect(summaryRows({ ...sample, extras: [], modifiersCents: 0, minimum })).toEqual([
+      ["Subtotal dos serviços", "R$ 860,00"],
+      ["Complemento do pedido mínimo (R$ 250,00)", "R$ 70,00"],
+      ["Deslocamento", "R$ 60,00"],
     ]);
   });
 

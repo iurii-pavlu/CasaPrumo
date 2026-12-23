@@ -10,8 +10,12 @@ import type { LocalizedText } from "./types";
 export interface Service {
   id: string;
   name: LocalizedText;
-  /** Phrase for the PT-BR client message: "para instalar <phrase>". */
+  /** Phrase for the PT-BR client message: "para instalar <phrase>", or "lavar <phrase> com alta pressão". */
   ptPhrase: string;
+  /** Sold by area (`services.unit = square_meter`): quantity in whole m², prices per m². Absent: per piece. */
+  perSquareMeter?: boolean;
+  /** Washing, not an installation (`services.work = washing`). */
+  washing?: boolean;
   basePriceCents: number;
   b2bPriceCents: number;
   /** `services.consumables_est_cents`, used by the margin estimate. */
@@ -76,6 +80,37 @@ export const services: readonly Service[] = [
     consumablesCents: 800,
     upsell: true,
   },
+  // High-pressure washing (B-50): prices are placeholders until the owner sets his own.
+  {
+    id: "house-facade-wash",
+    name: t("Мойка фасада дома высоким давлением", "Lavagem de fachada com alta pressão"),
+    ptPhrase: "a fachada da casa",
+    basePriceCents: 1_200,
+    b2bPriceCents: 1_200,
+    consumablesCents: 0,
+    perSquareMeter: true,
+    washing: true,
+  },
+  {
+    id: "fence-wall-wash",
+    name: t("Мойка забора высоким давлением", "Lavagem de muro ou cerca com alta pressão"),
+    ptPhrase: "o muro ou a cerca",
+    basePriceCents: 600,
+    b2bPriceCents: 600,
+    consumablesCents: 0,
+    perSquareMeter: true,
+    washing: true,
+  },
+  {
+    id: "driveway-yard-wash",
+    name: t("Мойка подъездной дорожки и двора высоким давлением", "Lavagem de piso externo com alta pressão"),
+    ptPhrase: "o piso externo",
+    basePriceCents: 1_500,
+    b2bPriceCents: 1_500,
+    consumablesCents: 0,
+    perSquareMeter: true,
+    washing: true,
+  },
   {
     id: "combo-apartamento-novo",
     name: t("Комбо Apartamento Novo", "Combo Apartamento Novo"),
@@ -108,6 +143,8 @@ export interface PricingSettings {
   highCeilingBp: number;
   porcelainPerPointCents: number;
   urgentBp: number;
+  /** Smallest order with washing in it, before the travel fee. */
+  washingMinimumCents: number;
   /** Installer pay model: share of the order. */
   installerShareBp: number;
   /** Tax estimate on revenue. */
@@ -128,6 +165,8 @@ export const pricingSettings: Readonly<PricingSettings> = {
   highCeilingBp: 3_000,
   porcelainPerPointCents: 8_000,
   urgentBp: 2_500,
+  /** Owner decision 22/12/2026 (B-50). */
+  washingMinimumCents: 25_000,
   /** Installer pay model: 40% of the order. */
   installerShareBp: 4_000,
   /** Tax estimate on revenue (MEI regime table, demo value). */

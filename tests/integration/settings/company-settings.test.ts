@@ -7,7 +7,13 @@ import { seedDemo } from "@/db/seed/demo";
 import { defaultCompanySettings, type CompanySettings } from "@/features/settings/company-logic";
 import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/audit";
 import { JOB_RULES_KEY, loadJobRules } from "@/server/installer/rules";
-import { loadQuoteSettings, loadTravelFeeCents, QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
+import {
+  loadQuoteSettings,
+  loadTravelFeeCents,
+  QUOTE_RULES_KEY,
+  TRAVEL_KEY,
+  WASHING_KEY,
+} from "@/server/quotes/rules";
 import { CompanySettingsError, loadCompanySettings, saveCompanySettings } from "@/server/settings";
 import { systemScope } from "@/server/access/rows";
 import { dbRepositories } from "@/server/repositories/db";
@@ -116,6 +122,34 @@ describe("company settings", () => {
       const travelRows = await tx.select().from(schema.settings).where(eq(schema.settings.key, TRAVEL_KEY));
       expect(travelRows).toHaveLength(1);
       expect((await loadCompanySettings(tx, at)).validityDays).toBe(10);
+    }));
+
+  it("save the minimum order with washing under its own key, leaving quote.rules as it was (B-50)", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const before = new Date("2026-12-07T12:00:00Z");
+      const at = new Date("2026-12-08T12:00:00Z");
+      const saved = await save(
+        tx,
+        owner,
+        "owner",
+        { ...defaultCompanySettings, washingMinimumCents: 30_000 },
+        at,
+      );
+      expect(saved.changes).toEqual([{ field: "washingMinimum", kind: "money", from: 25_000, to: 30_000 }]);
+      // From that moment on; a quote priced before keeps the R$ 250 of its own moment.
+      expect((await loadQuoteSettings(tx, at)).washingMinimumCents).toBe(30_000);
+      expect((await loadQuoteSettings(tx, before)).washingMinimumCents).toBe(25_000);
+      const rows = await tx
+        .select({ key: schema.settings.key, value: schema.settings.value })
+        .from(schema.settings)
+        .where(eq(schema.settings.effectiveFrom, at));
+      expect(rows).toEqual([{ key: WASHING_KEY, value: { minimumCents: 30_000 } }]);
+      const [entry] = await tx
+        .select()
+        .from(schema.auditEvents)
+        .where(and(eq(schema.auditEvents.section, "settings"), eq(schema.auditEvents.actorId, owner)));
+      expect(entry.summaryRu).toContain("минимальный заказ с мойкой: R$ 250,00 → R$ 300,00");
     }));
 
   it("save the minimum after-photos as a new jobs.rules version, and nothing for the quote", () =>

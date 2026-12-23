@@ -18,6 +18,8 @@
       "urgent": "Urgente",
       "porcelain": "Porcelanato, por ponto",
       "porcelainHint": "Valor fixo por ponto de furação",
+      "washingMinimum": "Pedido mínimo com lavagem",
+      "washingMinimumHint": "Se o pedido com lavagem der menos (sem o deslocamento), a diferença entra em uma linha própria. 0: sem mínimo",
       "minPhotosAfter": "Mín. de fotos depois",
       "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2."
     },
@@ -61,6 +63,7 @@
       "error": "Não foi possível salvar as configurações. Tente de novo."
     },
     "changes": {
+      "washingMinimum": "Pedido mínimo com lavagem",
       "target": "Meta de ticket médio",
       "highCeiling": "Pé-direito acima de 3,2 m",
       "porcelain": "Porcelanato por ponto",
@@ -119,13 +122,14 @@
       "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela.",
       "consumables": "Materiais",
       "notCounted": "não calculados",
+      "perSquareMeter": "preços por m²",
       "active": "À venda",
       "edit": "Editar preços",
       "save": "Salvar",
       "cancel": "Cancelar",
       "offSale": "Fora de venda: {names}.",
       "noteServer": "Orçamentos novos e rascunhos salvos de novo usam esta tabela. Orçamentos enviados não mudam; um rascunho com preços antigos pede para ser salvo de novo antes do envio.",
-      "editNote": "Materiais: nossa estimativa por serviço, entra na margem, o cliente não vê. Um serviço fora de venda não aparece em orçamentos novos.",
+      "editNote": "Materiais: nossa estimativa por serviço ou por m², entra na margem, o cliente não vê. Um serviço fora de venda não aparece em orçamentos novos.",
       "saved": "Tabela salva: {count, plural, one {# serviço} other {# serviços}}",
       "unchanged": "Nada mudou",
       "changeLine": "{field} {from} → {to}",

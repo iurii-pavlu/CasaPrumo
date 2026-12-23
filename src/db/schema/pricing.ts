@@ -17,7 +17,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
-import { priceStepCode, quoteResponse, refusalReason, serviceUnit } from "./enums";
+import { priceStepCode, quoteResponse, refusalReason, serviceUnit, serviceWork } from "./enums";
 import { orders } from "./orders";
 import { users } from "./people";
 import { files } from "./platform";
@@ -32,9 +32,10 @@ export const services = pgTable(
     code: text("code").notNull(),
     nameRu: text("name_ru").notNull(),
     namePt: text("name_pt").notNull(),
-    /** Phrase for the PT-BR client message: "para instalar <phrase>". */
+    /** Phrase for the PT-BR client message: "para instalar <phrase>", or "lavar <phrase> com alta pressão". */
     ptPhrase: text("pt_phrase"),
     unit: serviceUnit("unit").notNull().default("piece"),
+    work: serviceWork("work").notNull().default("installation"),
     basePriceCents: cents("base_price_cents").notNull(),
     b2bPriceCents: cents("b2b_price_cents").notNull(),
     estMinutes: integer("est_minutes"),
@@ -102,6 +103,8 @@ export const quotes = pgTable(
     modifiers: jsonb("modifiers").notNull().default({}),
     subtotalCents: cents("subtotal_cents").notNull(),
     modifiersCents: cents("modifiers_cents").notNull().default(0),
+    /** What brought an order with washing up to its minimum, `quote.washing` (B-50); 0 otherwise. */
+    minimumTopUpCents: cents("minimum_top_up_cents").notNull().default(0),
     travelFeeCents: cents("travel_fee_cents").notNull().default(0),
     totalCents: cents("total_cents").notNull(),
     /** Total at or above the target average ticket (setting) when computed. */
@@ -127,10 +130,11 @@ export const quotes = pgTable(
     index("quotes_sent_idx").on(t.sentAt),
     check("quotes_subtotal", sql`${t.subtotalCents} >= 0`),
     check("quotes_modifiers_cents", sql`${t.modifiersCents} >= 0`),
+    check("quotes_minimum_top_up", sql`${t.minimumTopUpCents} >= 0`),
     check("quotes_travel_fee", sql`${t.travelFeeCents} >= 0`),
     check(
       "quotes_total_sum",
-      sql`${t.totalCents} = ${t.subtotalCents} + ${t.modifiersCents} + ${t.travelFeeCents}`,
+      sql`${t.totalCents} = ${t.subtotalCents} + ${t.modifiersCents} + ${t.minimumTopUpCents} + ${t.travelFeeCents}`,
     ),
     check("quotes_modifiers_object", sql`jsonb_typeof(${t.modifiers}) = 'object'`),
     check(

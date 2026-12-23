@@ -49,6 +49,23 @@ describe("quote model", () => {
     );
   });
 
+  it("a washing-only quote: area × price per m², and the message says «lavar» (B-50)", () => {
+    const items = [{ serviceId: "house-facade-wash", qty: 120 }];
+    const totals = calculateQuote({
+      channel: "B2C",
+      priceStep: "plus20",
+      items,
+      modifiers: { highCeiling: false, porcelainPoints: 0, urgent: false },
+      travelFeeCents: 0,
+    });
+    // R$ 12,00 + 20 % = R$ 14,40 per m², × 120 m².
+    expect(totals.lines[0].unitPriceCents).toBe(1_440);
+    expect(totals.totalCents).toBe(172_800);
+    expect(clientMessage("Ana", items, totals.totalCents, "quarta às 9h")).toBe(
+      "Olá, Ana! Segue o orçamento da Casa Prumo para lavar a fachada da casa com alta pressão: R$ 1.728,00. O PDF com os detalhes está no link abaixo. Posso reservar quarta às 9h para você?",
+    );
+  });
+
   it("encodes the wa.me text", () => {
     expect(whatsappLink("Olá & até")).toBe("https://wa.me/?text=Ol%C3%A1%20%26%20at%C3%A9");
   });

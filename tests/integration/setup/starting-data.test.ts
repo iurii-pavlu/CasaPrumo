@@ -104,7 +104,7 @@ describe("loadStartingData", () => {
     const result = await loadStartingData(appDb, filled(), at);
     expect(result).toEqual({
       status: "ok",
-      counts: { cities: 5, stages: 3, priceSteps: 5, services: 4, templates: 1 },
+      counts: { cities: 5, stages: 3, priceSteps: 5, services: 7, templates: 1 },
       keptSettings: [],
     });
 
@@ -137,11 +137,17 @@ describe("loadStartingData", () => {
       .where(eq(schema.services.code, "tv-hidden-cable"));
     expect(tv).toMatchObject({
       basePriceCents: 38_000,
-      b2bPriceCents: 32_300,
-      consumablesEstCents: 1_000,
+      b2bPriceCents: 28_500,
+      consumablesEstCents: 0,
       namePt: "Instalação de TV com cabos embutidos",
       active: true,
     });
+    expect(tv).toMatchObject({ unit: "piece", work: "installation" });
+    const [facade] = await ownerDb
+      .select()
+      .from(schema.services)
+      .where(eq(schema.services.code, "house-facade-wash"));
+    expect(facade).toMatchObject({ unit: "square_meter", work: "washing", basePriceCents: 1_200 });
     const [template] = await ownerDb.select().from(schema.messageTemplates);
     expect(template).toMatchObject({
       code: "INDICA",
@@ -156,6 +162,7 @@ describe("loadStartingData", () => {
       highCeilingBp: 3_000,
       porcelainPerPointCents: 8_000,
       urgentBp: 2_500,
+      washingMinimumCents: 25_000,
       validityDays: 7,
     });
     expect(Object.keys(await loadTravelByCity(appDb, at)).sort()).toEqual(["balneario-camboriu", "blumenau"]);
@@ -165,6 +172,7 @@ describe("loadStartingData", () => {
     const mine = journal.filter((e) => e.action === "starting_data_loaded" || e.entityType === "setting");
     expect(mine.map((e) => `${e.section} ${e.action} ${e.entityId}`)).toEqual([
       "settings create quote.rules",
+      "settings create quote.washing",
       "settings create quote.travel_by_city",
       "settings starting_data_loaded starting-data",
     ]);

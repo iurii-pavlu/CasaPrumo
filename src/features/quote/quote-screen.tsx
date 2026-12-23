@@ -15,11 +15,14 @@ import { formatDate, localDateOf } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canSeeMargin } from "@/lib/permissions";
 import { AddItemSheet } from "./add-item-sheet";
+import { AreaInput } from "./area-input";
 import { ClientCard, MarginCard } from "./side-cards";
 import { useQuote, weekdayName, type QuoteSaveResult } from "./use-quote";
 import type { QuoteSendActionResult } from "./actions";
 import type { QuoteSource } from "./data";
 import { whatsappLink } from "./model";
+import { findServiceIn } from "./price-list";
+import { usePriceLabel } from "./use-price-label";
 
 const chip =
   "inline-flex min-h-9 items-center rounded-lg border border-border-strong bg-card px-3 text-[13px] text-ink-soft hover:bg-surface aria-pressed:border-primary aria-pressed:bg-accent-soft aria-pressed:text-primary";
@@ -58,6 +61,7 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const { client, order, seed } = ctx;
   const isB2B = client.channel === "B2B";
   const money = formatMoneyWhole;
+  const priceLabel = usePriceLabel();
   const target = settings.targetTicketCents;
   const hasItems = draft.items.length > 0;
 
@@ -67,13 +71,19 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const setItems = (items: QuoteItem[]) => update({ items });
   const changeQty = (index: number, delta: number) =>
     setItems(draft.items.map((it, i) => (i === index ? { ...it, qty: Math.max(1, it.qty + delta) } : it)));
+  const setQty = (index: number, qty: number) =>
+    setItems(draft.items.map((it, i) => (i === index ? { ...it, qty } : it)));
   const removeItem = (index: number) => setItems(draft.items.filter((_, i) => i !== index));
   const addService = (serviceId: string) => {
     const existing = draft.items.findIndex((i) => i.serviceId === serviceId && !i.note);
-    if (existing >= 0) changeQty(existing, 1);
-    else setItems([...draft.items, { serviceId, qty: 1 }]);
+    if (existing >= 0) {
+      // An area is typed in its line: picking the service again must not add a square metre.
+      if (!findServiceIn(q.list, serviceId)?.perSquareMeter) changeQty(existing, 1);
+    } else setItems([...draft.items, { serviceId, qty: 1 }]);
   };
   const mods = draft.modifiers;
+  // High ceiling and porcelain are about installing indoors: a quote of washing only has neither (B-50).
+  const onlyWashing = hasItems && totals.lines.every((l) => l.service.washing);
   const setMods = (patch: Partial<typeof mods>) => update({ modifiers: { ...mods, ...patch } });
 
   /**
@@ -195,15 +205,21 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     weekday: weekdayName(seed.travel.date, locale),
   });
   const extraRows = [
-    mods.highCeiling && {
-      label: t("highCeilingRow", { pct: formatBp(settings.highCeilingBp) }),
-      sum: totals.highCeilingCents,
-    },
-    mods.porcelainPoints > 0 && {
-      label: t("porcelainRow", { points: mods.porcelainPoints }),
-      sum: totals.porcelainCents,
-    },
+    mods.highCeiling &&
+      !onlyWashing && {
+        label: t("highCeilingRow", { pct: formatBp(settings.highCeilingBp) }),
+        sum: totals.highCeilingCents,
+      },
+    mods.porcelainPoints > 0 &&
+      !onlyWashing && {
+        label: t("porcelainRow", { points: mods.porcelainPoints }),
+        sum: totals.porcelainCents,
+      },
     mods.urgent && { label: t("urgentRow", { pct: formatBp(settings.urgentBp) }), sum: totals.urgentCents },
+    totals.minimumTopUpCents > 0 && {
+      label: t("minimumTopUpRow", { min: money(settings.washingMinimumCents) }),
+      sum: totals.minimumTopUpCents,
+    },
     { label: travelLabel, sum: totals.travelFeeCents },
   ].filter((r): r is { label: string; sum: number } => Boolean(r));
 
@@ -337,33 +353,43 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
                       </td>
                       <td className="md:px-2 md:py-3">
                         <span className="flex items-center gap-1 md:justify-center">
-                          <button
-                            type="button"
-                            onClick={() => changeQty(index, -1)}
-                            disabled={line.item.qty <= 1}
-                            aria-label={t("qtyDecrease", { name })}
-                            className="flex size-8 items-center justify-center rounded-md border border-border-strong disabled:opacity-40"
-                          >
-                            <Minus className="size-3.5" aria-hidden="true" />
-                          </button>
-                          <span className="w-6 text-center tabular-nums" data-testid="qty">
-                            {line.item.qty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => changeQty(index, 1)}
-                            aria-label={t("qtyIncrease", { name })}
-                            className="flex size-8 items-center justify-center rounded-md border border-border-strong"
-                          >
-                            <Plus className="size-3.5" aria-hidden="true" />
-                          </button>
+                          {line.service.perSquareMeter ? (
+                            <AreaInput
+                              qty={line.item.qty}
+                              name={name}
+                              onChange={(qty) => setQty(index, qty)}
+                            />
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => changeQty(index, -1)}
+                                disabled={line.item.qty <= 1}
+                                aria-label={t("qtyDecrease", { name })}
+                                className="flex size-8 items-center justify-center rounded-md border border-border-strong disabled:opacity-40"
+                              >
+                                <Minus className="size-3.5" aria-hidden="true" />
+                              </button>
+                              <span className="w-6 text-center tabular-nums" data-testid="qty">
+                                {line.item.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => changeQty(index, 1)}
+                                aria-label={t("qtyIncrease", { name })}
+                                className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                              >
+                                <Plus className="size-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
                           <span className="ml-2 text-xs text-muted-foreground md:hidden">
-                            × {money(line.unitPriceCents)}
+                            × {priceLabel(line.service, line.unitPriceCents)}
                           </span>
                         </span>
                       </td>
                       <td className="hidden px-2 py-3 text-right tabular-nums md:table-cell">
-                        {money(line.unitPriceCents)}
+                        {priceLabel(line.service, line.unitPriceCents)}
                       </td>
                       <td className="hidden px-4 py-3 text-right tabular-nums md:table-cell">
                         {money(line.sumCents)}
@@ -393,46 +419,50 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
               <Button variant="dashed" size="sm" className="min-h-9" onClick={() => setAdding(true)}>
                 {t("addItem")}
               </Button>
-              <button
-                type="button"
-                className={chip}
-                aria-pressed={mods.highCeiling}
-                onClick={() => setMods({ highCeiling: !mods.highCeiling })}
-              >
-                {t("modHighCeiling", { pct: formatBp(settings.highCeilingBp) })}
-              </button>
-              <button
-                type="button"
-                className={chip}
-                aria-pressed={mods.porcelainPoints > 0}
-                onClick={() => setMods({ porcelainPoints: mods.porcelainPoints > 0 ? 0 : 1 })}
-              >
-                {t("modPorcelain", { price: money(settings.porcelainPerPointCents) })}
-              </button>
-              {mods.porcelainPoints > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 text-[13px]"
-                  role="group"
-                  aria-label={t("porcelainPoints")}
-                >
+              {!onlyWashing && (
+                <>
                   <button
                     type="button"
-                    aria-label={t("fewer")}
-                    onClick={() => setMods({ porcelainPoints: Math.max(1, mods.porcelainPoints - 1) })}
-                    className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                    className={chip}
+                    aria-pressed={mods.highCeiling}
+                    onClick={() => setMods({ highCeiling: !mods.highCeiling })}
                   >
-                    <Minus className="size-3.5" aria-hidden="true" />
+                    {t("modHighCeiling", { pct: formatBp(settings.highCeilingBp) })}
                   </button>
-                  <span className="w-5 text-center tabular-nums">{mods.porcelainPoints}</span>
                   <button
                     type="button"
-                    aria-label={t("more")}
-                    onClick={() => setMods({ porcelainPoints: mods.porcelainPoints + 1 })}
-                    className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                    className={chip}
+                    aria-pressed={mods.porcelainPoints > 0}
+                    onClick={() => setMods({ porcelainPoints: mods.porcelainPoints > 0 ? 0 : 1 })}
                   >
-                    <Plus className="size-3.5" aria-hidden="true" />
+                    {t("modPorcelain", { price: money(settings.porcelainPerPointCents) })}
                   </button>
-                </span>
+                  {mods.porcelainPoints > 0 && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[13px]"
+                      role="group"
+                      aria-label={t("porcelainPoints")}
+                    >
+                      <button
+                        type="button"
+                        aria-label={t("fewer")}
+                        onClick={() => setMods({ porcelainPoints: Math.max(1, mods.porcelainPoints - 1) })}
+                        className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                      >
+                        <Minus className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <span className="w-5 text-center tabular-nums">{mods.porcelainPoints}</span>
+                      <button
+                        type="button"
+                        aria-label={t("more")}
+                        onClick={() => setMods({ porcelainPoints: mods.porcelainPoints + 1 })}
+                        className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </span>
+                  )}
+                </>
               )}
               <button
                 type="button"

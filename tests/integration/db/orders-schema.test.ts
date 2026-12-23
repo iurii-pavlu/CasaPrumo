@@ -190,7 +190,7 @@ describe("quotes", () => {
   const sent = "2026-12-06T13:00:00Z";
   const valid = "2026-12-13T13:00:00Z";
 
-  it("keeps total = subtotal + modifiers + travel fee, in centavos", () =>
+  it("keeps total = subtotal + modifiers + minimum top-up + travel fee, in centavos", () =>
     rolledBack(pool, async (client) => {
       const { order, step } = await fixture(client);
       const row = (total: number) => [
@@ -208,6 +208,15 @@ describe("quotes", () => {
       ];
       expect(await errorCodeOf(client, insert, row(117_999))).toBe(CHECK);
       expect(await errorCodeOf(client, insert, row(118_000))).toBeNull();
+      const topUp = (cents: number) =>
+        errorCodeOf(
+          client,
+          "insert into quotes (order_id, price_step_id, subtotal_cents, minimum_top_up_cents, total_cents) values ($1, $2, 18000, $3, 25000)",
+          [order, step, cents],
+        );
+      expect(await topUp(7_000)).toBeNull();
+      expect(await topUp(6_999)).toBe(CHECK);
+      expect(await topUp(-7_000)).toBe(CHECK);
     }));
 
   it("needs a sent quote for an answer, and a reason exactly when refused", () =>
@@ -386,7 +395,7 @@ describe("demo seed (npm run db:seed)", () => {
         cities: 5,
         users: 5,
         partners: 5,
-        services: 7,
+        services: 10,
         priceSteps: 5,
         jobs: 13,
       });

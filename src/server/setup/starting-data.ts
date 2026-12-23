@@ -17,7 +17,14 @@ import { count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import { systemContext, withAudit, type DbExecutor } from "../audit";
-import { QUOTE_RULES_KEY, rulesValue, TRAVEL_KEY, travelValue } from "../quotes/rules";
+import {
+  QUOTE_RULES_KEY,
+  rulesValue,
+  TRAVEL_KEY,
+  travelValue,
+  WASHING_KEY,
+  washingValue,
+} from "../quotes/rules";
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Up to R$ 1.000.000, like a quote (BACKEND §4.2). */
@@ -28,9 +35,11 @@ const reais = z
   .min(0)
   .max(MAX_REAIS)
   .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "at most 2 decimal places (centavos)");
+/** A price the client pays: at least R$ 0,01 (a free service is not a price list entry). */
+const price = reais.refine((v) => v >= 0.01, "a price above R$ 0");
 const percent = z.number().min(0).max(100).refine(Number.isInteger, "a whole percent");
 const text = (max: number) => z.string().trim().min(1).max(max);
-const source = z.string().trim().max(300).optional();
+const source = z.string().trim().max(600).optional();
 
 const citySchema = z
   .object({
@@ -67,11 +76,12 @@ const serviceSchema = z
     code: z.string().regex(SLUG).max(60),
     nameRu: text(120),
     namePt: text(120),
-    /** "para instalar <ptPhrase>" in the PT-BR client message. */
+    /** "para instalar <ptPhrase>", or "lavar <ptPhrase> com alta pressão", in the PT-BR client message. */
     ptPhrase: text(200).nullable().optional(),
     unit: z.enum(schema.serviceUnit.enumValues).default("piece"),
-    basePrice: reais,
-    b2bPrice: reais,
+    work: z.enum(schema.serviceWork.enumValues).default("installation"),
+    basePrice: price,
+    b2bPrice: price,
     consumablesEstimate: reais,
     upsell: z.boolean().default(false),
     combo: z.boolean().default(false),
@@ -85,6 +95,8 @@ const quoteRulesSchema = z
     highCeilingPercent: percent,
     porcelainPerPoint: reais,
     urgentPercent: percent,
+    /** Smallest order with washing in it, before the travel fee; 0 = none. */
+    washingMinimum: reais,
     validityDays: z.number().int().min(1).max(60),
     source,
   })
@@ -161,6 +173,7 @@ export interface StartingData {
     namePt: string;
     ptPhrase: string | null;
     unit: (typeof schema.serviceUnit.enumValues)[number];
+    work: (typeof schema.serviceWork.enumValues)[number];
     basePriceCents: number;
     b2bPriceCents: number;
     consumablesEstCents: number;
@@ -168,6 +181,7 @@ export interface StartingData {
     combo: boolean;
   }[];
   quoteRules: z.infer<typeof rulesValue>;
+  washing: z.infer<typeof washingValue>;
   travelByCity: z.infer<typeof travelValue>;
   templates: {
     code: string;
@@ -255,6 +269,9 @@ export function checkStartingData(input: unknown): CheckResult {
   for (const code of schema.priceStepCode.enumValues)
     if (!file.priceSteps.some((s) => s.code === code))
       problems.push(`priceSteps: the step ${code} is missing`);
+  const base = file.priceSteps.find((s) => s.code === "base");
+  if (base && base.percentOfList !== 100)
+    problems.push("priceSteps[base].percentOfList: must be 100 (the list price itself)");
   const b2b = file.priceSteps.find((s) => s.code === "b2b");
   if (b2b && b2b.percentOfList !== 100)
     problems.push("priceSteps[b2b].percentOfList: must be 100 (B2B clients pay the B2B column as it is)");
@@ -277,6 +294,7 @@ export function checkStartingData(input: unknown): CheckResult {
     urgentBp: bp(file.quoteRules.urgentPercent),
     validityDays: file.quoteRules.validityDays,
   });
+  const washing = washingValue.parse({ minimumCents: cents(file.quoteRules.washingMinimum) });
   const travelByCity = travelValue.parse(
     Object.fromEntries(
       Object.entries(file.travelByCity).map(([slug, t]) => [
@@ -301,6 +319,7 @@ export function checkStartingData(input: unknown): CheckResult {
         namePt: s.namePt,
         ptPhrase: s.ptPhrase ?? null,
         unit: s.unit,
+        work: s.work,
         basePriceCents: cents(s.basePrice),
         b2bPriceCents: cents(s.b2bPrice),
         consumablesEstCents: cents(s.consumablesEstimate),
@@ -308,6 +327,7 @@ export function checkStartingData(input: unknown): CheckResult {
         combo: s.combo,
       })),
       quoteRules,
+      washing,
       travelByCity,
       templates: file.templates.map((t) => ({
         code: t.code,
@@ -385,6 +405,7 @@ export async function loadStartingData(db: DbExecutor, input: unknown, at = new 
       const keptSettings: string[] = [];
       for (const [key, value] of [
         [QUOTE_RULES_KEY, data.quoteRules],
+        [WASHING_KEY, data.washing],
         [TRAVEL_KEY, data.travelByCity],
       ] as const) {
         const [saved] = await tx

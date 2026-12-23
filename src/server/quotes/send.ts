@@ -154,7 +154,11 @@ export async function sendQuote(
 
       if (message === null) {
         const items = await tx
-          .select({ phrase: quoteItems.ptPhrase, servicePhrase: services.ptPhrase })
+          .select({
+            phrase: quoteItems.ptPhrase,
+            servicePhrase: services.ptPhrase,
+            work: services.work,
+          })
           .from(quoteItems)
           .innerJoin(services, eq(services.id, quoteItems.serviceId))
           .where(eq(quoteItems.quoteId, quote.id))
@@ -162,7 +166,10 @@ export async function sendQuote(
         message = quoteMessagePt(
           order.clientName,
           // The same phrases as the screen's preview (`clientMessage`).
-          items.map((i) => i.phrase ?? i.servicePhrase ?? ""),
+          items.map((i) => ({
+            phrase: i.phrase ?? i.servicePhrase ?? "",
+            washing: i.work === "washing",
+          })),
           quote.totalCents,
           DEFAULT_SLOTS_PT,
         );

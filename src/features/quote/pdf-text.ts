@@ -20,12 +20,19 @@ export const quotePdfText = {
   free: "Grátis",
   total: "Total",
   payment: "Pagamento via Pix após a instalação.",
+  /** A quote with washing (B-50): not everything in it is installed. */
+  paymentWashing: "Pagamento via Pix após a conclusão do serviço.",
+  /** Quantity and unit price of a service sold by area. */
+  squareMeters: (qty: number) => `${qty} m²`,
+  perSquareMeter: (price: string) => `${price}/m²`,
   footer: "Casa Prumo · Instalações em Blumenau e Balneário Camboriú, SC",
   cities: { blumenau: "Blumenau", "balneario-camboriu": "Balneário Camboriú" } as Record<string, string>,
   // Server PDF (B-16): the quote keeps one total for the extras, so they share one line.
   tagline: "Instalações premium",
   subtotal: "Subtotal dos serviços",
   extras: "Adicionais",
+  /** Brings an order with washing up to its minimum (B-50). */
+  minimumTopUp: (minimum: string) => `Complemento do pedido mínimo (${minimum})`,
   highCeilingShort: "pé-direito acima de 3,2 m",
   porcelainShort: (n: number) => `furação em porcelanato (${n} ${n === 1 ? "ponto" : "pontos"})`,
   urgentShort: "atendimento urgente",
