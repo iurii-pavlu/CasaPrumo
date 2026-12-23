@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole, useDemoViewer } from "@/components/shell/demo-role";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { usePlainView } from "@/components/shell/plain-view";
 import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
@@ -39,6 +40,7 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const drafts = data.planner?.drafts ?? [];
   const t = useTranslations("goals");
   const [role] = useDemoRole();
+  const canEdit = useCanEdit("goals");
   const viewer = useDemoViewer();
   const [plainView] = usePlainView();
   const router = useRouter();
@@ -194,7 +196,10 @@ function GoalsBoard({ data }: { data: GoalsData }) {
         )}
         data-testid="goals-screen"
       >
-        <div className="[grid-area:sprint]">{sprint}</div>
+        <div className="flex flex-col gap-3 [grid-area:sprint]">
+          <ReadOnlyNote page="goals" />
+          {sprint}
+        </div>
         {showFinance && data.overview.financeWeek && (
           <div className="[grid-area:finance]">
             <FinanceWeekCard week={data.overview.financeWeek} />
@@ -210,7 +215,7 @@ function GoalsBoard({ data }: { data: GoalsData }) {
           </div>
           <div className={cn("grid gap-3", !plainView && "md:grid-cols-2")}>
             {objectives.map((o) => (
-              <ObjectiveCard key={o.id} objective={o} onCheckIn={setCheckInKr} />
+              <ObjectiveCard key={o.id} objective={o} {...(canEdit && { onCheckIn: setCheckInKr })} />
             ))}
           </div>
         </section>
@@ -221,7 +226,8 @@ function GoalsBoard({ data }: { data: GoalsData }) {
             keyResults={keyResults}
             onToggle={toggleTask}
             onAdd={addTask}
-            selfId={onServer ? viewer.personId : undefined}
+            selfId={onServer && canEdit ? viewer.personId : undefined}
+            readOnly={!canEdit}
             planner={
               data.planner && canApprovePlannerDrafts(role)
                 ? { pending: pendingCount(drafts, decisions), review: canSeeFridayReview(role) }

@@ -9,7 +9,9 @@
  * here changes the quote at once. Money is integer centavos, percentages
  * basis points (BACKEND §1). Every write checks `canEditSettings` (owner
  * only) itself, not only the UI. The same record carries the installer's
- * minimum after-photos before Finish (`jobs.rules`, BACKEND §4.4, B-21b).
+ * minimum after-photos before Finish (`jobs.rules`, BACKEND §4.4, B-21b)
+ * and the answer times of a complaint and a warranty case (`cases.rules`,
+ * BACKEND §4.11, B-20).
  */
 import { parseAmountInput } from "@/features/finance/logic";
 import { deepFreeze } from "@/demo/freeze";
@@ -17,6 +19,7 @@ import { pricingSettings, type PricingSettings } from "@/demo/pricing";
 import { travelByCity } from "@/demo/quotes";
 import type { CityId, Role } from "@/demo/types";
 import { MIN_PHOTOS_AFTER } from "@/features/installer/job-flow";
+import { defaultCaseRules } from "@/features/orders/case-form";
 import { canEditSettings } from "@/lib/permissions";
 
 export interface TravelSetting {
@@ -35,6 +38,10 @@ export interface CompanySettings {
   travel: Partial<Record<CityId, TravelSetting>>;
   /** Photos after the work the installer needs before Finish (`jobs.rules`). */
   minPhotosAfter: number;
+  /** Hours to answer a complaint case (`cases.rules`). */
+  complaintHours: number;
+  /** Hours to answer a warranty case (`cases.rules`). */
+  warrantyHours: number;
 }
 
 /** Cities with a route day, in seed order: the launched cities. */
@@ -54,6 +61,8 @@ export const defaultCompanySettings: CompanySettings = deepFreeze({
     }),
   ),
   minPhotosAfter: MIN_PHOTOS_AFTER,
+  complaintHours: defaultCaseRules.complaintHours,
+  warrantyHours: defaultCaseRules.warrantyHours,
 });
 
 /** Allowed ranges. Money in centavos, percentages in bp, both inclusive. */
@@ -64,6 +73,8 @@ export const limits = {
   validityDays: { min: 1, max: 30 },
   travelCents: { min: 0, max: 100_000 },
   minPhotosAfter: { min: 0, max: 20 },
+  /** As `isCaseHours`: an hour to 30 days. */
+  caseHours: { min: 1, max: 720 },
 } as const;
 
 /** Pricing settings for the quote calculator: demo defaults with the owner's values on top. */
@@ -119,6 +130,8 @@ export interface CompanyDraft {
   validityDays: string;
   travel: Partial<Record<CityId, { fee: string; cost: string }>>;
   minPhotosAfter: string;
+  complaintHours: string;
+  warrantyHours: string;
 }
 
 export function draftFrom(settings: CompanySettings): CompanyDraft {
@@ -135,13 +148,18 @@ export function draftFrom(settings: CompanySettings): CompanyDraft {
       }),
     ),
     minPhotosAfter: String(settings.minPhotosAfter),
+    complaintHours: String(settings.complaintHours),
+    warrantyHours: String(settings.warrantyHours),
   };
 }
 
 /** i18n key under `companySettings.errors`. */
-export type FieldError = "amount" | "percent" | "days" | "count" | "range";
+export type FieldError = "amount" | "percent" | "days" | "count" | "hours" | "range";
 
-/** Field ids: target, highCeiling, porcelain, urgent, validityDays, minPhotosAfter, travel.<city>.fee|cost. */
+/**
+ * Field ids: target, highCeiling, porcelain, urgent, validityDays,
+ * minPhotosAfter, complaintHours, warrantyHours, travel.<city>.fee|cost.
+ */
 export type CompanyErrors = Record<string, FieldError>;
 
 type Range = { min: number; max: number };
@@ -199,6 +217,8 @@ export function parseCompanyDraft(draft: CompanyDraft): ParseResult {
       "minPhotosAfter",
       checked(whole(draft.minPhotosAfter), limits.minPhotosAfter, "count"),
     ),
+    complaintHours: take("complaintHours", checked(whole(draft.complaintHours), limits.caseHours, "hours")),
+    warrantyHours: take("warrantyHours", checked(whole(draft.warrantyHours), limits.caseHours, "hours")),
   };
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
 }
@@ -213,8 +233,10 @@ export interface SettingChange {
     | "validityDays"
     | "travelFee"
     | "travelCost"
-    | "minPhotosAfter";
-  kind: "money" | "percent" | "days" | "count";
+    | "minPhotosAfter"
+    | "complaintHours"
+    | "warrantyHours";
+  kind: "money" | "percent" | "days" | "count" | "hours";
   city?: CityId;
   from: number;
   to: number;
@@ -243,6 +265,8 @@ export function diffCompanySettings(before: CompanySettings, after: CompanySetti
     add("travelCost", "money", b.costCents, a.costCents, city);
   }
   add("minPhotosAfter", "count", before.minPhotosAfter, after.minPhotosAfter);
+  add("complaintHours", "hours", before.complaintHours, after.complaintHours);
+  add("warrantyHours", "hours", before.warrantyHours, after.warrantyHours);
   return changes;
 }
 
@@ -312,5 +336,7 @@ export function readStoredSettings(raw: unknown): CompanySettings {
       }),
     ),
     minPhotosAfter: intIn(o.minPhotosAfter, limits.minPhotosAfter, d.minPhotosAfter),
+    complaintHours: intIn(o.complaintHours, limits.caseHours, d.complaintHours),
+    warrantyHours: intIn(o.warrantyHours, limits.caseHours, d.warrantyHours),
   };
 }
