@@ -103,6 +103,8 @@ export const quotes = pgTable(
     modifiers: jsonb("modifiers").notNull().default({}),
     subtotalCents: cents("subtotal_cents").notNull(),
     modifiersCents: cents("modifiers_cents").notNull().default(0),
+    /** What brought an order with washing up to its minimum, `quote.washing` (B-50); 0 otherwise. */
+    minimumTopUpCents: cents("minimum_top_up_cents").notNull().default(0),
     travelFeeCents: cents("travel_fee_cents").notNull().default(0),
     totalCents: cents("total_cents").notNull(),
     /** Total at or above the target average ticket (setting) when computed. */
@@ -128,10 +130,11 @@ export const quotes = pgTable(
     index("quotes_sent_idx").on(t.sentAt),
     check("quotes_subtotal", sql`${t.subtotalCents} >= 0`),
     check("quotes_modifiers_cents", sql`${t.modifiersCents} >= 0`),
+    check("quotes_minimum_top_up", sql`${t.minimumTopUpCents} >= 0`),
     check("quotes_travel_fee", sql`${t.travelFeeCents} >= 0`),
     check(
       "quotes_total_sum",
-      sql`${t.totalCents} = ${t.subtotalCents} + ${t.modifiersCents} + ${t.travelFeeCents}`,
+      sql`${t.totalCents} = ${t.subtotalCents} + ${t.modifiersCents} + ${t.minimumTopUpCents} + ${t.travelFeeCents}`,
     ),
     check("quotes_modifiers_object", sql`jsonb_typeof(${t.modifiers}) = 'object'`),
     check(

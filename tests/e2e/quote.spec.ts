@@ -77,14 +77,26 @@ test("washing is quoted by the square metre, and the message says so (B-50)", as
   await area.fill("32,5");
   await area.blur();
   await expect(area).toHaveValue("33");
+  // Below R$ 250 the order is topped up on a row of its own; indoor extras are not offered.
+  const total = isPhone(viewport?.width) ? page.getByTestId("quote-sticky") : page.getByTestId("quote-total");
+  await area.fill("15");
+  await expect(page.getByText("Доплата до минимального заказа R$ 250")).toBeVisible();
+  await expect(total).toContainText("R$ 250");
+  await expect(page.locator("textarea")).toHaveValue(/R\$ 250,00\./);
+  await expect(page.getByRole("button", { name: /Потолок выше 3,2 м/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Керамогранит/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Срочно/ })).toBeVisible();
+  await page.screenshot({ path: `test-results/screens/b50-minimum-${viewport?.width}.png`, fullPage: true });
   await area.fill("120");
   await area.blur();
+  await expect(page.getByText("Доплата до минимального заказа R$ 250")).toHaveCount(0);
   await expect(page.locator("textarea")).toHaveValue(
     /para lavar a fachada da casa com alta pressão: R\$ 1\.440,00\./,
   );
 
   await page.getByRole("button", { name: "+ Добавить позицию" }).click();
   await page.getByRole("button", { name: /Рулонная штора/ }).click();
+  await expect(page.getByRole("button", { name: /Потолок выше 3,2 м/ })).toBeVisible();
   await expect(page.locator("textarea")).toHaveValue(
     /para instalar a persiana rolô e lavar a fachada da casa com alta pressão: /,
   );

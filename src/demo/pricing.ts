@@ -143,6 +143,8 @@ export interface PricingSettings {
   highCeilingBp: number;
   porcelainPerPointCents: number;
   urgentBp: number;
+  /** Smallest order with washing in it, before the travel fee. */
+  washingMinimumCents: number;
   /** Installer pay model: share of the order. */
   installerShareBp: number;
   /** Tax estimate on revenue. */
@@ -163,6 +165,8 @@ export const pricingSettings: Readonly<PricingSettings> = {
   highCeilingBp: 3_000,
   porcelainPerPointCents: 8_000,
   urgentBp: 2_500,
+  /** Owner decision 22/12/2026 (B-50). */
+  washingMinimumCents: 25_000,
   /** Installer pay model: 40% of the order. */
   installerShareBp: 4_000,
   /** Tax estimate on revenue (MEI regime table, demo value). */

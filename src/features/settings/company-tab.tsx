@@ -276,6 +276,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
           {field("highCeiling", "percent")}
           {field("urgent", "percent")}
           {field("porcelain", "money", t("fields.porcelainHint"))}
+          {field("washingMinimum", "money", t("fields.washingMinimumHint"))}
         </div>
 
         <div className="flex flex-col gap-2" data-testid="company-travel">

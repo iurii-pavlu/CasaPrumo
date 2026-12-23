@@ -16,6 +16,7 @@ function source(
       modifiers: { highCeiling: true, porcelainPoints: 0, urgent: false },
       subtotalCents: 86_000,
       modifiersCents: 25_800,
+      minimumTopUpCents: 0,
       travelFeeCents: 6_000,
       totalCents: 117_800,
       targetOk: true,
@@ -104,6 +105,35 @@ describe("quote PDF content from the stored quote (B-16)", () => {
     expect(data.lines[1]).toMatchObject({ qty: 120, sumCents: 144_000, perSquareMeter: true });
     expect(data.washing).toBe(true);
     expect(quotePdfData(source(), dates)).not.toHaveProperty("washing");
+  });
+
+  it("a minimum order is a line of its own, and washing alone names no ceiling or porcelain (B-50)", () => {
+    const wash = {
+      namePt: "Lavagem de muro",
+      note: null,
+      qty: 30,
+      unitPriceCents: 600,
+      unit: "square_meter" as const,
+      work: "washing" as const,
+    };
+    const stored = {
+      modifiers: { highCeiling: true, porcelainPoints: 2, urgent: true },
+      subtotalCents: 18_000,
+      modifiersCents: 4_500,
+      minimumTopUpCents: 2_500,
+      totalCents: 31_000,
+    };
+    const data = quotePdfData(source(stored, [wash]), dates);
+    expect(data.minimum).toEqual({ topUpCents: 2_500, orderCents: 25_000 });
+    expect(data.extras).toEqual(["atendimento urgente"]);
+    // The top-up is part of the total, and only washing explains it.
+    expect(codeOf(() => quotePdfData(source({ ...stored, minimumTopUpCents: 2_499 }, [wash]), dates))).toBe(
+      "QUOTE_TOTALS_MISMATCH",
+    );
+    expect(codeOf(() => quotePdfData(source({ minimumTopUpCents: 1_000, totalCents: 118_800 }), dates))).toBe(
+      "QUOTE_TOTALS_MISMATCH",
+    );
+    expect(quotePdfData(source(), dates)).not.toHaveProperty("minimum");
   });
 
   it("a quote with no services has nothing to send", () => {

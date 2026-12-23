@@ -21,6 +21,7 @@
     "highCeilingRow": "Pé-direito acima de 3,2 m, +{pct}%",
     "porcelainRow": "Porcelanato, pontos: {points}",
     "urgentRow": "Urgente, +{pct}%",
+    "minimumTopUpRow": "Complemento do pedido mínimo {min}",
     "addItem": "+ Adicionar item",
     "modHighCeiling": "Pé-direito acima de 3,2 m · +{pct}%",
     "modPorcelain": "Porcelanato · +{price} por ponto",

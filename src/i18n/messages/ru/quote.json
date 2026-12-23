@@ -21,6 +21,7 @@
     "highCeilingRow": "Потолок выше 3,2 м, +{pct}%",
     "porcelainRow": "Керамогранит, узлов: {points}",
     "urgentRow": "Срочно, +{pct}%",
+    "minimumTopUpRow": "Доплата до минимального заказа {min}",
     "addItem": "+ Добавить позицию",
     "modHighCeiling": "Потолок выше 3,2 м · +{pct}%",
     "modPorcelain": "Керамогранит · +{price} за узел",

@@ -99,6 +99,7 @@ describe("checkStartingData", () => {
       urgentBp: 2_500,
       validityDays: 7,
     });
+    expect(data.washing).toEqual({ minimumCents: 25_000 });
     expect(data.travelByCity).toEqual({
       blumenau: { feeCents: 0, costCents: 2_000 },
       "balneario-camboriu": { feeCents: 0, costCents: 8_106 },

@@ -63,6 +63,8 @@ export interface QuotePdfData {
   /** PT-BR names of the extras chosen (high ceiling, porcelain, urgent); empty when none. */
   extras: string[];
   modifiersCents: number;
+  /** What brought an order with washing up to its minimum, and that minimum (B-50); absent when nothing did. */
+  minimum?: { topUpCents: number; orderCents: number };
   travelFeeCents: number;
   totalCents: number;
   /** Something in the quote is washed, not installed (B-50): the payment line says so. */
@@ -154,7 +156,7 @@ const isCents = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= MAX_CEN
 /**
  * The PDF's content from the stored quote. Stops (QUOTE_TOTALS_MISMATCH) when
  * the stored numbers do not add up to the centavo: lines = subtotal, and
- * subtotal + extras + travel = total. A quote with no lines has nothing to
+ * subtotal + extras + minimum top-up + travel = total. A quote with no lines has nothing to
  * send (QUOTE_EMPTY).
  */
 export function quotePdfData(
@@ -171,9 +173,11 @@ export function quotePdfData(
     ...(l.unit === "square_meter" && { perSquareMeter: true }),
   }));
   const linesTotal = lines.reduce((sum, l) => sum + l.sumCents, 0);
+  const orderCents = quote.subtotalCents + quote.modifiersCents + quote.minimumTopUpCents;
   const amounts = [
     quote.subtotalCents,
     quote.modifiersCents,
+    quote.minimumTopUpCents,
     quote.travelFeeCents,
     quote.totalCents,
     linesTotal,
@@ -183,20 +187,27 @@ export function quotePdfData(
     amounts.every(isCents) &&
     lines.every((l) => Number.isSafeInteger(l.qty) && l.qty > 0) &&
     linesTotal === quote.subtotalCents &&
-    quote.subtotalCents + quote.modifiersCents + quote.travelFeeCents === quote.totalCents;
+    orderCents + quote.travelFeeCents === quote.totalCents;
   if (!consistent)
     throw new QuoteError("QUOTE_TOTALS_MISMATCH", "The stored quote amounts do not add up", {
       quoteId: quote.id,
     });
   const m = modifiersOf(quote.modifiers);
+  // High ceiling and porcelain are not charged on washing, so a quote of washing only does not name them.
+  const installs = source.lines.some((l) => l.work !== "washing");
+  const washes = source.lines.some((l) => l.work === "washing");
   const extras = [
-    ...(m.highCeiling ? [text.highCeilingShort] : []),
-    ...(m.porcelainPoints > 0 ? [text.porcelainShort(m.porcelainPoints)] : []),
+    ...(m.highCeiling && installs ? [text.highCeilingShort] : []),
+    ...(m.porcelainPoints > 0 && installs ? [text.porcelainShort(m.porcelainPoints)] : []),
     ...(m.urgent ? [text.urgentShort] : []),
   ];
   // An amount for extras nobody chose cannot be explained to the client.
   if (quote.modifiersCents > 0 && extras.length === 0)
     throw new QuoteError("QUOTE_TOTALS_MISMATCH", "The stored extras amount has no extras chosen", {
+      quoteId: quote.id,
+    });
+  if (quote.minimumTopUpCents > 0 && !washes)
+    throw new QuoteError("QUOTE_TOTALS_MISMATCH", "The stored minimum top-up has no washing to apply to", {
       quoteId: quote.id,
     });
   return {
@@ -211,8 +222,9 @@ export function quotePdfData(
     subtotalCents: quote.subtotalCents,
     extras,
     modifiersCents: quote.modifiersCents,
+    ...(quote.minimumTopUpCents > 0 && { minimum: { topUpCents: quote.minimumTopUpCents, orderCents } }),
     travelFeeCents: quote.travelFeeCents,
     totalCents: quote.totalCents,
-    ...(source.lines.some((l) => l.work === "washing") && { washing: true }),
+    ...(washes && { washing: true }),
   };
 }

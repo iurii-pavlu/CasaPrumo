@@ -162,6 +162,7 @@ describe("loadStartingData", () => {
       highCeilingBp: 3_000,
       porcelainPerPointCents: 8_000,
       urgentBp: 2_500,
+      washingMinimumCents: 25_000,
       validityDays: 7,
     });
     expect(Object.keys(await loadTravelByCity(appDb, at)).sort()).toEqual(["balneario-camboriu", "blumenau"]);
@@ -171,6 +172,7 @@ describe("loadStartingData", () => {
     const mine = journal.filter((e) => e.action === "starting_data_loaded" || e.entityType === "setting");
     expect(mine.map((e) => `${e.section} ${e.action} ${e.entityId}`)).toEqual([
       "settings create quote.rules",
+      "settings create quote.washing",
       "settings create quote.travel_by_city",
       "settings starting_data_loaded starting-data",
     ]);

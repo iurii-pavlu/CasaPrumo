@@ -18,6 +18,8 @@
       "urgent": "Urgente",
       "porcelain": "Porcelanato, por ponto",
       "porcelainHint": "Valor fixo por ponto de furação",
+      "washingMinimum": "Pedido mínimo com lavagem",
+      "washingMinimumHint": "Se o pedido com lavagem der menos (sem o deslocamento), a diferença entra em uma linha própria. 0: sem mínimo",
       "minPhotosAfter": "Mín. de fotos depois",
       "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2."
     },
@@ -61,6 +63,7 @@
       "error": "Não foi possível salvar as configurações. Tente de novo."
     },
     "changes": {
+      "washingMinimum": "Pedido mínimo com lavagem",
       "target": "Meta de ticket médio",
       "highCeiling": "Pé-direito acima de 3,2 m",
       "porcelain": "Porcelanato por ponto",

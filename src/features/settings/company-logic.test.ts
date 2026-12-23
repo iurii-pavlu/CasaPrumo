@@ -51,6 +51,7 @@ describe("company settings defaults", () => {
       highCeiling: "30",
       porcelain: "80",
       urgent: "25",
+      washingMinimum: "250",
       validityDays: "7",
       travel: { blumenau: { fee: "0", cost: "20" } },
     });
@@ -126,6 +127,34 @@ describe("min after-photos (jobs.rules)", () => {
     expect(result.ok && result.changes).toEqual([{ field: "minPhotosAfter", kind: "count", from: 2, to: 4 }]);
     expect(readStoredSettings({ minPhotosAfter: 21 }).minPhotosAfter).toBe(2);
     expect(readStoredSettings({ minPhotosAfter: 5 }).minPhotosAfter).toBe(5);
+  });
+});
+
+describe("minimum order with washing (quote.washing, B-50)", () => {
+  it("is R$ 250 by default, takes R$ 0 to turn it off, and is one change in the diff", () => {
+    expect(defaultCompanySettings.washingMinimumCents).toBe(25_000);
+    const off = saveCompanySettings("owner", defaultCompanySettings, draft({ washingMinimum: "0" }));
+    expect(off.ok && off.changes).toEqual([{ field: "washingMinimum", kind: "money", from: 25_000, to: 0 }]);
+    expect(parseCompanyDraft(draft({ washingMinimum: "" }))).toEqual({
+      ok: false,
+      errors: { washingMinimum: "amount" },
+    });
+    expect(parseCompanyDraft(draft({ washingMinimum: "10000,01" }))).toEqual({
+      ok: false,
+      errors: { washingMinimum: "range" },
+    });
+    // A device that saved its settings before this field existed gets the default.
+    expect(readStoredSettings({ targetTicketCents: 80_000 }).washingMinimumCents).toBe(25_000);
+  });
+
+  it("changes the quote at once", () => {
+    const wall = { ...patricia, items: [{ serviceId: "fence-wall-wash", qty: 30 }] };
+    const total = (washingMinimum: string) => {
+      const saved = saveCompanySettings("owner", defaultCompanySettings, draft({ washingMinimum }));
+      if (!saved.ok) throw new Error("expected a save");
+      return calculateQuote(wall, toPricingSettings(saved.settings)).totalCents;
+    };
+    expect([total("250"), total("300"), total("0")]).toEqual([25_000, 30_000, 18_000]);
   });
 });
 

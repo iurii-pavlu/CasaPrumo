@@ -41,6 +41,7 @@ export interface QuoteTotals {
   porcelainCents: number;
   urgentCents: number;
   modifiersCents: number;
+  minimumTopUpCents: number;
   travelFeeCents: number;
   totalCents: number;
   targetOk: boolean;

@@ -85,12 +85,20 @@ export function companyLines(company: CompanyFacts): string[] {
   ].filter((line): line is string => Boolean(line));
 }
 
-/** Rows between the services and the total: subtotal, extras and travel, as label and amount. */
+/** Rows between the services and the total: subtotal, extras, minimum top-up and travel, as label and amount. */
 export function summaryRows(data: QuotePdfData): [string, string][] {
   return [
     [t.subtotal, formatMoney(data.subtotalCents)],
     ...(data.extras.length > 0
       ? [[`${t.extras}: ${data.extras.join("; ")}`, formatMoney(data.modifiersCents)] as [string, string]]
+      : []),
+    ...(data.minimum
+      ? [
+          [t.minimumTopUp(formatMoney(data.minimum.orderCents)), formatMoney(data.minimum.topUpCents)] as [
+            string,
+            string,
+          ],
+        ]
       : []),
     [t.travelPlain, data.travelFeeCents > 0 ? formatMoney(data.travelFeeCents) : t.free],
   ];

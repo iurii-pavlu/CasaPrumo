@@ -194,8 +194,15 @@
     {
       "idx": 27,
       "version": "7",
-      "when": 1797985497374,
+      "when": 1797988137319,
       "tag": "0027_washing_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797988138413,
+      "tag": "0028_reporting_quote_minimum",
       "breakpoints": true
     }
   ]

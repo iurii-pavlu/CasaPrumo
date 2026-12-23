@@ -510,7 +510,12 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
   const sentQuotes = await db.insert(schema.quotes).values(quoteValues).returning();
 
   // The saved draft is priced by the quote engine, as the server prices every quote (B-15).
-  const priceList = serviceRows.map((s) => ({ ...s, id: s.code, rowId: s.id }));
+  const priceList = serviceRows.map((s) => ({
+    ...s,
+    id: s.code,
+    rowId: s.id,
+    washing: s.work === "washing",
+  }));
   let quoteItems = 0;
   for (const draft of demoQuotes) {
     const client = clientInput.find(
@@ -542,6 +547,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         modifiers: draft.modifiers,
         subtotalCents: priced.itemsSubtotalCents,
         modifiersCents: priced.modifiersCents,
+        minimumTopUpCents: priced.minimumTopUpCents,
         travelFeeCents: priced.travelFeeCents,
         totalCents: priced.totalCents,
         targetOk: priced.targetOk,

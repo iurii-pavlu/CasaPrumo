@@ -82,6 +82,8 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     } else setItems([...draft.items, { serviceId, qty: 1 }]);
   };
   const mods = draft.modifiers;
+  // High ceiling and porcelain are about installing indoors: a quote of washing only has neither (B-50).
+  const onlyWashing = hasItems && totals.lines.every((l) => l.service.washing);
   const setMods = (patch: Partial<typeof mods>) => update({ modifiers: { ...mods, ...patch } });
 
   /**
@@ -203,15 +205,21 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
     weekday: weekdayName(seed.travel.date, locale),
   });
   const extraRows = [
-    mods.highCeiling && {
-      label: t("highCeilingRow", { pct: formatBp(settings.highCeilingBp) }),
-      sum: totals.highCeilingCents,
-    },
-    mods.porcelainPoints > 0 && {
-      label: t("porcelainRow", { points: mods.porcelainPoints }),
-      sum: totals.porcelainCents,
-    },
+    mods.highCeiling &&
+      !onlyWashing && {
+        label: t("highCeilingRow", { pct: formatBp(settings.highCeilingBp) }),
+        sum: totals.highCeilingCents,
+      },
+    mods.porcelainPoints > 0 &&
+      !onlyWashing && {
+        label: t("porcelainRow", { points: mods.porcelainPoints }),
+        sum: totals.porcelainCents,
+      },
     mods.urgent && { label: t("urgentRow", { pct: formatBp(settings.urgentBp) }), sum: totals.urgentCents },
+    totals.minimumTopUpCents > 0 && {
+      label: t("minimumTopUpRow", { min: money(settings.washingMinimumCents) }),
+      sum: totals.minimumTopUpCents,
+    },
     { label: travelLabel, sum: totals.travelFeeCents },
   ].filter((r): r is { label: string; sum: number } => Boolean(r));
 
@@ -411,46 +419,50 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
               <Button variant="dashed" size="sm" className="min-h-9" onClick={() => setAdding(true)}>
                 {t("addItem")}
               </Button>
-              <button
-                type="button"
-                className={chip}
-                aria-pressed={mods.highCeiling}
-                onClick={() => setMods({ highCeiling: !mods.highCeiling })}
-              >
-                {t("modHighCeiling", { pct: formatBp(settings.highCeilingBp) })}
-              </button>
-              <button
-                type="button"
-                className={chip}
-                aria-pressed={mods.porcelainPoints > 0}
-                onClick={() => setMods({ porcelainPoints: mods.porcelainPoints > 0 ? 0 : 1 })}
-              >
-                {t("modPorcelain", { price: money(settings.porcelainPerPointCents) })}
-              </button>
-              {mods.porcelainPoints > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 text-[13px]"
-                  role="group"
-                  aria-label={t("porcelainPoints")}
-                >
+              {!onlyWashing && (
+                <>
                   <button
                     type="button"
-                    aria-label={t("fewer")}
-                    onClick={() => setMods({ porcelainPoints: Math.max(1, mods.porcelainPoints - 1) })}
-                    className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                    className={chip}
+                    aria-pressed={mods.highCeiling}
+                    onClick={() => setMods({ highCeiling: !mods.highCeiling })}
                   >
-                    <Minus className="size-3.5" aria-hidden="true" />
+                    {t("modHighCeiling", { pct: formatBp(settings.highCeilingBp) })}
                   </button>
-                  <span className="w-5 text-center tabular-nums">{mods.porcelainPoints}</span>
                   <button
                     type="button"
-                    aria-label={t("more")}
-                    onClick={() => setMods({ porcelainPoints: mods.porcelainPoints + 1 })}
-                    className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                    className={chip}
+                    aria-pressed={mods.porcelainPoints > 0}
+                    onClick={() => setMods({ porcelainPoints: mods.porcelainPoints > 0 ? 0 : 1 })}
                   >
-                    <Plus className="size-3.5" aria-hidden="true" />
+                    {t("modPorcelain", { price: money(settings.porcelainPerPointCents) })}
                   </button>
-                </span>
+                  {mods.porcelainPoints > 0 && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[13px]"
+                      role="group"
+                      aria-label={t("porcelainPoints")}
+                    >
+                      <button
+                        type="button"
+                        aria-label={t("fewer")}
+                        onClick={() => setMods({ porcelainPoints: Math.max(1, mods.porcelainPoints - 1) })}
+                        className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                      >
+                        <Minus className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <span className="w-5 text-center tabular-nums">{mods.porcelainPoints}</span>
+                      <button
+                        type="button"
+                        aria-label={t("more")}
+                        onClick={() => setMods({ porcelainPoints: mods.porcelainPoints + 1 })}
+                        className="flex size-8 items-center justify-center rounded-md border border-border-strong"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </span>
+                  )}
+                </>
               )}
               <button
                 type="button"

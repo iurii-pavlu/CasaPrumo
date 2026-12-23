@@ -17,7 +17,14 @@ import { count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import { systemContext, withAudit, type DbExecutor } from "../audit";
-import { QUOTE_RULES_KEY, rulesValue, TRAVEL_KEY, travelValue } from "../quotes/rules";
+import {
+  QUOTE_RULES_KEY,
+  rulesValue,
+  TRAVEL_KEY,
+  travelValue,
+  WASHING_KEY,
+  washingValue,
+} from "../quotes/rules";
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Up to R$ 1.000.000, like a quote (BACKEND §4.2). */
@@ -88,6 +95,8 @@ const quoteRulesSchema = z
     highCeilingPercent: percent,
     porcelainPerPoint: reais,
     urgentPercent: percent,
+    /** Smallest order with washing in it, before the travel fee; 0 = none. */
+    washingMinimum: reais,
     validityDays: z.number().int().min(1).max(60),
     source,
   })
@@ -172,6 +181,7 @@ export interface StartingData {
     combo: boolean;
   }[];
   quoteRules: z.infer<typeof rulesValue>;
+  washing: z.infer<typeof washingValue>;
   travelByCity: z.infer<typeof travelValue>;
   templates: {
     code: string;
@@ -284,6 +294,7 @@ export function checkStartingData(input: unknown): CheckResult {
     urgentBp: bp(file.quoteRules.urgentPercent),
     validityDays: file.quoteRules.validityDays,
   });
+  const washing = washingValue.parse({ minimumCents: cents(file.quoteRules.washingMinimum) });
   const travelByCity = travelValue.parse(
     Object.fromEntries(
       Object.entries(file.travelByCity).map(([slug, t]) => [
@@ -316,6 +327,7 @@ export function checkStartingData(input: unknown): CheckResult {
         combo: s.combo,
       })),
       quoteRules,
+      washing,
       travelByCity,
       templates: file.templates.map((t) => ({
         code: t.code,
@@ -393,6 +405,7 @@ export async function loadStartingData(db: DbExecutor, input: unknown, at = new 
       const keptSettings: string[] = [];
       for (const [key, value] of [
         [QUOTE_RULES_KEY, data.quoteRules],
+        [WASHING_KEY, data.washing],
         [TRAVEL_KEY, data.travelByCity],
       ] as const) {
         const [saved] = await tx

@@ -137,10 +137,11 @@ describe("reporting views for the agents (B-41a)", () => {
       const quotes = await ask(
         tx,
         owner,
-        "select count(*)::int as n, count(*) filter (where jsonb_array_length(items) > 0)::int as with_items from reporting.v_quotes",
+        "select count(*)::int as n, count(*) filter (where jsonb_array_length(items) > 0)::int as with_items, count(*) filter (where total_cents <> subtotal_cents + modifiers_cents + minimum_top_up_cents + travel_fee_cents)::int as wrong from reporting.v_quotes",
       );
       expect(quotes.rows[0]!.n).toBe(await count("quotes", "deleted_at is null"));
       expect(quotes.rows[0]!.with_items).toBeGreaterThan(0);
+      expect(quotes.rows[0]!.wrong).toBe(0);
 
       const followUps = await ask(tx, owner, "select count(*)::int as n from reporting.v_follow_ups");
       expect(followUps.rows[0]!.n).toBe(await count("follow_ups"));

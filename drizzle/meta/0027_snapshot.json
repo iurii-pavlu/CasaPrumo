@@ -1,5 +1,5 @@
 {
-  "id": "c7a1f85d-98ba-45a8-9648-4ed14eac9e6b",
+  "id": "4198e05f-98a1-4fbd-8f5e-c285af8c512a",
   "prevId": "4c391be3-b616-4200-a5e4-35acbffeca82",
   "version": "7",
   "dialect": "postgresql",
@@ -2662,6 +2662,13 @@
           "notNull": true,
           "default": 0
         },
+        "minimum_top_up_cents": {
+          "name": "minimum_top_up_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "travel_fee_cents": {
           "name": "travel_fee_cents",
           "type": "bigint",
@@ -2873,13 +2880,17 @@
           "name": "quotes_modifiers_cents",
           "value": "\"quotes\".\"modifiers_cents\" >= 0"
         },
+        "quotes_minimum_top_up": {
+          "name": "quotes_minimum_top_up",
+          "value": "\"quotes\".\"minimum_top_up_cents\" >= 0"
+        },
         "quotes_travel_fee": {
           "name": "quotes_travel_fee",
           "value": "\"quotes\".\"travel_fee_cents\" >= 0"
         },
         "quotes_total_sum": {
           "name": "quotes_total_sum",
-          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"subtotal_cents\" + \"quotes\".\"modifiers_cents\" + \"quotes\".\"travel_fee_cents\""
+          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"subtotal_cents\" + \"quotes\".\"modifiers_cents\" + \"quotes\".\"minimum_top_up_cents\" + \"quotes\".\"travel_fee_cents\""
         },
         "quotes_modifiers_object": {
           "name": "quotes_modifiers_object",

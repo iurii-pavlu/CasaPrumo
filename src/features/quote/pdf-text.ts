@@ -31,6 +31,8 @@ export const quotePdfText = {
   tagline: "Instalações premium",
   subtotal: "Subtotal dos serviços",
   extras: "Adicionais",
+  /** Brings an order with washing up to its minimum (B-50). */
+  minimumTopUp: (minimum: string) => `Complemento do pedido mínimo (${minimum})`,
   highCeilingShort: "pé-direito acima de 3,2 m",
   porcelainShort: (n: number) => `furação em porcelanato (${n} ${n === 1 ? "ponto" : "pontos"})`,
   urgentShort: "atendimento urgente",

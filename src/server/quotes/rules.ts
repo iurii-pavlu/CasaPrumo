@@ -16,6 +16,13 @@ import type { QuoteDb } from "./types";
 
 /** `settings.key` of the quote rules: `{ targetTicketCents, highCeilingBp, porcelainPerPointCents, urgentBp, validityDays }`. */
 export const QUOTE_RULES_KEY = "quote.rules";
+/**
+ * `settings.key` of the washing rules: `{ minimumCents }` (B-50). A key of its own, not a field of
+ * `quote.rules`: that value holds all its fields, so a new one would make the rows saved before
+ * unreadable to this release, and the rows saved after unreadable to the previous one, which a
+ * failed update goes back to.
+ */
+export const WASHING_KEY = "quote.washing";
 /** `settings.key` of the travel fee and cost per city slug: `{ blumenau: { feeCents, costCents } }`. */
 export const TRAVEL_KEY = "quote.travel_by_city";
 
@@ -30,6 +37,7 @@ export const defaultQuoteSettings: Readonly<QuoteSettings> = {
   highCeilingBp: 3_000,
   porcelainPerPointCents: 8_000,
   urgentBp: 2_500,
+  washingMinimumCents: 25_000,
   validityDays: 7,
 };
 
@@ -49,6 +57,8 @@ export const rulesValue = z
     validityDays: z.int().min(1).max(60),
   })
   .strict();
+
+export const washingValue = z.object({ minimumCents: cents }).strict();
 
 export const travelValue = z.record(
   z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
@@ -83,7 +93,12 @@ function parsed<T>(schema: z.ZodType<T>, key: string, value: unknown): T | undef
 
 export async function loadQuoteSettings(db: QuoteDb, at: Date): Promise<QuoteSettings> {
   const stored = parsed(rulesValue, QUOTE_RULES_KEY, await settingAt(db, QUOTE_RULES_KEY, at));
-  return stored ?? defaultQuoteSettings;
+  const washing = parsed(washingValue, WASHING_KEY, await settingAt(db, WASHING_KEY, at));
+  return {
+    ...defaultQuoteSettings,
+    ...stored,
+    ...(washing && { washingMinimumCents: washing.minimumCents }),
+  };
 }
 
 /** Travel fee and cost per city slug in force at `at`; empty when no row exists yet. */

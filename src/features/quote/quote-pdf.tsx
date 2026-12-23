@@ -35,8 +35,9 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
   const draft = saved ?? initialDraft(ctx.seed);
   const totals = calculateQuote(inputFor(ctx, draft), settings, list);
   const m = draft.modifiers;
+  const installs = totals.lines.some((l) => !l.service.washing);
   const rows: [string, string][] = [
-    ...(m.highCeiling
+    ...(m.highCeiling && installs
       ? [
           [pdf.highCeiling(formatBp(settings.highCeilingBp)), formatMoney(totals.highCeilingCents)] as [
             string,
@@ -44,11 +45,19 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
           ],
         ]
       : []),
-    ...(m.porcelainPoints > 0
+    ...(m.porcelainPoints > 0 && installs
       ? [[pdf.porcelain(m.porcelainPoints), formatMoney(totals.porcelainCents)] as [string, string]]
       : []),
     ...(m.urgent
       ? [[pdf.urgent(formatBp(settings.urgentBp)), formatMoney(totals.urgentCents)] as [string, string]]
+      : []),
+    ...(totals.minimumTopUpCents > 0
+      ? [
+          [
+            pdf.minimumTopUp(formatMoney(settings.washingMinimumCents)),
+            formatMoney(totals.minimumTopUpCents),
+          ] as [string, string],
+        ]
       : []),
     [
       pdf.travel(weekdayName(ctx.seed.travel.date, "pt-BR")),

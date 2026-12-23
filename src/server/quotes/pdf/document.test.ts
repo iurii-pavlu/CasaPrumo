@@ -83,6 +83,15 @@ describe("quote PDF document (B-16)", () => {
     ]);
   });
 
+  it("the minimum order has its own row, naming the minimum (B-50)", () => {
+    const minimum = { topUpCents: 7_000, orderCents: 25_000 };
+    expect(summaryRows({ ...sample, extras: [], modifiersCents: 0, minimum })).toEqual([
+      ["Subtotal dos serviços", "R$ 860,00"],
+      ["Complemento do pedido mínimo (R$ 250,00)", "R$ 70,00"],
+      ["Deslocamento", "R$ 60,00"],
+    ]);
+  });
+
   it("company lines print only what the owner set; a CNPJ is formatted", () => {
     expect(companyLines(sample.company)).toEqual(["Blumenau, SC"]);
     expect(

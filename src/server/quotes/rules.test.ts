@@ -9,6 +9,7 @@ describe("quote settings defaults", () => {
       highCeilingBp: pricingSettings.highCeilingBp,
       porcelainPerPointCents: pricingSettings.porcelainPerPointCents,
       urgentBp: pricingSettings.urgentBp,
+      washingMinimumCents: pricingSettings.washingMinimumCents,
       validityDays: pricingSettings.validityDays,
     });
   });

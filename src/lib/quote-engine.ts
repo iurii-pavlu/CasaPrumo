@@ -10,8 +10,11 @@
  * 2. line = unit price × quantity; items subtotal = Σ lines;
  * 3. modifiers: high ceiling and urgent are percentages of the items subtotal
  *    (they add up, they do not compound), each rounded on its own; porcelain
- *    is a flat amount per drilling point;
- * 4. the travel fee is added last and is never scaled by modifiers.
+ *    is a flat amount per drilling point. High ceiling and porcelain are about
+ *    installing indoors, so washing lines are left out of them (B-50);
+ * 4. a quote with washing whose lines and modifiers come to less than the
+ *    minimum order is topped up to it, as an amount of its own (B-50);
+ * 5. the travel fee is added last and is never scaled by modifiers.
  * Rounding: half away from zero to whole centavos (`src/lib/money.ts`).
  * There are no discounts: below the target ticket the engine suggests
  * upsells that close the gap (BACKEND §4.2).
@@ -42,6 +45,8 @@ export interface PricedService {
   upsell?: boolean;
   /** A combo replaces the current items when picked. */
   combo?: boolean;
+  /** `services.work = washing`: no high ceiling or porcelain, and the minimum order applies. */
+  washing?: boolean;
 }
 
 /** `price_steps.code` and `multiplier_bp`: 10000 = list price, 12000 = +20%. */
@@ -65,6 +70,8 @@ export interface QuoteRules {
   highCeilingBp: number;
   porcelainPerPointCents: number;
   urgentBp: number;
+  /** Smallest order with washing in it, before the travel fee; 0 turns it off (B-50). */
+  washingMinimumCents: number;
 }
 
 export interface QuoteEngineItem {
@@ -95,8 +102,10 @@ export interface QuoteResult<S extends PricedService, I extends QuoteEngineItem 
   urgentCents: number;
   /** high ceiling + porcelain + urgent (`quotes.modifiers_cents`). */
   modifiersCents: number;
+  /** What brings an order with washing up to its minimum (`quotes.minimum_top_up_cents`); 0 otherwise. */
+  minimumTopUpCents: number;
   travelFeeCents: number;
-  /** subtotal + modifiers + travel fee (`quotes.total_cents`, checked by the database). */
+  /** subtotal + modifiers + minimum top-up + travel fee (`quotes.total_cents`, checked by the database). */
   totalCents: number;
   /** Total at or above the target ticket (`quotes.target_ok`). */
   targetOk: boolean;
@@ -135,6 +144,7 @@ function checkAmount(cents: number, what: string): void {
 function checkRules(rules: QuoteRules): void {
   checkAmount(rules.targetTicketCents, "Target ticket");
   checkAmount(rules.porcelainPerPointCents, "Porcelain per point");
+  checkAmount(rules.washingMinimumCents, "Washing minimum");
   for (const [name, bp] of [
     ["High ceiling", rules.highCeilingBp],
     ["Urgent", rules.urgentBp],
@@ -205,11 +215,19 @@ export function computeQuote<S extends PricedService, I extends QuoteEngineItem>
       "QUOTE_TOO_LARGE",
       `Items subtotal above ${QUOTE_LIMITS.maxAmountCents} centavos`,
     );
-  const highCeilingCents = m.highCeiling ? percentOf(itemsSubtotalCents, rules.highCeilingBp) : 0;
-  const porcelainCents = m.porcelainPoints * rules.porcelainPerPointCents;
+  const installed = lines.filter((l) => !l.service.washing);
+  const highCeilingCents = m.highCeiling
+    ? percentOf(sumCents(installed.map((l) => l.sumCents)), rules.highCeilingBp)
+    : 0;
+  // Points without a line to drill for are not charged; an empty quote keeps showing its extras.
+  const onlyWashing = lines.length > 0 && installed.length === 0;
+  const porcelainCents = onlyWashing ? 0 : m.porcelainPoints * rules.porcelainPerPointCents;
   const urgentCents = m.urgent ? percentOf(itemsSubtotalCents, rules.urgentBp) : 0;
   const modifiersCents = sumCents([highCeilingCents, porcelainCents, urgentCents]);
-  const totalCents = sumCents([itemsSubtotalCents, modifiersCents, input.travelFeeCents]);
+  const orderCents = sumCents([itemsSubtotalCents, modifiersCents]);
+  const minimumTopUpCents =
+    installed.length < lines.length ? Math.max(0, rules.washingMinimumCents - orderCents) : 0;
+  const totalCents = sumCents([orderCents, minimumTopUpCents, input.travelFeeCents]);
   if (totalCents > QUOTE_LIMITS.maxAmountCents)
     throw new QuoteEngineError(
       "QUOTE_TOO_LARGE",
@@ -222,6 +240,7 @@ export function computeQuote<S extends PricedService, I extends QuoteEngineItem>
     porcelainCents,
     urgentCents,
     modifiersCents,
+    minimumTopUpCents,
     travelFeeCents: input.travelFeeCents,
     totalCents,
     targetOk: totalCents >= rules.targetTicketCents,

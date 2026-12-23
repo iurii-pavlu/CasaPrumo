@@ -193,8 +193,9 @@
     "highCeilingPercent": 30,
     "porcelainPerPoint": 80,
     "urgentPercent": 25,
+    "washingMinimum": 250,
     "validityDays": 7,
-    "source": "BACKEND §4.2: target R$ 750, high ceiling +30 %, porcelain +R$ 80 a point, urgent +25 %, valid 7 days"
+    "source": "BACKEND §4.2: target R$ 750, high ceiling +30 %, porcelain +R$ 80 a point, urgent +25 %, valid 7 days; washing minimum R$ 250: the owner, 22/12/2026"
   },
   "travelByCity": {
     "blumenau": {
