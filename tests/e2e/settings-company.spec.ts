@@ -79,6 +79,25 @@ test("the minimum after-photos takes 0–20 and is saved", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the case answer times take 1–720 hours and are saved", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openCompany(page);
+  const form = page.getByTestId("company-quote-settings");
+  await expect(form.getByTestId("company-cases")).toBeVisible();
+  const complaint = form.getByLabel("Ответ на жалобу");
+  await expect(complaint).toHaveValue("24");
+  await expect(form.getByLabel("Ответ по гарантии")).toHaveValue("72");
+  await complaint.fill("0");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form.getByText("Значение вне допустимых границ")).toBeVisible();
+  await complaint.fill("12");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByText("Ответ на жалобу, часов: 24 → 12")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("company-quote-settings").getByLabel("Ответ на жалобу")).toHaveValue("12");
+  expect(errors).toEqual([]);
+});
+
 test("changing the R$ 750 target changes the quote warning", async ({ page, viewport }) => {
   const errors = collectErrors(page);
   await openCompany(page);

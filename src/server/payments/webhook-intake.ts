@@ -47,6 +47,8 @@ export interface WebhookIntakeResult {
   unconfirmed: string[];
   /** EndToEndIds left for the bank's retry (the bank could not be asked, or a setting is broken). */
   retry: string[];
+  /** Entries left out because they cannot be read (B-47 S3), by `UnreadablePix.ref`. */
+  unreadable: string[];
 }
 
 const ctx = systemContext("webhook");
@@ -67,10 +69,12 @@ export async function receivePixWebhook(
 ): Promise<WebhookIntakeResult> {
   let entries: ReceivedPix[];
   let duplicatesDropped = 0;
+  let unreadable: string[] = [];
   try {
     const batch = provider.parseWebhook(delivery);
     entries = batch.payments;
     duplicatesDropped = batch.duplicatesDropped;
+    unreadable = (batch.unreadable ?? []).map((u) => u.ref);
   } catch (error) {
     if (
       !(error instanceof PixError) ||
@@ -85,6 +89,7 @@ export async function receivePixWebhook(
       booked: [],
       unconfirmed: [],
       retry: [],
+      unreadable: [],
     };
     // The route is public: anyone can call it with a made-up secret. Such a call is only logged,
     // never journalled, so nobody outside can fill the append-only journal. A delivery that knows
@@ -148,6 +153,7 @@ export async function receivePixWebhook(
     count("duplicate") > 0 ? `повторы ${count("duplicate")}` : null,
     unconfirmed.length > 0 ? `банк не подтвердил ${unconfirmed.length}` : null,
     retry.length > 0 ? `ждут повтора ${retry.length}` : null,
+    unreadable.length > 0 ? `запись банка не прочитать ${unreadable.length}` : null,
   ].filter(Boolean);
   await recordAuditEvent(db, ctx, {
     section: "finance",
@@ -164,10 +170,19 @@ export async function receivePixWebhook(
         repeats: count("duplicate"),
         unconfirmed,
         retry,
+        // B-47 S3: left out so the rest is booked; the reconcile lists them again and journals them once.
+        unreadable,
       },
     },
-    result: unconfirmed.length > 0 || retry.length > 0 ? "error" : "ok",
-    errorCode: retry.length > 0 ? "RETRY" : unconfirmed.length > 0 ? "UNCONFIRMED" : null,
+    result: unconfirmed.length > 0 || retry.length > 0 || unreadable.length > 0 ? "error" : "ok",
+    errorCode:
+      retry.length > 0
+        ? "RETRY"
+        : unconfirmed.length > 0
+          ? "UNCONFIRMED"
+          : unreadable.length > 0
+            ? "UNREADABLE"
+            : null,
   });
 
   return {
@@ -177,6 +192,7 @@ export async function receivePixWebhook(
     booked,
     unconfirmed,
     retry,
+    unreadable,
   };
 }
 

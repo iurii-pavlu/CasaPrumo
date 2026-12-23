@@ -36,11 +36,14 @@ function read(): JobMoves {
 
 /**
  * The week's jobs (from `JobsDataProvider`) with the owner's moves and
- * reassignments. Moves still stay in this browser (B-14 writes them).
+ * reassignments. In the demo moves stay in this browser; with the database
+ * the server saves them (B1b, `rescheduleVisitAction`, `changeTeamAction`).
  */
 export function useJobs(): { jobs: ScheduledJob[]; move: (id: string, to: JobMove) => void } {
   const moves = useSyncExternalStore(subscribe, read, () => EMPTY);
-  const { jobs: base } = useJobsData();
+  const { jobs: base, source } = useJobsData();
+  // With the database the server keeps moves and reassignments (B1b); this browser keeps none.
+  if (source === "db") return { jobs: [...base], move: () => {} };
   const jobs = applyMoves(base, moves);
   const move = (id: string, to: JobMove) => {
     window.localStorage.setItem(KEY, JSON.stringify({ ...read(), [id]: to }));
