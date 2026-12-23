@@ -16,6 +16,7 @@ import {
   MAX_OKR_TEXT,
   OkrError,
   type OkrErrorCode,
+  OkrUnchanged,
   removeKeyResult,
   removeObjective,
   saveKeyResult,
@@ -73,11 +74,7 @@ const keyResultInput = z
   })
   .strict();
 
-type Write = (
-  tx: DbExecutor,
-  audit: AuditRecorder,
-  actorId: string,
-) => Promise<{ id: string; changed: boolean }>;
+type Write = (tx: DbExecutor, audit: AuditRecorder, actorId: string) => Promise<{ id: string }>;
 
 /** Runs one OKR write for the signed-in person, in one journalled transaction. */
 async function okrWrite<T>(schema: z.ZodType<T>, raw: unknown, write: (input: T) => Write) {
@@ -97,8 +94,10 @@ async function okrWrite<T>(schema: z.ZodType<T>, raw: unknown, write: (input: T)
     const db = await appDb();
     const context = auditContextFromRequest(await headers(), routeActor(viewer));
     const saved = await withAudit(db, context, (tx, audit) => write(parsed.data)(tx, audit, viewer.personId));
-    return { status: "ok", id: saved.id, changed: saved.changed } as OkrActionResult;
+    return { status: "ok", id: saved.id, changed: true } as OkrActionResult;
   } catch (error) {
+    if (error instanceof OkrUnchanged)
+      return { status: "ok", id: error.id, changed: false } as OkrActionResult;
     if (error instanceof OkrError) return { status: statusOf[error.code] } as OkrActionResult;
     console.error("[goals] OKR write failed:", errorLabel(error));
     return { status: "error" } as OkrActionResult;
@@ -109,7 +108,7 @@ async function okrWrite<T>(schema: z.ZodType<T>, raw: unknown, write: (input: T)
 export async function loadLaunchPlanAction(input: z.input<typeof planInput>): Promise<OkrActionResult> {
   return okrWrite(planInput, input, (plan) => async (tx, audit, actorId) => {
     const loaded = await loadLaunchPlan(tx, audit, actorId, plan);
-    return { id: loaded.sprintId, changed: true };
+    return { id: loaded.sprintId };
   });
 }
 

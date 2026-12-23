@@ -7,6 +7,7 @@ import { CheckinError, recordCheckin } from "@/server/goals/checkins";
 import {
   loadLaunchPlan,
   OkrError,
+  OkrUnchanged,
   removeKeyResult,
   removeObjective,
   saveKeyResult,
@@ -49,6 +50,7 @@ const code = async (p: Promise<unknown>) => {
     await p;
     return "ok";
   } catch (error) {
+    if (error instanceof OkrUnchanged) return "UNCHANGED";
     if (error instanceof OkrError || error instanceof CheckinError) return error.code;
     throw error;
   }
@@ -237,16 +239,15 @@ describe("OKRs from the panel (B-51b)", () => {
             ...input,
           }),
         );
-      expect(await code(save({ startsOn: seeded!.ends_on }))).toBe("OVERLAP");
+      expect(await code(save({ startsOn: seeded!.ends_on, endsOn: seeded!.ends_on }))).toBe("OVERLAP");
       expect(await code(save({ endsOn: "2028-01-31" }))).toBe("INVALID");
       expect(await code(save({ endsOn: "2029-03-31" }))).toBe("INVALID");
       expect(await code(save({ name: "   " }))).toBe("INVALID");
       expect(await code(save({ name: "a\u0000b" }))).toBe("INVALID");
       expect(await code(save({ id: NO_ID }))).toBe("NOT_FOUND");
       const created = await save({});
-      expect(created.changed).toBe(true);
-      expect(await save({ id: created.id })).toEqual({ id: created.id, changed: false });
-      expect((await save({ id: created.id, endsOn: "2028-04-15" })).changed).toBe(true);
+      expect(await code(save({ id: created.id }))).toBe("UNCHANGED");
+      expect(await save({ id: created.id, endsOn: "2028-04-15" })).toEqual({ id: created.id });
       expect(await code(save({ id: seeded!.id, startsOn: seeded!.starts_on, endsOn: "2028-02-01" }))).toBe(
         "INVALID",
       );
@@ -306,7 +307,7 @@ describe("OKRs from the panel (B-51b)", () => {
       expect((await shown()).keyResults).toHaveLength(1);
 
       // The target moves both scores; the unit is fixed now that the history is in it.
-      expect(await save({ id: kr.id })).toEqual({ id: kr.id, changed: false });
+      expect(await code(save({ id: kr.id }))).toBe("UNCHANGED");
       await save({ id: kr.id, target: 20 });
       expect((await shown()).score).toBe(0.25);
       const [stored] = await rows(

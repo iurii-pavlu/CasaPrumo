@@ -97,8 +97,20 @@ export interface KeyResultInput {
 
 export interface SavedOkr {
   id: string;
-  /** False when the form held what was already saved: nothing written. */
-  changed: boolean;
+}
+
+/**
+ * Thrown when the form held what is already saved. Nothing is written, so there is nothing to
+ * journal, and `withAudit` refuses to commit without an entry; the action answers «saved».
+ */
+export class OkrUnchanged extends Error {
+  readonly id: string;
+
+  constructor(id: string) {
+    super("Nothing to change");
+    this.name = "OkrUnchanged";
+    this.id = id;
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -276,7 +288,7 @@ export async function saveSprint(
       summaryRu: `${input.preparation ? "Подготовка" : "Спринт"} «${name}» создан${input.preparation ? "а" : ""}: ${span}`,
       diff: { after },
     });
-    return { id: created.id, changed: true };
+    return { id: created.id };
   }
   const old = {
     name: before.name,
@@ -284,7 +296,7 @@ export async function saveSprint(
     endsOn: before.endsOn,
     isPreparation: before.isPreparation,
   };
-  if (JSON.stringify(old) === JSON.stringify(after)) return { id: before.id, changed: false };
+  if (JSON.stringify(old) === JSON.stringify(after)) throw new OkrUnchanged(before.id);
   await tx
     .update(schema.sprints)
     .set({ ...after, updatedAt: now })
@@ -297,7 +309,7 @@ export async function saveSprint(
     summaryRu: `Спринт «${name}» изменён: ${br(old.startsOn)}–${br(old.endsOn)} → ${span}`,
     diff: { before: old, after },
   });
-  return { id: before.id, changed: true };
+  return { id: before.id };
 }
 
 /** Creates or renames an objective. */
@@ -343,10 +355,10 @@ export async function saveObjective(
       summaryRu: `Цель «${nameOf(title.ru, title.pt)}» добавлена в «${sprint.name}»`,
       diff: { after: { sprintId: sprint.id, titleRu: title.ru, titlePt: title.pt } },
     });
-    return { id: created.id, changed: true };
+    return { id: created.id };
   }
   const before = await objectiveOf(tx, input.id);
-  if (before.titleRu === title.ru && before.titlePt === title.pt) return { id: before.id, changed: false };
+  if (before.titleRu === title.ru && before.titlePt === title.pt) throw new OkrUnchanged(before.id);
   await tx
     .update(schema.objectives)
     .set({ titleRu: title.ru, titlePt: title.pt, updatedAt: now })
@@ -362,7 +374,7 @@ export async function saveObjective(
       after: { titleRu: title.ru, titlePt: title.pt },
     },
   });
-  return { id: before.id, changed: true };
+  return { id: before.id };
 }
 
 /** Creates or changes a key result; the scores follow the new target at once. */
@@ -430,7 +442,7 @@ export async function saveKeyResult(
       summaryRu: `KR «${name}» добавлен в цель «${nameOf(objective.titleRu, objective.titlePt)}»: норма ${targetText(input.unit, input.target)}${input.later ? ", позже" : ""}`,
       diff: { after: { objectiveId: objective.id, ...after } },
     });
-    return { id: created.id, changed: true };
+    return { id: created.id };
   }
 
   const { kr, objective } = await keyResultOf(tx, input.id);
@@ -442,7 +454,7 @@ export async function saveKeyResult(
     metricBinding: kr.metricBinding,
     isLater: kr.isLater,
   };
-  if (JSON.stringify(before) === JSON.stringify(after)) return { id: kr.id, changed: false };
+  if (JSON.stringify(before) === JSON.stringify(after)) throw new OkrUnchanged(kr.id);
   if (before.unit !== after.unit) {
     const [history] = await tx
       .select({ n: count() })
@@ -480,7 +492,7 @@ export async function saveKeyResult(
     summaryRu: `KR «${name}» изменён: ${changes.join(", ")}`,
     diff: { before, after },
   });
-  return { id: kr.id, changed: true };
+  return { id: kr.id };
 }
 
 /** Tasks still on a week's board keep their place there, linked to no key result. */
@@ -535,7 +547,7 @@ export async function removeKeyResult(
       },
     },
   });
-  return { id: kr.id, changed: true };
+  return { id: kr.id };
 }
 
 /** Removes an objective with its key results. */
@@ -567,7 +579,7 @@ export async function removeObjective(
     summaryRu: `Цель «${nameOf(objective.titleRu, objective.titlePt)}» убрана, её KR: ${krIds.length}${tasksNote(tasks)}`,
     diff: { before: { sprintId: objective.sprintId, keyResultIds: krIds } },
   });
-  return { id: objective.id, changed: true };
+  return { id: objective.id };
 }
 
 export interface LoadedPlan {
