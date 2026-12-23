@@ -18,6 +18,7 @@ import { pixReconcile } from "./pix-reconcile";
 import { reviewRequestDispatch } from "./review-requests";
 import { sampleNoop } from "./sample-noop";
 import { serverMetricsCollect, serverMetricsRollup } from "./server-metrics";
+import { updaterDailyCheck, updaterSync } from "./updater";
 import type { JobDefinition } from "./types";
 
 /** Every job the worker runs. A new job is added here (BACKEND §5 lists the planned ones). */
@@ -41,6 +42,8 @@ export const jobs: readonly JobDefinition[] = [
   morningDigest,
   serverMetricsCollect,
   serverMetricsRollup,
+  updaterSync,
+  updaterDailyCheck,
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

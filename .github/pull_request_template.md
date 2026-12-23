@@ -19,5 +19,6 @@
 - [ ] UI text only through i18n keys, RU and PT-BR
 - [ ] Docs and `CHANGELOG.md` updated
 - [ ] Demo data only, no secrets
+- [ ] A migration only adds, and the previous version still works on the new schema (docs/BACKEND.md §18 «Migrations»), or there is no migration
 
 ## Open questions

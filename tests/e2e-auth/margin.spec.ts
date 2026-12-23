@@ -20,12 +20,12 @@ test.use({ baseURL: `http://localhost:${DB_PORT}` });
 /** A broken `margin.rules` row of this spec, removed again in `finally`. */
 const BAD_VERSION = 9_919;
 
-async function withOwnerDb(fn: (db: Client) => Promise<unknown>): Promise<void> {
+async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
   if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
-    await fn(db);
+    return await fn(db);
   } finally {
     await db.end();
   }
@@ -80,6 +80,25 @@ test("owner: the quote's margin comes from the database and follows the edits", 
     "Реклама: расходы ещё не подключены",
   );
   await shoot(page, "margin");
+
+  // B-48b: with the consumables estimate at R$ 0 the card says the materials are not counted,
+  // instead of showing a margin that is too high as exact.
+  const saved = await withOwnerDb((db) =>
+    db.query<{ code: string; cents: number }>("select code, consumables_est_cents as cents from services"),
+  );
+  await withOwnerDb((db) => db.query("update services set consumables_est_cents = 0"));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await expect(card).toContainText("Расходники: не посчитаны");
+    await expect(card.getByTestId("margin-no-consumables")).toContainText("настоящая маржа ниже");
+    await shoot(page, "margin-no-consumables");
+  } finally {
+    await withOwnerDb(async (db) => {
+      for (const r of saved.rows)
+        await db.query("update services set consumables_est_cents = $2 where code = $1", [r.code, r.cents]);
+    });
+  }
 
   // B-19b: a broken margin setting no longer takes the whole quote screen down.
   await removeBadRules();

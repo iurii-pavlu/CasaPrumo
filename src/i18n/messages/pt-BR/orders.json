@@ -371,6 +371,7 @@
       "title": "Pagamento recebido · {number}",
       "descriptionAdvance": "Dinheiro, cartão ou transferência antes do fim do serviço: é um adiantamento, e ao «Finalizar serviço» a cobrança Pix sai só pelo restante.",
       "descriptionDue": "Dinheiro, cartão ou transferência de um pedido concluído. O pagamento entra no registro de ações e em Finanças → Lançamentos.",
+      "descriptionLate": "Restante de um pedido que o dono marcou como pago manualmente: dinheiro, cartão ou transferência. O pedido continua pago; a comissão do parceiro é complementada com esse valor, e a marcação «pago manualmente» sai quando o valor total for recebido.",
       "due": "Falta receber {due}: pago {paid} de {total}.",
       "method": "Forma",
       "methods": {
@@ -423,6 +424,7 @@
       "forbidden": "Sem permissão para mover pedidos",
       "signed_out": "Entre de novo para salvar a mudança",
       "error": "Não foi possível mover o pedido {number}. Tente de novo"
-    }
+    },
+    "readOnly": "Somente leitura: o proprietário deixou «Pedidos» sem permissão de alteração para você."
   }
 }
