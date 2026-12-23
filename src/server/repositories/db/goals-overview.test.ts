@@ -24,6 +24,24 @@ describe("Goals overview from the database", () => {
     expect(sprintPosition([first, second], first, "2027-02-01").day).toBe(60);
   });
 
+  it("does not number the preparation before a sprint (B-51b)", () => {
+    const preparation = { startsOn: "2026-12-28", endsOn: "2027-01-09", isPreparation: true };
+    const sprint = { startsOn: "2027-01-10", endsOn: "2027-03-10", isPreparation: false };
+    expect(sprintPosition([preparation, sprint], preparation, "2026-12-29")).toEqual({
+      number: 0,
+      startDate: "2026-12-28",
+      day: 2,
+      length: 13,
+      preparation: true,
+    });
+    expect(sprintPosition([preparation, sprint], sprint, "2027-01-10")).toEqual({
+      number: 1,
+      startDate: "2027-01-10",
+      day: 1,
+      length: 60,
+    });
+  });
+
   it("takes the last full Monday–Sunday week", () => {
     expect(lastFullWeek("2026-12-07")).toEqual({ from: "2026-11-30", to: "2026-12-06" });
     expect(lastFullWeek("2026-12-13")).toEqual({ from: "2026-11-30", to: "2026-12-06" });

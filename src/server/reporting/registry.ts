@@ -74,7 +74,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_okr_progress",
-    row: "key result: sprint, objective, label, unit, target, current value, score, confidence, metric binding, last check-in",
+    row: "key result: sprint, objective, label, unit, target, current value, score, confidence, metric binding, last check-in, whether the sprint is a preparation (never counted for the launch of cities) and whether the key result waits as «later» (outside every score)",
     roles: ["owner", "manager"],
     period: "starts_on",
     task: "B-41a",

@@ -59,6 +59,7 @@ export async function loadOrdersKpi(db: DbExecutor, now: Date = new Date()): Pro
         .where(
           and(
             isNull(schema.keyResults.deletedAt),
+            eq(schema.keyResults.isLater, false),
             isNull(schema.objectives.deletedAt),
             inArray(schema.objectives.sprintId, [sprint.id]),
             inArray(schema.keyResults.metricBinding, metrics),

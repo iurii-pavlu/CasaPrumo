@@ -28,7 +28,8 @@ export function SprintCard({ score, showProfit, onCitiesMap }: Props) {
   const active = cities.filter((c) => c.status === "active").map((c) => tCities(c.id));
   const next = cities.filter((c) => c.launchConditionKey === "okrAndProfit").map((c) => tCities(c.id));
   const names = (list: string[]) => new Intl.ListFormat(locale, { type: "conjunction" }).format(list);
-  const okrMet = score >= launchOkrTarget;
+  // The preparation before a sprint never opens new cities (PLANNER_DEV §3.2, B-51b).
+  const okrMet = !sprint.preparation && score >= launchOkrTarget;
   const profitMet = sprintProfitCents !== null && sprintProfitCents > 0;
 
   const condition = (met: boolean, text: string) => (
@@ -44,7 +45,11 @@ export function SprintCard({ score, showProfit, onCitiesMap }: Props) {
 
   return (
     <Card className="gap-3 p-4" data-testid="sprint-card">
-      <CardLabel>{t("sprint.label", { number: sprint.number, length: sprint.length })}</CardLabel>
+      <CardLabel>
+        {sprint.preparation
+          ? t("sprint.preparationLabel", { length: sprint.length })
+          : t("sprint.label", { number: sprint.number, length: sprint.length })}
+      </CardLabel>
       <h2 className="font-semibold">{t("sprint.cities", { names: names(active) })}</h2>
       <KrProgress
         label={t("sprint.day")}
@@ -65,10 +70,12 @@ export function SprintCard({ score, showProfit, onCitiesMap }: Props) {
           <ul className="flex flex-col gap-1.5">
             {condition(
               okrMet,
-              t("sprint.okrCondition", {
-                target: fmtScore(launchOkrTarget, locale),
-                score: fmtScore(score, locale),
-              }),
+              sprint.preparation
+                ? t("sprint.okrConditionPreparation", { target: fmtScore(launchOkrTarget, locale) })
+                : t("sprint.okrCondition", {
+                    target: fmtScore(launchOkrTarget, locale),
+                    score: fmtScore(score, locale),
+                  }),
             )}
             {condition(
               profitMet,

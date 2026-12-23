@@ -50,7 +50,7 @@ export async function loadFridayReview(db: DbExecutor, now: Date = new Date()): 
       : [];
   const atWeekStart =
     sprint && !sprintBeganThisWeek && krRows.some((kr) => isBoundMetric(kr.metricBinding))
-      ? await boundMetricValues(db, sprint.startsOn, weekStart)
+      ? await boundMetricValues(db, sprint, weekStart)
       : new Map<string, number>();
 
   const values: Record<string, ReviewKrValues> = {};

@@ -15,8 +15,12 @@ import type { City, FinanceWeek, LocalizedText, Objective, Person } from "@/demo
 
 /** Sprint card, city map, the week's finance and the funnel line of S-01. */
 export interface GoalsOverview {
-  /** The current sprint: its number, first day, today's day in it and its length in days. */
-  sprint: { number: number; startDate: string; day: number; length: number };
+  /**
+   * The current sprint: its number, first day, today's day in it and its length in days.
+   * `preparation`: the days before a sales sprint (B-51), not numbered and never counted for the
+   * launch of new cities.
+   */
+  sprint: { number: number; startDate: string; day: number; length: number; preparation?: true };
   /** Cities by stage: launched ones are active; the next stage waits on OKR and profit. */
   cities: readonly City[];
   /** Profit since the sprint started (launch condition); null for roles that do not see Finance. */

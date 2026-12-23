@@ -22,7 +22,7 @@ export function CitiesSheet({
   const t = useTranslations("goals.citiesMap");
   const tCities = useTranslations("cities");
   const locale = useLocale();
-  const { cities, sprintProfitCents } = useGoalsData().overview;
+  const { cities, sprint, sprintProfitCents } = useGoalsData().overview;
   const fmt = (n: number) => n.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   const stages = [
     { id: "now" as const, tone: "green" as const, ids: cities.filter((c) => c.status === "active") },
@@ -52,7 +52,8 @@ export function CitiesSheet({
                 <p className="text-ink-soft">
                   {t("rule", {
                     target: fmt(launchOkrTarget),
-                    score: fmt(score),
+                    // A preparation has no score for the launch rule (B-51b).
+                    score: sprint.preparation ? "—" : fmt(score),
                     profit:
                       showProfit && sprintProfitCents !== null ? formatMoneyWhole(sprintProfitCents) : "—",
                   })}
