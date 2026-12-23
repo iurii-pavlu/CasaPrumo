@@ -2,7 +2,7 @@
  * Orders, Clients, Cases, Price test and Follow-ups from PostgreSQL (B-06a),
  * in the shapes the Phase A screens read (`OrdersData`).
  */
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { ServiceCase } from "@/demo/cases";
 import type { ClientRecord, ClientTag, ServiceKind } from "@/demo/clients";
