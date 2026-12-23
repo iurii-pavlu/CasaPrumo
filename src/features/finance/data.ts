@@ -55,6 +55,9 @@ export interface UnaccruedOrder {
   name: string;
   orderShareBp: number;
   firstModelFrom: string | null;
+  /** The first model's share, when it is a percentage; with `amountCents`, what «Начислить» accrues. */
+  firstModelShareBp: number | null;
+  amountCents: number | null;
 }
 
 export interface FinanceData {

@@ -145,6 +145,42 @@ describe("Pix webhook (B-24b)", () => {
     });
   });
 
+  it("books the readable entries of a delivery and journals the one it cannot read (B-47 S3)", async () => {
+    await inWorld(async (tx, w) => {
+      const pix = bank();
+      const txid = await finishB(tx, w, pix);
+      const { webhookBody, pix: sent } = pix.simulatePayment({ txid });
+      const [good] = (JSON.parse(webhookBody) as { pix: Record<string, unknown>[] }).pix;
+      // The bank's own entry with no key, and one record the panel cannot read at all.
+      const noKey: Record<string, unknown> = { ...good };
+      delete noKey.chave;
+      const body = JSON.stringify({ pix: [{ endToEndId: "E1", valor: "x" }, noKey] });
+
+      const result = await receivePixWebhook(tx, pix, delivery(body));
+      expect(result).toMatchObject({
+        status: 200,
+        received: 1,
+        unreadable: [expect.stringMatching(/^raw:/)],
+      });
+      expect(result.booked[0].outcome).toMatchObject({ kind: "booked", orderStatus: "paid" });
+      expect(await paymentsOf(tx)).toEqual([
+        { e2e_id: sent.e2eId, amount_cents: "45000", order_id: w.orderB },
+      ]);
+      const [entry] = await webhookJournal(tx);
+      expect(entry).toMatchObject({ result: "error", error_code: "UNREADABLE" });
+      expect(entry!.summary_ru).toContain("запись банка не прочитать 1");
+
+      // Nothing readable at all: refused (400) and journalled, nothing booked.
+      const none = await receivePixWebhook(
+        tx,
+        pix,
+        delivery(JSON.stringify({ pix: [{ endToEndId: "E1" }] })),
+      );
+      expect(none).toMatchObject({ status: 400, code: "WEBHOOK_INVALID" });
+      expect(await paymentsOf(tx)).toHaveLength(1);
+    });
+  });
+
   it("asks the bank to retry when it could not confirm, and books on the retry", async () => {
     await inWorld(async (tx, w) => {
       const pix = bank();

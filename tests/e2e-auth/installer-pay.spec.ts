@@ -45,7 +45,20 @@ const setUp = () =>
        returning id`,
       [people[0].id],
     );
-    return { userId: people[0].id, name, payoutId: payouts[0].id };
+    // A R$ 450,00 order of this installer paid yesterday, before any pay model (B-47, owner's decision).
+    const { rows: orders } = await db.query<{ id: string }>(
+      `insert into orders (client_id, city_id, title, status, final_amount_cents, paid_at, paid_override_by, paid_override_reason)
+       select c.id, c.city_id, 'Persiana antiga', 'paid', 45000, now() - interval '1 day',
+              (select id from users where email = $1), 'Pago em dinheiro'
+       from clients c where c.city_id is not null order by c.name limit 1
+       returning id`,
+      [OWNER],
+    );
+    await db.query(`insert into order_installers (order_id, user_id, share_bp) values ($1, $2, 10000)`, [
+      orders[0].id,
+      people[0].id,
+    ]);
+    return { userId: people[0].id, name, payoutId: payouts[0].id, orderId: orders[0].id };
   });
 
 async function shoot(page: Page, name: string) {
@@ -63,7 +76,7 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
   );
   // Its own client address, so this sign-in shares no rate-limit window with the other specs.
   await context.setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.47" });
-  const { userId, name, payoutId } = await setUp();
+  const { userId, name, payoutId, orderId } = await setUp();
 
   await page.goto("/login");
   await page.getByLabel("E-mail").fill(OWNER);
@@ -150,4 +163,23 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
   await undoForm.getByRole("button", { name: "Отменить выплату" }).click();
   await expect(page.getByText("Выплата отменена")).toBeVisible();
   expect(await expense()).toEqual([{ amount_cents: null, status: "due" }]);
+
+  // The order paid before the model: accrued by hand, at the owner's press, into this month.
+  const late = page.getByTestId(`unaccrued-${orderId}-${userId}`);
+  await late.getByRole("button", { name: "Начислить R$ 180,00" }).click();
+  await expect(page.getByTestId("accrue-late-form")).toBeVisible();
+  await shoot(page, "late-accrual");
+  await page.getByTestId("accrue-late-form").getByRole("button", { name: "Начислить R$ 180,00" }).click();
+  await expect(page.getByText(`Начислено R$ 180,00 для ${name}`)).toBeVisible();
+  await expect(page.getByTestId(`unaccrued-${orderId}-${userId}`)).toHaveCount(0);
+  const accrued = await withOwnerDb(
+    async (db) =>
+      (
+        await db.query<{ amount_cents: string }>(
+          `select amount_cents::text from payout_accruals where order_id = $1 and user_id = $2`,
+          [orderId, userId],
+        )
+      ).rows,
+  );
+  expect(accrued).toEqual([{ amount_cents: "18000" }]);
 });
