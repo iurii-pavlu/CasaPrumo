@@ -11,18 +11,21 @@
  * worker missed meanwhile it picks up from the agent's history at the next sync.
  */
 import { createHash } from "node:crypto";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { recordAuditEvent, systemContext, type AuditRecorder } from "@/server/audit";
 import type { DbExecutor } from "@/server/audit/types";
 import { queueNotification, type NotificationTexts } from "@/server/notifications/outbox";
+import { afterQuietHours, QUIET_HOURS } from "@/server/notifications/rules";
+import { loadQuietHours, type QuietHours } from "@/server/notifications/settings";
 import {
   checkSchema,
   healthSchema,
   readStatus,
   type AgentCheck,
   type AgentCommand,
+  type AgentHealth,
   type AgentRebootEntry,
   type AgentRun,
   type AskAgent,
@@ -429,8 +432,33 @@ function databaseTexts(run: Finished): NotificationTexts {
   };
 }
 
-/** What the owner reads on Telegram about a finished run (no addresses, no secrets). */
-export function runTexts(run: Finished): {
+/**
+ * When to look at the server if the report after a restart at `at` has not come. The report that
+ * all services run is not urgent, so a restart in quiet hours sends it when they end; only a
+ * problem is told at once (BACKEND §16.3, §18.3).
+ */
+function reportWait(at: Date, quiet: QuietHours): NotificationTexts {
+  const due = afterQuietHours(at, quiet);
+  if (due.getTime() === at.getTime())
+    return {
+      ru: "Если через 15 минут после перезагрузки не придёт отчёт, проверьте сервер.",
+      "pt-BR": "Se 15 minutos depois do reinício não chegar um relatório, verifique o servidor.",
+    };
+  const by = new Date(due.getTime() + 15 * 60_000);
+  return {
+    ru: `Это тихие часы: о проблеме сообщу сразу, а отчёт, что всё работает, придёт ${whenText(due, "ru")}. Если до ${whenText(by, "ru")} отчёта нет, проверьте сервер.`,
+    "pt-BR": `É horário de silêncio: um problema é avisado na hora, e o relatório de que tudo funciona chega ${whenText(due, "pt-BR")}. Se até ${whenText(by, "pt-BR")} não chegar, verifique o servidor.`,
+  };
+}
+
+/**
+ * What the owner reads on Telegram about a finished run (no addresses, no secrets). `quiet`:
+ * the quiet hours, for what a restart message says about its report.
+ */
+export function runTexts(
+  run: Finished,
+  quiet: QuietHours = { ...QUIET_HOURS },
+): {
   event: "serverUpdate" | "serverUpdateFailed";
   texts: NotificationTexts;
 } {
@@ -444,19 +472,22 @@ export function runTexts(run: Finished): {
           "pt-BR": "Casa Prumo: o reinício programado do servidor foi cancelado.",
         },
       };
-    if (run.rebootAt)
+    if (run.rebootAt) {
+      const wait = reportWait(run.rebootAt, quiet);
       return {
         event: "serverUpdate",
         texts: {
-          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления.`,
-          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações.`,
+          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления. ${wait.ru}`,
+          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações. ${wait["pt-BR"]}`,
         },
       };
+    }
+    const wait = reportWait(run.startedAt, quiet);
     return {
       event: "serverUpdate",
       texts: {
-        ru: "Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут.",
-        "pt-BR": "Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos.",
+        ru: `Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут. ${wait.ru}`,
+        "pt-BR": `Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos. ${wait["pt-BR"]}`,
       },
     };
   }
@@ -540,6 +571,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
   const [statusReply, healthReply] = [await ask("status"), await ask("health")];
   if (!statusReply.ok) {
     await saveState(db, { syncError: statusReply.error });
+    await reportRestart(db, "unreachable", now);
     return { reached: false, newRuns: 0 };
   }
   const status = readStatus(statusReply.result);
@@ -630,7 +662,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
       });
       const ended = run.endedAt ?? run.startedAt;
       if (failed || now.getTime() - ended.getTime() <= ANNOUNCE_WINDOW_MS) {
-        const { event, texts } = runTexts(run);
+        const { event, texts } = runTexts(run, await loadQuietHours(tx, now));
         await queueNotification(tx, { event, entityType: "update_run", entityId: run.runId, texts }, now, {
           inTransaction: true,
         });
@@ -639,7 +671,140 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
     });
     if (inserted) newRuns += 1;
   }
+  await reportRestart(db, health?.success ? health.data : health ? "bad_answer" : "unreachable", now);
   return { reached: true, newRuns };
+}
+
+/** After a restart the stack gets this long to come up before a problem is told. */
+const RESTART_GRACE_MS = 10 * 60_000;
+/** A restart asked for longer ago than this is not followed any more. */
+const RESTART_FOLLOW_MS = 26 * 3_600_000;
+
+/** The stack's services the restart report checks, as the agent's own health watch does (B-43a). */
+const MUST_BE_HEALTHY = ["postgres", "backup-agent", "storage", "app"] as const;
+const MUST_RUN = ["worker", "caddy"] as const;
+
+/** What the worker read from the agent's `health`: the answer, no answer, or an answer in an unknown shape. */
+export type HealthReading = AgentHealth | "unreachable" | "bad_answer";
+
+/**
+ * What is wrong with the stack, or null when every named service is there and runs (and is
+ * healthy where it must be). A service that is missing is a problem; anything not named, such
+ * as the `migrate` service that runs once at each start and stays finished, is not looked at.
+ */
+export function stackProblem(health: HealthReading): NotificationTexts | null {
+  if (health === "unreachable")
+    return { ru: "агент обновлений не отвечает", "pt-BR": "o agente de atualizações não responde" };
+  if (health === "bad_answer")
+    return {
+      ru: "агент обновлений ответил в незнакомом формате",
+      "pt-BR": "o agente de atualizações respondeu num formato desconhecido",
+    };
+  if (health.containersError)
+    return { ru: "список сервисов недоступен", "pt-BR": "a lista de serviços não está disponível" };
+  const byName = new Map(health.containers.map((c) => [c.service, c]));
+  const bad: string[] = [];
+  for (const name of [...MUST_BE_HEALTHY, ...MUST_RUN]) {
+    const c = byName.get(name);
+    if (!c) bad.push(`${name} (—)`);
+    else if (c.state !== "running") bad.push(`${name} (${c.state ?? "?"})`);
+    else if ((MUST_BE_HEALTHY as readonly string[]).includes(name) && c.health !== "healthy")
+      bad.push(`${name} (${c.health ?? "no healthcheck"})`);
+  }
+  if (bad.length === 0) return null;
+  return { ru: bad.join(", "), "pt-BR": bad.join(", ") };
+}
+
+/**
+ * The health report after a restart from the panel (§18.3): once the server has
+ * started again after the restart the owner asked for (its uptime, from the
+ * server's own minute in `server_metrics`, begins after the request), the owner
+ * is told on Telegram that all services run, or, if they still do not 10 minutes
+ * after the start, which ones do not (urgent). Told once per restart, with its
+ * journal entry, in one transaction.
+ */
+export async function reportRestart(db: DbExecutor, health: HealthReading, now: Date = new Date()) {
+  return asSystem(db, async (tx) => {
+    const reboots = await tx
+      .select({
+        runId: schema.updateRuns.runId,
+        outcome: schema.updateRuns.outcome,
+        startedAt: schema.updateRuns.startedAt,
+      })
+      .from(schema.updateRuns)
+      .where(
+        and(
+          eq(schema.updateRuns.kind, "reboot"),
+          sql`${schema.updateRuns.startedAt} > ${new Date(now.getTime() - RESTART_FOLLOW_MS)}`,
+        ),
+      )
+      .orderBy(desc(schema.updateRuns.startedAt))
+      .limit(1)
+      // The minute job and the request loop can sync at once: the restart's row is locked, so the
+      // second waits and then finds the first one's message, and the owner is told once.
+      .for("update");
+    const asked = reboots[0];
+    // The newest restart entry decides: a cancellation after it means no restart is expected.
+    if (!asked || asked.outcome !== "scheduled") return null;
+    const [told] = await tx
+      .select({ id: schema.notificationOutbox.id })
+      .from(schema.notificationOutbox)
+      .where(
+        and(
+          eq(schema.notificationOutbox.entityType, "server_restart"),
+          eq(schema.notificationOutbox.entityId, asked.runId),
+        ),
+      )
+      .limit(1);
+    if (told) return null;
+    const [minute] = await tx
+      .select({ ts: schema.serverMetrics.ts, uptime: schema.serverMetrics.uptimeSeconds })
+      .from(schema.serverMetrics)
+      .where(eq(schema.serverMetrics.resolution, "minute"))
+      .orderBy(desc(schema.serverMetrics.ts))
+      .limit(1);
+    if (!minute || minute.uptime === null || now.getTime() - minute.ts.getTime() > 5 * 60_000) return null;
+    const bootedAt = new Date(minute.ts.getTime() - minute.uptime * 1000);
+    if (bootedAt.getTime() <= asked.startedAt.getTime()) return null; // not restarted yet
+    const problem = stackProblem(health);
+    if (problem && now.getTime() - bootedAt.getTime() < RESTART_GRACE_MS) return null; // still starting
+    const running = typeof health === "object" ? health.version : null;
+    const version = running ? ` (панель v${running})` : "";
+    const versionPt = running ? ` (painel v${running})` : "";
+    // The message may wait for the end of quiet hours: it names the moment it reports on.
+    const at = { ru: whenText(bootedAt, "ru"), "pt-BR": whenText(bootedAt, "pt-BR") };
+    await recordAuditEvent(tx, systemContext("job"), {
+      section: "settings",
+      action: problem ? "server_restart_unhealthy" : "server_restart_healthy",
+      entityType: "update_run",
+      entityId: asked.runId,
+      summaryRu: problem
+        ? `Сервер перезагрузился ${at.ru}, но не всё работает: ${problem.ru}`
+        : `Сервер перезагрузился ${at.ru}, все сервисы работают${version}`,
+      diff: { after: { bootedAt: bootedAt.toISOString(), problem: problem?.ru ?? null } },
+      ...(problem ? { result: "error" as const, errorCode: "RESTART_UNHEALTHY" } : {}),
+    });
+    await queueNotification(
+      tx,
+      {
+        event: problem ? "serverUpdateFailed" : "serverUpdate",
+        entityType: "server_restart",
+        entityId: asked.runId,
+        texts: problem
+          ? {
+              ru: `Casa Prumo: сервер перезагрузился ${at.ru}, но не всё работает: ${problem.ru}. Проверьте Настройки → Сервер и обновления (RUNBOOK_UPDATE).`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou ${at["pt-BR"]}, mas nem tudo funciona: ${problem["pt-BR"]}. Veja Configurações → Servidor e atualizações (RUNBOOK_UPDATE).`,
+            }
+          : {
+              ru: `Casa Prumo: сервер перезагрузился ${at.ru}, все сервисы работают${version}.`,
+              "pt-BR": `Casa Prumo: o servidor reiniciou ${at["pt-BR"]} e todos os serviços funcionam${versionPt}.`,
+            },
+      },
+      now,
+      { inTransaction: true },
+    );
+    return problem ? "unhealthy" : "healthy";
+  });
 }
 
 /**

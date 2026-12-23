@@ -9,9 +9,7 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { legalData, stages, workingHours, type Weekday } from "@/demo/company-settings";
-import { payModels, taxRule } from "@/demo/finance";
-import { pricingSettings } from "@/demo/pricing";
+import { stages, workingHours, type Weekday } from "@/demo/company-settings";
 import { travelByCity } from "@/demo/quotes";
 import { orderStatuses, type CityId } from "@/demo/types";
 import { offeredServices, stepsInForce } from "@/features/quote/price-list";
@@ -19,7 +17,6 @@ import { usePriceList } from "@/features/quote/price-list-context";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { weekdayName } from "@/features/quote/use-quote";
 import type { Locale } from "@/i18n/config";
-import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canEditSettings } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -43,6 +40,8 @@ import { useServerCompanySettings } from "./company-settings-context";
 import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import { useCompanySettings } from "./use-company-settings";
+import { LegalCard } from "./legal-card";
+import type { CompanyLegal } from "./legal-logic";
 
 const fieldClass =
   "min-h-11 w-full rounded-md border border-input bg-card px-2.5 text-base text-ink tabular-nums md:min-h-9 md:text-[13.5px] aria-invalid:border-destructive disabled:bg-surface disabled:text-muted-foreground";
@@ -69,12 +68,19 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
  * Settings → «Компания» (S-24 `GUESS`, A-28a). The editable part is the
  * target average ticket, the quote modifiers and validity, and the travel fee
  * and cost per city: one shared value that the quote reads (docs/BACKEND.md
- * §4.2: "target average ticket, default R$ 750, setting"). Legal data,
+ * §4.2: "target average ticket, default R$ 750, setting"). With the
+ * database the owner also edits the legal data (`legal-card.tsx`, B-48a);
  * stages, the price list, statuses, working hours, tax regime and pay models
  * are shown from the demo seed; their editors come with Phase B, where every
  * change is versioned with `effective_from`.
  */
-export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules | null }) {
+export function CompanyTab({
+  reviewRules = null,
+  legal = null,
+}: {
+  reviewRules?: ReviewRules | null;
+  legal?: CompanyLegal | null;
+}) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
@@ -151,7 +157,7 @@ export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules |
             {reviewRules && (
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
-            <LegalCard />
+            <LegalCard legal={legal} canEdit={canEdit} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <StagesCard />
@@ -473,48 +479,6 @@ function ReviewRequestCard({ rules, canEdit }: { rules: ReviewRules; canEdit: bo
           <p className="text-[13px] text-muted-foreground">{t("readOnly")}</p>
         )}
       </form>
-    </Card>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5 border-t border-border py-2 first:border-t-0 sm:flex-row sm:justify-between sm:gap-4">
-      <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="text-[13.5px] font-semibold sm:text-right">{children}</dd>
-    </div>
-  );
-}
-
-function LegalCard() {
-  const t = useTranslations("companySettings.legal");
-  const installer = payModels.find((p) => p.personId === "installer-1");
-  return (
-    <Card className="gap-2 p-4" data-testid="company-legal">
-      <SectionTitle>{t("title")}</SectionTitle>
-      <dl>
-        <Row label={t("tradeName")}>{legalData.tradeName}</Row>
-        <Row label={t("legalName")}>{legalData.legalName}</Row>
-        <Row label={t("cnpj")}>{legalData.cnpjMasked}</Row>
-        <Row label={t("baseCity")}>{legalData.baseCity}</Row>
-        <Row label={t("timeZone")}>{t("timeZoneValue")}</Row>
-        <Row label={t("regime")}>
-          <Link href="/finance?tab=taxes" className="text-primary hover:underline">
-            {t(`regimes.${taxRule.regime}`)}
-          </Link>
-        </Row>
-        {installer && (
-          <Row label={t("payModel")}>
-            <Link href="/finance?tab=payouts" className="text-primary hover:underline">
-              {t("payModelValue", {
-                pct: formatBp(pricingSettings.installerShareBp),
-                from: formatDate(installer.effectiveFrom),
-              })}
-            </Link>
-          </Row>
-        )}
-      </dl>
-      <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
     </Card>
   );
 }

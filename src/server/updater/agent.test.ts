@@ -242,6 +242,34 @@ describe("runTexts", () => {
     expect(runTexts({ ...base, kind: "reboot", outcome: "scheduled" }).event).toBe("serverUpdate");
   });
 
+  it("says when the report after a restart comes, also in quiet hours (B-43 review)", () => {
+    const quiet = { from: "21:00", to: "07:00" };
+    // 14:00 in São Paulo: the report comes within minutes.
+    const day = runTexts(
+      { ...base, kind: "reboot", outcome: "scheduled", rebootAt: new Date("2026-12-22T17:00:00Z") },
+      quiet,
+    ).texts;
+    expect(day.ru).toContain("Если через 15 минут после перезагрузки не придёт отчёт");
+    expect(day.ru).not.toContain("тихие часы");
+    // 04:15 in São Paulo: only a problem is told at once; the good report waits until 07:00.
+    const night = runTexts(
+      { ...base, kind: "reboot", outcome: "scheduled", rebootAt: new Date("2026-12-23T07:15:00Z") },
+      quiet,
+    ).texts;
+    expect(night.ru).toContain("Это тихие часы: о проблеме сообщу сразу");
+    expect(night.ru).toContain("придёт 23.12 в 07:00");
+    expect(night.ru).toContain("Если до 23.12 в 07:15 отчёта нет");
+    expect(night.ru).not.toContain("через 15 минут");
+    expect(night["pt-BR"]).toContain("chega 23/12 às 07:00");
+    // A restart now, at 22:30, in the owner's own quiet hours (22:00–06:00).
+    const now = runTexts(
+      { ...base, kind: "reboot", outcome: "scheduled", startedAt: new Date("2026-12-23T01:30:00Z") },
+      { from: "22:00", to: "06:00" },
+    ).texts;
+    expect(now.ru).toContain("сервер перезагружается по вашей команде");
+    expect(now.ru).toContain("придёт 23.12 в 06:00");
+  });
+
   it("says what happened to the database where it matters, and nowhere else", () => {
     // The worst case: the rollback did not finish either, and the database had changed.
     const failed = runTexts({ ...base, outcome: "failed", migrated: true }).texts;

@@ -25,6 +25,7 @@ import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadJournal } from "./journal";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
+import { loadCompanyLegal } from "@/server/settings/legal";
 import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
@@ -90,6 +91,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     settings: {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
       priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
+      legal: () => read("settings", (tx) => loadCompanyLegal(tx, new Date())),
       reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
       serverHealth: () => read("settings", (tx) => loadServerHealth(tx)),
       // Updates are the owner's alone (BACKEND §18); row-level security hides them from anyone else too.
