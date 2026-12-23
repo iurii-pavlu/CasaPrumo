@@ -5,10 +5,10 @@
  * here were wrong. The owner opening `/m` sees their own jobs too (usually none).
  */
 import { connection } from "next/server";
-import { and, asc, countDistinct, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, asc, countDistinct, eq, gte, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
-import { demoInstallerData, type InstallerData } from "@/features/installer/data";
+import { demoInstallerData, type InstallerData, type InstallerHelpVisit } from "@/features/installer/data";
 import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
@@ -134,6 +134,50 @@ export async function loadInstallerDay(
     }
   }
 
+  // Visits the person helps on (B1c): another installer's, on an order the person is on. Row
+  // security shows them (migration 0032); the phone's steps stay with the lead (`lockOwnJob`).
+  const helpRows = await db
+    .select({ job: schema.jobs, order: schema.orders, client: schema.clients, lead: schema.users.name })
+    .from(schema.jobs)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.jobs.orderId))
+    .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
+    .innerJoin(schema.users, eq(schema.users.id, schema.jobs.installerId))
+    .innerJoin(
+      schema.orderInstallers,
+      and(
+        eq(schema.orderInstallers.orderId, schema.jobs.orderId),
+        eq(schema.orderInstallers.userId, personId),
+      ),
+    )
+    .where(
+      and(
+        ne(schema.jobs.installerId, personId),
+        isNull(schema.jobs.deletedAt),
+        isNull(schema.orders.deletedAt),
+        ne(schema.orders.status, "lost"),
+        isNull(schema.jobs.finishedAt),
+        isNotNull(schema.jobs.scheduledAt),
+        lt(schema.jobs.scheduledAt, until),
+      ),
+    )
+    .orderBy(asc(schema.jobs.scheduledAt));
+  const helping: InstallerHelpVisit[] = helpRows
+    .filter(({ job }) => localDate(job.scheduledAt!) >= today || job.startedAt !== null)
+    .map(({ job, order, client, lead }) => ({
+      id: job.id,
+      orderNumber: orderNumber(order.number),
+      date: localDate(job.scheduledAt!),
+      time: localTime(job.scheduledAt!),
+      clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
+      place: client.condo ?? client.address ?? "",
+      district: client.district ?? "",
+      cityId: cities.get(order.cityId) ?? "blumenau",
+      accessStatus: client.accessStatus ?? "pending",
+      summary: client.district ? `${order.title} · ${client.district}` : order.title,
+      leadName: lead,
+      running: job.startedAt !== null,
+    }));
+
   const { from, to } = monthBounds(now);
   const [done] = await db
     .select({ n: countDistinct(schema.orders.id) })
@@ -186,6 +230,7 @@ export async function loadInstallerDay(
     jobs,
     progress,
     agenda,
+    helping,
     doneThisMonth: Number(done?.n ?? 0),
     minPhotosAfter: rules.minPhotosAfter,
     pixTestMode: pixTestMode(),

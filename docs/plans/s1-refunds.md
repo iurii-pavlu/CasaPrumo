@@ -106,7 +106,7 @@ S1f changes the checks of #187 so that refunds pass and are checked, on top of #
 - **payment_income:** a live income row that names a refund (negative, order set or a Pix on no order, no payment) is not «income without its payment»; each live refund has exactly one live minus line of its amount on its São Paulo day; no live line names a cancelled payment or a cancelled refund.
 - **payout_accruals:** a payout's amount is the sum of its accruals and its adjustments.
 - **order_paid:** a paid order's received money (not its confirmed payments) reaches its amount, or it carries the owner's mark.
-- **commission_amount:** the accrual's base is compared with the order's received money at the accrual; an order with an open or waived partner overpayment is listed once as an overpayment, not as a difference every night; automatic corrections (with `refund_id`) count with the accrual.
+- **commission_amount:** the accrual's base is compared with the order's received money at the accrual; an order with an open or waived partner overpayment is listed once as an overpayment, not as a difference every night; automatic corrections (with `refund_id`) count with the accrual. Top-ups count as `topUpPartnerCommission` counts them: every top-up of the order, the owner's cancelled ones included, but not those cancelled with their payment (`cancelled_by_payment_id`), which #187 counts today and would show as false differences.
 - **new:** an undecided bank refund older than 7 days, and an open overpayment older than 30 days, are listed.
 
 ## The PRs

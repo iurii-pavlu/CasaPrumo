@@ -65,7 +65,8 @@ export type AgreementErrorCode =
   | "JOB_STARTED"
   | "JOB_FINISHED"
   | "BELOW_PAID"
-  | "UNCHANGED";
+  | "UNCHANGED"
+  | "OWNER_ONLY";
 
 /** The step cannot be taken as asked; nothing was written. */
 export class AgreementError extends Error {
@@ -115,7 +116,7 @@ function orderNumberOf(label: string): number | null {
 }
 
 /** Checks the person (an active owner or manager), then works as the server. */
-async function checkActor(tx: DbExecutor, actorId: string): Promise<void> {
+async function checkActor(tx: DbExecutor, actorId: string): Promise<"owner" | "manager"> {
   if (!UUID.test(actorId)) throw new AgreementError("FORBIDDEN", "Unknown person");
   const [actor] = await tx
     .select({ role: schema.users.role, status: schema.users.status })
@@ -124,6 +125,7 @@ async function checkActor(tx: DbExecutor, actorId: string): Promise<void> {
   if (!actor || actor.status !== "active" || (actor.role !== "owner" && actor.role !== "manager"))
     throw new AgreementError("FORBIDDEN", "Only an active owner or manager records an agreement");
   await setRowScope(tx, systemScope);
+  return actor.role;
 }
 
 type OrderRow = Pick<
@@ -254,7 +256,7 @@ export async function agreeOrder(
   request: AgreeRequest,
   now: Date = new Date(),
 ): Promise<AgreedOrder> {
-  await checkActor(tx, actorId);
+  const role = await checkActor(tx, actorId);
   const order = await lockOrder(tx, request.orderNumber);
   const label = orderNumber(order.number);
   if (!AGREEABLE.has(order.status))
@@ -284,6 +286,13 @@ export async function agreeOrder(
   if ((quote?.id ?? null) !== (request.draft.quoteId ?? null))
     throw new AgreementError("QUOTE_CHANGED", `Order ${label}: the sent quote is not the one shown`);
 
+  // The owner's decision of 22/12/2026: a manager agrees at the sent quote's total only; any other
+  // amount (or an order with no sent quote) is the owner's, and a changed scope gets a new quote.
+  if (role !== "owner" && (quote === undefined || request.draft.amountCents !== quote.totalCents))
+    throw new AgreementError(
+      "OWNER_ONLY",
+      `Order ${label}: only the owner agrees at another amount than the quote`,
+    );
   const parsed = parseAgreement(request.draft, quote?.totalCents ?? null, now);
   if (!parsed.ok) throw new AgreementError("INVALID", "The agreement does not parse", parsed.errors);
   const { amountCents, amountReason, team, visit: when } = parsed.value;
@@ -396,7 +405,9 @@ export async function changeAgreedAmount(
   request: AmountChangeRequest,
   now: Date = new Date(),
 ): Promise<{ orderNumber: string; amountCents: number }> {
-  await checkActor(tx, actorId);
+  const role = await checkActor(tx, actorId);
+  // The agreed amount after the agreement is the owner's alone (owner's decision of 22/12/2026).
+  if (role !== "owner") throw new AgreementError("OWNER_ONLY", "Only the owner changes an agreed amount");
   const errors: AgreementErrors = {};
   const amount = amountError(request.amountCents);
   if (amount) errors.amount = amount;

@@ -3,7 +3,7 @@
  * payments less their live refunds (a refund the owner cancelled counts for
  * nothing). Invariant 2 counts this figure: the order's
  * state, what is still due, the Pix charge, the partner's commission base and
- * the money check of the database (migration 0032) all read it, so a refund
+ * the money check of the database (migration 0033) all read it, so a refund
  * changes them all at once.
  *
  * A payment cancelled as a mistake (`reversed`) counts for nothing; only a
