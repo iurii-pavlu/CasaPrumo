@@ -16,7 +16,7 @@ import {
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
 import { localDate } from "@/server/repositories/db/shared";
-import { rowScopeOf, withRowScope } from "@/server/access/rows";
+import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { loadInstallerDay } from "@/server/installer/day";
 import { asOwner, inWorld, readyToFinish, run, codeOf } from "../installer/world";
 
@@ -194,7 +194,9 @@ describe("«Клиент согласился» on the server (B1a)", () => {
         }),
       ]);
       expect(await codeOf(run(tx, w.installerB, agreed.jobId, { type: "start" }))).toBe("JOB_NOT_FOUND");
-      // Another installer, not on the order, still sees nothing of it.
+      // Another installer, not on the order, still sees nothing of it. The steps above left the
+      // transaction under an installer's scope; only the owner or the server adds people (migration 0034).
+      await setRowScope(tx, systemScope);
       const stranger = (
         await rows<{ id: string }>(
           tx,
