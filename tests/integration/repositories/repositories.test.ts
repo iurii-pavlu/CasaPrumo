@@ -536,7 +536,7 @@ describe("database repositories", () => {
   it("read the price list and the steps in force", () =>
     seeded(async (tx) => {
       const at = new Date("2026-12-07T12:00:00Z");
-      const list = await loadPriceList(tx, at);
+      const list = await loadPriceList(tx, at, { costs: true });
       const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
       expect([...list.services].sort(byId)).toEqual([...demoServices].sort(byId));
       expect(list.services.at(-1)?.combo).toBe(true);
@@ -552,7 +552,7 @@ describe("database repositories", () => {
         .update(schema.priceSteps)
         .set({ activeTo: new Date("2026-12-01T00:00:00Z") })
         .where(eq(schema.priceSteps.code, "plus60"));
-      const later = await loadPriceList(tx, at);
+      const later = await loadPriceList(tx, at, { costs: true });
       expect(later.services.find((s) => s.id === "shelves-mirrors")).toMatchObject({ inactive: true });
       expect(later.services.find((s) => s.id === "shelves-mirrors")?.upsell).toBeUndefined();
       expect(later.steps.plus60).toBeUndefined();

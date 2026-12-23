@@ -9,7 +9,10 @@ import { Document, Font, Page, StyleSheet, Text, View } from "@react-pdf/rendere
 import { quotePdfText as t } from "@/features/quote/pdf-text";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { formatCnpj } from "@/lib/cnpj";
 import type { CompanyFacts, QuotePdfData } from "./data";
+
+export { formatCnpj };
 
 // Words are never split with a hyphen: a split price or name reads as a typo.
 Font.registerHyphenationCallback((word) => [word]);
@@ -69,11 +72,6 @@ const s = StyleSheet.create({
     color: muted,
   },
 });
-
-/** "12345678000190" → "12.345.678/0001-90". */
-export function formatCnpj(digits: string): string {
-  return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
-}
 
 /** The company lines under the brand: legal name, CNPJ, contacts, city (only what is set). */
 export function companyLines(company: CompanyFacts): string[] {

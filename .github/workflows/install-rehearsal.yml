@@ -1,0 +1,436 @@
+name: Install rehearsal
+
+# B-46a: docs/RUNBOOK_INSTALL.md followed on a clean machine, from Docker (step 15) to
+# the first restore test (step 30), the starting data (step 31) and the restart check of the go-live list. Each step runs the
+# runbook's own commands (.github/scripts/install-rehearsal.sh says what CI changes in them and
+# why) and checks what the runbook says it prints. Stand-ins for what a runner cannot be: images
+# from a registry on the runner instead of ghcr.io (built from this commit, pinned by digest and
+# pulled as the server does), CP_DOMAIN=localhost with Caddy's own certificate instead of DNS and
+# Let's Encrypt, and an S3 bucket behind https with a CI certificate authority instead of B2.
+# Steps 3–14 (SSH from the PC, updates, the user `casa`, SSH and firewall settings, automatic
+# updates, fail2ban) would cut the runner's own access, so the second job (B-46b) runs them in a
+# throwaway Ubuntu 24.04 machine with systemd (a privileged container), reached over SSH from the
+# runner, which plays the owner's PC.
+
+on:
+  pull_request:
+    paths:
+      - docs/RUNBOOK_INSTALL*.md
+      - deploy/**
+      - docker/**
+      - Dockerfile
+      - drizzle/**
+      - scripts/owner-create.mts
+      - scripts/starting-data.mts
+      - scripts/backup.mts
+      - src/server/auth/**
+      - src/server/backups/**
+      - src/server/setup/**
+      - tests/e2e-install/**
+      - playwright.install.config.ts
+      - .github/scripts/runbook.mjs
+      - .github/scripts/install-rehearsal.sh
+      - .github/workflows/install-rehearsal.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/RUNBOOK_INSTALL*.md
+      - deploy/**
+      - docker/**
+      - Dockerfile
+      - drizzle/**
+      - scripts/owner-create.mts
+      - scripts/starting-data.mts
+      - scripts/backup.mts
+      - src/server/auth/**
+      - src/server/backups/**
+      - src/server/setup/**
+      - tests/e2e-install/**
+      - playwright.install.config.ts
+      - .github/scripts/runbook.mjs
+      - .github/scripts/install-rehearsal.sh
+      - .github/workflows/install-rehearsal.yml
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 06:00 in São Paulo
+  workflow_dispatch:
+
+concurrency:
+  group: install-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install rehearsal on a clean machine (RUNBOOK_INSTALL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      # Stands in for ghcr.io: the images of this commit, pulled by digest like a release.
+      registry:
+        image: registry:2
+        ports: ["5000:5000"]
+    env:
+      INSTALL_EMAIL: dono@ensaio.example
+      # The commit under test (on a pull request, the merge commit actions/checkout checks out).
+      CI_REV: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The English and Russian runbooks have the same steps and commands
+        run: node .github/scripts/runbook.mjs check docs/RUNBOOK_INSTALL.md docs/RUNBOOK_INSTALL.ru.md
+
+      - name: "Step 15: Docker and git as the guide installs them (the newest Docker)"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          docker --version && docker compose version
+          run 15 1
+          # The upgrade restarted Docker: the registry that stands in for ghcr.io starts again.
+          docker ps -aq --filter ancestor=registry:2 | xargs -r docker start
+          run 15 2
+          expect "Hello from Docker!"
+      - name: "Stand-in for a release: build this commit's images, publish them to the runner's registry"
+        id: tag
+        run: |
+          set -euo pipefail
+          pgtag="$(grep -oE 'casa-prumo-postgres:[A-Za-z0-9._-]+' deploy/compose.yml | head -n 1 | cut -d: -f2)"
+          test -n "$pgtag"
+          echo "pg=$pgtag" >> "$GITHUB_OUTPUT"
+          echo "| Step | Time | Result |" > "$RUNNER_TEMP/timings.md"
+          echo "| --- | --- | --- |" >> "$RUNNER_TEMP/timings.md"
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: network=host
+      - id: app
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: localhost:5000/casaprumo-app:ci
+      - id: pg
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/postgres
+          push: true
+          tags: localhost:5000/casaprumo-postgres:${{ steps.tag.outputs.pg }}
+      - name: The two lines of the release page
+        run: |
+          {
+            echo "CP_APP_IMAGE=localhost:5000/casaprumo-app:ci@${{ steps.app.outputs.digest }}"
+            echo "CP_POSTGRES_IMAGE=localhost:5000/casaprumo-postgres:${{ steps.tag.outputs.pg }}@${{ steps.pg.outputs.digest }}"
+          } | tee "$RUNNER_TEMP/release-lines.txt"
+          # A clean machine has none of the panel's images: step 21 must download them.
+          docker image ls --format '{{.Repository}}' | grep -E 'casaprumo|casa-prumo' && exit 1 || true
+
+      - name: "Stand-in for Backblaze B2 (steps 25–26): a bucket behind https, and the age key"
+        run: |
+          set -euo pipefail
+          docker network create offsite
+          docker run -d --name offsite-s3 --network offsite -e AWS_ACCESS_KEY_ID=offsite-key -e AWS_SECRET_ACCESS_KEY=offsite-secret-0123456789 -e S3_BUCKET=casa-prumo-offsite chrislusf/seaweedfs:4.58 mini -dir=/data
+          printf '{\n  local_certs\n  skip_install_trust\n}\noffsite.ci.test {\n  tls internal\n  reverse_proxy offsite-s3:8333\n}\n' > "$HOME/Caddyfile.offsite"
+          docker run -d --name offsite-tls --network offsite --network-alias offsite.ci.test -v "$HOME/Caddyfile.offsite:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine
+          for i in $(seq 1 60); do docker cp offsite-tls:/data/caddy/pki/authorities/local/root.crt "$HOME/offsite-ca.crt" 2> /dev/null && break; sleep 1; done
+          test -s "$HOME/offsite-ca.crt"
+          chmod 644 "$HOME/offsite-ca.crt"
+          cat > "$HOME/ci-install.yml" <<YAML
+          services:
+            worker:
+              networks: [offsite]
+              environment:
+                NODE_EXTRA_CA_CERTS: /run/offsite-ca.crt
+              volumes:
+                - $HOME/offsite-ca.crt:/run/offsite-ca.crt:ro
+          networks:
+            offsite:
+              external: true
+          YAML
+
+      - name: "Step 16: the panel's files at the version under test"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 16
+          test "$(git -C "$HOME/casa-prumo" rev-parse HEAD)" = "$CI_REV"
+      - name: "Step 18: deploy/.env with new passwords"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 18 1
+          # Step 18's `nano deploy/.env`: no terminal here, so these lines type what the person pastes.
+          test "$(rb 18 2)" = "nano deploy/.env"
+          app="$(grep '^CP_APP_IMAGE=' "$RUNNER_TEMP/release-lines.txt")"
+          pg="$(grep '^CP_POSTGRES_IMAGE=' "$RUNNER_TEMP/release-lines.txt")"
+          sed -i -e "s#^CP_APP_IMAGE=\$#$app#" -e "s#^CP_POSTGRES_IMAGE=\$#$pg#" -e 's#^CP_DOMAIN=$#CP_DOMAIN=localhost#' deploy/.env
+          # The check must refuse a cut image line before it accepts the right file.
+          cp deploy/.env "$RUNNER_TEMP/env.good"
+          sed -i 's/^\(CP_APP_IMAGE=.*\).$/\1/' deploy/.env
+          run 18 3
+          grep -qx 'deploy/.env NOT OK' "$OUT"
+          cp "$RUNNER_TEMP/env.good" deploy/.env
+          run 18 3
+          grep -qx 'deploy/.env OK' "$OUT"
+          # The owner's own check, without CI's registry swap, refuses image lines that are not from ghcr.io.
+          raw="$(node "$GITHUB_WORKSPACE/.github/scripts/runbook.mjs" block "$RUNBOOK" 18 3 | sed 's#docker compose -f deploy/compose.yml#docker compose#')"
+          test "$(bash -c "$raw")" = "deploy/.env NOT OK"
+          test "$(stat -c %a deploy/.env)" = 600
+      - name: "Step 21: download and start everything; only the web is reachable"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 21
+          for s in app backup-agent caddy postgres storage worker; do
+            docker compose ps --status running --services | grep -qx "$s" || { echo "::error::$s is not running"; exit 1; }
+          done
+          # Step 21's check from Windows: 443 open, the database closed.
+          timeout 5 bash -c '</dev/tcp/127.0.0.1/443'
+          if timeout 5 bash -c '</dev/tcp/127.0.0.1/5432' 2> /dev/null; then echo "::error::port 5432 is reachable"; exit 1; fi
+          # Only Caddy publishes ports.
+          test -z "$(docker ps --filter name=casa-prumo-prod --format '{{.Names}} {{.Ports}}' | grep -v caddy | grep -- '->' || true)"
+      - name: "Step 22: HTTPS answers, http goes to https"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-ca.crt"
+          test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
+          curl -sSI http://localhost | tee "$OUT"
+          expect "HTTP/1.1 308 Permanent Redirect"
+          expect "^Location: https://localhost/"
+      - name: "Step 23: the owner, once"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          pw="$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          printf '%s' "$pw" > "$RUNNER_TEMP/owner-password"
+          printf '%s\n' "$pw" | run 23
+          expect "Owner created: Dono do Ensaio <$INSTALL_EMAIL>"
+          if printf '%s\n' "$pw" | run 23; then echo "::error::a second owner-create must refuse"; exit 1; fi
+          expect "An owner already exists"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: "Step 24: sign in, connect Google Authenticator, sign in again with a code"
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          started=$SECONDS
+          INSTALL_PASSWORD="$(cat "$RUNNER_TEMP/owner-password")" npx playwright test --config playwright.install.config.ts
+          echo "| 24 | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
+      - name: "Step 27: the server gets the bucket and the public key"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          # Step 26 on the PC: age-keygen. Here the one in the database image; the private key stays in the runner's temp folder.
+          pgimage="$(sed -n 's/^CP_POSTGRES_IMAGE=//p' deploy/.env)"
+          docker run --rm --entrypoint age-keygen "$pgimage" > "$RUNNER_TEMP/backup.key" 2> /dev/null
+          chmod 600 "$RUNNER_TEMP/backup.key"
+          public="$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/backup.key")"
+          test -n "$public"
+          # Step 27's `nano deploy/.env`, as its text block says (rb 27 1 text).
+          sed -i -e 's#^BACKUP_S3_ENDPOINT=$#BACKUP_S3_ENDPOINT=https://offsite.ci.test#' \
+                 -e 's#^BACKUP_S3_BUCKET=$#BACKUP_S3_BUCKET=casa-prumo-offsite#' \
+                 -e 's#^BACKUP_S3_ACCESS_KEY_ID=$#BACKUP_S3_ACCESS_KEY_ID=offsite-key#' \
+                 -e 's#^BACKUP_S3_SECRET_ACCESS_KEY=$#BACKUP_S3_SECRET_ACCESS_KEY=offsite-secret-0123456789#' \
+                 -e "s#^BACKUP_AGE_RECIPIENT=\$#BACKUP_AGE_RECIPIENT=$public#" deploy/.env
+          test "$(rb 27 1 text | cut -d= -f1 | sort | tr '\n' ' ')" = "BACKUP_AGE_RECIPIENT BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_BUCKET BACKUP_S3_ENDPOINT BACKUP_S3_SECRET_ACCESS_KEY "
+          run 27 2
+          expect "WAL archiving OK"
+          expect "Offsite copy ON"
+      - name: "Step 28: the first full backup and its offsite copy"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 28
+          expect "Done: base_"
+          expect "Copying offsite, encrypted"
+          expect "Offsite copy OK"
+      - name: "Step 29: the backup restores (scratch database, every check ok)"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run 29
+          expect "Restore test base_.*: OK"
+          if grep -q FAILED "$OUT"; then exit 1; fi
+      - name: "Step 30: the private key opens the offsite copy"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          started=$SECONDS
+          sh deploy/backup.sh offsite-restore --key - < "$RUNNER_TEMP/backup.key" 2>&1 | tee "$OUT"
+          expect "Done: database .* file(s) decrypted"
+          echo "| 30 | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
+      - name: "Step 31: the cities and the price list, once"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          # The file as committed: refused until the owner fills in the gaps and confirms it.
+          if run 31 1; then echo "::error::the committed starting data must be refused"; exit 1; fi
+          expect "The file is not ready (1 problem(s)); nothing changed:"
+          expect "confirmedByOwner: "
+          # Block 2 is the owner's `nano`: here the confirmation (and CI test values for any null).
+          test "$(rb 31 2)" = "nano deploy/starting-data.local.json"
+          node -e '
+            const fs = require("fs"), f = "deploy/starting-data.local.json";
+            const data = JSON.parse(fs.readFileSync(f, "utf8"));
+            data.confirmedByOwner = true;
+            for (const s of data.services) { s.b2bPrice ??= Math.round(s.basePrice * 0.85); s.consumablesEstimate ??= 10; }
+            fs.writeFileSync(f, JSON.stringify(data, null, 2));
+          '
+          # The check again: the first block's second command.
+          check="$(rb 31 1 | sed -n 2p)"
+          case "$check" in *"--check") ;; *) echo "::error::block 1 line 2 is not the check: $check"; exit 1 ;; esac
+          bash -euo pipefail -c "$check" 2>&1 | tee "$OUT"
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          # The whole first block again (an owner who repeats it): `cp --update=none` keeps the filled copy.
+          run 31 1
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          run 31 3
+          expect "Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates."
+          if run 31 3; then echo "::error::a second starting-data must refuse"; exit 1; fi
+          expect "Starting data is already there"
+          # What a lead and a quote need is now in the database.
+          test "$(docker compose exec -T postgres psql -tAc "select count(*) from cities where launched")" = 2
+      - name: "Go-live list: after a restart the panel comes back by itself"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          started=$SECONDS
+          sudo systemctl restart docker
+          # The stand-ins for B2 are not part of the server; they come back by hand.
+          docker start offsite-s3 offsite-tls
+          for i in $(seq 1 90); do
+            [ "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health 2> /dev/null)" = '{"status":"ok"}' ] && break
+            sleep 2
+          done
+          test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
+          # The B2 stand-in takes a few seconds to answer again after its own restart.
+          for i in $(seq 1 20); do sh deploy/backup.sh status > "$OUT" 2>&1 && break; sleep 3; done
+          cat "$OUT"
+          expect "WAL archiving OK"
+          expect "Offsite copy ON"
+          echo "| restart | $((SECONDS - started)) s | ok |" >> "$RUNNER_TEMP/timings.md"
+
+      - name: Timings
+        if: always()
+        run: |
+          { echo "### RUNBOOK_INSTALL.md on a clean machine"; echo; cat "$RUNNER_TEMP/timings.md" 2> /dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Logs
+        if: failure()
+        run: |
+          cd "$HOME/casa-prumo" 2> /dev/null || exit 0
+          COMPOSE_FILE="deploy/compose.yml:$HOME/ci-install.yml" docker compose logs --tail 200 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-rehearsal
+          path: |
+            test-results/
+          if-no-files-found: ignore
+
+  server:
+    name: Server preparation rehearsal (RUNBOOK_INSTALL steps 3–14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      INSTALL_EMAIL: dono@ensaio.example
+      CI_REV: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Step 1: a rented server: Ubuntu 24.04 with systemd, SSH and a root password, as a host's template"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vps"
+          cat > "$RUNNER_TEMP/vps/Dockerfile" <<'DOCKERFILE'
+          FROM ubuntu:24.04
+          # What a host's Ubuntu 24.04 server template has, and a root login with a password. No rsyslog,
+          # so fail2ban (step 14) must work from the system journal, as on a server without log files.
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                systemd systemd-sysv dbus openssh-server sudo ufw iptables curl ca-certificates tzdata python3 \
+              && printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/50-host-template.conf \
+              && systemctl enable ssh
+          CMD ["/sbin/init"]
+          DOCKERFILE
+          docker build -q -t ci-vps "$RUNNER_TEMP/vps"
+          docker run -d --name vps --hostname srv123456 --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            --tmpfs /run --tmpfs /run/lock ci-vps
+          root_pw="$(openssl rand -hex 16)"
+          casa_pw="$(openssl rand -hex 16)"
+          # Masked before they reach the job's variables, whose values every later step's log header shows.
+          echo "::add-mask::$root_pw"
+          echo "::add-mask::$casa_pw"
+          for i in $(seq 1 30); do docker exec vps systemctl is-system-running --wait > /dev/null 2>&1 && break; sleep 1; done
+          printf 'root:%s\n' "$root_pw" | docker exec -i vps chpasswd
+          ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' vps)"
+          { echo "SERVER_IP=$ip"; echo "ROOT_PW=$root_pw"; echo "CASA_PW=$casa_pw"; } >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do timeout 2 bash -c "</dev/tcp/$ip/22" 2> /dev/null && break; sleep 1; done
+          sudo apt-get install -y sshpass > /dev/null
+      - name: "Steps 3–6: the PC's key pair, put on the server with the root password, then a key login"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          # Step 4 in PowerShell asks a passphrase; here none, so CI can log in without a terminal.
+          test "$(rb 4 1 powershell)" = 'ssh-keygen -t ed25519 -C "casa-prumo"'
+          mkdir -p -m 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -C "casa-prumo" -N "" -f "$HOME/.ssh/id_ed25519"
+          printf 'Host %s\n  StrictHostKeyChecking accept-new\n' "$SERVER_IP" >> "$HOME/.ssh/config"
+          # Step 5's own command: PowerShell's Get-Content is cat, and sshpass types the root password.
+          code="$(rb 5 1 powershell | sed -e 's#^Get-Content \$HOME\\.ssh\\id_ed25519.pub | ssh #cat ~/.ssh/id_ed25519.pub | sshpass -e ssh #')"
+          echo "$code"
+          SSHPASS="$ROOT_PW" bash -euo pipefail -c "$code"
+          test "$(rb 6 1 powershell)" = "ssh root@$SERVER_IP"
+          ssh -o BatchMode=yes "root@$SERVER_IP" true
+      - name: "Steps 7–9 as root: updates, Brazil's time, the user casa"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on root 7
+          run_on root 8
+          expect "Time zone: America/Sao_Paulo"
+          # Step 9 asks casa's new password twice at the terminal; CI has none, so it sets the same password with chpasswd.
+          test "$(rb 9 1)" = 'adduser --gecos "" casa'
+          printf 'adduser --gecos "" --disabled-password casa\nprintf "casa:%%s\\n" "%s" | chpasswd\n' "$CASA_PW" | ssh "root@$SERVER_IP" 'bash -euo pipefail -s'
+          run_on root 9 2
+          expect "^-rw------- 1 casa casa .* authorized_keys$"
+      - name: "Step 10: casa logs in with the key, and sudo takes casa's password"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          ssh -o BatchMode=yes "casa@$SERVER_IP" true
+          test "$(rb 10 1)" = "sudo whoami"
+          test "$(printf '%s\n' "$CASA_PW" | ssh "casa@$SERVER_IP" 'sudo -S -p "" whoami')" = root
+          # From here CI runs casa's blocks without a terminal to type that password into.
+          ssh "root@$SERVER_IP" 'echo "casa ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-ci && chmod 440 /etc/sudoers.d/90-ci'
+      - name: "Steps 11–12: keys only, no root; casa still gets in, root does not"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 11
+          expect "^permitrootlogin no$"
+          expect "^passwordauthentication no$"
+          expect "^kbdinteractiveauthentication no$"
+          rb 12 1 powershell | sed -n 1p > "$RUNNER_TEMP/casa.sh"
+          rb 12 1 powershell | sed -n 2p > "$RUNNER_TEMP/root.sh"
+          test "$(bash "$RUNNER_TEMP/casa.sh")" = ok
+          if bash "$RUNNER_TEMP/root.sh" > "$OUT" 2>&1; then echo "::error::root still logs in"; exit 1; fi
+          expect "Permission denied (publickey)"
+          # No password is asked any more, for anyone.
+          if SSHPASS="$CASA_PW" sshpass -e ssh -o PubkeyAuthentication=no "casa@$SERVER_IP" true 2> "$OUT"; then echo "::error::a password still logs in"; exit 1; fi
+          expect "Permission denied (publickey)"
+      - name: "Step 13: the firewall lets in only 22, 80 and 443"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 13
+          expect "^Status: active"
+          expect "Default: deny (incoming), allow (outgoing)"
+          expect "^22/tcp (OpenSSH) *ALLOW IN"
+          expect "^80/tcp *ALLOW IN"
+          expect "^443 *ALLOW IN"
+          # Something listening on 80 is reachable, on 8080 it is not, and SSH still works.
+          ssh "casa@$SERVER_IP" 'for p in 80 8080; do sudo setsid python3 -m http.server "$p" < /dev/null > /dev/null 2>&1 & done; sleep 2'
+          curl -sS -o /dev/null --max-time 5 "http://$SERVER_IP/"
+          if curl -sS -o /dev/null --max-time 5 "http://$SERVER_IP:8080/" 2> /dev/null; then echo "::error::port 8080 is reachable"; exit 1; fi
+          ssh -o BatchMode=yes "casa@$SERVER_IP" true
+      - name: "Step 14: automatic security updates and fail2ban"
+        run: |
+          . .github/scripts/install-rehearsal.sh
+          run_on casa 14
+          expect 'APT::Periodic::Unattended-Upgrade "1";'
+          expect "^backend = systemd$"
+          expect "Status for the jail: sshd"
+          expect "Journal matches:"
+          expect "Currently banned:"
+          ssh "casa@$SERVER_IP" 'systemctl is-enabled unattended-upgrades fail2ban' | tee "$OUT"
+          test "$(grep -c '^enabled$' "$OUT")" = 2
+      - name: Timings
+        if: always()
+        run: |
+          { echo "### RUNBOOK_INSTALL.md steps 3–14 on a fresh server"; echo; cat "$RUNNER_TEMP/timings.md" 2> /dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The server's log
+        if: failure()
+        run: docker exec vps journalctl --no-pager -n 200 || true
