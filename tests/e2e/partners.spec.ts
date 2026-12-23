@@ -199,10 +199,62 @@ test("B-42b: the owner undoes a payout with a reason, and the order is due again
   await expect(box.getByTestId("commissions-due")).toHaveText("R$ 70,00");
 });
 
+test("B-42d: the owner corrects a commission with a reason; it is paid with the next payout", async ({
+  page,
+}) => {
+  await openPartners(page, "/partners/studio-linha");
+  const box = page.getByTestId("partner-commissions");
+  await box.getByTestId("commission-0130").getByRole("button", { name: "Корректировка" }).click();
+  const dialog = page.getByTestId("correct-commission");
+  await dialog.getByLabel("Как изменить").selectOption("minus");
+  await dialog.getByLabel("Сумма, R$").fill("80");
+  await expect(dialog.getByRole("alert")).toContainText("меньше нуля");
+  await dialog.getByLabel("Сумма, R$").fill("10");
+  await expect(dialog).toContainText("Станет по заказу: R$ 60,00");
+  await dialog.getByLabel("Причина (от 5 символов)").fill("Desconto combinado");
+  await shoot(page, "correct");
+  await dialog.getByRole("button", { name: "Сохранить корректировку" }).click();
+  await expect(dialog).toBeHidden();
+  const correction = box.getByTestId("correction-0130");
+  await expect(correction).toContainText("−R$ 10,00");
+  await expect(correction).toContainText("Корректировка: Desconto combinado");
+  await expect(box.getByTestId("commissions-due")).toHaveText("R$ 60,00");
+  await expect(box.getByRole("button", { name: "Выплатить R$ 60,00" })).toBeEnabled();
+});
+
+test("B-42c: the owner pauses a partner and links and unlinks a client (demo: kept on the page)", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openPartners(page, "/partners/studio-linha");
+  const status = page.getByTestId("partner-status-edit");
+  await status.getByLabel("Статус партнёра").selectOption("paused");
+  await expect(status).toContainText("с новых оплат комиссия не начисляется");
+  await status.getByRole("button", { name: "Сохранить статус" }).click();
+  await expect(page.getByTestId("partner-card").getByText("Пауза").first()).toBeVisible();
+
+  const clients = page.getByTestId("partner-clients");
+  const linked = clients.getByRole("list", { name: "Клиенты партнёра" }).getByRole("listitem");
+  const before = await linked.count();
+  await clients.getByLabel("Привязать клиента").selectOption({ index: 1 });
+  await clients.getByRole("button", { name: "Привязать", exact: true }).click();
+  await expect(linked).toHaveCount(before + 1);
+  await shoot(page, "clients");
+
+  await linked.first().getByRole("button", { name: "Отвязать" }).click();
+  const dialog = page.getByTestId("unlink-client");
+  await dialog.getByRole("button", { name: "Отвязать" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(linked).toHaveCount(before);
+  expect(errors).toEqual([]);
+});
+
 test("B-42b: the manager sees no commissions and cannot change terms", async ({ page, context }) => {
   await asRole(context, "manager");
   await openPartners(page, "/partners/studio-linha");
   await expect(page.getByTestId("partner-card")).toBeVisible();
   await expect(page.getByTestId("partner-commissions")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Изменить условия" })).toHaveCount(0);
+  await expect(page.getByTestId("partner-status-edit")).toHaveCount(0);
+  await expect(page.getByTestId("partner-clients")).toHaveCount(0);
 });
