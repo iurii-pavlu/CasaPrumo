@@ -449,7 +449,7 @@ jobs:
           # From the panel, as the owner's «Установить» sends it: through updater_requests and the worker.
           id="$(panel install "{\"version\": \"$V2\"}")"
           test "$(answered "$id")" = ok
-          run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
+          run_id="$(request_run "$id")"
           test -n "$run_id"
           sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
           expect "\"id\": \"$run_id\""
@@ -480,7 +480,7 @@ jobs:
             # The version the owner confirmed: the worker sends it only while the agent still keeps it.
             id="$(panel rollback "{\"version\": \"$target\"}")"
             test "$(answered "$id")" = ok
-            run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
+            run_id="$(request_run "$id")"
             sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
             expect "\"id\": \"$run_id\""
             expect '"outcome": "done"'
