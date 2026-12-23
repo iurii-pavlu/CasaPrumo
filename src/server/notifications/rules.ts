@@ -24,7 +24,8 @@ export type ServerEvent =
   | "serverHealth"
   | "pixAttention"
   | "serverUpdate"
-  | "serverUpdateFailed";
+  | "serverUpdateFailed"
+  | "booksMismatch";
 
 export interface Rule {
   event: ServerEvent;
@@ -83,6 +84,15 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
+  // S4 (B-47): the nightly books check found a difference; the owner's, not urgent (morning).
+  {
+    event: "booksMismatch",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -96,6 +106,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "pixAttention",
   "serverUpdate",
   "serverUpdateFailed",
+  "booksMismatch",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;

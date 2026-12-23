@@ -1,4 +1,5 @@
 import { auditChainCheck } from "./audit-chain-check";
+import { booksCheck } from "./books-check";
 import { auditDailyExport } from "./journal-file";
 import {
   backupFiles,
@@ -35,6 +36,7 @@ export const jobs: readonly JobDefinition[] = [
   backupRetention,
   restoreTest,
   marginRecalc,
+  booksCheck,
   pixReconcile,
   notificationDispatch,
   reviewRequestDispatch,
