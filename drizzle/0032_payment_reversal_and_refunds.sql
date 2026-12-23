@@ -1,4 +1,4 @@
-CREATE TYPE "public"."refund_order_action" AS ENUM('reduce_amount', 'await_payment', 'close_order');--> statement-breakpoint
+CREATE TYPE "public"."refund_order_action" AS ENUM('reduce_amount', 'await_payment', 'close_order', 'none');--> statement-breakpoint
 CREATE TYPE "public"."refund_source" AS ENUM('bank', 'owner');--> statement-breakpoint
 CREATE TABLE "payment_refunds" (
 	"id" uuid PRIMARY KEY DEFAULT uuid_generate_v7() NOT NULL,
@@ -28,10 +28,12 @@ CREATE TABLE "payment_refunds" (
         and ("payment_refunds"."reversed_at" is null) = ("payment_refunds"."reversal_reason" is null)
         and ("payment_refunds"."reversal_reason" is null or length(trim("payment_refunds"."reversal_reason")) between 5 and 300)
         and ("payment_refunds"."reversed_at" is null or "payment_refunds"."source" = 'owner')),
-	CONSTRAINT "payment_refunds_decided" CHECK (("payment_refunds"."order_action" is null) = ("payment_refunds"."decided_by" is null)
-        and ("payment_refunds"."order_action" is null) = ("payment_refunds"."decided_at" is null)
-        and ("payment_refunds"."order_action" is null or "payment_refunds"."reason" is not null)
-        and ("payment_refunds"."source" = 'bank' or "payment_refunds"."order_action" is not null)),
+	CONSTRAINT "payment_refunds_decided" CHECK (("payment_refunds"."decided_by" is null) = ("payment_refunds"."decided_at" is null)
+        and ("payment_refunds"."decided_by" is null or "payment_refunds"."order_action" is not null)
+        and ("payment_refunds"."decided_by" is null or "payment_refunds"."reason" is not null)
+        and ("payment_refunds"."order_action" is null or "payment_refunds"."order_action" = 'none' or "payment_refunds"."decided_by" is not null)
+        and ("payment_refunds"."source" = 'bank' or "payment_refunds"."decided_by" is not null)
+        and ("payment_refunds"."order_id" is not null or "payment_refunds"."order_action" = 'none' or "payment_refunds"."reversed_at" is not null)),
 	CONSTRAINT "payment_refunds_reason" CHECK ("payment_refunds"."reason" is null or length(trim("payment_refunds"."reason")) between 5 and 300)
 );
 --> statement-breakpoint

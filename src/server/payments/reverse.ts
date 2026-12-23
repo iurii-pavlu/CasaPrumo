@@ -43,7 +43,7 @@
  * sends the payment's amount it showed; another figure or a payment no longer
  * confirmed is `STALE`.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
@@ -238,6 +238,24 @@ export async function reversePayment(
 
   const how = payment.method === "pix" ? "Pix" : METHOD_RU[payment.method];
   if (inbox) {
+    // Refunds the owner cancelled still name the order; they follow their Pix to the inbox
+    // (live ones refused the cancel above).
+    const moved = await tx
+      .update(schema.paymentRefunds)
+      .set({ orderId: null })
+      .where(
+        and(eq(schema.paymentRefunds.paymentId, payment.id), isNotNull(schema.paymentRefunds.reversedAt)),
+      )
+      .returning({ id: schema.paymentRefunds.id, amountCents: schema.paymentRefunds.amountCents });
+    for (const refund of moved)
+      audit.record({
+        section: "finance",
+        action: "update",
+        entityType: "payment_refund",
+        entityId: refund.id,
+        summaryRu: `Отменённый возврат ${formatMoney(Number(refund.amountCents))} по Pix снят с заказа ${label} вместе с Pix: ${reason}`,
+        diff: { before: { orderId: order.id }, after: { orderId: null, paymentId: payment.id } },
+      });
     await tx
       .update(schema.payments)
       .set({ orderId: null, updatedAt: now })

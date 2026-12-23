@@ -173,11 +173,16 @@ export const paymentStatus = pgEnum("payment_status", ["pending", "confirmed", "
 /** Where a refund was read from (S1): a Pix devolução in the bank's record, or typed by the owner. */
 export const refundSource = pgEnum("refund_source", ["bank", "owner"]);
 
-/** What the owner decided for the order after a refund (S1, the owner's rule 2). */
+/**
+ * What the owner decided for the order after a refund (S1, the owner's rule 2).
+ * `none`: the refund needs no decision on an order: a Pix on no order sent
+ * back, or money above the order's amount given back.
+ */
 export const refundOrderAction = pgEnum("refund_order_action", [
   "reduce_amount",
   "await_payment",
   "close_order",
+  "none",
 ]);
 
 /** Why a received Pix could not be matched to a charge (BACKEND §4.4). */

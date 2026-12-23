@@ -237,13 +237,19 @@ export const paymentRefunds = pgTable(
         and (${t.reversalReason} is null or length(trim(${t.reversalReason})) between 5 and 300)
         and (${t.reversedAt} is null or ${t.source} = 'owner')`,
     ),
-    // A decision names who and when; the owner's refund is decided as it is recorded.
+    // A decision names who, when and why; the owner's refund is decided as it is recorded. A
+    // bank refund waits for the owner's decision (no action) unless it needs none (`none`, set by
+    // the server: a refund on no order, or of money above the order's amount). A refund on no
+    // order needs no decision; a cancelled refund keeps its decision when its Pix goes back to the
+    // inbox and the refund loses its order with it.
     check(
       "payment_refunds_decided",
-      sql`(${t.orderAction} is null) = (${t.decidedBy} is null)
-        and (${t.orderAction} is null) = (${t.decidedAt} is null)
-        and (${t.orderAction} is null or ${t.reason} is not null)
-        and (${t.source} = 'bank' or ${t.orderAction} is not null)`,
+      sql`(${t.decidedBy} is null) = (${t.decidedAt} is null)
+        and (${t.decidedBy} is null or ${t.orderAction} is not null)
+        and (${t.decidedBy} is null or ${t.reason} is not null)
+        and (${t.orderAction} is null or ${t.orderAction} = 'none' or ${t.decidedBy} is not null)
+        and (${t.source} = 'bank' or ${t.decidedBy} is not null)
+        and (${t.orderId} is not null or ${t.orderAction} = 'none' or ${t.reversedAt} is not null)`,
     ),
     check("payment_refunds_reason", sql`${t.reason} is null or length(trim(${t.reason})) between 5 and 300`),
   ],

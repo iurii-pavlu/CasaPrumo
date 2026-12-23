@@ -10,7 +10,11 @@ import { matchUnmatchedPix } from "@/server/payments/match";
 import { reversePayment, ReversalError } from "@/server/payments/reverse";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder } from "@/server/orders/moves";
-import { correctPartnerCommission, payPartnerCommissions } from "@/server/partners/commissions";
+import {
+  cancelPartnerCommission,
+  correctPartnerCommission,
+  payPartnerCommissions,
+} from "@/server/partners/commissions";
 import { payInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
@@ -580,6 +584,79 @@ describe("a payment recorded by mistake (S1a)", () => {
     });
   });
 
+  it("a commission the owner cancelled stays cancelled when the order is paid again, said on the order", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const ownerCancel = async () => {
+        const live = (await commissionsOf(tx, w.orderA)).filter((c) => c.status === "accrued");
+        expect(live.map((c) => c.kind)).toEqual(["accrual"]);
+        await withAudit(tx, ctxOf(owner), (inner, audit) =>
+          cancelPartnerCommission(inner, audit, owner, {
+            commissionId: live[0]!.id,
+            reason: "Acordo com o parceiro: sem comissão",
+          }),
+        );
+      };
+      // Paid, cancelled as a mistake and paid again: the second accrual is the re-accrual.
+      const first = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      await reverse(tx, owner, first.paymentId, 45_000);
+      const second = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      // Then the owner cancels it, and the payment is typed with the wrong method and fixed.
+      await ownerCancel();
+      await reverse(tx, owner, second.paymentId, 45_000, "Era Pix, não dinheiro");
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix, "transfer");
+
+      const all = await commissionsOf(tx, w.orderA);
+      expect(all.filter((c) => c.status !== "cancelled")).toEqual([]);
+      expect(all).toHaveLength(2);
+      const [note] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${w.orderA} and diff -> 'after' ->> 'reason' = 'owner_cancelled'`,
+      );
+      expect(note!.summary_ru).toMatch(/не начислена снова: владелец отменил её \(R\$ 45,00\)/);
+    });
+  });
+
+  it("a Pix whose only refund was cancelled goes back to the inbox with that refund", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const stray = await strayPix(tx, 20_000);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        matchUnmatchedPix(inner, audit, bank(), owner, {
+          unmatchedId: stray.unmatchedId,
+          orderId: w.orderB,
+          expectedDueCents: 45_000,
+        }),
+      );
+      const [refund] = await rows<{ id: string }>(
+        tx,
+        sql`insert into payment_refunds (payment_id, order_id, amount_cents, refunded_at, source, method, order_action, decided_by, decided_at, reason, recorded_by)
+            values (${stray.paymentId}, ${w.orderB}, 5000, now(), 'owner', 'pix', 'await_payment', ${owner}, now(), 'Cliente pediu de volta', ${owner})
+            returning id`,
+      );
+      await rows(
+        tx,
+        sql`update payment_refunds set reversed_at = now(), reversed_by = ${owner}, reversal_reason = 'Devolução digitada por engano' where id = ${refund!.id}`,
+      );
+
+      const result = await reverse(tx, owner, stray.paymentId, 20_000, "Pix era do pedido da Ana");
+      expect(result.outcome).toBe("unmatched");
+      const [moved] = await rows<{ order_id: string | null; reversed: boolean }>(
+        tx,
+        sql`select order_id, reversed_at is not null as reversed from payment_refunds where id = ${refund!.id}`,
+      );
+      expect(moved).toEqual({ order_id: null, reversed: true });
+      const [entry] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_type = 'payment_refund' and entity_id = ${refund!.id}`,
+      );
+      expect(entry!.summary_ru).toMatch(/^Отменённый возврат R\$ 50,00 по Pix снят с заказа/);
+    });
+  });
+
   it("the database refuses a cancel without its reason and refunds above their payment", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
@@ -606,6 +683,13 @@ describe("a payment recorded by mistake (S1a)", () => {
         sql`insert into payment_refunds (payment_id, order_id, amount_cents, refunded_at, source, method, order_action, decided_by, decided_at, reason, recorded_by)
             values (${advance.paymentId}, ${w.orderA}, ${cents}, now(), 'owner', 'cash', 'await_payment', ${owner}, now(), 'Cliente desistiu', ${owner})`;
       expect(await refused(refund(10_001))).toBe("23514");
+      // A refund on no order needs no decision (`none`); one with a decision there is refused.
+      const stray = await strayPix(tx, 20_000);
+      const strayRefund = (action: string) =>
+        sql`insert into payment_refunds (payment_id, amount_cents, refunded_at, source, method, order_action, decided_by, decided_at, reason, recorded_by)
+            values (${stray.paymentId}, 20000, now(), 'owner', 'pix', ${action}::refund_order_action, ${owner}, now(), 'Pix enviado por engano', ${owner})`;
+      expect(await refused(strayRefund("await_payment"))).toBe("23514");
+      expect(await refused(strayRefund("none"))).toBe("saved");
       // A refund within the payment passes; then cancelling the payment is refused.
       expect(await refused(refund(10_000))).toBe("saved");
       expect(await code(reverse(tx, owner, advance.paymentId, 10_000))).toBe("HAS_REFUNDS");

@@ -45,7 +45,7 @@
  * (row security lets only the owner and the server write the table). Every
  * write has its journal entry in the same transaction (invariant 7).
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
@@ -115,7 +115,8 @@ export type AccrualOutcome =
         | "zero_rate"
         | "not_received"
         | "zero_amount"
-        | "already_accrued";
+        | "already_accrued"
+        | "owner_cancelled";
     };
 
 const NOT_ACCRUED_RU = {
@@ -146,7 +147,9 @@ const NOT_ACCRUED_RU = {
  * new paid day is not later than the day that accrual was made: the money's
  * day did not move, so the terms of that day hold (the owner's decision of
  * 22/12/2026, terms on the day the money arrives), whatever the partner's
- * terms or status are now.
+ * terms or status are now. When the order's latest accrual was cancelled by
+ * the owner (not with a payment), nothing is accrued again: the owner's
+ * decision stands, as for a top-up, and the order's journal says so.
  */
 export async function accruePartnerCommission(
   tx: DbExecutor,
@@ -154,25 +157,44 @@ export async function accruePartnerCommission(
   order: { id: string; number: number; finalAmountCents: number | null; paidAt: Date | null },
 ): Promise<AccrualOutcome> {
   const paidDay = localDate(order.paidAt ?? new Date());
-  const [previous] = await tx
+  // The order's latest accrual, whatever became of it.
+  const [latest] = await tx
     .select({
+      id: schema.partnerCommissions.id,
+      status: schema.partnerCommissions.status,
+      cancelledByPaymentId: schema.partnerCommissions.cancelledByPaymentId,
       partnerId: schema.partnerCommissions.partnerId,
       rateBp: schema.partnerCommissions.rateBp,
+      amountCents: schema.partnerCommissions.amountCents,
       createdAt: schema.partnerCommissions.createdAt,
       name: schema.partners.name,
     })
     .from(schema.partnerCommissions)
     .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
     .where(
-      and(
-        eq(schema.partnerCommissions.orderId, order.id),
-        eq(schema.partnerCommissions.kind, "accrual"),
-        eq(schema.partnerCommissions.status, "cancelled"),
-        isNotNull(schema.partnerCommissions.cancelledByPaymentId),
-      ),
+      and(eq(schema.partnerCommissions.orderId, order.id), eq(schema.partnerCommissions.kind, "accrual")),
     )
     .orderBy(desc(schema.partnerCommissions.createdAt), desc(schema.partnerCommissions.id))
     .limit(1);
+  if (latest?.status === "cancelled" && latest.cancelledByPaymentId === null) {
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Заказ ${orderNumber(order.number)} оплачен, комиссия партнёру «${latest.name}» не начислена снова: владелец отменил её (${formatMoney(Number(latest.amountCents))})`,
+      diff: {
+        after: {
+          partnerId: latest.partnerId,
+          reason: "owner_cancelled",
+          cancelledCommissionId: latest.id,
+          paidDay,
+        },
+      },
+    });
+    return { accrued: false, reason: "owner_cancelled" };
+  }
+  const previous = latest?.status === "cancelled" ? latest : null;
   const reused = previous && paidDay <= localDate(previous.createdAt) ? previous : null;
   const [current] = reused
     ? []

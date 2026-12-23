@@ -1,5 +1,5 @@
 {
-  "id": "fa1e0348-fc9e-4a5e-ba79-4cea81d3e9f8",
+  "id": "b52daef3-7499-4405-931b-f38e63dfe23e",
   "prevId": "e489e305-32f3-45a0-9a07-7417ea5b6965",
   "version": "7",
   "dialect": "postgresql",
@@ -4834,7 +4834,7 @@
         },
         "payment_refunds_decided": {
           "name": "payment_refunds_decided",
-          "value": "(\"payment_refunds\".\"order_action\" is null) = (\"payment_refunds\".\"decided_by\" is null)\n        and (\"payment_refunds\".\"order_action\" is null) = (\"payment_refunds\".\"decided_at\" is null)\n        and (\"payment_refunds\".\"order_action\" is null or \"payment_refunds\".\"reason\" is not null)\n        and (\"payment_refunds\".\"source\" = 'bank' or \"payment_refunds\".\"order_action\" is not null)"
+          "value": "(\"payment_refunds\".\"decided_by\" is null) = (\"payment_refunds\".\"decided_at\" is null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"order_action\" is not null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"reason\" is not null)\n        and (\"payment_refunds\".\"order_action\" is null or \"payment_refunds\".\"order_action\" = 'none' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"source\" = 'bank' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"order_id\" is not null or \"payment_refunds\".\"order_action\" = 'none' or \"payment_refunds\".\"reversed_at\" is not null)"
         },
         "payment_refunds_reason": {
           "name": "payment_refunds_reason",
@@ -9907,7 +9907,8 @@
       "values": [
         "reduce_amount",
         "await_payment",
-        "close_order"
+        "close_order",
+        "none"
       ]
     },
     "public.refund_source": {
