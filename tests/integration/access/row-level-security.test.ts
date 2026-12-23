@@ -19,7 +19,7 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-/** Every table that has row-level security after migration 0013. */
+/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031). */
 const RLS_TABLES = [
   "cases",
   "clients",
@@ -36,6 +36,7 @@ const RLS_TABLES = [
   "partner_commissions",
   "partners",
   "pay_models",
+  "payment_refunds",
   "payments",
   "payout_accruals",
   "payouts",
@@ -334,12 +335,18 @@ describe("row-level security (B-11)", () => {
       expect(contractor.rowCount).toBeGreaterThan(0);
     }));
 
-  it("lets only the money triggers call the payment-state check", () =>
+  it("lets only the money triggers call the payment-state and refund checks", () =>
     asApp(async (tx, p) => {
       expect(
         await codeOf(tx, async (t) => {
           await setRowScope(t, person("owner", p.owner));
           await t.execute(sql`select order_payment_state_check(${p.orderB}::uuid)`);
+        }),
+      ).toBe("42501");
+      expect(
+        await codeOf(tx, async (t) => {
+          await setRowScope(t, person("owner", p.owner));
+          await t.execute(sql`select payment_refunds_check(${p.orderB}::uuid)`);
         }),
       ).toBe("42501");
     }));
@@ -369,6 +376,33 @@ describe("row-level security (B-11)", () => {
       });
       // The owner sees every task.
       expect(await as(tx, person("owner", p.owner), (t) => count(t, "tasks"))).toBe(allTasks);
+    }));
+
+  it("shows a refund to the manager and the order's own installer, not to another installer or a contractor", () =>
+    asApp(async (tx, p) => {
+      // A refund of a payment of B's order, written as the payment service writes it.
+      const refundId = await as(tx, { role: "system", personId: null }, async (t) => {
+        const payment = await t.execute<{ id: string }>(
+          sql`insert into payments (order_id, method, amount_cents, status, paid_at)
+              values (${p.orderB}, 'cash', 10000, 'confirmed', now()) returning id`,
+        );
+        const refund = await t.execute<{ id: string }>(
+          sql`insert into payment_refunds (payment_id, order_id, amount_cents, refunded_at, source, method, recorded_by, order_action, decided_by, decided_at, reason)
+              values (${payment.rows[0].id}, ${p.orderB}, 4000, now(), 'owner', 'cash', ${p.owner}, 'await_payment', ${p.owner}, now(), 'Cliente desistiu do serviço')
+              returning id`,
+        );
+        return refund.rows[0].id;
+      });
+      const seen = (scope: RowScope) =>
+        as(tx, scope, (t) => t.execute<{ id: string }>(sql`select id from payment_refunds`)).then((r) =>
+          r.rows.map((row) => row.id),
+        );
+      expect(await seen(person("owner", p.owner))).toContain(refundId);
+      expect(await seen(person("accountant", p.accountant))).toContain(refundId);
+      expect(await seen(person("manager", p.manager))).toContain(refundId);
+      expect(await seen(person("installer", p.installerB))).toEqual([refundId]);
+      expect(await seen(person("installer", p.installerA))).not.toContain(refundId);
+      expect(await seen(person("contractor", p.contractorAds))).toEqual([]);
     }));
 
   it("shows the accountant the books but not the message queue", () =>
