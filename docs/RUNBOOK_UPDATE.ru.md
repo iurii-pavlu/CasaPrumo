@@ -73,7 +73,7 @@ CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.
 sudo sh deploy/updater/setup.sh
 ```
 
-В конце будет `The updater is running`. Скрипт также добавляет в `deploy/.env` строку `UPDATER_SHARED_SECRET=` (не меняйте её и никому не передавайте: ею панель подписывает свои команды). Проверить агента можно в любой момент командой `sudo sh deploy/updater/setup.sh status` или спросить его напрямую:
+В конце будет `The updater is running`. Скрипт также добавляет в `deploy/.env` строку `UPDATER_SHARED_SECRET=` (не меняйте её и никому не передавайте: ею панель подписывает свои команды). Затем один раз перезапустите фоновые задачи панели, чтобы они прочитали новую строку: `docker compose -f deploy/compose.yml up -d worker`. Проверить агента можно в любой момент командой `sudo sh deploy/updater/setup.sh status` или спросить его напрямую:
 
 ```
 sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask health
