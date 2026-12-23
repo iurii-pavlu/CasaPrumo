@@ -179,7 +179,7 @@ export async function saveFuelSettings(
   at: Date = new Date(),
 ): Promise<FuelSettings> {
   await assertOwner(tx, actorId);
-  // The database checks again that this transaction is the active owner's (migration 0032).
+  // The database checks again that this transaction is the active owner's (migration 0034).
   await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   const parsed = fuelValue.safeParse(next);
   if (!parsed.success) throw new FuelSettingsError("INVALID", "A fuel setting is outside its limits");

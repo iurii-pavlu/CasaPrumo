@@ -139,7 +139,7 @@ export async function inviteUser(
   if (!invitable.has(input.role)) throw new UsersError("INVALID", "role");
   if (input.role !== "contractor" && input.contractorWork.length > 0) throw new UsersError("INVALID", "work");
   const { user, token } = await withAudit(db, context, async (tx, audit) => {
-    // The database checks again that this transaction is the active owner's (migration 0032).
+    // The database checks again that this transaction is the active owner's (migration 0034).
     await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [taken] = await tx
       .select({ id: users.id })
@@ -236,7 +236,7 @@ export async function deactivateUser(
 ): Promise<{ endedSessions: number }> {
   assertOwner(actor);
   return withAudit(db, context, async (tx, audit) => {
-    // The database checks again that this transaction is the active owner's (migration 0032).
+    // The database checks again that this transaction is the active owner's (migration 0034).
     await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({ id: users.id, name: users.name, role: users.role, status: users.status })
@@ -293,7 +293,7 @@ export async function reactivateUser(
 ): Promise<{ status: "active" | "invited" }> {
   assertOwner(actor);
   return withAudit(db, context, async (tx, audit) => {
-    // The database checks again that this transaction is the active owner's (migration 0032).
+    // The database checks again that this transaction is the active owner's (migration 0034).
     await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({ id: users.id, name: users.name, status: users.status })
@@ -376,7 +376,7 @@ export async function changeUserRole(
   )
     return { changed: false };
   return withAudit(db, context, async (tx, audit) => {
-    // The database checks again that this transaction is the active owner's (migration 0032).
+    // The database checks again that this transaction is the active owner's (migration 0034).
     await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({

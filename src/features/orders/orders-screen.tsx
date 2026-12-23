@@ -11,6 +11,7 @@ import { lazyPart } from "@/components/common/lazy-part";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,12 @@ const NewCaseSheet = dynamic(() => import("./new-case-sheet").then((mod) => mod.
 const PaymentSheet = dynamic(() => import("./payment-sheet").then((mod) => mod.PaymentSheet), {
   ssr: false,
 });
+const AgreementSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.AgreementSheet), {
+  ssr: false,
+});
+const AmountSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.AmountSheet), {
+  ssr: false,
+});
 const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
 const RefusalDialog = dynamic(() => import("./move-dialogs").then((mod) => mod.RefusalDialog), {
   ssr: false,
@@ -114,6 +121,11 @@ export function OrdersScreen({
   const pathname = usePathname();
   const params = useSearchParams();
   const [role] = useDemoRole();
+  // The owner may have left Orders view only for this person (B-12c): no change is offered or sent.
+  const canEdit = useCanEdit("orders");
+  const readOnly = () => {
+    toast(t("readOnly"));
+  };
   const [plainView] = usePlainView();
   const [city] = useCityFilter();
   const desktop = useDesktop();
@@ -137,6 +149,9 @@ export function OrdersScreen({
   const [pixFor, setPixFor] = useState<string | null>(null);
   /** «Оплата получена» open for this order number (B-27c). */
   const [paymentFor, setPaymentFor] = useState<string | null>(null);
+  /** «Клиент согласился» and «Изменить сумму» (B1b), by order number; with the database only. */
+  const [agreeFor, setAgreeFor] = useState<string | null>(null);
+  const [amountFor, setAmountFor] = useState<string | null>(null);
   /** Demo: money recorded on this page, by order number. */
   const [demoPaid, setDemoPaid] = useState<Record<string, number>>({});
   const router = useRouter();
@@ -248,6 +263,7 @@ export function OrdersScreen({
       ? undefined
       : setCases((list) => list.map((c) => (c.id === id ? { ...c, version } : c)));
   const caseWhatsApp = async () => {
+    if (!canEdit) return readOnly();
     if (!activeCase || !activeCaseClient) return;
     const { id } = activeCase;
     const result = await answerCaseAction(id, activeCase.version ?? "").catch(() => ({
@@ -266,6 +282,7 @@ export function OrdersScreen({
     );
   };
   const caseResolve = async (resolution: string) => {
+    if (!canEdit) return readOnly();
     if (!activeCase) return;
     const { id } = activeCase;
     const result = await resolveCaseAction(id, activeCase.version ?? "", resolution).catch(() => ({
@@ -414,10 +431,17 @@ export function OrdersScreen({
   };
 
   const requestMove = (number: string, to: OrderStatus) => {
+    if (!canEdit) return readOnly();
     const order = board.find((o) => o.number === number);
     if (!order || moving) return;
     const step = moveStep(order.status, to);
     if (step === "none") return;
+    // With the database an order reaches «Монтаж в графике» by the client's agreement: its
+    // amount, installers and visit (B1b), not by a bare move.
+    if (to === "job_scheduled" && data.agreements?.[number]?.agreeable) {
+      setAgreeFor(number);
+      return;
+    }
     if (step === "move") void commitMove(number, to);
     else if (step === "paidOverride" && role === "owner" && order.amountCents === null)
       toast.error(t("moveErrors.no_amount", { number }));
@@ -511,6 +535,7 @@ export function OrdersScreen({
     [followUps, board, city, kpi.today, handledToday],
   );
   const openFollowUpWhatsApp = async (item: FollowUp) => {
+    if (!canEdit) return readOnly();
     if (data.onServer) {
       // B-18b: the server prepares the chat and marks the follow-up sent; the person sends it in
       // WhatsApp. The tab opens now, while the tap still counts, so the browser does not block it.
@@ -542,6 +567,7 @@ export function OrdersScreen({
     );
   };
   const followUpReplied = async (item: FollowUp) => {
+    if (!canEdit) return readOnly();
     if (data.onServer) {
       const result = await followUpRepliedAction(item.orderNumber);
       if (result.status !== "ok" && result.status !== "demo") {
@@ -642,10 +668,14 @@ export function OrdersScreen({
         clientOrders={board.filter((o) => o.clientId === selectedClient.id)}
         profile={profileOf(selectedClient.id)}
         showMargin={canSeeMargin(role)}
-        onMove={(to) => requestMove(selectedOrder.number, to)}
+        onMove={canEdit ? (to) => requestMove(selectedOrder.number, to) : undefined}
         onPix={() => setPixFor(selectedOrder.number)}
         payment={paymentOf(selectedOrder)}
-        onRecordPayment={role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
+        onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
+        agreement={data.agreements?.[selectedOrder.number]}
+        onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}
+        // An agreed amount is the owner's to change (owner's decision of 22/12/2026).
+        onChangeAmount={canEdit && role === "owner" ? () => setAmountFor(selectedOrder.number) : undefined}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -681,6 +711,7 @@ export function OrdersScreen({
         empty={{ text: t("empty"), action: { label: t("newLead"), onClick: newLead } }}
       >
         <div className="flex flex-col gap-4" data-testid="orders-screen">
+          <ReadOnlyNote page="orders" />
           {city !== "all" && <p className="-mb-2 text-xs text-muted-foreground">{t("kpiAllCities")}</p>}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {kpis.map((k) => (
@@ -719,9 +750,11 @@ export function OrdersScreen({
                     className="min-h-11 w-full rounded-md border border-input bg-card pr-2 pl-8 text-[13px] md:min-h-9"
                   />
                 </label>
-                <Button onClick={newLead} className="min-h-11 font-semibold md:min-h-9">
-                  {t("newLead")}
-                </Button>
+                {canEdit && (
+                  <Button onClick={newLead} className="min-h-11 font-semibold md:min-h-9">
+                    {t("newLead")}
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -785,7 +818,9 @@ export function OrdersScreen({
                 now={kpi.now}
                 table={desktop || plainView}
                 onOpen={setCaseId}
-                onNew={role === "owner" || role === "manager" ? () => setNewCaseOpen(true) : undefined}
+                onNew={
+                  canEdit && (role === "owner" || role === "manager") ? () => setNewCaseOpen(true) : undefined
+                }
               />
             </TabsContent>
             <TabsContent value="price-test" className="mt-2">
@@ -876,6 +911,35 @@ export function OrdersScreen({
             onServer={data.onServer}
             onClose={() => setPaymentFor(null)}
             onDone={(payment, onServer) => paymentDone(paymentOrder.number, payment, onServer)}
+          />
+        )}
+        {agreeFor && data.agreements?.[agreeFor] && (
+          <AgreementSheet
+            key={agreeFor}
+            orderNumber={agreeFor}
+            agreement={data.agreements[agreeFor]}
+            people={data.visitPeople ?? []}
+            today={kpi.now.slice(0, 10)}
+            ownerAmount={role === "owner"}
+            onClose={() => setAgreeFor(null)}
+            onDone={() => {
+              toast(t("agreement.saved", { number: agreeFor }));
+              setAgreeFor(null);
+              router.refresh();
+            }}
+          />
+        )}
+        {amountFor && data.agreements?.[amountFor]?.agreedCents != null && (
+          <AmountSheet
+            key={amountFor}
+            orderNumber={amountFor}
+            agreedCents={data.agreements[amountFor].agreedCents!}
+            onClose={() => setAmountFor(null)}
+            onDone={() => {
+              toast(t("agreement.amountSaved", { number: amountFor }));
+              setAmountFor(null);
+              router.refresh();
+            }}
           />
         )}
         <NewLeadSheet
