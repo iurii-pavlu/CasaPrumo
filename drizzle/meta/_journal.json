@@ -239,6 +239,13 @@
       "when": 1798025541544,
       "tag": "0033_fuel_distance",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798026838155,
+      "tag": "0034_write_guard_roles_settings",
+      "breakpoints": true
     }
   ]
 }
