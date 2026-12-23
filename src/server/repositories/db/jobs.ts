@@ -2,7 +2,7 @@
  * The Jobs schedule and job cards from PostgreSQL (B-06a), in the shapes the
  * Phase A screens read (`JobsData`).
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { JobStatus, ScheduledJob } from "@/demo/jobs";
 import type { ChecklistItemId } from "@/demo/types";
@@ -100,6 +100,24 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
     .where(isNull(schema.orders.deletedAt))
     .orderBy(asc(schema.orders.number));
 
+  // The order's installers, for «Сменить мастера» (B1b): staff only, an installer sees only own rows.
+  const teamRows =
+    onlyInstaller === null
+      ? await db
+          .select({
+            orderId: schema.orderInstallers.orderId,
+            userId: schema.orderInstallers.userId,
+            shareBp: schema.orderInstallers.shareBp,
+          })
+          .from(schema.orderInstallers)
+          .orderBy(desc(schema.orderInstallers.shareBp), asc(schema.orderInstallers.userId))
+      : [];
+  const teamOf = (orderId: string, lead: string) =>
+    teamRows
+      .filter((m) => m.orderId === orderId)
+      .map(({ userId, shareBp }) => ({ userId, shareBp }))
+      .sort((a, b) => Number(b.userId === lead) - Number(a.userId === lead));
+
   const jobs: ScheduledJob[] = rows
     .filter(({ job }) => job.scheduledAt !== null)
     .map(({ job, order, client }) => {
@@ -135,6 +153,8 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
         consumables,
         ...(status === "paid" && order.paidAt && { paidAt: localTime(order.paidAt) }),
         orderId: order.id,
+        scheduledAtIso: scheduledAt.toISOString(),
+        ...(onlyInstaller === null && { team: teamOf(order.id, job.installerId) }),
         review: order.reviewStatus,
         ...(sentAt && { reviewSentAt: localTime(sentAt) }),
         ...(request?.rating && { reviewRating: request.rating }),

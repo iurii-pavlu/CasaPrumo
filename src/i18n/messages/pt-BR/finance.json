@@ -263,7 +263,7 @@
         "undoConfirm": "Desfazer repasse",
         "undone": "Repasse desfeito",
         "unaccruedTitle": "{count, plural, one {# pedido pago sem repasse ao instalador} other {# pedidos pagos sem repasse ao instalador}}",
-        "unaccruedLead": "Quando estes pedidos foram pagos, o instalador não tinha modelo de pagamento, então nada foi acumulado para ele. O que fazer com eles é decisão sua; por enquanto ficam listados aqui.",
+        "unaccruedLead": "Quando estes pedidos foram pagos, o instalador não tinha modelo de pagamento, por isso nada foi calculado para ele. «Calcular» soma o valor pelo primeiro modelo do instalador ao repasse atual, um pedido por vez. Não calcule um pedido que já foi pago ao instalador em dinheiro fora do painel.",
         "shareOfOrder": "parte {share}%",
         "paidOn": "pago em {date}",
         "modelLater": "modelo desde {date}",
@@ -279,8 +279,18 @@
           "demo": "O modo demonstração está aberto: nada foi salvo.",
           "signed_out": "Entre para salvar.",
           "error": "Não foi possível salvar. Tente de novo.",
-          "ok": "Salvo."
-        }
+          "ok": "Salvo.",
+          "already_accrued": "Este pedido já foi calculado. A página foi atualizada.",
+          "no_model": "O instalador ainda não tem modelo de pagamento.",
+          "monthly_pay": "O instalador recebe mensalmente: isso vai pela folha."
+        },
+        "accrue": "Calcular {amount}",
+        "accrueMonthly": "pagamento mensal: pela folha",
+        "accrueNoModel": "defina o modelo primeiro",
+        "accrueTitle": "Calcular para {name} o pedido {order}",
+        "accrueDescription": "Serão calculados {amount}: {share}% pelo modelo desde {from}. O valor entra no repasse deste mês, e o histórico mostra que o cálculo foi posterior. Confira que este pedido não foi pago ao instalador fora do painel.",
+        "accrueConfirm": "Calcular {amount}",
+        "accrued": "Calculado {amount} para {name}"
       }
     },
     "taxes": {
