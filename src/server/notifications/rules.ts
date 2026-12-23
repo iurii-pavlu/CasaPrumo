@@ -18,7 +18,8 @@ import {
 } from "@/demo/settings";
 
 /** The events the server queues: the screen's, and alerts that only the owner gets. */
-export type ServerEvent = NotificationEvent | "auditChainBroken" | "serverHealth";
+export type ServerEvent =
+  NotificationEvent | "auditChainBroken" | "serverHealth" | "serverUpdate" | "serverUpdateFailed";
 
 export interface Rule {
   event: ServerEvent;
@@ -49,6 +50,24 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
+  // BACKEND §18 (B-43b): a new version, an update done, a reboot; the owner's, waits for quiet hours.
+  {
+    event: "serverUpdate",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
+  // An update that failed or rolled back: the owner's, urgent (the panel may be down or changed).
+  {
+    event: "serverUpdateFailed",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: true,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -56,7 +75,12 @@ export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
 );
 
 /** Events whose rule the owner may not switch off or delay. */
-export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set(["auditChainBroken", "serverHealth"]);
+export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
+  "auditChainBroken",
+  "serverHealth",
+  "serverUpdate",
+  "serverUpdateFailed",
+]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;
 

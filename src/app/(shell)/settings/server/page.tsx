@@ -6,6 +6,8 @@ import { repositories } from "@/server/repositories";
 export default async function SettingsServerPage() {
   await guardPage({ module: "settings" });
   // B-44b: the server's recorded health with the database; null in the demo.
-  const live = await (await repositories()).settings.serverHealth();
-  return <ServerTab live={live} />;
+  // B-43b-2: and the updater agent's state, the history and the newest command.
+  const settings = (await repositories()).settings;
+  const [live, updates] = await Promise.all([settings.serverHealth(), settings.serverUpdates()]);
+  return <ServerTab live={live} updates={updates} />;
 }
