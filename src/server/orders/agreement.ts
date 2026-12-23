@@ -46,6 +46,7 @@ import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { cancelPendingFollowUps } from "@/server/follow-ups/service";
 import { recordOrderStep } from "@/server/metrics/events";
+import { receivedOf } from "@/server/payments/received";
 import { orderNumber } from "@/server/repositories/db/shared";
 
 export type AgreementErrorCode =
@@ -152,13 +153,9 @@ async function lockOrder(tx: DbExecutor, label: string): Promise<OrderRow> {
   return order;
 }
 
-const confirmedCents = async (tx: DbExecutor, orderId: string) => {
-  const [sums] = await tx
-    .select({ confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)` })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, orderId), eq(schema.payments.status, "confirmed")));
-  return Number(sums!.confirmed);
-};
+/** The order's received money (confirmed payments less live refunds, S1). */
+const confirmedCents = async (tx: DbExecutor, orderId: string) =>
+  (await receivedOf(tx, orderId)).receivedCents;
 
 /** The people of a team with their names; refuses anyone who cannot take a visit. */
 async function checkPeople(tx: DbExecutor, team: ParsedTeamMember[]): Promise<Map<string, string>> {

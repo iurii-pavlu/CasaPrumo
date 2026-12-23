@@ -2,7 +2,7 @@
  * Orders, Clients, Cases, Price test and Follow-ups from PostgreSQL (B-06a),
  * in the shapes the Phase A screens read (`OrdersData`).
  */
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { ServiceCase } from "@/demo/cases";
 import type { ClientRecord, ClientTag, ServiceKind } from "@/demo/clients";
@@ -14,6 +14,7 @@ import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo
 import type { OrderPaymentState, OrdersData } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
+import { receivedByOrder } from "@/server/payments/received";
 import {
   citySlugs,
   displayPhone,
@@ -248,17 +249,8 @@ export async function loadOrdersData(
 
   const firstOpen = orders.find((o) => o.status !== "paid" && o.status !== "lost" && o.status !== "new_lead");
   // What each payable order took so far (B-27c): confirmed payments only (invariant 2).
-  const paidRows = !options.payments
-    ? []
-    : await db
-        .select({
-          orderId: schema.payments.orderId,
-          cents: sql<string>`sum(${schema.payments.amountCents})`,
-        })
-        .from(schema.payments)
-        .where(and(eq(schema.payments.status, "confirmed"), isNotNull(schema.payments.orderId)))
-        .groupBy(schema.payments.orderId);
-  const paidBy = new Map(paidRows.map((r) => [r.orderId, Number(r.cents)]));
+  // Received money: confirmed payments less their refunds (S1).
+  const paidBy: Map<string | null, number> = !options.payments ? new Map() : await receivedByOrder(db, null);
   const payments: Record<string, OrderPaymentState> = {};
   for (const { order } of options.payments ? orderRows : []) {
     const stage =

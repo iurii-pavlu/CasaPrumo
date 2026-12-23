@@ -31,6 +31,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/server/audit/types";
+import { receivedSql } from "@/server/payments/received";
 
 type OrderStage = "quote_sent" | "quote_accepted" | "review_5star";
 
@@ -189,8 +190,7 @@ export async function syncFunnelEvents(db: Pick<DbExecutor, "execute">): Promise
       union all
       -- Paid, at the agreed amount.
       select o.paid_at, 'paid', null, null, null, null, null, o.id,
-             coalesce(o.final_amount_cents,
-               (select sum(p.amount_cents) from payments p where p.order_id = o.id and p.status = 'confirmed'), 0),
+             coalesce(o.final_amount_cents, ${receivedSql(sql`o.id`)}, 0),
              'order:' || o.id || ':paid'
       from orders o
       where o.deleted_at is null and o.status = 'paid' and o.paid_at is not null

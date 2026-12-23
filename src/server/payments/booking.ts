@@ -28,7 +28,7 @@
  * Lock order: the EndToEndId, then the order row, then the charge row, the
  * same order as Finish and the charge service (B-23), so they never deadlock.
  */
-import { and, eq, inArray, max, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
@@ -37,6 +37,7 @@ import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/typ
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { isValidE2eId, isValidTxid, MAX_CHARGE_CENTS } from "./format";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { receivedOf } from "./received";
 import type { PixRefund, ReceivedPix } from "./types";
 
 /** Where the Pix record came from, kept in `payments.raw_ref` and the journal. */
@@ -337,14 +338,10 @@ export async function bookReceivedPix(
     .set({ status: "paid", paidAt: pix.paidAt, updatedAt: now })
     .where(eq(schema.pixCharges.id, matchedCharge.id));
 
-  const [sums] = await tx
-    .select({
-      confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-      lastAt: max(schema.payments.paidAt),
-    })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, matchedOrder.id), eq(schema.payments.status, "confirmed")));
-  const confirmedCents = Number(sums.confirmed);
+  // Received money (confirmed payments less their refunds, invariant 2).
+  const received = await receivedOf(tx, matchedOrder.id);
+  const sums = { lastAt: received.lastPaidAt };
+  const confirmedCents = received.receivedCents;
   const finalAmountCents = matchedOrder.finalAmountCents!;
   const orderStatus = confirmedCents >= finalAmountCents ? ("paid" as const) : ("partially_paid" as const);
   const orderPaidAt = orderStatus === "paid" ? (sums.lastAt ?? pix.paidAt) : null;
