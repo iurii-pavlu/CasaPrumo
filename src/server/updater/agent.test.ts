@@ -129,6 +129,7 @@ describe("readStatus", () => {
       run: { ...run, outcome: "strange" },
       history: [
         { ...run, message: "x".repeat(5000), seconds: -30 },
+        { ...run, id: "1111111111111111", message: "docker\u0000said" },
         { kind: "install", id: "nope" },
         { kind: "reboot", at: "cancel", startedAt: "2026-12-22T08:00:00+00:00", outcome: "cancelled" },
       ],
@@ -137,7 +138,8 @@ describe("readStatus", () => {
     expect(status).not.toBeNull();
     expect(status!.skipped).toBe(2);
     expect(status!.run).toBeNull();
-    expect(status!.history).toHaveLength(2);
+    expect(status!.history).toHaveLength(3);
+    expect((status!.history[1] as { message: string }).message).toBe("dockersaid");
     const first = status!.history[0] as { message: string; seconds: number };
     expect(first.message).toHaveLength(2000);
     expect(first.seconds).toBe(0);
