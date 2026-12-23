@@ -3,14 +3,14 @@
 Global objectives and their key results only (owner, 23/12/2026): no small tasks here. Weekly tasks stay on Goals. Russian version: `OKR.ru.md` (same content, keep both in sync).
 
 - **This file is the plan.** What is done, the current values and the scores live in the panel's database, never here: the repository is public. For the same reason: no names of partners or clients, no amounts of pay.
-- **Dates:** the first day of the 60-day sprint is the owner's decision, still open. The preparation sprint ends the day before it.
+- **Dates** (owner, 23/12/2026): the 60-day sprint runs from 10/01/2027 to 10/03/2027, both days included. The preparation ends on 09/01/2027.
 - **Score** (BACKEND §4.13): a key result scores its share of the target, at most 1.0; an objective is the average of its key results; a sprint is the average of its objectives. 0.7 is a good result.
 - **Source** says where a target comes from. **Proposal** = in no earlier document: the owner confirms or changes it.
 - **Counted by:** *panel* = from the panel's own data, nobody types it; *owner* = the owner enters the number or marks it done.
 
 ## Preparation sprint
 
-Length: two weeks at most (**proposal**).
+Ends on 09/01/2027, the day before the 60-day sprint.
 
 ### P1. Clients and partners can find us and write to us
 
@@ -29,7 +29,7 @@ Length: two weeks at most (**proposal**).
 
 ## 60-day sprint
 
-The four objectives of `PLANNER_DEV.md` §2, unchanged. The owner starts it in the panel.
+The four objectives of `PLANNER_DEV.md` §2, unchanged. From 10/01/2027 to 10/03/2027, both days included.
 
 ### S1. 25 paid orders with an average ticket of R$ 750 or more
 
