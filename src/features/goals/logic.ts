@@ -60,6 +60,12 @@ export function averageScore(scores: readonly number[]): number {
   return Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 100) / 100;
 }
 
+/** A check-in's value as the server stores it (31% = 3100 basis points); null for a counted key result. */
+export function storedCheckInValue(kr: Pick<KeyResult, "unit" | "bound">, value: number): number | null {
+  if (kr.bound) return null;
+  return kr.unit === "percent" ? Math.round(value * 100) : value;
+}
+
 /** Converts what the owner types in a check-in to the KR's stored unit (money in cents). */
 export function parseCheckInValue(kr: Pick<KeyResult, "unit">, input: string): number | null {
   const n = Number(input.replace(/\./g, "").replace(",", "."));

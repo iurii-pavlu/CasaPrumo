@@ -12,6 +12,7 @@ import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
+import { loadFirstSteps } from "./first-steps";
 import { loadFridayReview } from "./friday-review";
 import { loadServerHealth } from "./server-health";
 import { loadServerUpdates } from "./server-updates";
@@ -74,6 +75,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () => read("goals", (tx) => loadGoalsData(tx, scope)),
       // The review is the owner's page (the route checks it); the row scope still names the reader.
       review: () => read("goals", (tx) => loadFridayReview(tx)),
+      // The whole plan, future sprints included, is not a contractor's: Goals shows them the current one.
+      steps: () =>
+        scope.role === "contractor"
+          ? Promise.reject(new AccessDenied(403))
+          : read("goals", (tx) => loadFirstSteps(tx)),
     },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
     // The partners' commission rates are the owner's alone (B-42).
