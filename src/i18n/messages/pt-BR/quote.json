@@ -32,6 +32,7 @@
     "qtyIncrease": "Aumentar quantidade: {name}",
     "areaLabel": "Área, m²: {name}",
     "areaLimit": "Digite um número de 1 a {max}, por exemplo 120 ou 12,5",
+    "areaRounded": "Arredondamos para cima, até o m² inteiro",
     "squareMeter": "m²",
     "perSquareMeter": "{price}/m²",
     "removeItem": "Remover item: {name}",

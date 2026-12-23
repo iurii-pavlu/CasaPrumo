@@ -67,6 +67,7 @@ test("washing is quoted by the square metre, and the message says so (B-50)", as
 
   const line = page.getByTestId("quote-line").filter({ hasText: "Мойка фасада" });
   const area = line.getByLabel("Площадь, м²: Мойка фасада дома высоким давлением");
+  await expect(line.getByText("Округляем вверх до целого м²")).toBeVisible();
   await area.fill("120");
   await expect(line.getByText("R$ 1.440").filter({ visible: true })).toBeVisible();
   // A number the quote cannot hold is refused with the reason, and the priced area stays.

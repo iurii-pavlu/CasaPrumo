@@ -151,7 +151,7 @@
       "code": "fence-wall-wash",
       "nameRu": "Мойка забора высоким давлением",
       "namePt": "Lavagem de muro ou cerca com alta pressão",
-      "ptPhrase": "o muro",
+      "ptPhrase": "o muro ou a cerca",
       "unit": "square_meter",
       "work": "washing",
       "basePrice": 6,

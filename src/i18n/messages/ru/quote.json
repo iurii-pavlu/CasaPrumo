@@ -32,6 +32,7 @@
     "qtyIncrease": "Увеличить количество: {name}",
     "areaLabel": "Площадь, м²: {name}",
     "areaLimit": "Введите число от 1 до {max}, например 120 или 12,5",
+    "areaRounded": "Округляем вверх до целого м²",
     "squareMeter": "м²",
     "perSquareMeter": "{price}/м²",
     "removeItem": "Убрать позицию: {name}",

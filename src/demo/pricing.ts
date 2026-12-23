@@ -94,7 +94,7 @@ export const services: readonly Service[] = [
   {
     id: "fence-wall-wash",
     name: t("Мойка забора высоким давлением", "Lavagem de muro ou cerca com alta pressão"),
-    ptPhrase: "o muro",
+    ptPhrase: "o muro ou a cerca",
     basePriceCents: 600,
     b2bPriceCents: 600,
     consumablesCents: 0,

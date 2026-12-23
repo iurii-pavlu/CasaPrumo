@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { QUOTE_LIMITS } from "@/lib/quote-engine";
 import { parseArea } from "./area";
@@ -22,6 +22,7 @@ export function AreaInput({
   const t = useTranslations("quote");
   const [text, setText] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  const noteId = useId();
   return (
     <span className="flex flex-col gap-1 md:items-center">
       <span className="flex items-center gap-1.5">
@@ -44,14 +45,19 @@ export function AreaInput({
           }}
           aria-label={t("areaLabel", { name })}
           aria-invalid={refused || undefined}
+          aria-describedby={noteId}
           className="min-h-11 w-16 rounded-md border border-input bg-card px-2 text-center text-base tabular-nums aria-invalid:border-destructive md:min-h-9 md:text-sm"
           data-testid="area"
         />
         <span className="text-xs text-muted-foreground">{t("squareMeter")}</span>
       </span>
-      {refused && (
-        <span role="alert" className="text-[12px] text-destructive">
+      {refused ? (
+        <span id={noteId} role="alert" className="text-[12px] text-destructive md:text-center">
           {t("areaLimit", { max: QUOTE_LIMITS.maxQty })}
+        </span>
+      ) : (
+        <span id={noteId} className="text-[12px] text-muted-foreground md:text-center">
+          {t("areaRounded")}
         </span>
       )}
     </span>

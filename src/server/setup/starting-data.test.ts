@@ -65,6 +65,10 @@ describe("checkStartingData", () => {
       ["fence-wall-wash", "square_meter", 600, 600, 0],
       ["driveway-yard-wash", "square_meter", 1_500, 1_500, 0],
     ]);
+    // The service is sold for a wall or a fence, so the client's message names both.
+    expect(result.data.services.find((s) => s.code === "fence-wall-wash")?.ptPhrase).toBe(
+      "o muro ou a cerca",
+    );
     expect(
       result.data.services.filter((s) => s.work === "installation").every((s) => s.unit === "piece"),
     ).toBe(true);
