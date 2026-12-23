@@ -10,11 +10,13 @@ import { loadLaunchPlan } from "@/server/goals/okrs";
 import { dbRepositories } from "@/server/repositories/db";
 import { asOwner, inWorld } from "../installer/world";
 
+type Role = "owner" | "manager" | "contractor" | "installer" | "accountant";
+
 // B-51c on a real PostgreSQL, as the app role: «Первые шаги» reads the whole plan, agrees with Goals
 // and is refused to everyone but the owner and a manager.
 
-/** The demo team has no manager; the scope is all the repository reads of a person. */
-const MANAGER = "00000000-0000-4000-8000-000000000001";
+/** The demo team has no manager or accountant; the scope is all the repository reads of a person. */
+const PERSON = "00000000-0000-4000-8000-000000000001";
 
 const idOf = (tx: DbExecutor, role: string) =>
   asOwner(tx, async () => {
@@ -23,7 +25,7 @@ const idOf = (tx: DbExecutor, role: string) =>
     );
     return rows[0]!.id;
   });
-const steps = (tx: DbExecutor, role: "owner" | "manager" | "contractor" | "installer", personId: string) =>
+const steps = (tx: DbExecutor, role: Role, personId: string) =>
   dbRepositories(tx, rowScopeOf({ role, personId })).goals.steps();
 const write = <T>(
   tx: DbExecutor,
@@ -81,17 +83,18 @@ describe("first steps page (B-51c)", () => {
       await write(tx, owner, (inner, audit) =>
         recordCheckin(inner, audit, owner, { krId: tools.id, value: 5_000, confidence: 7, comment: "" }),
       );
-      const marked = (await steps(tx, "manager", MANAGER)).sprints[0]!.objectives[1]!;
+      const marked = (await steps(tx, "manager", PERSON)).sprints[0]!.objectives[1]!;
       expect(marked.keyResults[0]).toMatchObject({ current: 50, confidence: 7 });
       expect(marked.score).toBe(0.25);
     });
   });
 
-  it("refuses a contractor and an installer", async () => {
+  it("refuses a contractor, an installer and an accountant", async () => {
     await inWorld(async (tx, { installerA }) => {
       const contractor = await idOf(tx, "contractor");
       await expect(steps(tx, "contractor", contractor)).rejects.toBeInstanceOf(AccessDenied);
       await expect(steps(tx, "installer", installerA)).rejects.toBeInstanceOf(AccessDenied);
+      await expect(steps(tx, "accountant", PERSON)).rejects.toBeInstanceOf(AccessDenied);
     });
   });
 });
