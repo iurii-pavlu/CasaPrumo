@@ -30,6 +30,9 @@ on:
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
       - .github/scripts/install-rehearsal.sh
+      - .github/scripts/rehearsal-web-ports.sh
+      - .github/scripts/web-ports-free.sh
+      - .github/ci/caddy-loopback.yml
       - .github/workflows/install-rehearsal.yml
   push:
     branches: [main]
@@ -49,6 +52,9 @@ on:
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
       - .github/scripts/install-rehearsal.sh
+      - .github/scripts/rehearsal-web-ports.sh
+      - .github/scripts/web-ports-free.sh
+      - .github/ci/caddy-loopback.yml
       - .github/workflows/install-rehearsal.yml
   schedule:
     - cron: "0 9 * * 1" # Mondays 06:00 in São Paulo
@@ -171,6 +177,8 @@ jobs:
           raw="$(node "$GITHUB_WORKSPACE/.github/scripts/runbook.mjs" block "$RUNBOOK" 18 3 | sed 's#docker compose -f deploy/compose.yml#docker compose#')"
           test "$(bash -c "$raw")" = "deploy/.env NOT OK"
           test "$(stat -c %a deploy/.env)" = 600
+      - name: "Before step 21: who listens on 80 and 443 (the runner's own proxy moves Caddy to 127.0.0.1)"
+        run: sh .github/scripts/rehearsal-web-ports.sh
       - name: "Step 21: download and start everything; only the web is reachable"
         run: |
           . .github/scripts/install-rehearsal.sh
