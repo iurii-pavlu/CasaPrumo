@@ -84,6 +84,8 @@
     "installerPayPlain": "Instalador, pelo modelo de pagamento",
     "consumables": "Materiais de consumo",
     "consumablesActual": "Materiais de consumo, baixados do estoque",
+    "consumablesNotCounted": "Materiais de consumo: não calculados",
+    "marginNoConsumables": "Materiais não calculados: a margem real é menor. A estimativa de materiais fica em Configurações → Empresa → Tabela de preços.",
     "travelCost": "Deslocamento, combustível",
     "travelCostMissing": "Deslocamento: cidade sem tarifa, fora da margem",
     "travelDistance": "Combustível: {km} km ida e volta, {car}",

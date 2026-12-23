@@ -70,6 +70,11 @@ export function pagesOf(matrix: PermissionMatrix, role: Role, work: readonly Con
   );
 }
 
+/** The modules `role` may change under the stored matrix (a page it cannot open is never one). */
+export function editsOf(matrix: PermissionMatrix, role: Role, pages: readonly ShellPage[]): ShellPage[] {
+  return pages.filter((module) => allows(matrix, role, module, "edit"));
+}
+
 /** Reads `role_permissions`. Called per request: the table has 65 rows at most. */
 export async function loadPermissionMatrix(db: DbExecutor): Promise<PermissionMatrix> {
   const rows = await db

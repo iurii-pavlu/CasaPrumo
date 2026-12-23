@@ -77,6 +77,10 @@
       "birthday": "Aniversário",
       "recordPayment": "Pagamento recebido",
       "paidSoFar": "Recebido {paid} de {total}",
+      "agree": "Cliente aceitou",
+      "changeAmount": "Alterar valor",
+      "agreed": "Combinado: {amount}",
+      "notAgreed": "Valor ainda não combinado",
       "travel": {
         "title": "Deslocamento",
         "label": "Distância só de ida, km",
@@ -440,6 +444,88 @@
       "forbidden": "Sem permissão para mover pedidos",
       "signed_out": "Entre de novo para salvar a mudança",
       "error": "Não foi possível mover o pedido {number}. Tente de novo"
-    }
+    },
+    "agreement": {
+      "title": "Cliente aceitou · {number}",
+      "description": "Valor, montadores e visita. Ao salvar, o pedido vai para «Montagem agendada» e a visita aparece no celular do montador principal.",
+      "quote": "Pelo orçamento enviado: {total}.",
+      "noQuote": "Não há orçamento enviado: informe o valor e o motivo.",
+      "amount": "Valor combinado, R$",
+      "reasonOther": "Por que o valor é diferente do orçamento",
+      "reasonNoQuote": "Por que sem orçamento",
+      "reasonChange": "Motivo da alteração",
+      "reasonPlaceholder": "Ex.: desconto por duas janelas",
+      "team": "Montadores e suas partes",
+      "lead": "Montador principal",
+      "helper": "Ajudante",
+      "share": "Parte, %",
+      "remove": "Remover",
+      "addHelper": "+ Ajudante",
+      "leadNote": "A visita fica com o primeiro montador: ele toca «Iniciar» e «Concluir». As partes dividem o pagamento dos montadores e somam exatamente 100 %.",
+      "date": "Dia da visita",
+      "time": "Horário",
+      "minutes": "Duração, min",
+      "minutesPlaceholder": "Ex.: 120",
+      "save": "Salvar aceite",
+      "cancel": "Cancelar",
+      "saved": "Pedido {number}: cliente aceitou, visita agendada",
+      "amountTitle": "Alterar valor · {number}",
+      "amountDescription": "Valor combinado agora: {amount}. Pode mudar até «Concluir serviço», nunca abaixo do que já foi recebido.",
+      "newAmount": "Novo valor, R$",
+      "amountSave": "Salvar valor",
+      "amountSaved": "Valor do pedido {number} alterado",
+      "errors": {
+        "amount": {
+          "invalid": "Informe um valor maior que zero, ex.: 450,00.",
+          "too_big": "Valor acima de R$ 1.000.000."
+        },
+        "amountReason": {
+          "required": "Informe o motivo.",
+          "short": "Motivo com menos de 3 caracteres.",
+          "long": "Motivo com mais de 300 caracteres."
+        },
+        "team": {
+          "empty": "Adicione pelo menos um montador.",
+          "too_many": "No máximo cinco montadores.",
+          "duplicate": "Montador repetido.",
+          "share": "A parte de cada montador vai de 0,01 a 100 %.",
+          "total": "As partes devem somar exatamente 100 %."
+        },
+        "visitDate": {
+          "invalid": "Escolha o dia da visita.",
+          "past": "O dia da visita não pode estar no passado."
+        },
+        "visitTime": {
+          "invalid": "Escolha o horário, ex.: 09:00."
+        },
+        "plannedMinutes": {
+          "invalid": "Duração de 15 a 720 minutos."
+        }
+      },
+      "status": {
+        "not_found": "Pedido {number} não encontrado: talvez tenha sido excluído.",
+        "stale": "O pedido {number} foi alterado em outro aparelho. Atualize a página.",
+        "not_allowed": "O pedido {number} não aguarda mais o serviço: não dá para registrar o aceite.",
+        "already_agreed": "O aceite do pedido {number} já foi registrado. Atualize a página.",
+        "not_agreed": "O pedido {number} ainda não tem aceite do cliente.",
+        "quote_changed": "O orçamento do pedido {number} acabou de mudar. Atualize a página.",
+        "installer_unavailable": "Um dos montadores não pode mais receber visitas. Atualize a página.",
+        "has_visit": "O pedido {number} já tem uma visita.",
+        "no_visit": "O pedido {number} não tem visita aberta.",
+        "several_visits": "O pedido {number} tem várias visitas abertas.",
+        "job_started": "O montador já iniciou o serviço do pedido {number}: a visita não pode mudar.",
+        "job_finished": "O serviço do pedido {number} já foi concluído: o valor não pode mudar.",
+        "below_paid": "O pedido {number} já recebeu mais que esse valor.",
+        "unchanged": "Nada mudou.",
+        "demo": "No protótipo isso não é salvo.",
+        "signed_out": "Entre de novo para salvar.",
+        "forbidden": "Só o dono ou o gerente pode fazer isso.",
+        "error": "Não foi possível salvar o pedido {number}. Tente de novo.",
+        "owner_only": "Só o dono define ou altera um valor diferente do orçamento."
+      },
+      "managerQuoteOnly": "Valor do orçamento. Outro valor só o dono define: se o serviço mudar, envie um novo orçamento.",
+      "noQuoteOwner": "Não há orçamento enviado: o aceite sem orçamento é registrado pelo dono. Envie um orçamento ao cliente."
+    },
+    "readOnly": "Somente leitura: o proprietário deixou «Pedidos» sem permissão de alteração para você."
   }
 }

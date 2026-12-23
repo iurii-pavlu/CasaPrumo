@@ -49,6 +49,9 @@ const RLS_TABLES = [
   "tasks",
   "tool_assignments",
   "unmatched_payments",
+  "update_runs",
+  "updater_requests",
+  "updater_state",
 ];
 
 interface People {

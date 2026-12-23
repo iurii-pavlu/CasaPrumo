@@ -141,7 +141,7 @@ interface PaidOrder {
  * The person's payout row for the period of `day`, created when missing,
  * locked (`FOR UPDATE`); a paid one is closed, so the next due month is used.
  */
-async function openPayout(
+export async function openPayout(
   tx: DbExecutor,
   audit: AuditRecorder,
   person: { id: string; name: string },
@@ -237,6 +237,11 @@ export async function accrueOrderPayouts(
       result.skipped.push({ userId: person.userId, name: person.name, reason: "already_accrued" });
       continue;
     }
+    // Shared with other accruals, exclusive with `setPayModel` of this person (B-47 review): a
+    // model saved for today while this order is paid is either seen here or refused there.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock_shared(hashtextextended(${`cp:pay-model:${person.userId}`}, 0))`,
+    );
     const [model] = await tx
       .select({ id: schema.payModels.id, type: schema.payModels.type, params: schema.payModels.params })
       .from(schema.payModels)

@@ -11,7 +11,15 @@ import type { DbExecutor } from "@/server/audit/types";
 /** The step new quotes get when the owner has not picked one (Phase A: the list price). */
 const DEFAULT_STEP: WeeklyStepId = "base";
 
-export async function loadPriceList(db: DbExecutor, at: Date): Promise<PriceList> {
+/**
+ * `costs`: whether the reader may see our consumables estimate (the owner only, as the margin
+ * it feeds, BACKEND §4.5). Other readers get 0, which no screen of theirs shows.
+ */
+export async function loadPriceList(
+  db: DbExecutor,
+  at: Date,
+  { costs }: { costs: boolean },
+): Promise<PriceList> {
   const rows = await db
     .select()
     .from(schema.services)
@@ -25,7 +33,7 @@ export async function loadPriceList(db: DbExecutor, at: Date): Promise<PriceList
     ptPhrase: r.ptPhrase ?? r.namePt.toLowerCase(),
     basePriceCents: r.basePriceCents,
     b2bPriceCents: r.b2bPriceCents,
-    consumablesCents: r.consumablesEstCents,
+    consumablesCents: costs ? r.consumablesEstCents : 0,
     // An inactive service is never offered, not even as an upsell.
     ...(r.upsell && r.active ? { upsell: true } : {}),
     ...(r.combo ? { combo: true } : {}),

@@ -13,7 +13,7 @@ import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
-import type { OrderPaymentState } from "./data";
+import type { OrderAgreement, OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
 import { TravelDistanceField } from "./travel-distance-field";
 
@@ -25,7 +25,8 @@ interface Props {
   /** Drawer details from the Orders data (B-06a). */
   profile?: ClientProfile;
   showMargin: boolean;
-  onMove: (to: OrderStatus) => void;
+  /** Moves the order; absent when the person may only view Orders (B-12c matrix). */
+  onMove?: (to: OrderStatus) => void;
   onPix: () => void;
   /** What the order took so far and may still take (B-27c); absent when it takes no payment. */
   payment?: OrderPaymentState;
@@ -37,6 +38,12 @@ interface Props {
   lgpd?: { onExport: () => void; onErase: () => void };
   /** The order's distance for the fuel (B-49b, owner and manager, database only). */
   travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
+  /** What the client agreed to (B1b); with the database, for the owner and a manager. */
+  agreement?: OrderAgreement;
+  /** «Клиент согласился». */
+  onAgree?: () => void;
+  /** «Изменить сумму» until Finish. */
+  onChangeAmount?: () => void;
 }
 
 const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
@@ -55,6 +62,9 @@ export function ClientPanel({
   onClose,
   lgpd,
   travel,
+  agreement,
+  onAgree,
+  onChangeAmount,
 }: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
@@ -133,6 +143,21 @@ export function ClientPanel({
         >
           {t("drawer.pix")}
         </Button>
+        {agreement?.agreeable && onAgree && (
+          <Button onClick={onAgree} className="col-span-2 min-h-11 font-semibold" data-testid="agree-order">
+            {t("drawer.agree")}
+          </Button>
+        )}
+        {agreement?.amountChangeable && onChangeAmount && (
+          <Button
+            variant="outline"
+            onClick={onChangeAmount}
+            className="col-span-2 min-h-11 font-semibold"
+            data-testid="change-amount"
+          >
+            {t("drawer.changeAmount")}
+          </Button>
+        )}
         {onRecordPayment && payment && (
           <Button
             variant="outline"
@@ -144,6 +169,13 @@ export function ClientPanel({
           </Button>
         )}
       </div>
+      {agreement && (
+        <p className="text-ink-soft" data-testid="order-agreement">
+          {agreement.agreedCents === null
+            ? t("drawer.notAgreed")
+            : t("drawer.agreed", { amount: formatMoney(agreement.agreedCents) })}
+        </p>
+      )}
       {payment && payment.confirmedCents > 0 && (
         <p className="text-ink-soft" data-testid="order-paid-so-far">
           {t("drawer.paidSoFar", {
@@ -206,20 +238,22 @@ export function ClientPanel({
         </div>
       )}
 
-      <label className="flex flex-col gap-1">
-        <span className="text-ink-soft">{t("drawer.moveTo")}</span>
-        <select
-          value={order.status}
-          onChange={(e) => onMove(e.target.value as OrderStatus)}
-          className="min-h-11 rounded-md border border-input bg-card px-2"
-        >
-          {orderStatuses.map((s) => (
-            <option key={s} value={s}>
-              {t(`status.${s}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {onMove && (
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-soft">{t("drawer.moveTo")}</span>
+          <select
+            value={order.status}
+            onChange={(e) => onMove(e.target.value as OrderStatus)}
+            className="min-h-11 rounded-md border border-input bg-card px-2"
+          >
+            {orderStatuses.map((s) => (
+              <option key={s} value={s}>
+                {t(`status.${s}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {profile.reminderAt && (
         <p className="flex items-start gap-2 text-ink-soft">

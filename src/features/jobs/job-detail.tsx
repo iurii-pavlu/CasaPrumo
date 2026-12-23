@@ -8,6 +8,7 @@ import { ArrowLeft, Camera, Check, Circle } from "lucide-react";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { DiscussButton } from "@/components/shell/discuss-button";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { installerStock } from "@/demo/installer";
@@ -22,6 +23,13 @@ import { cityCode, JobStatusBadge, useDuration } from "./parts";
 import { useJobsData } from "./jobs-context";
 import { useJobs } from "./use-jobs";
 import { askReviewAction, reviewReceivedAction } from "@/features/reviews/actions";
+import {
+  changeTeamAction,
+  rescheduleVisitAction,
+  type AgreementResult,
+} from "@/features/orders/agreement-actions";
+import { reassignLead } from "@/features/orders/agreement-ui";
+import { saoPauloDay } from "@/features/orders/agreement-form";
 
 function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -185,11 +193,39 @@ export function JobDetail({ id }: { id: string }) {
   const { people, orderNumbers, source } = useJobsData();
   const onServer = source === "db";
   const { jobs, move } = useJobs();
+  const router = useRouter();
+  const tAgreement = useTranslations("orders.agreement");
   const [dialog, setDialog] = useState<"reschedule" | "reassign" | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Saves a move or a reassignment on the server (B1b), then reloads the week. */
+  const onServerStep = async (step: () => Promise<AgreementResult>, done: () => void) => {
+    if (saving) return;
+    setSaving(true);
+    let result: AgreementResult;
+    try {
+      result = await step();
+    } catch {
+      result = { status: "error" };
+    }
+    setSaving(false);
+    if (result.status === "ok") {
+      done();
+      router.refresh();
+      return;
+    }
+    setDialog(null);
+    toast.error(
+      result.status === "invalid"
+        ? tAgreement("status.error", { number: job.orderNumber })
+        : tAgreement(`status.${result.status}`, { number: job.orderNumber }),
+    );
+    if (result.status === "stale" || result.status === "job_started") router.refresh();
+  };
   const job = jobs.find((j) => j.id === id) as ScheduledJob;
 
   const { weekday, date } = formatDayParts(job.date, locale);
   const installer = people.find((p) => p.id === job.installerId);
+  const canEdit = useCanEdit("jobs");
   const changeable = canChange(job);
   const orderLink = orderHref(job.orderNumber, orderNumbers);
   const worked = job.startedAt && job.finishedAt ? minutesBetweenTimes(job.startedAt, job.finishedAt) : null;
@@ -220,6 +256,7 @@ export function JobDetail({ id }: { id: string }) {
   return (
     <ScreenState skeleton={skeleton} empty={{ text: tJobs("empty") }} errorText={tJobs("error")}>
       <div className="flex flex-col gap-4" data-testid="job-detail">
+        <ReadOnlyNote page="jobs" />
         <div className="flex flex-col gap-2">
           <Link
             href="/jobs"
@@ -328,7 +365,7 @@ export function JobDetail({ id }: { id: string }) {
                   {review}
                 </Row>
               </dl>
-              {onServer && job.orderId && job.status === "paid" && job.review !== "received" && (
+              {canEdit && onServer && job.orderId && job.status === "paid" && job.review !== "received" && (
                 <ReviewActions orderId={job.orderId} sent={job.review === "sent"} />
               )}
             </Card>
@@ -353,12 +390,16 @@ export function JobDetail({ id }: { id: string }) {
             <Card className="gap-2 p-4">
               <CardLabel>{t("actions")}</CardLabel>
               <div className="flex flex-col gap-2">
-                <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reschedule")}>
-                  {t("reschedule")}
-                </Button>
-                <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reassign")}>
-                  {t("reassign")}
-                </Button>
+                {canEdit && (
+                  <>
+                    <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reschedule")}>
+                      {t("reschedule")}
+                    </Button>
+                    <Button variant="outline" disabled={!changeable} onClick={() => setDialog("reassign")}>
+                      {t("reassign")}
+                    </Button>
+                  </>
+                )}
                 {orderLink && (
                   <Button variant="ghost" asChild>
                     <Link href={orderLink} data-testid="job-open-order">
@@ -367,7 +408,7 @@ export function JobDetail({ id }: { id: string }) {
                   </Button>
                 )}
               </div>
-              {!changeable && <p className="text-xs text-muted-foreground">{t("locked")}</p>}
+              {canEdit && !changeable && <p className="text-xs text-muted-foreground">{t("locked")}</p>}
             </Card>
           </div>
         </div>
@@ -375,12 +416,23 @@ export function JobDetail({ id }: { id: string }) {
 
       <RescheduleDialog
         job={dialog === "reschedule" ? job : null}
+        today={onServer ? saoPauloDay(new Date()) : undefined}
         jobs={jobs}
         onClose={() => setDialog(null)}
         onConfirm={(newDate, time) => {
-          move(job.id, { date: newDate, time, installerId: job.installerId });
-          setDialog(null);
-          toast(tJobs("rescheduleDialog.done", { number: job.orderNumber, when: when(newDate, time) }));
+          const done = () => {
+            setDialog(null);
+            toast(tJobs("rescheduleDialog.done", { number: job.orderNumber, when: when(newDate, time) }));
+          };
+          if (!onServer) {
+            move(job.id, { date: newDate, time, installerId: job.installerId });
+            done();
+            return;
+          }
+          void onServerStep(
+            () => rescheduleVisitAction(job.orderNumber, job.scheduledAtIso ?? null, newDate, time),
+            done,
+          );
         }}
       />
       <ReassignDialog
@@ -388,10 +440,21 @@ export function JobDetail({ id }: { id: string }) {
         jobs={jobs}
         onClose={() => setDialog(null)}
         onConfirm={(installerId) => {
-          move(job.id, { date: job.date, time: job.time, installerId });
-          setDialog(null);
-          const name = people.find((p) => p.id === installerId)?.displayName[locale] ?? "";
-          toast(tJobs("reassignDialog.done", { number: job.orderNumber, name }));
+          const done = () => {
+            setDialog(null);
+            const name = people.find((p) => p.id === installerId)?.displayName[locale] ?? "";
+            toast(tJobs("reassignDialog.done", { number: job.orderNumber, name }));
+          };
+          if (!onServer) {
+            move(job.id, { date: job.date, time: job.time, installerId });
+            done();
+            return;
+          }
+          const team = job.team ?? [];
+          void onServerStep(
+            () => changeTeamAction(job.orderNumber, team, reassignLead(team, installerId)),
+            done,
+          );
         }}
       />
     </ScreenState>
