@@ -66,6 +66,37 @@ export interface LedgerEntry {
   version?: string;
   /** The owner's own words on a stored row ("" when the row only names its category), for an edit. */
   note?: string;
+  /**
+   * With the database, for the owner (S1e): the income row of a confirmed
+   * payment, with what «Возврат» and «Отменить запись» need. The server checks
+   * everything again; these figures only fill the form and name what the
+   * screen showed.
+   */
+  payment?: LedgerPayment;
+  /** With the database, for the owner (S1e): a refund's minus line, for «Отменить возврат». */
+  refund?: LedgerRefund;
+}
+
+export interface LedgerPayment {
+  id: string;
+  amountCents: number;
+  /** The payment less its live refunds: the most «Возврат» may give back. */
+  refundableCents: number;
+  /** São Paulo day it came in: a refund goes back on or after it. */
+  paidOn: string;
+  /** False for a Pix still in «Pix без заказа». */
+  onOrder: boolean;
+  /** Its order's received money above the order's amount (0 or more), or null with no order. */
+  surplusCents: number | null;
+  /** «Отменить запись» may be offered: typed by the owner or matched from the inbox, no live refund. */
+  reversible: boolean;
+}
+
+export interface LedgerRefund {
+  id: string;
+  amountCents: number;
+  /** The owner's refund with «ждать доплату» or «ничего»: «Отменить возврат» may be offered. */
+  cancellable: boolean;
 }
 
 /** Periods of the Finance screen. */

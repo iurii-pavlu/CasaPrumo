@@ -4,7 +4,7 @@
  * Phase A Finance tabs read (`FinanceData`). Orders, clients and people come
  * from the Orders repository, so every section names them the same way.
  */
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { ServiceKind as ClientServiceKind } from "@/demo/clients";
 import type { ChannelId } from "@/demo/marketing";
@@ -20,6 +20,7 @@ import type {
 import type { FinanceData } from "@/features/finance/data";
 import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
+import { receivedSql } from "@/server/payments/received";
 import { unaccruedOrders } from "@/server/payouts/payouts";
 import { loadFinanceCalendar } from "./finance-calendar";
 import { loadOrdersData } from "./orders";
@@ -96,6 +97,90 @@ function describe(description: string, category: string): Pick<LedgerEntry, "des
   return { description: typed(description), note: description };
 }
 
+/**
+ * S1e, the owner only: what «Возврат», «Отменить запись» and «Отменить возврат»
+ * need on the rows that a payment or a refund booked. The server checks it all
+ * again when the owner saves.
+ */
+async function addMoneyActions(
+  db: DbExecutor,
+  ledger: LedgerEntry[],
+  rows: readonly { entry: typeof schema.ledgerEntries.$inferSelect }[],
+): Promise<void> {
+  const paymentIds = rows.flatMap(({ entry }) =>
+    entry.paymentId && entry.type === "income" ? [entry.paymentId] : [],
+  );
+  const refundIds = rows.flatMap(({ entry }) => (entry.refundId ? [entry.refundId] : []));
+  const payments = new Map<string, NonNullable<LedgerEntry["payment"]>>();
+  if (paymentIds.length > 0) {
+    // `pay`, not `p`: the received-money subquery names its own `p`.
+    const found = await db.execute<{
+      id: string;
+      amount_cents: string;
+      paid_at: Date | string;
+      order_id: string | null;
+      method: string;
+      pix_charge_id: string | null;
+      refunded: string;
+      final_amount_cents: string | null;
+      received: string | null;
+    }>(sql`select pay.id, pay.amount_cents, pay.paid_at, pay.order_id, pay.method, pay.pix_charge_id,
+                  (select coalesce(sum(r.amount_cents), 0) from payment_refunds r
+                    where r.payment_id = pay.id and r.reversed_at is null) as refunded,
+                  o.final_amount_cents,
+                  case when pay.order_id is null then null else ${receivedSql(sql`pay.order_id`)} end as received
+             from payments pay left join orders o on o.id = pay.order_id
+            where pay.status = 'confirmed' and pay.id in (${sql.join(
+              paymentIds.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`);
+    for (const p of found.rows) {
+      const amountCents = Number(p.amount_cents);
+      const refunded = Number(p.refunded);
+      const onOrder = p.order_id !== null;
+      payments.set(p.id, {
+        id: p.id,
+        amountCents,
+        refundableCents: amountCents - refunded,
+        paidOn: localDate(new Date(p.paid_at)),
+        onOrder,
+        surplusCents:
+          onOrder && p.final_amount_cents !== null
+            ? Math.max(0, Number(p.received) - Number(p.final_amount_cents))
+            : null,
+        // A Pix from its own QR is the bank's record; a Pix still in the inbox has no order.
+        reversible: onOrder && refunded === 0 && (p.method !== "pix" || p.pix_charge_id === null),
+      });
+    }
+  }
+  const refunds = new Map<string, NonNullable<LedgerEntry["refund"]>>();
+  if (refundIds.length > 0) {
+    const found = await db.execute<{
+      id: string;
+      amount_cents: string;
+      source: string;
+      order_action: string | null;
+    }>(sql`select id, amount_cents, source, order_action from payment_refunds
+            where reversed_at is null and id in (${sql.join(
+              refundIds.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`);
+    for (const r of found.rows)
+      refunds.set(r.id, {
+        id: r.id,
+        amountCents: Number(r.amount_cents),
+        cancellable:
+          r.source === "owner" && (r.order_action === "await_payment" || r.order_action === "none"),
+      });
+  }
+  rows.forEach(({ entry }, i) => {
+    const payment = entry.paymentId && entry.type === "income" ? payments.get(entry.paymentId) : undefined;
+    if (payment) ledger[i] = { ...ledger[i]!, payment };
+    const refund = entry.refundId ? refunds.get(entry.refundId) : undefined;
+    if (refund) ledger[i] = { ...ledger[i]!, refund };
+  });
+}
+
 export async function loadFinanceData(
   db: DbExecutor,
   now: Date = new Date(),
@@ -147,6 +232,8 @@ export async function loadFinanceData(
       version: entry.updatedAt.toISOString(),
     };
   });
+
+  if (options.payments === true) await addMoneyActions(db, ledger, ledgerRows);
 
   const payModels = await loadPayModels(db);
 

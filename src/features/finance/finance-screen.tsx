@@ -24,6 +24,7 @@ import { canEditFinance, canExportFinance } from "@/lib/permissions";
 import { AccountantTab } from "./accountant-tab";
 import { approvePackage, packageFileName } from "./accountant-package";
 import { AddEntryDrawer, type LedgerChange } from "./add-entry-drawer";
+import { CancelRefundDrawer, PaymentMoneyDrawer } from "./payment-money-drawer";
 import type { FinanceData } from "./data";
 import { ledgerExportUrl, packageExportUrl } from "./export";
 import { FinanceDataProvider } from "./finance-context";
@@ -104,6 +105,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
   const shownPayouts = data.onServer ? data.payouts : payouts;
   const paying = shownPayouts.find((p) => p.id === payingId && p.status === "due") ?? null;
   const [undoing, setUndoing] = useState<Payout | null>(null);
+  const [money, setMoney] = useState<LedgerEntry | null>(null);
   /** Seed entries updated in place (a matched Pix), by id. */
   const [updated, setUpdated] = useState<Record<string, LedgerEntry>>({});
   const [demoPix, setPix] = useState<readonly UnmatchedPix[]>(data.unmatchedPix);
@@ -226,6 +228,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             onReceipt={canEdit ? setReceiptFor : undefined}
             receiptHref={data.onServer ? (e) => receiptPath(e.id) : undefined}
             isLocked={isLocked}
+            onMoney={canEdit && data.onServer ? setMoney : undefined}
             onExport={
               canExport
                 ? () =>
@@ -392,6 +395,19 @@ function FinanceTabs({ data }: { data: FinanceData }) {
             toast(t("payouts.marked"));
           }}
         />
+      )}
+
+      {canEdit && data.onServer && money?.payment && (
+        <PaymentMoneyDrawer
+          key={money.id}
+          entry={money}
+          payment={money.payment}
+          today={data.calendar.today}
+          onClose={() => setMoney(null)}
+        />
+      )}
+      {canEdit && data.onServer && money?.refund && (
+        <CancelRefundDrawer key={money.id} refund={money.refund} onClose={() => setMoney(null)} />
       )}
 
       {canEdit && data.onServer && undoing !== null && (
