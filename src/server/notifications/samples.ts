@@ -10,7 +10,7 @@ import { alertText } from "@/server/backups/alerts";
 import { morningDigestText } from "@/server/digest/morning";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
 import { newLeadText } from "@/server/leads/lead-alert";
-import { pixReceivedText } from "@/server/payments/pix-alert";
+import { pixReceivedText, pixRefundText } from "@/server/payments/pix-alert";
 import { alertTexts as serverAlertTexts, type ServerMetricsRow } from "@/server/server-health/metrics";
 import type { BookedPix } from "@/server/payments/webhook-intake";
 import type { BotLocale } from "@/server/telegram";
@@ -189,6 +189,20 @@ export function notificationSamples(): NotificationSample[] {
       event: "serverHealth",
       label: "на сервере мало места (срочно)",
       text: serverAlertTexts("disk", sampleServer),
+    },
+    {
+      event: "pixAttention",
+      label: "банк сообщил о возврате Pix (срочно)",
+      text: both((l) =>
+        pixRefundText(
+          {
+            refunds: [{ amountCents: 45_000, status: "DEVOLVIDO" }],
+            paidCents: 45_000,
+            orderNumber: "#0142",
+          },
+          l,
+        ),
+      ),
     },
   ];
   return samples.map((s) => ({

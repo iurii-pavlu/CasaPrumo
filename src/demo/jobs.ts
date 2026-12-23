@@ -79,6 +79,10 @@ export interface ScheduledJob {
   reviewSentAt?: string;
   /** With the database: the order's id, for «Попросить отзыв» and «Отзыв получен» (B-26b). */
   orderId?: string;
+  /** With the database: the visit's exact time, named back to the server by «Перенести» (B1b). */
+  scheduledAtIso?: string;
+  /** With the database, for the owner and a manager: the order's installers, the lead first (B1b). */
+  team?: { userId: string; shareBp: number }[];
   /** With the database: the stars of the review that came back. */
   reviewRating?: number;
   /** With the database: when a planned request is due, local "dd/mm hh:mm". */
