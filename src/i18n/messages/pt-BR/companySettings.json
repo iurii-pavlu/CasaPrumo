@@ -19,9 +19,13 @@
       "porcelain": "Porcelanato, por ponto",
       "porcelainHint": "Valor fixo por ponto de furação",
       "minPhotosAfter": "Mín. de fotos depois",
-      "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2."
+      "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2.",
+      "complaintHours": "Resposta a reclamação",
+      "warrantyHours": "Resposta de garantia",
+      "caseHoursHint": "Prazo de um novo caso, em horas. 1–720, padrão {hours}."
     },
     "daysUnit": "dias",
+    "hoursUnit": "h",
     "travel": {
       "title": "Deslocamento por cidade",
       "lead": "A taxa do cliente entra por último no orçamento. Nosso custo de viagem entra na margem.",
@@ -34,6 +38,10 @@
     },
     "jobs": {
       "title": "Visitas do instalador"
+    },
+    "cases": {
+      "title": "Casos: prazo de resposta",
+      "lead": "O prazo conta a partir da abertura do caso. Casos já abertos mantêm o seu prazo."
     },
     "review": {
       "label": "Avaliações",
@@ -68,14 +76,17 @@
       "validityDays": "Validade, dias",
       "travelFee": "Deslocamento do cliente, {city}",
       "travelCost": "Nosso custo de deslocamento, {city}",
-      "minPhotosAfter": "Mín. de fotos depois"
+      "minPhotosAfter": "Mín. de fotos depois",
+      "complaintHours": "Resposta a reclamação, horas",
+      "warrantyHours": "Resposta de garantia, horas"
     },
     "errors": {
       "amount": "Digite um valor, por exemplo 750 ou 750,50",
       "percent": "Digite um percentual, por exemplo 30 ou 25,5",
       "days": "Digite um número inteiro de dias",
       "range": "Valor fora dos limites permitidos",
-      "count": "Digite um número inteiro"
+      "count": "Digite um número inteiro",
+      "hours": "Digite um número inteiro de horas"
     },
     "legal": {
       "title": "Dados da empresa",

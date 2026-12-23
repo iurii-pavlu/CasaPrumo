@@ -24,7 +24,8 @@ interface Props {
   /** Drawer details from the Orders data (B-06a). */
   profile?: ClientProfile;
   showMargin: boolean;
-  onMove: (to: OrderStatus) => void;
+  /** Moves the order; absent when the person may only view Orders (B-12c matrix). */
+  onMove?: (to: OrderStatus) => void;
   onPix: () => void;
   /** What the order took so far and may still take (B-27c); absent when it takes no payment. */
   payment?: OrderPaymentState;
@@ -191,20 +192,22 @@ export function ClientPanel({
         </div>
       )}
 
-      <label className="flex flex-col gap-1">
-        <span className="text-ink-soft">{t("drawer.moveTo")}</span>
-        <select
-          value={order.status}
-          onChange={(e) => onMove(e.target.value as OrderStatus)}
-          className="min-h-11 rounded-md border border-input bg-card px-2"
-        >
-          {orderStatuses.map((s) => (
-            <option key={s} value={s}>
-              {t(`status.${s}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {onMove && (
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-soft">{t("drawer.moveTo")}</span>
+          <select
+            value={order.status}
+            onChange={(e) => onMove(e.target.value as OrderStatus)}
+            className="min-h-11 rounded-md border border-input bg-card px-2"
+          >
+            {orderStatuses.map((s) => (
+              <option key={s} value={s}>
+                {t(`status.${s}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {profile.reminderAt && (
         <p className="flex items-start gap-2 text-ink-soft">
