@@ -126,7 +126,14 @@ describe("nightly books check (B-47 S4)", () => {
         total: 0,
         issues: [],
         byKind: {},
-        counted: { payments: 1, payouts: 1, commissionExpenses: 1, commissions: 1, paidOrders: 1 },
+        counted: {
+          payments: 1,
+          refunds: 0,
+          payouts: 1,
+          commissionExpenses: 1,
+          commissions: 1,
+          paidOrders: 1,
+        },
       });
     }));
 
@@ -404,7 +411,7 @@ describe("nightly books check (B-47 S4)", () => {
 
       await run();
       expect((await last()).summaryRu).toBe(
-        "Сверка книг: всё сходится (1 платежей, 1 выплат мастерам, 1 выплат партнёрам, 1 комиссий, 1 оплаченных заказов)",
+        "Сверка книг: всё сходится (1 платежей, 0 возвратов, 1 выплат мастерам, 1 выплат партнёрам, 1 комиссий, 1 оплаченных заказов)",
       );
       expect(alerts).toEqual([]);
 
@@ -414,5 +421,176 @@ describe("nightly books check (B-47 S4)", () => {
       expect(entry.summaryRu).toMatch(/^Сверка книг: расхождений 1 \(платёж без своего дохода: 1\)/);
       expect(entry).toMatchObject({ section: "finance", result: "error", errorCode: "BOOKS_MISMATCH" });
       expect(alerts).toEqual([1]);
+    }));
+
+  // S1f: refunds pass when kept with their minus line, and every broken shape shows.
+  const ownerOf = (tx: DbExecutor) =>
+    one(
+      tx,
+      sql`insert into users (name, email, role, status) values ('Dono', 'dono@books.example', 'owner', 'active') returning id`,
+    );
+  /** The owner's refund of a payment, decided at once, with its minus line on its São Paulo day. */
+  async function refund(
+    tx: DbExecutor,
+    owner: string,
+    payment: string,
+    order: string | null,
+    cents: number,
+    action: "none" | "await_payment",
+  ) {
+    const id = await one(
+      tx,
+      sql`insert into payment_refunds (payment_id, order_id, amount_cents, refunded_at, source, method,
+            order_action, decided_by, decided_at, reason, recorded_by, created_at)
+          values (${payment}, ${order}, ${cents}, '2026-12-22T02:00:00Z', 'owner', 'cash', ${action}, ${owner},
+            now() + interval '1 hour', 'Devolvido ao cliente', ${owner}, now() + interval '1 hour') returning id`,
+    );
+    // 02:00 UTC on the 22nd is still the 21st in São Paulo.
+    const line = await one(
+      tx,
+      sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, refund_id, method)
+          values ('income', 'services', ${-cents}, '2026-12-21', 'Возврат клиенту', ${order}, ${id}, 'cash') returning id`,
+    );
+    return { id, line };
+  }
+
+  it("passes a refund kept with its minus line, and finds a lost, moved, wrong or cancelled one (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const owner = await ownerOf(tx);
+      const issues = async () => (await checkBooks(tx)).issues;
+      // The client paid R$ 200 too much by transfer and got it back in cash: the order still holds its R$ 1.000.
+      const extra = await one(
+        tx,
+        sql`insert into payments (order_id, method, amount_cents, paid_at, status)
+            values (${b.a}, 'transfer', 20000, '2026-12-11T15:00:00Z', 'confirmed') returning id`,
+      );
+      await tx.execute(
+        sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, payment_id, method)
+            values ('income', 'services', 20000, '2026-12-11', 'Заказ', ${b.a}, ${extra}, 'transfer')`,
+      );
+      const r = await refund(tx, owner, extra, b.a, 20000, "none");
+      const check = await checkBooks(tx);
+      expect(check.issues).toEqual([]);
+      expect(check.counted.refunds).toBe(1);
+
+      // The minus line on another day, then gone: the refund shows.
+      await tx.execute(sql`update ledger_entries set date = '2026-12-22' where id = ${r.line}`);
+      expect(await issues()).toEqual([{ kind: "payment_income", id: r.id }]);
+      await tx.execute(sql`update ledger_entries set deleted_at = now() where id = ${r.line}`);
+      expect(await issues()).toEqual([{ kind: "payment_income", id: r.id }]);
+      await tx.execute(
+        sql`update ledger_entries set date = '2026-12-21', deleted_at = null where id = ${r.line}`,
+      );
+      // A minus line of another amount (the database allows one live line per refund, below zero).
+      await tx.execute(sql`update ledger_entries set amount_cents = -19000 where id = ${r.line}`);
+      expect(await issues()).toEqual([{ kind: "payment_income", id: r.id }]);
+      await tx.execute(sql`update ledger_entries set amount_cents = -20000 where id = ${r.line}`);
+
+      // The owner cancels the refund but its minus line stays in the books.
+      await tx.execute(
+        sql`update payment_refunds set reversed_at = now(), reversed_by = ${owner},
+              reversal_reason = 'Digitado por engano' where id = ${r.id}`,
+      );
+      expect(await issues()).toEqual([{ kind: "payment_income", id: r.line }]);
+      await tx.execute(sql`update ledger_entries set deleted_at = now() where id = ${r.line}`);
+      expect(await issues()).toEqual([]);
+    }));
+
+  it("checks a paid order and its partner commission against the money kept (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const owner = await ownerOf(tx);
+      const issues = async () => (await checkBooks(tx)).issues;
+      await tx.execute(
+        sql`update partners set status = 'active', commission_bp = 1000, contract_since = '2026-01-01' where id = ${b.partner}`,
+      );
+      await tx.execute(sql`update clients set partner_id = ${b.partner} where id = ${b.client}`);
+      expect(await issues()).toEqual([]);
+
+      // R$ 300 went back and the order still shows as paid with its whole commission: both show,
+      // but not the accrual itself (its base was the money received when it was accrued).
+      const r = await refund(tx, owner, b.payment, b.a, 30000, "await_payment");
+      expect(await issues()).toEqual([
+        { kind: "order_paid", id: b.a },
+        { kind: "commission_amount", id: b.a },
+      ]);
+
+      // The amount reduced by the refund (S1b-2b) with its automatic correction of the commission.
+      await tx.execute(sql`update payment_refunds set order_action = 'reduce_amount' where id = ${r.id}`);
+      await tx.execute(sql`update orders set final_amount_cents = 70000 where id = ${b.a}`);
+      await tx.execute(
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, reason, refund_id)
+            values (${b.partner}, ${b.a}, 70000, 1000, -3000, 'correction', 'Возврат клиенту', ${r.id})`,
+      );
+      expect(await issues()).toEqual([]);
+    }));
+
+  it("counts a top-up cancelled with its payment as gone, the owner's cancelled one as kept (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const owner = await ownerOf(tx);
+      const issues = async () => (await checkBooks(tx)).issues;
+      const c = await b.order();
+      await tx.execute(sql`update orders set status = 'partially_paid', paid_at = null where id = ${c}`);
+      const pay = async (cents: number) => {
+        const id = await one(
+          tx,
+          sql`insert into payments (order_id, method, amount_cents, paid_at, status)
+              values (${c}, 'cash', ${cents}, '2026-12-12T15:00:00Z', 'confirmed') returning id`,
+        );
+        const line = await one(
+          tx,
+          sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, payment_id, method)
+              values ('income', 'services', ${cents}, '2026-12-12', 'Заказ', ${c}, ${id}, 'cash') returning id`,
+        );
+        return { id, line };
+      };
+      await pay(60000);
+      await tx.execute(
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents)
+            values (${b.partner}, ${c}, 60000, 1000, 6000)`,
+      );
+      const late = await pay(40000);
+      const topUp = await one(
+        tx,
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, payment_id)
+            values (${b.partner}, ${c}, 40000, 1000, 4000, 'top_up', ${late.id}) returning id`,
+      );
+      expect(await issues()).toEqual([]);
+
+      // The later payment was a mistake (S1a): cancelled, out of the books, its top-up cancelled with it.
+      await tx.execute(
+        sql`update payments set status = 'reversed', reversed_at = now(), reversed_by = ${owner},
+              reversal_reason = 'Pagamento errado' where id = ${late.id}`,
+      );
+      await tx.execute(sql`update ledger_entries set deleted_at = now() where id = ${late.line}`);
+      await tx.execute(
+        sql`update partner_commissions set status = 'cancelled', cancelled_by_payment_id = ${late.id} where id = ${topUp}`,
+      );
+      expect(await issues()).toEqual([]);
+
+      // The same top-up cancelled by the owner still counts, as topUpPartnerCommission counts it.
+      await tx.execute(
+        sql`update partner_commissions set cancelled_by_payment_id = null where id = ${topUp}`,
+      );
+      expect(await issues()).toEqual([{ kind: "commission_amount", id: c }]);
+    }));
+
+  it("lists a bank refund the owner has not decided for 7 days (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const bankRefund = async (key: string, days: number) =>
+        one(
+          tx,
+          sql`insert into payment_refunds (payment_id, order_id, amount_cents, refunded_at, source, bank_refund_id)
+              values (${b.payment}, ${b.a}, 1000, now() - make_interval(days => ${days}), 'bank', ${key}) returning id`,
+        );
+      await bankRefund("D-recent", 6);
+      const old = await bankRefund("D-old", 8);
+      const check = await checkBooks(tx);
+      // Not decided, no minus line yet: the money check lists both refunds; the age check only the old one.
+      expect(check.byKind.refund_undecided).toBe(1);
+      expect(check.issues).toContainEqual({ kind: "refund_undecided", id: old });
     }));
 });
