@@ -12,9 +12,6 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { stages, workingHours, type Weekday } from "@/demo/company-settings";
 import { travelByCity } from "@/demo/quotes";
 import { orderStatuses, type CityId } from "@/demo/types";
-import { offeredServices, stepsInForce } from "@/features/quote/price-list";
-import { usePriceList } from "@/features/quote/price-list-context";
-import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { weekdayName } from "@/features/quote/use-quote";
 import type { Locale } from "@/i18n/config";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
@@ -40,6 +37,7 @@ import { useServerCompanySettings } from "./company-settings-context";
 import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import { useCompanySettings } from "./use-company-settings";
+import { PriceListCard } from "./price-list-card";
 import { LegalCard } from "./legal-card";
 import type { CompanyLegal } from "./legal-logic";
 
@@ -161,7 +159,7 @@ export function CompanyTab({
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <StagesCard />
-            <PriceListCard />
+            <PriceListCard canEdit={canEdit} onServer={onServer} />
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
               <StatusesCard />
               <HoursCard />
@@ -509,78 +507,6 @@ function StagesCard() {
           </li>
         ))}
       </ol>
-    </Card>
-  );
-}
-
-function PriceListCard() {
-  const t = useTranslations("companySettings.prices");
-  const tSteps = useTranslations("quote.priceSteps");
-  const locale = useLocale() as Locale;
-  const [weekStep] = useActivePriceStep();
-  const list = usePriceList();
-  return (
-    <Card className="gap-3 p-4" data-testid="company-prices">
-      <SectionTitle>{t("title")}</SectionTitle>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[340px] border-collapse text-[13px]">
-          <thead>
-            <tr>
-              <th scope="col" className={cn(th, "pl-0")}>
-                {t("service")}
-              </th>
-              <th scope="col" className={cn(th, "text-right")}>
-                {t("base")}
-              </th>
-              <th scope="col" className={cn(th, "pr-0 text-right")}>
-                {t("b2b")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {offeredServices(list).map((s) => (
-              <tr key={s.id}>
-                <th scope="row" className={cn(td, "pl-0 text-left font-normal")}>
-                  {s.name[locale]}
-                </th>
-                <td className={cn(td, "text-right whitespace-nowrap tabular-nums")}>
-                  {formatMoneyWhole(s.basePriceCents)}
-                </td>
-                <td className={cn(td, "pr-0 text-right whitespace-nowrap tabular-nums")}>
-                  {formatMoneyWhole(s.b2bPriceCents)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] font-semibold text-ink-soft">{t("steps")}</span>
-        <ul className="flex flex-wrap gap-2" data-testid="company-price-steps">
-          {stepsInForce(list).map((step) => (
-            <li
-              key={step}
-              className={cn(
-                "rounded-lg border px-2.5 py-1 text-[12.5px]",
-                step === weekStep
-                  ? "border-primary bg-accent-soft font-semibold text-primary"
-                  : "border-border-strong",
-              )}
-              aria-current={step === weekStep ? "true" : undefined}
-            >
-              {tSteps(step)} · ×{formatBp(list.steps[step]! / 100)}
-            </li>
-          ))}
-          <li className="rounded-lg border border-border-strong px-2.5 py-1 text-[12.5px]">{t("b2bStep")}</li>
-        </ul>
-        <p className="text-[12.5px] text-muted-foreground">
-          {t("stepNote", { step: tSteps(weekStep) })}{" "}
-          <Link href="/orders?tab=price-test" className="font-semibold text-primary hover:underline">
-            {t("openPriceTest")}
-          </Link>
-        </p>
-        <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
-      </div>
     </Card>
   );
 }

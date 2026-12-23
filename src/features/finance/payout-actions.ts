@@ -13,6 +13,7 @@ import { AccessDenied, authorize, routeActor } from "@/server/access";
 import { auditContextFromRequest, withAudit } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import {
+  accrueLateInstallerPay,
   payInstallerPayout,
   PayoutError,
   setPayModel,
@@ -31,6 +32,9 @@ export type PayoutActionResult = {
     | "not_due"
     | "stale"
     | "nothing_to_pay"
+    | "already_accrued"
+    | "no_model"
+    | "monthly_pay"
     | "demo"
     | "signed_out"
     | "error";
@@ -44,6 +48,9 @@ const codeStatus: Record<PayoutErrorCode, PayoutActionResult["status"]> = {
   NOT_DUE: "not_due",
   STALE: "stale",
   NOTHING_TO_PAY: "nothing_to_pay",
+  ALREADY_ACCRUED: "already_accrued",
+  NO_MODEL: "no_model",
+  MONTHLY_PAY: "monthly_pay",
 };
 
 const id = z.string().max(64);
@@ -126,5 +133,26 @@ export async function undoInstallerPayoutAction(
   return asOwner(
     (viewer) => (db, context) =>
       withAudit(db, context, (tx, audit) => undoInstallerPayout(tx, audit, viewer.personId, parsed.data)),
+  );
+}
+
+/**
+ * Accrues `userId`'s pay for the paid order `orderId` that got none before the
+ * person had a pay model (the owner's decision of 22/12/2026: one order at a
+ * time, by hand); `expectedAmountCents` is what the screen showed.
+ */
+export async function accrueLateInstallerPayAction(
+  orderId: string,
+  userId: string,
+  expectedAmountCents: number,
+): Promise<PayoutActionResult> {
+  const parsed = z
+    .object({ orderId: id, userId: id, expectedAmountCents: cents })
+    .strict()
+    .safeParse({ orderId, userId, expectedAmountCents });
+  if (!parsed.success) return { status: "invalid" };
+  return asOwner(
+    (viewer) => (db, context) =>
+      withAudit(db, context, (tx, audit) => accrueLateInstallerPay(tx, audit, viewer.personId, parsed.data)),
   );
 }

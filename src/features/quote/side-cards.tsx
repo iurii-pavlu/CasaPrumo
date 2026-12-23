@@ -40,6 +40,9 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
       settings,
     );
   const share = margin.installerShareBp;
+  // An estimate of R$ 0 means the owner has not counted the materials yet (B-48b): the margin
+  // shown is then higher than the real one, and the card says so instead of passing it as exact.
+  const consumablesUncounted = margin.sources.consumables !== "actual" && margin.consumablesCents === 0;
   return (
     <div className="flex flex-col gap-2" data-testid="margin-rows">
       <Row label={t("revenue")} value={formatMoneyWhole(margin.revenueCents)} />
@@ -47,10 +50,14 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
         label={share === null ? t("installerPayPlain") : t("installerPay", { pct: share / 100 })}
         value={minus(margin.installerCents)}
       />
-      <Row
-        label={margin.sources.consumables === "actual" ? t("consumablesActual") : t("consumables")}
-        value={minus(margin.consumablesCents)}
-      />
+      {consumablesUncounted ? (
+        <Row label={t("consumablesNotCounted")} value="—" />
+      ) : (
+        <Row
+          label={margin.sources.consumables === "actual" ? t("consumablesActual") : t("consumables")}
+          value={minus(margin.consumablesCents)}
+        />
+      )}
       {margin.sources.travel === "missing" ? (
         <Row label={t("travelCostMissing")} value="—" />
       ) : (
@@ -76,6 +83,11 @@ function MarginRows({ quote, margin }: { quote: Quote; margin: MarginEstimate })
           {t("marginValue", { amount: formatMoneyWhole(margin.marginCents), pct: margin.marginPercent })}
         </b>
       </div>
+      {consumablesUncounted && (
+        <span className="text-xs text-warning" data-testid="margin-no-consumables">
+          {t("marginNoConsumables")}
+        </span>
+      )}
       <DiscussButton
         className="-mt-1 self-end"
         topic={t("discussMargin", {
