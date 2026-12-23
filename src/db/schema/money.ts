@@ -5,7 +5,8 @@
  *
  * All amounts are integer centavos (`bigint`), rates basis points (invariant 1).
  * Business records are soft-deleted where the ledger needs it; payments and
- * charges are never deleted (a refund is a `reversed` payment).
+ * charges are never deleted: a payment recorded by mistake is `reversed` by the
+ * owner, money given back is a row of `payment_refunds` (S1).
  *
  * In the database: one active Pix charge per order, unique `txid` in the bank
  * format, unique `e2e_id` (invariants 3, 4); a payment that names a charge
@@ -42,6 +43,8 @@ import {
   payoutStatus,
   pixChargeStatus,
   pixProvider,
+  refundOrderAction,
+  refundSource,
   unmatchedReason,
 } from "./enums";
 import { cities } from "./geography";
@@ -123,11 +126,17 @@ export const payments = pgTable(
     rawRef: text("raw_ref"),
     /** Who recorded a manual payment; null for the bank. */
     recordedBy: uuid("recorded_by").references(() => users.id, { onDelete: "restrict" }),
+    /** The owner's cancel of a payment recorded by mistake (S1): when, who and why. */
+    reversedAt: instant("reversed_at"),
+    reversedBy: uuid("reversed_by").references(() => users.id, { onDelete: "restrict" }),
+    reversalReason: text("reversal_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("payments_e2e_id_key").on(t.e2eId),
+    // Target of the refunds' foreign key: a refund belongs to its payment's order.
+    unique("payments_id_order_key").on(t.id, t.orderId),
     index("payments_order_idx").on(t.orderId),
     index("payments_paid_at_idx").on(t.paidAt),
     index("payments_txid_idx").on(t.txid),
@@ -151,6 +160,74 @@ export const payments = pgTable(
     ),
     // Only a Pix can arrive without an order (the unmatched inbox).
     check("payments_order_unless_pix", sql`${t.orderId} is not null or ${t.method} = 'pix'`),
+    // A cancelled payment says when, by whom and why (5–300 characters); nothing else carries them.
+    check(
+      "payments_reversed",
+      sql`(${t.status} = 'reversed') = (${t.reversedAt} is not null)
+        and (${t.reversedAt} is null) = (${t.reversedBy} is null)
+        and (${t.reversedAt} is null) = (${t.reversalReason} is null)
+        and (${t.reversalReason} is null or length(trim(${t.reversalReason})) between 5 and 300)`,
+    ),
+  ],
+);
+
+/**
+ * Money that went back to the client from one payment (S1, docs/plans/s1-refunds.md):
+ * a Pix devolução the bank reports, or cash, card or transfer given back and
+ * typed by the owner. A payment's refunds never exceed it (service and trigger).
+ * An order's received money is its confirmed payments less their refunds.
+ */
+export const paymentRefunds = pgTable(
+  "payment_refunds",
+  {
+    id: id(),
+    paymentId: uuid("payment_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    /** The bank's time of the devolução, or the moment the owner gave the money back. */
+    refundedAt: instant("refunded_at").notNull(),
+    source: refundSource("source").notNull(),
+    /** How the owner gave the money back; null for the bank's Pix devolução. */
+    method: paymentMethod("method"),
+    /** The devolução's id in the bank's record (`bank` only). */
+    bankRefundId: text("bank_refund_id"),
+    /** The owner's decision for the order; null until decided (a bank refund). */
+    orderAction: refundOrderAction("order_action"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "restrict" }),
+    decidedAt: instant("decided_at"),
+    /** The owner's reason, 5–300 characters; for a bank refund set when the owner decides. */
+    reason: text("reason"),
+    recordedBy: uuid("recorded_by").references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("payment_refunds_payment_idx").on(t.paymentId),
+    index("payment_refunds_order_idx").on(t.orderId),
+    uniqueIndex("payment_refunds_bank_refund_key").on(t.bankRefundId),
+    foreignKey({
+      name: "payment_refunds_payment_fk",
+      columns: [t.paymentId, t.orderId],
+      foreignColumns: [payments.id, payments.orderId],
+    }).onDelete("restrict"),
+    check("payment_refunds_amount_positive", sql`${t.amountCents} > 0`),
+    // The bank's refund has its id and no method; the owner's has a method other than Pix and no id.
+    check(
+      "payment_refunds_source",
+      sql`case ${t.source}
+        when 'bank' then ${t.bankRefundId} is not null and ${t.method} is null
+        else ${t.bankRefundId} is null and ${t.method} is not null and ${t.method} <> 'pix' and ${t.recordedBy} is not null
+      end`,
+    ),
+    // A decision names who and when; the owner's refund is decided as it is recorded.
+    check(
+      "payment_refunds_decided",
+      sql`(${t.orderAction} is null) = (${t.decidedBy} is null)
+        and (${t.orderAction} is null) = (${t.decidedAt} is null)
+        and (${t.orderAction} is null or ${t.reason} is not null)
+        and (${t.source} = 'bank' or ${t.orderAction} is not null)`,
+    ),
+    check("payment_refunds_reason", sql`${t.reason} is null or length(trim(${t.reason})) between 5 and 300`),
   ],
 );
 
@@ -384,7 +461,8 @@ export const partnerCommissions = pgTable(
 
 /**
  * The books: income, expenses and investments (Finance, P&L, BACKEND §2).
- * Amounts are always positive; the type gives the sign. Investments move cash
+ * Amounts are positive and the type gives the sign, except a refund's line
+ * (S1): income below zero, so every income sum nets it. Investments move cash
  * but stay out of P&L. Income from a payment and the expense of a payout link
  * to them, once each.
  */
@@ -402,6 +480,8 @@ export const ledgerEntries = pgTable(
     orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
     paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "restrict" }),
     payoutId: uuid("payout_id").references(() => payouts.id, { onDelete: "restrict" }),
+    /** The refund this minus line books (S1): income with a negative amount. */
+    refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
     /** Receipt or invoice. */
     attachmentId: uuid("attachment_id").references(() => files.id, { onDelete: "restrict" }),
     /** P&L dimensions where no order gives them. */
@@ -423,7 +503,16 @@ export const ledgerEntries = pgTable(
     uniqueIndex("ledger_entries_payout_key")
       .on(t.payoutId)
       .where(sql`${t.deletedAt} is null`),
-    check("ledger_entries_amount_positive", sql`${t.amountCents} > 0`),
+    // A refund is booked once, as a minus line in income (S1, the owner's rule 1).
+    uniqueIndex("ledger_entries_refund_key")
+      .on(t.refundId)
+      .where(sql`${t.deletedAt} is null`),
+    // Amounts are positive, except a refund's line, which is income below zero.
+    check(
+      "ledger_entries_amount_positive",
+      sql`case when ${t.refundId} is null then ${t.amountCents} > 0
+        else ${t.amountCents} < 0 and ${t.type} = 'income' and ${t.paymentId} is null end`,
+    ),
     // Categories of PLANNER_DEV Appendix A by type (`ledgerCategories` in src/demo/finance.ts).
     check(
       "ledger_entries_category_type",

@@ -82,8 +82,8 @@ S4 learns the refunds together with S1, on top of #187 once it is approved: each
 
 Each is small, from main (or stacked where it needs another), reviewed by the B-42 reviewer against BACKEND, and merged only on the owner's word.
 
-1. **S1a, cancel a mistaken payment (server):** the migration above, `receivedCents` used everywhere, `reversePayment`, the inbox Pix moved back, shares on a cancel.
-2. **S1b, refunds (server):** `recordRefund` (owner) and `decideRefund`, the books' minus line, the three actions, shares on a refund.
+1. **S1a, cancel a mistaken payment (server):** the migration above, `reversePayment`, the inbox Pix moved back, unpaid shares removed when the order is no longer paid. Built; BACKEND §4.4 «Cancelling a payment recorded by mistake (S1a)». A payment of an order marked paid by hand is refused for now (`OVERRIDE_ORDER`) and comes with S1b, which brings the share rules it needs.
+2. **S1b, refunds (server):** `recordRefund` (owner) and `decideRefund`, `receivedCents` used everywhere, the books' minus line, the three actions, shares on a refund, and cancelling payments of an order marked paid by hand (its mark put back, its top-up cancelled).
 3. **S1c, overpayments (server):** the overpayment rows, withhold or waive, the payout's minus line.
 4. **S1d, bank refunds (server, on #178):** refund rows from the bank's record, rule 5.
 5. **S1e, screens:** «Отменить запись» on a payment, «Возврат» on a payment, the order's choice, the overpayments on Payouts and the partner card.

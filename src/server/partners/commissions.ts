@@ -878,3 +878,75 @@ export async function topUpPartnerCommission(
   });
   return { toppedUp: true, commissionId: inserted.id, amountCents: amount, orderTotalCents: orderTotal };
 }
+
+export interface DroppedCommissions {
+  /** Rows that were still accrued and are now cancelled. */
+  cancelled: { id: string; kind: "accrual" | "correction" | "top_up"; amountCents: number }[];
+  /** What the partner was already paid for the order: an overpayment the owner decides on (S1c). */
+  paidCents: number;
+  partnerName: string | null;
+}
+
+/**
+ * An order that is no longer paid (S1: a payment cancelled as a mistake)
+ * keeps no unpaid commission: every accrued row of the order (accrual,
+ * corrections, top-ups) is cancelled, the corrections and top-ups before the
+ * accrual, each with a journal entry ending in `whyRu`. What was already paid
+ * stays as it was and is returned, so the caller can report it as an
+ * overpayment. Call with the order row locked `FOR UPDATE` and the `system`
+ * row scope.
+ */
+export async function dropOrderCommissions(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: { id: string; number: number },
+  whyRu: string,
+  now: Date,
+): Promise<DroppedCommissions> {
+  const live = await liveRowsOf(tx, order.id);
+  if (live.length === 0) return { cancelled: [], paidCents: 0, partnerName: null };
+  const rows = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      kind: schema.partnerCommissions.kind,
+      status: schema.partnerCommissions.status,
+      amountCents: schema.partnerCommissions.amountCents,
+      partnerName: schema.partners.name,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .where(
+      inArray(
+        schema.partnerCommissions.id,
+        live.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(schema.partnerCommissions.createdAt), asc(schema.partnerCommissions.id));
+  const label = orderNumber(order.number);
+  // Corrections and top-ups first, the accrual last, as an owner's cancel must go.
+  const accrued = rows
+    .filter((r) => r.status === "accrued")
+    .sort((a, b) => Number(a.kind === "accrual") - Number(b.kind === "accrual"));
+  const cancelled: DroppedCommissions["cancelled"] = [];
+  for (const row of accrued) {
+    const amountCents = Number(row.amountCents);
+    await tx
+      .update(schema.partnerCommissions)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(eq(schema.partnerCommissions.id, row.id));
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "partner_commission",
+      entityId: row.id,
+      summaryRu: `${KIND_RU[row.kind]} партнёру «${row.partnerName}» за заказ ${label} (${signedMoney(amountCents, row.kind)}) отменена: ${whyRu}`,
+      diff: {
+        before: { status: "accrued" },
+        after: { status: "cancelled", reason: whyRu, orderId: order.id },
+      },
+    });
+    cancelled.push({ id: row.id, kind: row.kind, amountCents });
+  }
+  const paidCents = sumCents(rows.filter((r) => r.status === "paid").map((r) => Number(r.amountCents)));
+  return { cancelled, paidCents, partnerName: rows[0].partnerName };
+}
