@@ -45,7 +45,14 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     source: "db",
     orders: {
       // Payment totals of the order card are the owner's alone (B-27c-b, «Оплата получена»).
-      load: () => read("orders", (tx) => loadOrdersData(tx, { payments: scope.role === "owner" })),
+      load: () =>
+        read("orders", (tx) =>
+          loadOrdersData(tx, {
+            payments: scope.role === "owner",
+            // «Клиент согласился» and its changes are the owner's and a manager's (B1b).
+            agreements: scope.role === "owner" || scope.role === "manager",
+          }),
+        ),
       kpi: () => read("orders", (tx) => loadOrdersKpi(tx)),
     },
     jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
