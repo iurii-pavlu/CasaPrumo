@@ -111,6 +111,8 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   await cancel.getByRole("button", { name: "Отменить возврат R$ 50,00" }).click();
   await expect(page.getByText("Возврат отменён")).toBeVisible();
   await expect.poll(() => lines(paymentId)).toEqual(["20000", "-5000 gone"]);
+  // The page reloads its rows: the cancelled refund's line leaves, and the payment holds R$ 200 again.
+  await expect(page.getByTestId("ledger-cancel-refund")).toHaveCount(0);
 
   // The advance itself was typed on the wrong order: «Отменить запись».
   await page
