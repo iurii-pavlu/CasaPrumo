@@ -424,6 +424,7 @@
       "forbidden": "Sem permissão para mover pedidos",
       "signed_out": "Entre de novo para salvar a mudança",
       "error": "Não foi possível mover o pedido {number}. Tente de novo"
-    }
+    },
+    "readOnly": "Somente leitura: o proprietário deixou «Pedidos» sem permissão de alteração para você."
   }
 }

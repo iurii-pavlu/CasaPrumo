@@ -36,6 +36,8 @@ You are the **Lead Product Architect and Planner** for a web control panel for C
 3. 15+ five-star Google reviews; partnerships with 5+ designers / curtain shops.
 4. Measure CAC for Instagram Ads and validate unit economics before hiring installers.
 
+As key results with units and the way each is counted, together with the preparation sprint before it: `docs/OKR.md` (Russian: `docs/OKR.ru.md`).
+
 **Growth roadmap (for expansion stages):**
 
 | Phase | Months | Revenue / month | Team |
