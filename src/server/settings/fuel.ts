@@ -9,7 +9,7 @@
  * nightly recompute) keeps the litre price of its own moment. Only an active
  * owner saves; each save writes one journal entry «было → стало».
  */
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { settings, users } from "@/db/schema";
 import {
@@ -20,6 +20,7 @@ import {
   type FuelType,
   type Vehicle,
 } from "@/lib/fuel";
+import type { FuelSettingsData } from "@/features/settings/fuel-logic";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit";
 import { MarginError } from "@/server/margin/errors";
@@ -232,4 +233,15 @@ export async function saveFuelSettings(
     diff: { before: stored, after: value },
   });
   return value;
+}
+
+/** What Settings → Компания shows (B-49b): the setting in force, else the starting values, and the active installers. */
+export async function loadFuelSettingsData(db: DbExecutor, at: Date): Promise<FuelSettingsData> {
+  const stored = await loadFuelSettings(db, at);
+  const installers = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.role, "installer"), eq(users.status, "active")))
+    .orderBy(asc(users.name));
+  return { settings: stored ?? defaultFuelSettings, saved: stored !== null, installers };
 }

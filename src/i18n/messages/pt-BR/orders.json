@@ -80,7 +80,23 @@
       "agree": "Cliente aceitou",
       "changeAmount": "Alterar valor",
       "agreed": "Combinado: {amount}",
-      "notAgreed": "Valor ainda não combinado"
+      "notAgreed": "Valor ainda não combinado",
+      "travel": {
+        "title": "Deslocamento",
+        "label": "Distância só de ida, km",
+        "from": "De: {origin}. A volta o painel calcula sozinho.",
+        "roundTrip": "Ida e volta: {km} km. É o que entra no combustível.",
+        "map": "Rota no Google Maps",
+        "mapNoAddress": "Google Maps (endereço do cliente não informado)",
+        "save": "Salvar",
+        "saved": "Distância salva",
+        "unchanged": "Nada mudou",
+        "invalid": "Digite os quilômetros, por exemplo 12,4",
+        "demo": "Na demonstração a distância não é salva",
+        "forbidden": "A distância é alterada pelo dono e pelo gerente.",
+        "paidOwnerOnly": "Pedido pago: só o dono altera a distância.",
+        "failed": "Não foi possível salvar. Tente de novo."
+      }
     },
     "dialog": {
       "cancel": "Cancelar",
