@@ -249,7 +249,7 @@ export const paymentRefunds = pgTable(
         and (${t.decidedBy} is null or ${t.reason} is not null)
         and (${t.orderAction} is null or ${t.orderAction} = 'none' or ${t.decidedBy} is not null)
         and (${t.source} = 'bank' or ${t.decidedBy} is not null)
-        and (${t.orderId} is not null or ${t.orderAction} = 'none' or ${t.reversedAt} is not null)`,
+        and (${t.orderId} is not null or ${t.orderAction} is not distinct from 'none' or ${t.reversedAt} is not null)`,
     ),
     check("payment_refunds_reason", sql`${t.reason} is null or length(trim(${t.reason})) between 5 and 300`),
   ],

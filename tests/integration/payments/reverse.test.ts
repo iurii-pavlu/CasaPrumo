@@ -443,7 +443,14 @@ describe("a payment recorded by mistake (S1a)", () => {
         keptCorrections: [{ amountCents: -1_000 }],
         paidCents: 4_500,
       });
+      // The partner is paused now: the paid accrual still stands, so nothing is said about terms.
+      await rows(tx, sql`update partners set status = 'paused' where id = ${partnerId}`);
       await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const notes = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from audit_events where entity_id = ${w.orderA} and summary_ru ~ 'комиссия партнёру .* не начислена'`,
+      );
+      expect(notes[0]!.n).toBe("0");
       const live = await commissionsOf(tx, w.orderA);
       expect(
         live.filter((c) => c.status !== "cancelled").map((c) => [c.kind, c.status, c.amount_cents]),
@@ -687,8 +694,21 @@ describe("a payment recorded by mistake (S1a)", () => {
       const stray = await strayPix(tx, 20_000);
       const strayRefund = (action: string) =>
         sql`insert into payment_refunds (payment_id, amount_cents, refunded_at, source, method, order_action, decided_by, decided_at, reason, recorded_by)
-            values (${stray.paymentId}, 20000, now(), 'owner', 'pix', ${action}::refund_order_action, ${owner}, now(), 'Pix enviado por engano', ${owner})`;
+            values (${stray.paymentId}, 15000, now(), 'owner', 'pix', ${action}::refund_order_action, ${owner}, now(), 'Pix enviado por engano', ${owner})`;
       expect(await refused(strayRefund("await_payment"))).toBe("23514");
+      // A bank refund on no order must say `none`: undecided, nobody could ever decide it.
+      expect(
+        await refused(
+          sql`insert into payment_refunds (payment_id, amount_cents, refunded_at, source, bank_refund_id)
+              values (${stray.paymentId}, 5000, now(), 'bank', 'D-s1a-no-order')`,
+        ),
+      ).toBe("23514");
+      expect(
+        await refused(
+          sql`insert into payment_refunds (payment_id, amount_cents, refunded_at, source, bank_refund_id, order_action)
+              values (${stray.paymentId}, 5000, now(), 'bank', 'D-s1a-no-order', 'none')`,
+        ),
+      ).toBe("saved");
       expect(await refused(strayRefund("none"))).toBe("saved");
       // A refund within the payment passes; then cancelling the payment is refused.
       expect(await refused(refund(10_000))).toBe("saved");

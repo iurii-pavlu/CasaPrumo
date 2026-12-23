@@ -176,6 +176,9 @@ export async function accruePartnerCommission(
     )
     .orderBy(desc(schema.partnerCommissions.createdAt), desc(schema.partnerCommissions.id))
     .limit(1);
+  // Still live (accrued, or paid and kept when a payment was cancelled): nothing to accrue,
+  // whatever the partner's terms are now.
+  if (latest && latest.status !== "cancelled") return { accrued: false, reason: "already_accrued" };
   if (latest?.status === "cancelled" && latest.cancelledByPaymentId === null) {
     audit.record({
       section: "partners",

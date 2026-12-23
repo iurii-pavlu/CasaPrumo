@@ -33,7 +33,7 @@ CREATE TABLE "payment_refunds" (
         and ("payment_refunds"."decided_by" is null or "payment_refunds"."reason" is not null)
         and ("payment_refunds"."order_action" is null or "payment_refunds"."order_action" = 'none' or "payment_refunds"."decided_by" is not null)
         and ("payment_refunds"."source" = 'bank' or "payment_refunds"."decided_by" is not null)
-        and ("payment_refunds"."order_id" is not null or "payment_refunds"."order_action" = 'none' or "payment_refunds"."reversed_at" is not null)),
+        and ("payment_refunds"."order_id" is not null or "payment_refunds"."order_action" is not distinct from 'none' or "payment_refunds"."reversed_at" is not null)),
 	CONSTRAINT "payment_refunds_reason" CHECK ("payment_refunds"."reason" is null or length(trim("payment_refunds"."reason")) between 5 and 300)
 );
 --> statement-breakpoint
