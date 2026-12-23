@@ -324,8 +324,8 @@ export interface DroppedPay {
 /**
  * An order that is no longer paid (S1: a payment cancelled as a mistake)
  * keeps no unpaid installer pay. Each accrual whose payout is still `due` is
- * removed and the payout's amount lowered by it (the payout row locked
- * first, as an accrual locks it), with a journal entry ending in `whyRu`
+ * removed and the payout's amount lowered by it (the payout rows locked
+ * person by person in user-id order, as an accrual locks them), with a journal entry ending in `whyRu`
  * that keeps the accrual's figures. An accrual in a paid payout stays as it
  * is and is returned, so the caller can report it as an overpayment; when the
  * order is paid again, `accrueOrderPayouts` sees it and accrues nothing twice.
@@ -352,7 +352,9 @@ export async function dropOrderPay(
     .from(schema.payoutAccruals)
     .innerJoin(schema.users, eq(schema.users.id, schema.payoutAccruals.userId))
     .where(eq(schema.payoutAccruals.orderId, order.id))
-    .orderBy(schema.payoutAccruals.payoutId);
+    // Person by person, as `accrueOrderPayouts` locks their payouts: two orders of the same
+    // installers never wait on each other's payout rows in opposite order.
+    .orderBy(schema.payoutAccruals.userId, schema.payoutAccruals.payoutId);
   const label = orderNumber(order.number);
   for (const row of rows) {
     const amountCents = Number(row.amountCents);

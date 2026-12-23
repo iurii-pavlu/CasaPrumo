@@ -10,6 +10,7 @@ import { matchUnmatchedPix } from "@/server/payments/match";
 import { reversePayment, ReversalError } from "@/server/payments/reverse";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder } from "@/server/orders/moves";
+import { correctPartnerCommission, payPartnerCommissions } from "@/server/partners/commissions";
 import { payInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
@@ -64,9 +65,10 @@ const reverse = (
   paymentId: string,
   expectedAmountCents: number,
   reason = "Valor digitado errado",
+  provider = bank(),
 ) =>
   withAudit(tx, ctxOf(actor), (inner, audit) =>
-    reversePayment(inner, audit, actor, { paymentId, reason, expectedAmountCents }),
+    reversePayment(inner, audit, provider, actor, { paymentId, reason, expectedAmountCents }),
   );
 
 const code = async (p: Promise<unknown>) => {
@@ -100,6 +102,12 @@ async function partnerOf(tx: DbExecutor, orderId: string) {
   );
   return partner!.id;
 }
+
+const commissionsOf = (tx: DbExecutor, orderId: string) =>
+  rows<{ id: string; kind: string; status: string; rate_bp: number; amount_cents: string }>(
+    tx,
+    sql`select id, kind, status, rate_bp, amount_cents from partner_commissions where order_id = ${orderId} order by created_at, id`,
+  );
 
 /** Finishes A's job: the order then waits for its money with an active Pix QR. */
 async function finishA(tx: DbExecutor, w: World, pix: InterMockAdapter) {
@@ -395,6 +403,180 @@ describe("a payment recorded by mistake (S1a)", () => {
       );
       expect(await code(reverse(tx, owner, advance.paymentId, 10_000))).toBe("OVERRIDE_ORDER");
       expect(await orderStatusOf(tx, w.orderB)).toBe("paid");
+    });
+  });
+
+  it("the owner's correction of a paid accrual stays; the order paid again keeps the partner at 35,00", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const partnerId = await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const [accrual] = await commissionsOf(tx, w.orderA);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        payPartnerCommissions(inner, audit, owner, {
+          partnerId,
+          commissionIds: [accrual!.id],
+          expectedTotalCents: 4_500,
+          method: "pix",
+          paidOn: localDate(new Date()),
+        }),
+      );
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        correctPartnerCommission(inner, audit, owner, {
+          commissionId: accrual!.id,
+          amountCents: -1_000,
+          reason: "Desconto combinado com o parceiro",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+
+      const result = await reverse(tx, owner, paid.paymentId, 45_000);
+      expect(result.unpaid!.commissions).toMatchObject({
+        cancelled: [],
+        droppedCorrections: [],
+        keptCorrections: [{ amountCents: -1_000 }],
+        paidCents: 4_500,
+      });
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const live = await commissionsOf(tx, w.orderA);
+      expect(
+        live.filter((c) => c.status !== "cancelled").map((c) => [c.kind, c.status, c.amount_cents]),
+      ).toEqual([
+        ["accrual", "paid", "4500"],
+        ["correction", "accrued", "-1000"],
+      ]);
+    });
+  });
+
+  it("an unpaid accrual goes with the owner's corrections, said on the order; the new accrual is full", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const [accrual] = await commissionsOf(tx, w.orderA);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        correctPartnerCommission(inner, audit, owner, {
+          commissionId: accrual!.id,
+          amountCents: -1_000,
+          reason: "Desconto combinado com o parceiro",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+
+      const result = await reverse(tx, owner, paid.paymentId, 45_000);
+      expect(result.unpaid!.commissions).toMatchObject({
+        cancelled: [
+          { kind: "correction", amountCents: -1_000 },
+          { kind: "accrual", amountCents: 4_500 },
+        ],
+        droppedCorrections: [{ amountCents: -1_000 }],
+        keptCorrections: [],
+        paidCents: 0,
+      });
+      const marked = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from partner_commissions where order_id = ${w.orderA} and cancelled_by_payment_id = ${paid.paymentId}`,
+      );
+      expect(marked[0]!.n).toBe("2");
+      const [note] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${w.orderA} and summary_ru ~ 'корректировки комиссии' order by seq desc limit 1`,
+      );
+      expect(note!.summary_ru).toMatch(/сняты вместе с неоплаченной комиссией \(−R\$ 10,00\)/);
+
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const live = (await commissionsOf(tx, w.orderA)).filter((c) => c.status !== "cancelled");
+      expect(live.map((c) => [c.kind, c.amount_cents])).toEqual([["accrual", "4500"]]);
+    });
+  });
+
+  it("paid again on the same day, the partner keeps the rate of the cancelled accrual though terms changed", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const partnerId = await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      // The terms change and the partner is paused after the money came.
+      await rows(tx, sql`update partners set commission_bp = 500, status = 'paused' where id = ${partnerId}`);
+
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const live = (await commissionsOf(tx, w.orderA)).filter((c) => c.status !== "cancelled");
+      expect(live.map((c) => [c.kind, c.rate_bp, c.amount_cents])).toEqual([["accrual", 1000, "4500"]]);
+      const [entry] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_type = 'partner_commission' and entity_id = ${live[0]!.id}`,
+      );
+      expect(entry!.summary_ru).toMatch(/на условиях прежнего начисления от \d{2}\.\d{2}\.\d{4}$/);
+    });
+  });
+
+  it("withdraws the QR that shows the old amount: a cancelled advance makes the whole amount due", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const [before] = await rows<{ txid: string; amount_cents: string }>(
+        tx,
+        sql`select txid, amount_cents from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(Number(before!.amount_cents)).toBe(15_000);
+
+      const result = await reverse(
+        tx,
+        owner,
+        advance.paymentId,
+        30_000,
+        "Adiantamento era de outro pedido",
+        pix,
+      );
+      expect(result).toMatchObject({
+        orderStatus: "awaiting_payment",
+        dueCents: 45_000,
+        closedChargeTxid: before!.txid,
+      });
+      const active = await rows<{ n: string }>(
+        tx,
+        sql`select count(*) as n from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(active[0]!.n).toBe("0");
+      // Finish again is the «new QR» button: a QR for the whole R$ 450,00.
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+      const [after] = await rows<{ amount_cents: string }>(
+        tx,
+        sql`select amount_cents from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(Number(after!.amount_cents)).toBe(45_000);
+    });
+  });
+
+  it("refuses payments of an order whose «paid by hand» mark late money cleared", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const advance = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const label = (
+        await rows<{ n: number }>(tx, sql`select number as n from orders where id = ${w.orderB}`)
+      )[0]!.n;
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        moveOrder(inner, audit, bank(), owner, {
+          orderNumber: `#${String(label).padStart(4, "0")}`,
+          draft: {
+            from: "job_scheduled",
+            to: "paid",
+            overrideReason: "Cliente paga o resto na semana que vem",
+          },
+        }),
+      );
+      const rest = await pay(tx, owner, w.orderB, "350,00", 35_000);
+      expect(rest.late).toMatchObject({ overrideCleared: true });
+      expect(await code(reverse(tx, owner, rest.paymentId, 35_000))).toBe("OVERRIDE_ORDER");
+      expect(await code(reverse(tx, owner, advance.paymentId, 10_000))).toBe("OVERRIDE_ORDER");
     });
   });
 

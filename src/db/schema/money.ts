@@ -181,13 +181,19 @@ export const paymentRefunds = pgTable(
   "payment_refunds",
   {
     id: id(),
-    paymentId: uuid("payment_id").notNull(),
-    orderId: uuid("order_id").notNull(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    /** The payment's order; null while the payment is a Pix on no order («Pix без заказа»). */
+    orderId: uuid("order_id"),
     amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
     /** The bank's time of the devolução, or the moment the owner gave the money back. */
     refundedAt: instant("refunded_at").notNull(),
     source: refundSource("source").notNull(),
-    /** How the owner gave the money back; null for the bank's Pix devolução. */
+    /**
+     * How the owner gave the money back (cash, card, transfer, or `pix`: an
+     * ordinary Pix from the bank app, not a devolução); null for the bank's.
+     */
     method: paymentMethod("method"),
     /** The devolução's id in the bank's record (`bank` only). */
     bankRefundId: text("bank_refund_id"),
@@ -198,6 +204,10 @@ export const paymentRefunds = pgTable(
     /** The owner's reason, 5–300 characters; for a bank refund set when the owner decides. */
     reason: text("reason"),
     recordedBy: uuid("recorded_by").references(() => users.id, { onDelete: "restrict" }),
+    /** The owner's cancel of a refund typed by mistake: when, who and why. It then counts for nothing. */
+    reversedAt: instant("reversed_at"),
+    reversedBy: uuid("reversed_by").references(() => users.id, { onDelete: "restrict" }),
+    reversalReason: text("reversal_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -211,13 +221,21 @@ export const paymentRefunds = pgTable(
       foreignColumns: [payments.id, payments.orderId],
     }).onDelete("restrict"),
     check("payment_refunds_amount_positive", sql`${t.amountCents} > 0`),
-    // The bank's refund has its id and no method; the owner's has a method other than Pix and no id.
+    // The bank's refund has its id and no method; the owner's has a method and no id.
     check(
       "payment_refunds_source",
       sql`case ${t.source}
         when 'bank' then ${t.bankRefundId} is not null and ${t.method} is null
-        else ${t.bankRefundId} is null and ${t.method} is not null and ${t.method} <> 'pix' and ${t.recordedBy} is not null
+        else ${t.bankRefundId} is null and ${t.method} is not null and ${t.recordedBy} is not null
       end`,
+    ),
+    // A cancelled refund says when, by whom and why (5–300 characters); only the owner's is cancelled.
+    check(
+      "payment_refunds_reversed",
+      sql`(${t.reversedAt} is null) = (${t.reversedBy} is null)
+        and (${t.reversedAt} is null) = (${t.reversalReason} is null)
+        and (${t.reversalReason} is null or length(trim(${t.reversalReason})) between 5 and 300)
+        and (${t.reversedAt} is null or ${t.source} = 'owner')`,
     ),
     // A decision names who and when; the owner's refund is decided as it is recorded.
     check(
@@ -417,6 +435,17 @@ export const partnerCommissions = pgTable(
      * top-up per payment, ever, so a replayed booking cannot top up twice.
      */
     paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "restrict" }),
+    /**
+     * S1: the payment whose cancel cancelled this row (the order stopped being
+     * paid by it). Null on a row the owner cancelled, and on every live row.
+     * A top-up cancelled with its payment no longer counts as handled, and a
+     * re-accrual reuses the partner and rate of an accrual cancelled this way.
+     */
+    cancelledByPaymentId: uuid("cancelled_by_payment_id").references(() => payments.id, {
+      onDelete: "restrict",
+    }),
+    /** S1b: the refund an automatic correction was made for; null on every other row. */
+    refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
@@ -438,8 +467,16 @@ export const partnerCommissions = pgTable(
       .on(t.orderId)
       .where(sql`${t.status} <> 'cancelled' and ${t.kind} = 'accrual'`),
     index("partner_commissions_partner_idx").on(t.partnerId, t.status),
-    // A top-up names its payment, nothing else does; one top-up per payment, cancelled ones too.
-    uniqueIndex("partner_commissions_top_up_payment").on(t.paymentId),
+    // A top-up names its payment, nothing else does; one top-up per payment, cancelled ones too,
+    // except one cancelled with its payment (S1): the same Pix matched again earns its top-up.
+    uniqueIndex("partner_commissions_top_up_payment")
+      .on(t.paymentId)
+      .where(sql`${t.cancelledByPaymentId} is null`),
+    check(
+      "partner_commissions_cancelled_by_payment",
+      sql`${t.cancelledByPaymentId} is null or ${t.status} = 'cancelled'`,
+    ),
+    check("partner_commissions_refund", sql`${t.refundId} is null or ${t.kind} = 'correction'`),
     check("partner_commissions_top_up_payment", sql`(${t.kind} = 'top_up') = (${t.paymentId} is not null)`),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),

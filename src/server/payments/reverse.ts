@@ -21,13 +21,18 @@
  *
  * The order's state is computed again from its confirmed payments: an order
  * in `job_scheduled` keeps it (the money was an advance), others become
- * `awaiting_payment`, `partially_paid` or stay `paid`. An order that is no
- * longer paid loses its `paid_at` and what followed it: unpaid installer pay
- * is removed from its payout, unpaid partner commission is cancelled, the
- * margin snapshot is removed. Pay and commission already paid stay as they
- * were and are returned as overpayments (journalled now; the owner's
- * decision on them comes with S1c). When the order is paid again,
- * `onOrderPaid` accrues afresh and never twice what was paid.
+ * `awaiting_payment`, `partially_paid` or stay `paid`. An order that waits for
+ * its money has its active Pix QR withdrawn at the bank first (it shows the
+ * old amount due); `PIX_PAID` / `PIX_UNAVAILABLE` refuse the cancel. An order
+ * that is no longer paid loses its `paid_at` and what followed it: unpaid
+ * installer pay is removed from its payout, unpaid partner commission is
+ * cancelled with the payment (`dropOrderCommissions`: the owner's
+ * corrections of an accrual already paid stay), the margin snapshot is
+ * removed. Pay and commission already paid stay as they were and are
+ * returned as overpayments (journalled now; the owner's decision on them
+ * comes with S1c). When the order is paid again, `onOrderPaid` accrues
+ * afresh and never twice what was paid, and the partner's new accrual keeps
+ * the partner and rate of the one cancelled when the money's day is the same.
  *
  * One transaction inside the caller's `withAudit`, a journal entry for every
  * write (invariant 7). The person is checked again (the active owner); the
@@ -47,7 +52,8 @@ import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { dropOrderCommissions, type DroppedCommissions } from "@/server/partners/commissions";
 import { dropOrderPay, type DroppedPay } from "@/server/payouts/accrual";
 import { orderNumber } from "@/server/repositories/db/shared";
-import { METHOD_RU } from "./manual";
+import { closeActiveCharge, ManualPaymentError, METHOD_RU } from "./manual";
+import type { PixProvider } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,7 +69,9 @@ export type ReversalErrorCode =
   | "BANK_PIX"
   | "HAS_REFUNDS"
   | "OVERRIDE_ORDER"
-  | "NOT_REVERSIBLE";
+  | "NOT_REVERSIBLE"
+  | "PIX_PAID"
+  | "PIX_UNAVAILABLE";
 
 /** The payment cannot be cancelled as asked; nothing was written. */
 export class ReversalError extends Error {
@@ -92,6 +100,8 @@ export interface ReversedPayment {
   confirmedCents: number;
   /** Still due after the cancel. */
   dueCents: number;
+  /** The active Pix QR that was withdrawn at the bank (it showed the old amount due), if there was one. */
+  closedChargeTxid: string | null;
   /** The order was paid and is no longer: what was undone. */
   unpaid: { pay: DroppedPay; commissions: DroppedCommissions; marginRemoved: boolean } | null;
 }
@@ -114,6 +124,7 @@ export const normalizeReversalReason = (reason: string) => reason.replace(/\s+/g
 export async function reversePayment(
   tx: DbExecutor,
   audit: AuditRecorder,
+  provider: PixProvider,
   actorId: string,
   request: ReversalRequest,
   now: Date = new Date(),
@@ -174,7 +185,7 @@ export async function reversePayment(
   const [refunded] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.paymentRefunds)
-    .where(eq(schema.paymentRefunds.paymentId, payment.id));
+    .where(and(eq(schema.paymentRefunds.paymentId, payment.id), isNull(schema.paymentRefunds.reversedAt)));
   if (refunded.n > 0) throw new ReversalError("HAS_REFUNDS", "Cancel the payment's refunds first");
 
   // A Pix is the bank's record: only one the owner matched from the inbox can go back there.
@@ -195,6 +206,29 @@ export async function reversePayment(
       "OVERRIDE_ORDER",
       `Order ${label} was marked paid by hand; cancelling its payments comes with refunds`,
     );
+
+  // An order that waits for its money: its active Pix QR shows the old amount due, so it is
+  // withdrawn at the bank first, as for a payment recorded by hand. If the client paid it
+  // meanwhile, or the bank cannot confirm, nothing is written.
+  let closedChargeTxid: string | null = null;
+  if (status === "awaiting_payment" || status === "partially_paid")
+    try {
+      closedChargeTxid = await closeActiveCharge(
+        tx,
+        audit,
+        provider,
+        order,
+        now,
+        "сумма к оплате изменилась: запись оплаты отменена",
+      );
+    } catch (error) {
+      if (
+        error instanceof ManualPaymentError &&
+        (error.code === "PIX_PAID" || error.code === "PIX_UNAVAILABLE")
+      )
+        throw new ReversalError(error.code, error.message);
+      throw error;
+    }
 
   const [entry] = await tx
     .select()
@@ -354,7 +388,7 @@ export async function reversePayment(
   }
   if (status === "paid" && orderStatus !== "paid") {
     const pay = await dropOrderPay(tx, audit, order, whyRu);
-    const commissions = await dropOrderCommissions(tx, audit, order, whyRu, now);
+    const commissions = await dropOrderCommissions(tx, audit, order, payment.id, whyRu, now);
     const marginRemoved = await dropOrderMargin(tx, audit, order, whyRu);
     unpaid = { pay, commissions, marginRemoved };
     // What was already paid out stays; the owner decides on it (S1c). Said once, on the order.
@@ -391,6 +425,7 @@ export async function reversePayment(
     orderStatus,
     confirmedCents,
     dueCents,
+    closedChargeTxid,
     unpaid,
   };
 }
