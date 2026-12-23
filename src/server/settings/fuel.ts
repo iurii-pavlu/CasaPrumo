@@ -21,6 +21,7 @@ import {
   type Vehicle,
 } from "@/lib/fuel";
 import type { FuelSettingsData } from "@/features/settings/fuel-logic";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit";
 import { MarginError } from "@/server/margin/errors";
 import { settingAt } from "@/server/quotes/rules";
@@ -179,6 +180,8 @@ export async function saveFuelSettings(
   at: Date = new Date(),
 ): Promise<FuelSettings> {
   await assertOwner(tx, actorId);
+  // The database checks again that this transaction is the active owner's (migration 0034).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   const parsed = fuelValue.safeParse(next);
   if (!parsed.success) throw new FuelSettingsError("INVALID", "A fuel setting is outside its limits");
   const value = parsed.data;
