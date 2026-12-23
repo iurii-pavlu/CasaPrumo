@@ -131,6 +131,8 @@ export interface PayModel {
   personId: string;
   type: "fixed" | "fixed_plus_bonus" | "pct_of_job";
   effectiveFrom: string;
+  /** `pct_of_job`: the share of each paid job, in basis points (with the database). */
+  shareBp?: number;
 }
 
 export const payModels: readonly PayModel[] = [
