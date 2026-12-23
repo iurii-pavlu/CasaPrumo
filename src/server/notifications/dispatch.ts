@@ -59,6 +59,7 @@ const EVENT_RU: Partial<Record<ServerEvent, string>> = {
   auditChainBroken: "цепочка журнала нарушена",
   serverHealth: "сервер: мало ресурсов",
   pixAttention: "Pix: нужна проверка",
+  booksMismatch: "сверка книг: расхождение",
 };
 
 export interface DispatchResult {
