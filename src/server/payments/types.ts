@@ -60,8 +60,8 @@ export interface ReceivedPix {
   txid: string | null;
   amountCents: number;
   paidAt: Date;
-  /** The Pix key that received it. */
-  pixKey: string;
+  /** The Pix key that received it, when the bank sent one (nothing in the panel uses it). */
+  pixKey: string | null;
   /** Free text the payer typed, if any; not trusted, never used for matching. */
   payerInfo: string | null;
   /** Payer's name with only the first name and initials kept ("Joana S."), or null. */
@@ -88,6 +88,25 @@ export interface PixWebhookBatch {
   payments: ReceivedPix[];
   /** How many repeats inside this delivery were dropped. */
   duplicatesDropped: number;
+  /** Entries left out because they cannot be read (S3); the readable ones are still booked. */
+  unreadable?: UnreadablePix[];
+}
+
+/**
+ * A record the bank sent that the panel cannot read (B-47 S3): no EndToEndId,
+ * amount or time in the expected format, or a refund it cannot read. It is
+ * left out, counted and journalled, and the rest of the delivery or list is
+ * booked, so one odd record never stops the others.
+ */
+export interface UnreadablePix {
+  /**
+   * Its EndToEndId when that much is readable, otherwise `raw:` and the first
+   * 16 hex digits of the record's SHA-256, so the same record is recognised
+   * run after run without keeping what it says.
+   */
+  ref: string;
+  /** Position in the delivery or page, from 0. */
+  index: number;
 }
 
 export interface PixWebhookDelivery {
@@ -110,6 +129,8 @@ export interface ReceivedPixPage {
   page: number;
   /** Pages in the window; ask again with `page + 1` while it is smaller. */
   pageCount: number;
+  /** Records on this page left out because they cannot be read (S3); absent means none. */
+  unreadable?: UnreadablePix[];
 }
 
 export interface PixProvider {

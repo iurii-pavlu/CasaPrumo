@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Role } from "@/demo/types";
 import type { DbExecutor } from "@/server/audit";
 import { agentRoleOf, reportingViews, viewsFor } from "@/server/reporting/registry";
+import { queryMetrics } from "@/server/reporting/metrics";
 import { ReportingError, runSqlReadonly } from "@/server/reporting/run-sql";
 import { asOwner, inWorld } from "../installer/world";
 
@@ -418,6 +419,46 @@ describe("reporting views for the agents (B-41a)", () => {
           view,
           "NOT_ALLOWED",
         ]);
+    });
+  });
+  it("a helper on an order reads only their own visits in the agents' views (B1c)", async () => {
+    await inWorld(async (tx, w) => {
+      // A leads order A; B helps at 40 % (the owner's decision of 22/12/2026: B sees the visit on
+      // the phone). A started on time, B's own visit started 30 minutes late.
+      await rows(tx, sql`update order_installers set share_bp = 6000 where order_id = ${w.orderA}`);
+      await rows(
+        tx,
+        sql`insert into order_installers (order_id, user_id, share_bp) values (${w.orderA}, ${w.installerB}, 4000)`,
+      );
+      await rows(
+        tx,
+        sql`update jobs set started_at = scheduled_at + interval '2 minutes' where id = ${w.jobA}`,
+      );
+      await rows(
+        tx,
+        sql`update jobs set started_at = scheduled_at + interval '30 minutes' where id = ${w.jobB}`,
+      );
+      const [b] = await rows<{ name: string }>(tx, sql`select name from users where id = ${w.installerB}`);
+
+      // Row security shows B the lead's visit (the phone's «Помогаю»), but B's agent reads only
+      // B's own visits and figures.
+      const slots = (await ask(tx, w.installerB, "select distinct installer from reporting.v_schedule")).rows;
+      expect(slots).toEqual([{ installer: b!.name }]);
+      const stats = (
+        await ask(tx, w.installerB, "select distinct installer_id from reporting.v_worker_stats")
+      ).rows;
+      expect(stats).toEqual([{ installer_id: w.installerB }]);
+      const onTime = await queryMetrics(
+        inside(tx),
+        w.installerB,
+        { metric: "jobs_on_time_rate", period: { from: "2026-01-01", to: "2026-12-31" } },
+        new Date("2026-12-31T12:00:00Z"),
+      );
+      expect(onTime.counts).toEqual({ value: 0, per: 1 });
+      // The lead's agent still sees the lead's own visit.
+      const lead = (await ask(tx, w.installerA, "select distinct installer_id from reporting.v_worker_stats"))
+        .rows;
+      expect(lead).toEqual([{ installer_id: w.installerA }]);
     });
   });
 });

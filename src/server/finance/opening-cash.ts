@@ -121,7 +121,7 @@ export async function saveOpeningCash(
   at: Date = new Date(),
 ): Promise<SavedOpeningCash> {
   await assertOwner(tx, actorId);
-  // The database checks again that this transaction is the active owner's (migration 0032).
+  // The database checks again that this transaction is the active owner's (migration 0034).
   await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   if (request.mode !== "set" && request.mode !== "correct")
     throw new OpeningCashError("INVALID", "Unknown mode");

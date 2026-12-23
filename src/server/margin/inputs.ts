@@ -71,9 +71,20 @@ async function orderInstallers(db: DbExecutor, orderId: string, at: Date): Promi
       ),
     )
     .orderBy(desc(schema.payModels.effectiveFrom));
+  // Pay already accrued for the order counts with the model it was accrued with (B-47: a late accrual
+  // by the owner uses the person's first model after the paid day), so margin and pay never disagree.
+  const accrued = await db
+    .select({
+      userId: schema.payoutAccruals.userId,
+      type: schema.payModels.type,
+      params: schema.payModels.params,
+    })
+    .from(schema.payoutAccruals)
+    .innerJoin(schema.payModels, eq(schema.payModels.id, schema.payoutAccruals.payModelId))
+    .where(eq(schema.payoutAccruals.orderId, orderId));
   return people.map((p) => {
     // The newest row not after the day is the one in force (rows come newest first).
-    const model = models.find((m) => m.userId === p.userId);
+    const model = accrued.find((a) => a.userId === p.userId) ?? models.find((m) => m.userId === p.userId);
     return { orderShareBp: p.shareBp, terms: model ? payModelTerms(model.type, model.params) : null };
   });
 }

@@ -263,20 +263,20 @@ The server already makes a backup every night and keeps the database's every cha
 
 ## Part 9. Before the team uses it
 
-31. **Load the cities and the price list** (once; about 10 minutes). The panel starts with no cities, services or prices, so no lead or quote can be made yet. The file `deploy/starting-data.json` holds them, each value taken from the project's documents (its `source` says where), and `null` where the documents have no value yet: the B2B price and the consumables estimate of each service, and the travel fee and fuel cost for Blumenau. Make your own copy (git ignores it, so updates do not touch it) and check it. Server:
+31. **Load the cities and the price list** (once; about 10 minutes). The panel starts with no cities, services or prices, so no lead or quote can be made yet. The file `deploy/starting-data.json` holds them, each value with its `source`: the project's documents, or your word. Values marked `placeholder` in their `source` stand in until you set your own: the B2B prices (to agree with partners), the consumables estimate of each service (R$ 0 for now) and the fuel cost of a visit (R$ 5,79 a litre, 10 km a litre, an assumed distance). Make your own copy (git ignores it, so updates do not touch it; `--update=none` never overwrites a copy you already filled in) and check it. Server:
     ```bash
-    cp deploy/starting-data.json deploy/starting-data.local.json
+    cp --update=none deploy/starting-data.json deploy/starting-data.local.json
     sh deploy/panel.sh starting-data deploy/starting-data.local.json --check
     ```
-    **Expected:** `The file is not ready (11 problem(s)); nothing changed:` and one line per gap, like `services[tv-hidden-cable].b2bPrice: still empty (null), fill it in`, the last one `confirmedByOwner: …`. Open your copy:
+    **Expected:** `The file is not ready (1 problem(s)); nothing changed:` and `confirmedByOwner: …`: nothing is loaded until you confirm it. Open your copy:
     ```bash
     nano deploy/starting-data.local.json
     ```
-    Replace each `null` with your value in reais (`320` is R$ 320,00; `12.5` is R$ 12,50, with a dot). Read every other price and name too: they come from the agreed screens, and you have not confirmed them yet. When all is right, change `"confirmedByOwner": false` to `"confirmedByOwner": true`. Save (Ctrl+O, Enter, Ctrl+X) and run the check again (the second command of the first block) until it prints `File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check).` Then load it. Server:
+    Read every price and name, and change any you know better, in reais (`320` is R$ 320,00; `12.5` is R$ 12,50, with a dot); a `null` means a value you must type. The retail prices come from the agreed screens. When all is right, change `"confirmedByOwner": false` to `"confirmedByOwner": true`. Save (Ctrl+O, Enter, Ctrl+X) and run the check again (the second command of the first block) until it prints `File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check).` Then load it. Server:
     ```bash
     sh deploy/panel.sh starting-data deploy/starting-data.local.json
     ```
-    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал действий» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
+    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал и копии» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
 32. **What still runs on a stand-in.** The panel starts with real sign-in and its own database; the outside services whose lines in `deploy/.env` are empty run on stand-ins until their task connects them:
     - **Banco Inter Pix** (B-25b): the panel's Pix codes are not real yet. **Do not send a Pix code from the panel to a client** until Banco Inter is connected; take payments the way you do today.
     - **E-mail**: nothing is sent. Invite people with Settings → «Пользователи и права» → «+ Пригласить» and send them the link it shows yourself (WhatsApp); a forgotten password is reset on the server with `sh deploy/panel.sh set-password <their e-mail>`.
@@ -288,11 +288,18 @@ The server already makes a backup every night and keeps the database's every cha
     3. Alert contacts: your e-mail; install the UptimeRobot app on your phone and turn on its notifications.
     4. **Check it:** the monitor shows **Up** within 5 minutes. To see an alert once, stop the panel at a quiet hour (`docker compose -f deploy/compose.yml stop app`), wait for the e-mail (up to 10 minutes), then `docker compose -f deploy/compose.yml start app`.
     `/api/health` answers only `ok` or `unavailable`, never anything about your data, so a public check is safe.
-35. **Go through the go-live checklist** below with the team's first day in mind.
+35. **Install the updater** (once; 2 minutes). It lets you install a new version from the panel (Settings → «Сервер и обновления», with your password and a code): a small service on the server makes a backup, installs the version, watches it for 5 minutes and, if the new version misbehaves, puts the previous one back by itself, leaving the database as it is (`RUNBOOK_UPDATE.md`). Server:
+    ```bash
+    sudo sh deploy/updater/setup.sh
+    docker compose -f deploy/compose.yml up -d --no-build --wait --wait-timeout 300
+    sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask health
+    ```
+    **Expected:** `Made /etc/casaprumo-updater/config with a new shared secret.`, `Wrote UPDATER_SHARED_SECRET to deploy/.env.` and `The updater is running: /run/casaprumo-updater/agent.sock…`; `up` ends with no error (the worker starts again to read the new line); `ask health` prints `"ok": true` and `"version": "0.2.0"` (the version of step 16). Within a minute the panel shows the same: Settings → «Сервер и обновления» says «Установлена» with that version, and no yellow note about the updater above it. `deploy/.env` now has the line `UPDATER_SHARED_SECRET=`: update its copy in the password manager (step 19). With `The updater did not start`, send the developer the output of `sudo journalctl -u casaprumo-updater -n 50`; the panel works without the updater, and you update it by hand (`RUNBOOK_UPDATE.md`).
+36. **Go through the go-live checklist** below with the team's first day in mind.
 
 ## Updates and routine care
 
-- **New version:** `RUNBOOK_UPDATE.md` (about 10 minutes, with a backup first). The server never updates the panel by itself.
+- **New version:** Settings → «Сервер и обновления» installs it when you press the button and confirm with your password and a code (the updater, step 35); `RUNBOOK_UPDATE.md` has the same steps by hand (about 10 minutes, with a backup first). The server never updates the panel by itself.
 - **Every week** (2 minutes): connect, `cd ~/casa-prumo`, then `docker compose -f deploy/compose.yml ps` (every service `Up`) and `sh deploy/backup.sh status` (`WAL archiving OK` and `Offsite copy ON`). Settings → «Резервные копии» shows the same in the panel.
 - **When `*** System restart required ***` appears** at sign-in: `sudo reboot` at a quiet hour, wait 2 minutes, open the panel.
 - **Server health**: Settings → Server shows the processor, memory and disk now and over the last 24 hours, and the last incident; the server sends an urgent Telegram message by itself when disk free drops below 15%, memory stays above 90% or the processor is overloaded.
@@ -314,6 +321,7 @@ Tick each before the team starts using the panel for real work:
 - [ ] The team members signed in with their own 2FA (step 33).
 - [ ] Everyone knows that Pix from the panel is not live yet (step 32).
 - [ ] The outside check shows **Up** and its alert reached your e-mail and phone (step 34).
+- [ ] `sudo sh deploy/updater/setup.sh status` shows `active (running)` (step 35).
 
 **Rollback.** For the first week, keep your current way of working (spreadsheet, notes) alongside the panel for money matters. If the panel misbehaves in a way that blocks work: tell the team to go back to the old way, note what was entered on paper meanwhile, and send the developer `docker compose -f deploy/compose.yml logs --since 2h app worker` (copy from the window). Nothing entered in the panel is lost by stopping: `docker compose -f deploy/compose.yml down` stops it and keeps every byte; `up -d --no-build --wait` brings it back. A bad update goes back as `RUNBOOK_UPDATE.md` «If something goes wrong» says. Do not delete the server or its volumes while a rollback is possible.
 

@@ -2,13 +2,13 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { databaseUrl, errorCodeOf, rolledBack } from "../db/helpers";
 
-// S5 of the money-path review (migration 0032): `users.role` and `settings` are written only by
+// S5 of the money-path review (migration 0034): `users.role` and `settings` are written only by
 // the owner or the server, checked again in the database. A transaction scoped as anyone else is
 // refused with 42501; without a scope (migrations, the seed, console commands such as
 // owner:create, auth:set-password and starting-data) nothing is checked. A scope that says
 // "owner" must name an active owner.
 //
-// S5b (migration 0033): an unscoped write from the app's own logins (members of casaprumo_app,
+// S5b (migration 0035): an unscoped write from the app's own logins (members of casaprumo_app,
 // not the tables' owner) is refused too, so a forgotten scope fails instead of passing as the
 // server; the tables' owner (migrations, the seed, the owner's own SQL) is still not checked.
 
@@ -42,7 +42,7 @@ async function people(client: pg.PoolClient) {
 const insertSetting = (client: pg.PoolClient, key: string) =>
   errorCodeOf(client, "insert into settings (key, value) values ($1, '{}'::jsonb)", [key]);
 
-describe("write guard on users and settings (migration 0032)", () => {
+describe("write guard on users and settings (migration 0034)", () => {
   it("lets an unscoped transaction write both, as the seed and the console commands do", () =>
     rolledBack(pool, async (client) => {
       const p = await people(client);

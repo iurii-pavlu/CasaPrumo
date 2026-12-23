@@ -5,6 +5,7 @@
  * a section the role never reads, filters the query, and PostgreSQL's
  * row-level security (migration 0013) checks the same rule again.
  */
+import { loadFuelSettingsData } from "@/server/settings/fuel";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
@@ -14,6 +15,7 @@ import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
 import { loadFridayReview } from "./friday-review";
 import { loadServerHealth } from "./server-health";
+import { loadServerUpdates } from "./server-updates";
 import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
@@ -24,6 +26,7 @@ import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadJournal } from "./journal";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
+import { loadCompanyLegal } from "@/server/settings/legal";
 import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
@@ -43,7 +46,14 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     source: "db",
     orders: {
       // Payment totals of the order card are the owner's alone (B-27c-b, «Оплата получена»).
-      load: () => read("orders", (tx) => loadOrdersData(tx, { payments: scope.role === "owner" })),
+      load: () =>
+        read("orders", (tx) =>
+          loadOrdersData(tx, {
+            payments: scope.role === "owner",
+            // «Клиент согласился» and its changes are the owner's and a manager's (B1b).
+            agreements: scope.role === "owner" || scope.role === "manager",
+          }),
+        ),
       kpi: () => read("orders", (tx) => loadOrdersKpi(tx)),
     },
     jobs: { load: () => read("jobs", (tx) => loadJobsData(tx, scope)) },
@@ -88,9 +98,18 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     },
     settings: {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
-      priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
+      // The consumables estimate is a cost: the owner's alone, like the margin (B-48b).
+      priceList: () =>
+        read("settings", (tx) => loadPriceList(tx, new Date(), { costs: scope.role === "owner" })),
+      legal: () => read("settings", (tx) => loadCompanyLegal(tx, new Date())),
       reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
       serverHealth: () => read("settings", (tx) => loadServerHealth(tx)),
+      // Updates are the owner's alone (BACKEND §18); row-level security hides them from anyone else too.
+      serverUpdates: () =>
+        scope.role === "owner"
+          ? read("settings", (tx) => loadServerUpdates(tx))
+          : Promise.reject(new AccessDenied(403)),
+      fuel: () => read("settings", (tx) => loadFuelSettingsData(tx, new Date())),
     },
   };
 }

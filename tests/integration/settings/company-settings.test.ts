@@ -6,6 +6,8 @@ import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
 import { defaultCompanySettings, type CompanySettings } from "@/features/settings/company-logic";
 import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/audit";
+import { CASE_RULES_KEY } from "@/features/orders/case-form";
+import { loadCaseRules } from "@/server/cases/service";
 import { JOB_RULES_KEY, loadJobRules } from "@/server/installer/rules";
 import { loadQuoteSettings, loadTravelFeeCents, QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
 import { CompanySettingsError, loadCompanySettings, saveCompanySettings } from "@/server/settings";
@@ -143,6 +145,58 @@ describe("company settings", () => {
           saveCompanySettings(inner, audit, owner, { ...defaultCompanySettings, minPhotosAfter: 21 }, at),
         ).catch((error: unknown) => (error instanceof CompanySettingsError ? error.code : error)),
       ).toBe("INVALID");
+    }));
+
+  it("save the case answer times as a new cases.rules version, journalled, from that moment on", () =>
+    seeded(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const before = new Date("2026-12-07T12:00:00Z");
+      const at = new Date("2026-12-08T12:00:00Z");
+      const saved = await save(
+        tx,
+        owner,
+        "owner",
+        { ...defaultCompanySettings, complaintHours: 12, warrantyHours: 96 },
+        at,
+      );
+      expect(saved.changes).toEqual([
+        { field: "complaintHours", kind: "hours", from: 24, to: 12 },
+        { field: "warrantyHours", kind: "hours", from: 72, to: 96 },
+      ]);
+      // A case opened from that moment takes the new hours; one opened before keeps its own (B-20).
+      expect(await loadCaseRules(tx, at)).toEqual({ complaintHours: 12, warrantyHours: 96 });
+      expect(await loadCaseRules(tx, before)).toEqual({ complaintHours: 24, warrantyHours: 72 });
+      const rows = await tx
+        .select({ key: schema.settings.key, value: schema.settings.value, by: schema.settings.createdBy })
+        .from(schema.settings)
+        .where(eq(schema.settings.effectiveFrom, at));
+      expect(rows).toEqual([
+        { key: CASE_RULES_KEY, value: { complaintHours: 12, warrantyHours: 96 }, by: owner },
+      ]);
+      const [entry] = await tx
+        .select()
+        .from(schema.auditEvents)
+        .where(and(eq(schema.auditEvents.section, "settings"), eq(schema.auditEvents.actorId, owner)));
+      expect(entry.summaryRu).toContain(
+        "срок ответа на жалобу: 24 ч → 12 ч; срок ответа по гарантии: 72 ч → 96 ч",
+      );
+      expect((await loadCompanySettings(tx, at)).complaintHours).toBe(12);
+
+      const manager = await personOf(tx, "manager");
+      const code = (p: Promise<unknown>) =>
+        p.then(
+          () => "saved",
+          (error: unknown) => (error instanceof CompanySettingsError ? error.code : String(error)),
+        );
+      for (const bad of [0, 721, 1.5])
+        expect(
+          await code(save(tx, owner, "owner", { ...defaultCompanySettings, complaintHours: bad }, at)),
+        ).toBe("INVALID");
+      expect(
+        await code(save(tx, manager, "manager", { ...defaultCompanySettings, warrantyHours: 48 }, at)),
+      ).toBe("FORBIDDEN");
+      const cases = await tx.select().from(schema.settings).where(eq(schema.settings.key, CASE_RULES_KEY));
+      expect(cases).toHaveLength(1);
     }));
 
   it("refuse a manager, an unchanged save and a value outside the limits, saving nothing", () =>

@@ -29,9 +29,11 @@ const reais = z
   .min(0)
   .max(MAX_REAIS)
   .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "at most 2 decimal places (centavos)");
+/** A price the client pays: at least R$ 0,01 (a free service is not a price list entry). */
+const price = reais.refine((v) => v >= 0.01, "a price above R$ 0");
 const percent = z.number().min(0).max(100).refine(Number.isInteger, "a whole percent");
 const text = (max: number) => z.string().trim().min(1).max(max);
-const source = z.string().trim().max(300).optional();
+const source = z.string().trim().max(600).optional();
 
 const citySchema = z
   .object({
@@ -71,8 +73,8 @@ const serviceSchema = z
     /** "para instalar <ptPhrase>" in the PT-BR client message. */
     ptPhrase: text(200).nullable().optional(),
     unit: z.enum(schema.serviceUnit.enumValues).default("piece"),
-    basePrice: reais,
-    b2bPrice: reais,
+    basePrice: price,
+    b2bPrice: price,
     consumablesEstimate: reais,
     upsell: z.boolean().default(false),
     combo: z.boolean().default(false),
@@ -256,6 +258,9 @@ export function checkStartingData(input: unknown): CheckResult {
   for (const code of schema.priceStepCode.enumValues)
     if (!file.priceSteps.some((s) => s.code === code))
       problems.push(`priceSteps: the step ${code} is missing`);
+  const base = file.priceSteps.find((s) => s.code === "base");
+  if (base && base.percentOfList !== 100)
+    problems.push("priceSteps[base].percentOfList: must be 100 (the list price itself)");
   const b2b = file.priceSteps.find((s) => s.code === "b2b");
   if (b2b && b2b.percentOfList !== 100)
     problems.push("priceSteps[b2b].percentOfList: must be 100 (B2B clients pay the B2B column as it is)");

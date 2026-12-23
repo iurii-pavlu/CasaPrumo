@@ -19,9 +19,13 @@
       "porcelain": "Porcelanato, por ponto",
       "porcelainHint": "Valor fixo por ponto de furação",
       "minPhotosAfter": "Mín. de fotos depois",
-      "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2."
+      "minPhotosAfterHint": "Sem esse número de fotos o instalador não consegue tocar em «Finalizar serviço». 0–20, padrão 2.",
+      "complaintHours": "Resposta a reclamação",
+      "warrantyHours": "Resposta de garantia",
+      "caseHoursHint": "Prazo de um novo caso, em horas. 1–720, padrão {hours}."
     },
     "daysUnit": "dias",
+    "hoursUnit": "h",
     "travel": {
       "title": "Deslocamento por cidade",
       "lead": "A taxa do cliente entra por último no orçamento. Nosso custo de viagem entra na margem.",
@@ -34,6 +38,10 @@
     },
     "jobs": {
       "title": "Visitas do instalador"
+    },
+    "cases": {
+      "title": "Casos: prazo de resposta",
+      "lead": "O prazo conta a partir da abertura do caso. Casos já abertos mantêm o seu prazo."
     },
     "review": {
       "label": "Avaliações",
@@ -68,14 +76,17 @@
       "validityDays": "Validade, dias",
       "travelFee": "Deslocamento do cliente, {city}",
       "travelCost": "Nosso custo de deslocamento, {city}",
-      "minPhotosAfter": "Mín. de fotos depois"
+      "minPhotosAfter": "Mín. de fotos depois",
+      "complaintHours": "Resposta a reclamação, horas",
+      "warrantyHours": "Resposta de garantia, horas"
     },
     "errors": {
       "amount": "Digite um valor, por exemplo 750 ou 750,50",
       "percent": "Digite um percentual, por exemplo 30 ou 25,5",
       "days": "Digite um número inteiro de dias",
       "range": "Valor fora dos limites permitidos",
-      "count": "Digite um número inteiro"
+      "count": "Digite um número inteiro",
+      "hours": "Digite um número inteiro de horas"
     },
     "legal": {
       "title": "Dados da empresa",
@@ -91,7 +102,30 @@
       },
       "payModel": "Pagamento do instalador",
       "payModelValue": "Mestre: {pct}% de cada serviço, desde {from}",
-      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B."
+      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B.",
+      "phone": "Telefone",
+      "email": "E-mail",
+      "notSet": "não informado",
+      "edit": "Editar",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "cnpjHint": "Com ou sem pontos. Vazio: o orçamento sai sem CNPJ.",
+      "noteServer": "Estes dados saem no cabeçalho do orçamento em PDF para o cliente. Campos vazios não são impressos. Orçamentos já enviados não mudam.",
+      "saved": "Dados da empresa salvos",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field}: {from} → {to}",
+      "errors": {
+        "required": "Informe o nome",
+        "tooLong": "Texto longo demais",
+        "cnpj": "CNPJ inválido: os dígitos verificadores não conferem",
+        "email": "Informe um e-mail, por exemplo contato@casaprumo.com.br"
+      },
+      "saveFailed": {
+        "signed_out": "Entre para salvar os dados da empresa.",
+        "forbidden": "Só o dono pode alterar os dados da empresa.",
+        "demo": "Modo demonstração: os dados não foram salvos.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
     },
     "stages": {
       "title": "Cidades e etapas",
@@ -116,7 +150,30 @@
       "b2bStep": "B2B · tabela B2B",
       "stepNote": "Degrau desta semana: {step}. É escolhido em Pedidos.",
       "openPriceTest": "Abrir «Teste de preços»",
-      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela."
+      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela.",
+      "consumables": "Materiais",
+      "notCounted": "não calculados",
+      "active": "À venda",
+      "edit": "Editar preços",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "offSale": "Fora de venda: {names}.",
+      "noteServer": "Orçamentos novos e rascunhos salvos de novo usam esta tabela. Orçamentos enviados não mudam; um rascunho com preços antigos pede para ser salvo de novo antes do envio.",
+      "editNote": "Materiais: nossa estimativa por serviço, entra na margem, o cliente não vê. Um serviço fora de venda não aparece em orçamentos novos.",
+      "saved": "Tabela salva: {count, plural, one {# serviço} other {# serviços}}",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field} {from} → {to}",
+      "changeOnSale": "de volta à venda",
+      "changeOffSale": "fora de venda",
+      "lastService": "Pelo menos um serviço (que não seja combo) precisa continuar à venda.",
+      "saveFailed": {
+        "stale": "A tabela foi alterada em outra janela. Mostrando os preços novos; confira e tente de novo.",
+        "last_service": "Pelo menos um serviço precisa continuar à venda.",
+        "signed_out": "Entre para salvar a tabela.",
+        "forbidden": "Só o dono pode alterar a tabela de preços.",
+        "demo": "Modo demonstração: a tabela não foi salva.",
+        "error": "Não foi possível salvar a tabela. Tente de novo."
+      }
     },
     "statuses": {
       "title": "Status dos pedidos",
@@ -135,6 +192,47 @@
         "sun": "Domingo"
       },
       "note": "Os lembretes de orçamento são agendados só no horário de trabalho, no horário de São Paulo."
+    },
+    "fuel": {
+      "title": "Combustível e carros",
+      "note": "Combustível da visita = km de ida e volta ÷ consumo do carro × preço do litro. A distância só de ida é informada no cartão do pedido.",
+      "notSaved": "Ainda não salvo: por enquanto a margem usa o custo de deslocamento da cidade.",
+      "origin": "Ponto de partida",
+      "litreTitle": "Preço do litro",
+      "litreHint": "Campo vazio quer dizer que não usamos esse combustível.",
+      "fuels": {
+        "gasolina_comum": "Gasolina comum",
+        "gasolina_aditivada": "Gasolina aditivada",
+        "etanol": "Etanol",
+        "diesel": "Diesel"
+      },
+      "cars": "Carros",
+      "carName": "Carro",
+      "carFuel": "Combustível",
+      "carKm": "Consumo, km/l",
+      "carInstaller": "Instalador",
+      "nobody": "Nenhum",
+      "addCar": "Adicionar carro",
+      "removeCar": "Remover: {name}",
+      "noCars": "Ainda não há carros. Sem carro, a margem usa o custo da cidade.",
+      "policyTitle": "Como calcular",
+      "tripsPerOrder": "Uma viagem por pedido",
+      "tripsPerVisit": "Uma viagem por visita (medição e instalação)",
+      "carsLead": "Um carro: o do instalador com a maior parte",
+      "carsEach": "O carro de cada instalador",
+      "save": "Salvar",
+      "saved": "Combustível e carros salvos",
+      "unchanged": "Nada mudou",
+      "failed": "Não foi possível salvar. Tente de novo.",
+      "forbidden": "Só o dono altera isto.",
+      "demo": "Na demonstração isto não é salvo",
+      "checkCars": "Confira os carros: cada um é de um instalador ativo, e cada instalador tem um carro só.",
+      "errors": {
+        "required": "Preencha o campo",
+        "amount": "Digite o preço, por exemplo 5,79",
+        "kmPerLitre": "Digite um consumo de 1 a 50 km/l, por exemplo 10,5",
+        "twoCars": "Este instalador já tem um carro"
+      }
     }
   }
 }
