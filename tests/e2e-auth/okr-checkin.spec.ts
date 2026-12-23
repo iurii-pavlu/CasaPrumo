@@ -53,7 +53,9 @@ const fiveStarReviews = () =>
   withOwnerDb(async (db) => {
     const { rows } = await db.query<{ n: number }>(
       `select count(*)::int as n from reviews where rating = 5 and deleted_at is null
-       and received_at >= ((select max(starts_on) from sprints where starts_on <= (now() at time zone 'America/Sao_Paulo')::date)::timestamp at time zone 'America/Sao_Paulo')`,
+       and received_at >= ((select max(starts_on) from sprints where starts_on <= (now() at time zone 'America/Sao_Paulo')::date)::timestamp at time zone 'America/Sao_Paulo')
+       -- A finished sprint stops counting with its last day (B-51b).
+       and received_at < ((select ends_on + 1 from sprints where starts_on <= (now() at time zone 'America/Sao_Paulo')::date order by starts_on desc limit 1)::timestamp at time zone 'America/Sao_Paulo')`,
     );
     return rows[0]!.n;
   });

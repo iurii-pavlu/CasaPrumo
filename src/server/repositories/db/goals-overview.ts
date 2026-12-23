@@ -16,6 +16,7 @@ import * as schema from "@/db/schema";
 import type { City, CityId, FinanceWeek } from "@/demo/types";
 import type { GoalsOverview } from "@/features/goals/data";
 import type { DbExecutor } from "@/server/audit/types";
+import { sprintCountsUntil } from "@/server/goals/metric-values";
 import { currentSprint, weekOf } from "./goals";
 import { funnelOf } from "./metrics";
 import { localDate } from "./shared";
@@ -28,9 +29,10 @@ const addDays = (iso: string, days: number) =>
 interface SprintRow {
   startsOn: string;
   endsOn: string;
+  isPreparation?: boolean;
 }
 
-/** Number (1-based, by start date), first day, today's day (0 before it starts) and length in days. */
+/** Number (1-based, by start date; a preparation has none, 0), first day, today's day (0 before it starts) and length in days. */
 export function sprintPosition(
   sprints: readonly SprintRow[],
   sprint: SprintRow,
@@ -38,7 +40,9 @@ export function sprintPosition(
 ): GoalsOverview["sprint"] {
   const length = dayNumber(sprint.endsOn) - dayNumber(sprint.startsOn) + 1;
   const day = Math.min(Math.max(dayNumber(today) - dayNumber(sprint.startsOn) + 1, 0), length);
-  return { number: sprints.indexOf(sprint) + 1, startDate: sprint.startsOn, day, length };
+  if (sprint.isPreparation) return { number: 0, startDate: sprint.startsOn, day, length, preparation: true };
+  const number = sprints.filter((s) => !s.isPreparation).indexOf(sprint) + 1;
+  return { number, startDate: sprint.startsOn, day, length };
 }
 
 /** Monday to Sunday of the last full week before the one holding `today`. */
@@ -147,7 +151,7 @@ export async function loadGoalsOverview(
           .where(
             and(
               gte(schema.metricEvents.ts, new Date(`${sprint.startsOn}T00:00:00-03:00`)),
-              lt(schema.metricEvents.ts, input.now),
+              lt(schema.metricEvents.ts, sprintCountsUntil(sprint.endsOn, input.now)),
             ),
           )
           .groupBy(schema.metricEvents.stage),

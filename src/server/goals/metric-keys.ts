@@ -20,3 +20,9 @@ export const AVERAGE_TICKET_METRIC = "average_ticket";
 
 /** 5★ Google reviews received in the sprint (Goals KR «Отзывы 5★», B-26 records them). */
 export const FIVE_STAR_REVIEWS_METRIC = "five_star_reviews";
+
+/** Partners entered in Partners, any status (the preparation's list to contact, docs/OKR.md P1.3). */
+export const LISTED_PARTNERS_METRIC = "listed_partners";
+
+/** Leads of the sprint that came from Instagram Ads, repeats left out (docs/OKR.md S4.1, for the CAC). */
+export const IG_ADS_LEADS_METRIC = "ig_ads_leads";

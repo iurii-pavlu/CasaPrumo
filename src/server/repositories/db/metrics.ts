@@ -183,6 +183,7 @@ async function omtmTarget(db: DbExecutor, now: Date): Promise<number> {
         eq(schema.objectives.sprintId, sprint.id),
         eq(schema.keyResults.metricBinding, metric),
         isNull(schema.keyResults.deletedAt),
+        eq(schema.keyResults.isLater, false),
         isNull(schema.objectives.deletedAt),
       ),
     )

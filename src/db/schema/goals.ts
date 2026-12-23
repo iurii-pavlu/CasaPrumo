@@ -6,10 +6,22 @@
  * Texts typed by people (objective titles, KR labels, task titles) have a
  * Russian and a Portuguese column, as the panel shows both languages; at least
  * one is filled. A score is basis points of 1.0 (6400 = 0.64), confidence 1–10
- * as on the check-in sheet.
+ * as on the check-in sheet. The owner creates and edits them with
+ * `src/server/goals/okrs.ts` (B-51b).
  */
 import { sql } from "drizzle-orm";
-import { bigint, check, date, index, integer, pgTable, smallint, text, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  pgTable,
+  smallint,
+  text,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
 import { krUnit, taskSource, taskStatus } from "./enums";
 import { users } from "./people";
@@ -31,6 +43,11 @@ export const sprints = pgTable(
     startsOn: date("starts_on").notNull(),
     endsOn: date("ends_on").notNull(),
     omtmMetricKey: text("omtm_metric_key"),
+    /**
+     * The preparation before a sales sprint (docs/OKR.md, B-51): shown and scored like a sprint,
+     * but not numbered and never counted for the launch of new cities (PLANNER_DEV §3.2).
+     */
+    isPreparation: boolean("is_preparation").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -93,6 +110,11 @@ export const keyResults = pgTable(
      * `metric_binding`, §20.1), e.g. `paid_orders`; null = updated by check-ins.
      */
     metricBinding: text("metric_binding"),
+    /**
+     * «Позже»: it waits for a third party (registration, bank, city hall), so it has no score and
+     * lowers nothing until the owner switches it on (docs/OKR.md, B-51).
+     */
+    isLater: boolean("is_later").notNull().default(false),
     scoreBp: integer("score_bp"),
     /** Confidence at the last check-in, 1–10. */
     confidence: smallint("confidence"),

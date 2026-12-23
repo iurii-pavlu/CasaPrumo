@@ -1932,6 +1932,7 @@ CREATE TABLE "public"."key_results" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
+    "is_later" boolean DEFAULT false NOT NULL,
     CONSTRAINT "key_results_boolean" CHECK ((("unit" <> 'boolean'::"public"."kr_unit") OR (("target_value" = ANY (ARRAY[(0)::bigint, (1)::bigint])) AND ("current_value" = ANY (ARRAY[(0)::bigint, (1)::bigint]))))),
     CONSTRAINT "key_results_confidence" CHECK ((("confidence" IS NULL) OR (("confidence" >= 1) AND ("confidence" <= 10)))),
     CONSTRAINT "key_results_label" CHECK (((COALESCE("length"(TRIM(BOTH FROM "label_ru")), 0) > 0) OR (COALESCE("length"(TRIM(BOTH FROM "label_pt")), 0) > 0))),
@@ -2630,6 +2631,7 @@ CREATE TABLE "public"."sprints" (
     "omtm_metric_key" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "is_preparation" boolean DEFAULT false NOT NULL,
     CONSTRAINT "sprints_dates" CHECK (("ends_on" >= "starts_on")),
     CONSTRAINT "sprints_name" CHECK (("length"(TRIM(BOTH FROM "name")) > 0))
 );
@@ -3114,7 +3116,9 @@ CREATE VIEW "reporting"."v_okr_progress" WITH ("security_barrier"='true') AS
     "kr"."score_bp",
     "kr"."confidence",
     "kr"."metric_binding",
-    "c"."last_checkin_at"
+    "c"."last_checkin_at",
+    "s"."is_preparation",
+    "kr"."is_later"
    FROM ((("public"."key_results" "kr"
      JOIN "public"."objectives" "ob" ON (("ob"."id" = "kr"."objective_id")))
      JOIN "public"."sprints" "s" ON (("s"."id" = "ob"."sprint_id")))
@@ -3608,7 +3612,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(30, '45e2ae453bb253513f5204b3e5c88e81a99d0233105a5a7cf7eae69d9bab5a6b', 1797913777500),
 	(31, 'c92d9f46146091d14dc8e08a1b0a41eeef14883344af505ef3eca9dc3cad0322', 1797929012104),
 	(32, '629584a0d0da258b83597300c1904515625f457f33d50b3c8c1fe67d72796cd8', 1797986271288),
-	(33, '1353bdb97abeaecdea7f43a6b65c093c953ef4a0e65211aa12291b9010f01c9e', 1798023017155);
+	(33, '1353bdb97abeaecdea7f43a6b65c093c953ef4a0e65211aa12291b9010f01c9e', 1798023017155),
+	(34, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798025633607);
 
 
 --
@@ -3854,14 +3859,14 @@ INSERT INTO "public"."jobs" ("id", "order_id", "installer_id", "scheduled_at", "
 -- Data for Name: key_results; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO "public"."key_results" ("id", "objective_id", "position", "label_ru", "label_pt", "unit", "target_value", "current_value", "metric_binding", "score_bp", "confidence", "created_at", "updated_at", "deleted_at") VALUES
-	('01a2a286-5270-7ff1-828a-98f0136df0fe', '01a2a286-526e-787a-b0e2-9fa820a996f2', 1, 'Оплаченные заказы', 'Pedidos pagos', 'count', 25, 7, 'paid_orders', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-7183-866f-156d6e5614db', '01a2a286-526e-787a-b0e2-9fa820a996f2', 2, 'Средний чек', 'Ticket médio', 'moneyCents', 75000, 81200, 'average_ticket', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-7549-8f36-ffb0f8d5b7d8', '01a2a286-526e-7779-9c2e-cd7500bcab37', 1, 'Обращение → смета', 'Contato → orçamento', 'percent', 2500, 3100, 'lead_to_agreed_quote', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-7953-a904-56ab2ba0f1b5', '01a2a286-526e-722d-8c34-ebc6e24630ea', 1, 'Отзывы 5★', 'Avaliações 5★', 'count', 15, 4, 'five_star_reviews', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-705a-b498-f45e581c9f2d', '01a2a286-526e-722d-8c34-ebc6e24630ea', 2, 'Партнёры: дизайнеры и салоны', 'Parceiros: designers e lojas', 'count', 5, 2, 'active_partners', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-7a41-8f1b-f84f946a3f78', '01a2a286-526e-77dc-a22f-f53c4d9b2b9b', 1, 'Лиды из рекламы для расчёта CAC', 'Leads de anúncios para o CAC', 'count', 30, 9, NULL, NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL),
-	('01a2a286-5270-7169-9590-e2d6c0745334', '01a2a286-526e-77dc-a22f-f53c4d9b2b9b', 2, 'Юнит-экономика заказа посчитана', 'Economia unitária calculada', 'boolean', 1, 0, NULL, NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL);
+INSERT INTO "public"."key_results" ("id", "objective_id", "position", "label_ru", "label_pt", "unit", "target_value", "current_value", "metric_binding", "score_bp", "confidence", "created_at", "updated_at", "deleted_at", "is_later") VALUES
+	('01a2a286-5270-7ff1-828a-98f0136df0fe', '01a2a286-526e-787a-b0e2-9fa820a996f2', 1, 'Оплаченные заказы', 'Pedidos pagos', 'count', 25, 7, 'paid_orders', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-7183-866f-156d6e5614db', '01a2a286-526e-787a-b0e2-9fa820a996f2', 2, 'Средний чек', 'Ticket médio', 'moneyCents', 75000, 81200, 'average_ticket', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-7549-8f36-ffb0f8d5b7d8', '01a2a286-526e-7779-9c2e-cd7500bcab37', 1, 'Обращение → смета', 'Contato → orçamento', 'percent', 2500, 3100, 'lead_to_agreed_quote', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-7953-a904-56ab2ba0f1b5', '01a2a286-526e-722d-8c34-ebc6e24630ea', 1, 'Отзывы 5★', 'Avaliações 5★', 'count', 15, 4, 'five_star_reviews', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-705a-b498-f45e581c9f2d', '01a2a286-526e-722d-8c34-ebc6e24630ea', 2, 'Партнёры: дизайнеры и салоны', 'Parceiros: designers e lojas', 'count', 5, 2, 'active_partners', NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-7a41-8f1b-f84f946a3f78', '01a2a286-526e-77dc-a22f-f53c4d9b2b9b', 1, 'Лиды из рекламы для расчёта CAC', 'Leads de anúncios para o CAC', 'count', 30, 9, NULL, NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false),
+	('01a2a286-5270-7169-9590-e2d6c0745334', '01a2a286-526e-77dc-a22f-f53c4d9b2b9b', 2, 'Юнит-экономика заказа посчитана', 'Economia unitária calculada', 'boolean', 1, 0, NULL, NULL, NULL, '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', NULL, false);
 
 
 --
@@ -4400,8 +4405,8 @@ INSERT INTO "public"."settings" ("id", "key", "value", "version", "effective_fro
 -- Data for Name: sprints; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO "public"."sprints" ("id", "name", "starts_on", "ends_on", "omtm_metric_key", "created_at", "updated_at") VALUES
-	('01a2a286-526b-7a49-a2da-8a33c3ce4731', 'Sprint 1', '2026-11-26', '2027-01-24', 'lead_to_agreed_quote', '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00');
+INSERT INTO "public"."sprints" ("id", "name", "starts_on", "ends_on", "omtm_metric_key", "created_at", "updated_at", "is_preparation") VALUES
+	('01a2a286-526b-7a49-a2da-8a33c3ce4731', 'Sprint 1', '2026-11-26', '2027-01-24', 'lead_to_agreed_quote', '2026-12-23 10:50:41.576805+00', '2026-12-23 10:50:41.576805+00', false);
 
 
 --
@@ -4534,7 +4539,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 33, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 34, true);
 
 
 --
