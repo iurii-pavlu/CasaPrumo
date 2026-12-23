@@ -13,6 +13,9 @@ import { asOwner, inWorld } from "../installer/world";
 // B-51c on a real PostgreSQL, as the app role: «Первые шаги» reads the whole plan, agrees with Goals
 // and is refused to everyone but the owner and a manager.
 
+/** The demo team has no manager; the scope is all the repository reads of a person. */
+const MANAGER = "00000000-0000-4000-8000-000000000001";
+
 const idOf = (tx: DbExecutor, role: string) =>
   asOwner(tx, async () => {
     const { rows } = await tx.execute<{ id: string }>(
@@ -78,7 +81,7 @@ describe("first steps page (B-51c)", () => {
       await write(tx, owner, (inner, audit) =>
         recordCheckin(inner, audit, owner, { krId: tools.id, value: 5_000, confidence: 7, comment: "" }),
       );
-      const marked = (await steps(tx, "manager", await idOf(tx, "manager"))).sprints[0]!.objectives[1]!;
+      const marked = (await steps(tx, "manager", MANAGER)).sprints[0]!.objectives[1]!;
       expect(marked.keyResults[0]).toMatchObject({ current: 50, confidence: 7 });
       expect(marked.score).toBe(0.25);
     });
