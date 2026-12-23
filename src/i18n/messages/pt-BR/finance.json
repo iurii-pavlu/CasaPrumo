@@ -480,6 +480,88 @@
         "forbidden": "Só o dono pode anexar comprovantes.",
         "error": "Não foi possível enviar o comprovante. Tente de novo."
       }
+    },
+    "money": {
+      "button": "Ações do pagamento: {name}",
+      "refundButton": "Devolução ou cancelamento: {name}",
+      "cancelRefundButton": "Cancelar devolução: {name}",
+      "title": "Pagamento de {amount} em {date}",
+      "titleRefund": "Devolução ao cliente {amount}",
+      "tabRefund": "Devolução ao cliente",
+      "tabReverse": "Cancelar registro",
+      "holds": "Pode devolver: {amount}",
+      "refundDescription": "Dinheiro que você devolveu ao cliente. Nas contas entra uma linha negativa no dia da devolução.",
+      "reverseDescription": "O pagamento foi registrado por engano (pedido, valor, forma ou dia errados). O registro é cancelado e sai das contas; registre o pagamento certo de novo.",
+      "reverseInbox": "O Pix volta para «Pix sem pedido», para ser ligado ao pedido certo.",
+      "reverseNotAllowed": "Este registro não pode ser cancelado: um Pix pelo próprio QR é registro do banco, e num pagamento com devolução cancele primeiro a devolução. Dinheiro devolvido ao cliente é uma devolução.",
+      "cancelDescription": "A devolução foi lançada por engano. Ela é cancelada, sua linha sai das contas e o pedido volta a ter esse dinheiro.",
+      "amount": "Valor",
+      "method": "Como devolveu",
+      "methods": {
+        "cash": "Dinheiro",
+        "card": "Cartão",
+        "transfer": "Transferência",
+        "pix": "Pix pelo app do banco"
+      },
+      "date": "Dia da devolução",
+      "reason": "Motivo",
+      "reasonHint": "De 5 a 300 caracteres, fica no registro de atividades.",
+      "action": "O que acontece com o pedido",
+      "actions": {
+        "await_payment": "O pedido volta a esperar esse dinheiro",
+        "none": "Nada muda"
+      },
+      "actionNoneHint": "Depois da devolução o pedido continua com todo o seu valor.",
+      "actionAwaitHint": "O pedido volta a esperar pagamento; a parte do instalador, a comissão do parceiro e a margem saem até ele ser pago.",
+      "actionNoOrder": "Pix sem pedido: não há nada a decidir sobre um pedido.",
+      "actionLater": "Reduzir o valor do pedido ou fechá-lo com a devolução virá na próxima atualização.",
+      "confirmRefund": "Registrar devolução de {amount}",
+      "confirmReverse": "Cancelar registro de {amount}",
+      "confirmCancel": "Cancelar devolução de {amount}",
+      "cancel": "Fechar",
+      "errors": {
+        "amount": "Digite um valor acima de zero",
+        "tooMuch": "Mais do que resta no pagamento",
+        "method": "Escolha a forma",
+        "date": "Digite a data",
+        "beforePayment": "Antes do dia do pagamento",
+        "future": "Data no futuro",
+        "reason": "De 5 a 300 caracteres",
+        "action": "Escolha o que acontece com o pedido"
+      },
+      "done": {
+        "refund": "Devolução registrada",
+        "reverse": "Registro do pagamento cancelado",
+        "cancel": "Devolução cancelada"
+      },
+      "orderNow": "Pedido {number}: {status}",
+      "orderStatus": {
+        "job_scheduled": "serviço agendado",
+        "awaiting_payment": "aguardando pagamento",
+        "partially_paid": "pago em parte",
+        "paid": "pago"
+      },
+      "status": {
+        "invalid": "Confira os campos do formulário",
+        "forbidden": "Só o proprietário pode fazer isso",
+        "not_found": "Pagamento não encontrado, atualize a página",
+        "stale": "O pagamento mudou, atualize a página",
+        "too_much": "Mais do que resta no pagamento",
+        "not_refundable": "Não é possível registrar a devolução deste pedido ou pagamento agora",
+        "action": "Para este valor cabe outra escolha sobre o pedido",
+        "not_yet": "Esta escolha virá na próxima atualização",
+        "override_order": "Pedido marcado como pago à mão: essas devoluções virão na próxima atualização",
+        "not_cancellable": "Esta devolução não pode ser cancelada",
+        "not_matched": "Este Pix não está ligado a um pedido",
+        "bank_pix": "Pix pelo próprio QR é registro do banco e não se cancela; registre uma devolução",
+        "has_refunds": "O pagamento tem devolução: cancele a devolução primeiro",
+        "not_reversible": "O status do pedido não permite cancelar o registro",
+        "pix_paid": "O cliente acabou de pagar o QR deste pedido. Atualize a página",
+        "pix_unavailable": "O banco não respondeu e o QR não foi retirado. Tente de novo",
+        "demo": "Na demonstração não é salvo",
+        "signed_out": "Entre de novo",
+        "error": "Não foi possível salvar, tente de novo"
+      }
     }
   }
 }
