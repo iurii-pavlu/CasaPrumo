@@ -69,9 +69,10 @@ const serviceSchema = z
     code: z.string().regex(SLUG).max(60),
     nameRu: text(120),
     namePt: text(120),
-    /** "para instalar <ptPhrase>" in the PT-BR client message. */
+    /** "para instalar <ptPhrase>", or "lavar <ptPhrase> com alta pressão", in the PT-BR client message. */
     ptPhrase: text(200).nullable().optional(),
     unit: z.enum(schema.serviceUnit.enumValues).default("piece"),
+    work: z.enum(schema.serviceWork.enumValues).default("installation"),
     basePrice: price,
     b2bPrice: price,
     consumablesEstimate: reais,
@@ -163,6 +164,7 @@ export interface StartingData {
     namePt: string;
     ptPhrase: string | null;
     unit: (typeof schema.serviceUnit.enumValues)[number];
+    work: (typeof schema.serviceWork.enumValues)[number];
     basePriceCents: number;
     b2bPriceCents: number;
     consumablesEstCents: number;
@@ -306,6 +308,7 @@ export function checkStartingData(input: unknown): CheckResult {
         namePt: s.namePt,
         ptPhrase: s.ptPhrase ?? null,
         unit: s.unit,
+        work: s.work,
         basePriceCents: cents(s.basePrice),
         b2bPriceCents: cents(s.b2bPrice),
         consumablesEstCents: cents(s.consumablesEstimate),

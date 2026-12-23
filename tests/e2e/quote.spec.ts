@@ -56,6 +56,52 @@ test("modifiers, quantity and the PDF preview follow the saved draft", async ({ 
   await expect(page.getByTestId("quote-pdf")).toContainText("Persiana rolô, sala");
 });
 
+test("washing is quoted by the square metre, and the message says so (B-50)", async ({ page, viewport }) => {
+  const errors = collectErrors(page);
+  await page.goto("/orders/quote/0150");
+  await page.getByRole("button", { name: "+ Добавить позицию" }).click();
+  const pick = page.getByRole("button", { name: /Мойка фасада дома высоким давлением/ });
+  await expect(pick).toContainText("R$ 12/м²");
+  await page.screenshot({ path: `test-results/screens/b50-add-${viewport?.width}.png` });
+  await pick.click();
+
+  const line = page.getByTestId("quote-line").filter({ hasText: "Мойка фасада" });
+  const area = line.getByLabel("Площадь, м²: Мойка фасада дома высоким давлением");
+  await area.fill("120");
+  await expect(line.getByText("R$ 1.440").filter({ visible: true })).toBeVisible();
+  // A number the quote cannot hold is refused with the reason, and the priced area stays.
+  await area.fill("1200");
+  await expect(line.getByText("Введите число от 1 до 999, например 120 или 12,5")).toBeVisible();
+  await expect(area).toHaveValue("120");
+  await area.fill("32,5");
+  await area.blur();
+  await expect(area).toHaveValue("33");
+  await area.fill("120");
+  await area.blur();
+  await expect(page.locator("textarea")).toHaveValue(
+    /para lavar a fachada da casa com alta pressão: R\$ 1\.440,00\./,
+  );
+
+  await page.getByRole("button", { name: "+ Добавить позицию" }).click();
+  await page.getByRole("button", { name: /Рулонная штора/ }).click();
+  await expect(page.locator("textarea")).toHaveValue(
+    /para instalar a persiana rolô e lavar a fachada da casa com alta pressão: /,
+  );
+  await page.screenshot({ path: `test-results/screens/b50-quote-${viewport?.width}.png`, fullPage: true });
+  await page
+    .getByRole("button", { name: /^(Сохранить черновик|Сохранить)$/ })
+    .filter({ visible: true })
+    .click();
+  await expect(page.getByText("Черновик сохранён на этом устройстве")).toBeVisible();
+
+  await page.goto("/print/quote/0150");
+  const pdf = page.getByTestId("quote-pdf");
+  await expect(pdf).toContainText("120 m²");
+  await expect(pdf).toContainText("R$ 12,00/m²");
+  await expect(pdf).toContainText("Pagamento via Pix após a conclusão do serviço.");
+  expect(errors).toEqual([]);
+});
+
 test("an empty draft cannot be sent", async ({ page }) => {
   await page.goto("/orders/quote/0150");
   await expect(page.getByText("Добавьте хотя бы одну позицию, чтобы отправить смету")).toBeVisible();

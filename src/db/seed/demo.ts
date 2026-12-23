@@ -339,6 +339,8 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         nameRu: s.name.ru,
         namePt: s.name["pt-BR"],
         ptPhrase: s.ptPhrase,
+        unit: s.perSquareMeter ? ("square_meter" as const) : ("piece" as const),
+        work: s.washing ? ("washing" as const) : ("installation" as const),
         basePriceCents: s.basePriceCents,
         b2bPriceCents: s.b2bPriceCents,
         consumablesEstCents: s.consumablesCents,

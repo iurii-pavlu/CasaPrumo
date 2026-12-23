@@ -350,6 +350,27 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       expect(fresh).toMatchObject({ changed: true, created: true });
     }));
 
+  it("tells a washing client what is washed, with the area priced per m² (B-50)", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      const { rows } = await tx.execute<{ id: string }>(
+        sql`insert into services (code, name_ru, name_pt, pt_phrase, unit, work, base_price_cents, b2b_price_cents) values ('facade-test', 'facade-test', 'Lavagem de fachada', 'a fachada da casa', 'square_meter', 'washing', 1200, 1200) returning id`,
+      );
+      const facade = (rows[0] as { id: string }).id;
+      const saved = await f.draft({
+        items: [
+          { serviceId: facade, qty: 120 },
+          { serviceId: f.tv, qty: 1 },
+        ],
+      });
+      // +20 %: 120 m² × R$ 14,40 + R$ 456,00, travel R$ 50,00.
+      expect(saved.totalCents).toBe(172_800 + 45_600 + 5_000);
+      const sent = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT);
+      expect(sent.text).toContain(
+        "Casa Prumo para instalar a TV e lavar a fachada da casa com alta pressão: R$ 2.234,00.",
+      );
+    }));
+
   it("leaves an order past «new lead» where it is and gives the client a PDF of today", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);

@@ -1,13 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { formatMoney } from "@/lib/format";
-import { messageNamesTotal, quoteMessagePt, waMeLink, withPdfLink } from "./message";
+import { messageNamesTotal, quoteMessagePt, quoteWorksPt, waMeLink, withPdfLink } from "./message";
 
 describe("quote message (B-17b)", () => {
   it("greets by the first name and names the items and the total", () => {
-    const text = quoteMessagePt("Patrícia Souza", ["a TV", "a cortina"], 53_000, "quarta às 9h");
+    const text = quoteMessagePt(
+      "Patrícia Souza",
+      [{ phrase: "a TV" }, { phrase: "a cortina" }],
+      53_000,
+      "quarta às 9h",
+    );
     expect(text).toMatch(/^Olá, Patrícia! /);
     expect(text).toContain("instalar a TV e a cortina: ");
     expect(messageNamesTotal(text, 53_000)).toBe(true);
+  });
+
+  it("says what is washed, alone and beside an installation (B-50)", () => {
+    const facade = { phrase: "a fachada da casa", washing: true };
+    const wall = { phrase: "o muro", washing: true };
+    const tv = { phrase: "a TV com cabos embutidos" };
+    const blind = { phrase: "a persiana rolô" };
+    expect(quoteWorksPt([facade])).toBe("lavar a fachada da casa com alta pressão");
+    expect(quoteWorksPt([facade, wall])).toBe("lavar a fachada da casa e o muro com alta pressão");
+    // Installed first, whatever the order of the lines.
+    expect(quoteWorksPt([facade, tv, wall, blind])).toBe(
+      "instalar a TV com cabos embutidos e a persiana rolô e lavar a fachada da casa e o muro com alta pressão",
+    );
+    expect(quoteWorksPt([tv, blind])).toBe("instalar a TV com cabos embutidos e a persiana rolô");
+    const text = quoteMessagePt("Ana", [facade], 144_000, "quarta às 9h");
+    expect(text).toMatch(/^Olá, Ana! Segue o orçamento da Casa Prumo para lavar a fachada da casa com alta/);
+    expect(text).not.toContain("instalar");
   });
 
   it("an edited message must name the same total, whatever the spaces", () => {

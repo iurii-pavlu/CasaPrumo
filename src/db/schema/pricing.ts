@@ -17,7 +17,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, id, instant, updatedAt } from "./columns";
-import { priceStepCode, quoteResponse, refusalReason, serviceUnit } from "./enums";
+import { priceStepCode, quoteResponse, refusalReason, serviceUnit, serviceWork } from "./enums";
 import { orders } from "./orders";
 import { users } from "./people";
 import { files } from "./platform";
@@ -32,9 +32,10 @@ export const services = pgTable(
     code: text("code").notNull(),
     nameRu: text("name_ru").notNull(),
     namePt: text("name_pt").notNull(),
-    /** Phrase for the PT-BR client message: "para instalar <phrase>". */
+    /** Phrase for the PT-BR client message: "para instalar <phrase>", or "lavar <phrase> com alta pressão". */
     ptPhrase: text("pt_phrase"),
     unit: serviceUnit("unit").notNull().default("piece"),
+    work: serviceWork("work").notNull().default("installation"),
     basePriceCents: cents("base_price_cents").notNull(),
     b2bPriceCents: cents("b2b_price_cents").notNull(),
     estMinutes: integer("est_minutes"),

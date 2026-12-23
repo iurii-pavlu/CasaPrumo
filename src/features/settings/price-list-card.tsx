@@ -10,8 +10,9 @@ import { Card } from "@/components/ui/card";
 import { offeredServices, stepsInForce, type PriceList } from "@/features/quote/price-list";
 import { usePriceList } from "@/features/quote/price-list-context";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
+import { usePriceLabel } from "@/features/quote/use-price-label";
 import type { Locale } from "@/i18n/config";
-import { formatMoney, formatMoneyWhole } from "@/lib/format";
+import { formatMoneyShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { formatBp } from "./company-logic";
 import { savePriceListAction } from "./price-list-actions";
@@ -31,9 +32,6 @@ const td = "border-t border-border px-2 py-2.5 align-top";
 const inputClass =
   "min-h-11 w-24 rounded-md border border-input bg-card px-2 text-right text-base text-ink tabular-nums md:min-h-9 md:text-[13.5px] aria-invalid:border-destructive";
 
-/** "R$ 750" or "R$ 750,50": whole reais when there are no centavos. */
-const moneyLabel = (cents: number) => (cents % 100 === 0 ? formatMoneyWhole(cents) : formatMoney(cents));
-
 /**
  * «Прайс-лист» of Settings → «Компания». Everyone with Settings reads the offered services with
  * their base and B2B prices and the price steps in force. With the database (`onServer`) the owner
@@ -46,6 +44,7 @@ export function PriceListCard({ canEdit, onServer }: { canEdit: boolean; onServe
   const locale = useLocale() as Locale;
   const [weekStep] = useActivePriceStep();
   const list = usePriceList();
+  const priceLabel = usePriceLabel(formatMoneyShort);
   const [editing, setEditing] = useState(false);
   const editable = canEdit && onServer;
   const offSale = editable ? list.services.filter((s) => s.inactive) : [];
@@ -95,17 +94,17 @@ export function PriceListCard({ canEdit, onServer }: { canEdit: boolean; onServe
                     {s.name[locale]}
                   </th>
                   <td className={cn(td, "text-right whitespace-nowrap tabular-nums")}>
-                    {moneyLabel(s.basePriceCents)}
+                    {priceLabel(s, s.basePriceCents)}
                   </td>
                   <td className={cn(td, editable ? "" : "pr-0", "text-right whitespace-nowrap tabular-nums")}>
-                    {moneyLabel(s.b2bPriceCents)}
+                    {priceLabel(s, s.b2bPriceCents)}
                   </td>
                   {editable && (
                     <td className={cn(td, "pr-0 text-right whitespace-nowrap tabular-nums")}>
                       {s.consumablesCents === 0 ? (
                         <span className="text-warning">{t("notCounted")}</span>
                       ) : (
-                        moneyLabel(s.consumablesCents)
+                        priceLabel(s, s.consumablesCents)
                       )}
                     </td>
                   )}
@@ -169,14 +168,14 @@ function PriceListForm({ list, onDone }: { list: PriceList; onDone: () => void }
           ? t(c.to.active ? "changeOnSale" : "changeOffSale")
           : t("changeLine", {
               field: t(f),
-              from: moneyLabel(
+              from: formatMoneyShort(
                 f === "base"
                   ? c.from.basePriceCents
                   : f === "b2b"
                     ? c.from.b2bPriceCents
                     : c.from.consumablesCents,
               ),
-              to: moneyLabel(
+              to: formatMoneyShort(
                 f === "base" ? c.to.basePriceCents : f === "b2b" ? c.to.b2bPriceCents : c.to.consumablesCents,
               ),
             }),
@@ -288,6 +287,9 @@ function PriceListForm({ list, onDone }: { list: PriceList; onDone: () => void }
               <tr key={row.code} className={draft[row.code]!.active ? undefined : "text-muted-foreground"}>
                 <th scope="row" className={cn(td, "pl-0 text-left font-normal")}>
                   {nameOf(row.code)}
+                  {list.services.find((s) => s.id === row.code)?.perSquareMeter && (
+                    <span className="block text-[12px] text-muted-foreground">{t("perSquareMeter")}</span>
+                  )}
                 </th>
                 {amount(row.code, "base", t("base"))}
                 {amount(row.code, "b2b", t("b2b"))}

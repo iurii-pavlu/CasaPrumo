@@ -104,7 +104,7 @@ describe("loadStartingData", () => {
     const result = await loadStartingData(appDb, filled(), at);
     expect(result).toEqual({
       status: "ok",
-      counts: { cities: 5, stages: 3, priceSteps: 5, services: 4, templates: 1 },
+      counts: { cities: 5, stages: 3, priceSteps: 5, services: 7, templates: 1 },
       keptSettings: [],
     });
 
@@ -142,6 +142,12 @@ describe("loadStartingData", () => {
       namePt: "Instalação de TV com cabos embutidos",
       active: true,
     });
+    expect(tv).toMatchObject({ unit: "piece", work: "installation" });
+    const [facade] = await ownerDb
+      .select()
+      .from(schema.services)
+      .where(eq(schema.services.code, "house-facade-wash"));
+    expect(facade).toMatchObject({ unit: "square_meter", work: "washing", basePriceCents: 1_200 });
     const [template] = await ownerDb.select().from(schema.messageTemplates);
     expect(template).toMatchObject({
       code: "INDICA",

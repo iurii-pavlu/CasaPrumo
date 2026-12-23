@@ -271,12 +271,12 @@ jobs:
           check="$(rb 31 1 | sed -n 2p)"
           case "$check" in *"--check") ;; *) echo "::error::block 1 line 2 is not the check: $check"; exit 1 ;; esac
           bash -euo pipefail -c "$check" 2>&1 | tee "$OUT"
-          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 7 services, 0 templates. Nothing written (--check)."
           # The whole first block again (an owner who repeats it): `cp --update=none` keeps the filled copy.
           run 31 1
-          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 7 services, 0 templates. Nothing written (--check)."
           run 31 3
-          expect "Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates."
+          expect "Starting data loaded: 5 cities, 3 stages, 5 price steps, 7 services, 0 templates."
           if run 31 3; then echo "::error::a second starting-data must refuse"; exit 1; fi
           expect "Starting data is already there"
           # What a lead and a quote need is now in the database.

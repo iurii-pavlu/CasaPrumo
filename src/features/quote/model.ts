@@ -82,7 +82,10 @@ export function clientMessage(
   slotsPt: string,
   list: PriceList = demoPriceList,
 ) {
-  const phrases = items.map((i) => i.ptPhrase ?? findServiceIn(list, i.serviceId)?.ptPhrase ?? "");
+  const phrases = items.map((i) => {
+    const service = findServiceIn(list, i.serviceId);
+    return { phrase: i.ptPhrase ?? service?.ptPhrase ?? "", washing: service?.washing };
+  });
   return quoteMessagePt(firstName, phrases, totalCents, slotsPt);
 }
 

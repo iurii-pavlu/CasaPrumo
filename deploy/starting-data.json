@@ -1,7 +1,7 @@
 {
   "$comment": [
     "Starting data of a new installation (docs/RUNBOOK_INSTALL.md, step 31): copy this file to deploy/starting-data.local.json, fill it in, then `sh deploy/panel.sh starting-data deploy/starting-data.local.json` loads it once.",
-    "Every value comes from the repository's docs or from the owner, named in `source`. A value marked placeholder stands in until the owner sets the real one; after loading he changes prices in Settings → Компания.",
+    "Every value names its `source`: the repository's docs, the owner, or a placeholder. A value marked placeholder stands in until the owner sets the real one; after loading he changes prices in Settings → Компания.",
     "Prices are in reais: 380 = R$ 380,00; 12.5 = R$ 12,50. Percents are whole numbers: 30 = 30 %.",
     "Check every price and text, then set confirmedByOwner to true. The command runs once: running it again changes nothing.",
     "No clients, orders or people here: those are entered in the panel. The CNPJ is not here: Settings, when it exists."
@@ -132,6 +132,48 @@
       "upsell": true,
       "combo": false,
       "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (upsell chip, up to 5 points, R$ 250); name PT: the panel's price list; B2B price: placeholder, the owner's B2B target price in his notes of 28/11/2026 (B2B price list «Prumo Parceiros»), to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
+    },
+    {
+      "code": "house-facade-wash",
+      "nameRu": "Мойка фасада дома высоким давлением",
+      "namePt": "Lavagem de fachada com alta pressão",
+      "ptPhrase": "a fachada da casa",
+      "unit": "square_meter",
+      "work": "washing",
+      "basePrice": 12,
+      "b2bPrice": 12,
+      "consumablesEstimate": 0,
+      "upsell": false,
+      "combo": false,
+      "source": "high-pressure washing asked by the owner on 22/12/2026, price not given; retail price: placeholder, proposed from the 2024 table of the painters' association ABRAPP (national averages per m²: walls above 3 m R$ 10,96), the owner sets his own; B2B price: placeholder, the retail price, to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
+    },
+    {
+      "code": "fence-wall-wash",
+      "nameRu": "Мойка забора высоким давлением",
+      "namePt": "Lavagem de muro ou cerca com alta pressão",
+      "ptPhrase": "o muro",
+      "unit": "square_meter",
+      "work": "washing",
+      "basePrice": 6,
+      "b2bPrice": 6,
+      "consumablesEstimate": 0,
+      "upsell": false,
+      "combo": false,
+      "source": "high-pressure washing asked by the owner on 22/12/2026, price not given; retail price: placeholder, proposed from the 2024 table of the painters' association ABRAPP (national averages per m²: walls up to 3 m R$ 4,32), the owner sets his own; B2B price: placeholder, the retail price, to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
+    },
+    {
+      "code": "driveway-yard-wash",
+      "nameRu": "Мойка подъездной дорожки и двора высоким давлением",
+      "namePt": "Lavagem de piso externo com alta pressão",
+      "ptPhrase": "o piso externo",
+      "unit": "square_meter",
+      "work": "washing",
+      "basePrice": 15,
+      "b2bPrice": 15,
+      "consumablesEstimate": 0,
+      "upsell": false,
+      "combo": false,
+      "source": "high-pressure washing asked by the owner on 22/12/2026, price not given; retail price: placeholder, proposed from the 2024 table of the painters' association ABRAPP (national averages per m²: machine-washed floors R$ 13,88), the owner sets his own; B2B price: placeholder, the retail price, to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
     },
     {
       "code": "combo-apartamento-novo",

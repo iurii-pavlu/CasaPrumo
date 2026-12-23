@@ -85,6 +85,27 @@ describe("quote PDF content from the stored quote (B-16)", () => {
     );
   });
 
+  it("a line sold by area and a washing service are marked for the page (B-50)", () => {
+    const data = quotePdfData(
+      source({ modifiers: {}, subtotalCents: 176_000, modifiersCents: 0, totalCents: 182_000 }, [
+        { namePt: "Suporte de TV", note: null, qty: 1, unitPriceCents: 32_000, unit: "piece" },
+        {
+          namePt: "Lavagem de fachada com alta pressão",
+          note: null,
+          qty: 120,
+          unitPriceCents: 1_200,
+          unit: "square_meter",
+          work: "washing",
+        },
+      ]),
+      dates,
+    );
+    expect(data.lines[0]).not.toHaveProperty("perSquareMeter");
+    expect(data.lines[1]).toMatchObject({ qty: 120, sumCents: 144_000, perSquareMeter: true });
+    expect(data.washing).toBe(true);
+    expect(quotePdfData(source(), dates)).not.toHaveProperty("washing");
+  });
+
   it("a quote with no services has nothing to send", () => {
     expect(codeOf(() => quotePdfData(source({}, []), dates))).toBe("QUOTE_EMPTY");
   });

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { offeredServices } from "@/features/quote/price-list";
 import { usePriceList } from "@/features/quote/price-list-context";
+import { usePriceLabel } from "@/features/quote/use-price-label";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
@@ -60,6 +61,7 @@ function BackLink() {
 export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
   const t = useTranslations("partners.card");
   const priceList = usePriceList();
+  const priceLabel = usePriceLabel();
   const tPartners = useTranslations("partners");
   const tTypes = useTranslations("partners.types");
   const tCities = useTranslations("cities");
@@ -346,10 +348,10 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                   <tr key={s.id} className="border-t border-border">
                     <td className="py-1.5 pr-2">{s.name[locale]}</td>
                     <td className="py-1.5 text-right whitespace-nowrap text-muted-foreground tabular-nums">
-                      {formatMoneyWhole(s.basePriceCents)}
+                      {priceLabel(s, s.basePriceCents)}
                     </td>
                     <td className="py-1.5 text-right font-semibold whitespace-nowrap tabular-nums">
-                      {formatMoneyWhole(s.b2bPriceCents)}
+                      {priceLabel(s, s.b2bPriceCents)}
                     </td>
                   </tr>
                 ))}

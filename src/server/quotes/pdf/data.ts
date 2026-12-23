@@ -44,6 +44,8 @@ export interface QuotePdfLine {
   qty: number;
   unitPriceCents: number;
   sumCents: number;
+  /** Sold by area: the quantity is m² and the unit price is per m² (B-50). */
+  perSquareMeter?: boolean;
 }
 
 export interface QuotePdfData {
@@ -63,6 +65,8 @@ export interface QuotePdfData {
   modifiersCents: number;
   travelFeeCents: number;
   totalCents: number;
+  /** Something in the quote is washed, not installed (B-50): the payment line says so. */
+  washing?: boolean;
 }
 
 /** The quote row a PDF is made from, as `loadQuotePdfSource` reads it. */
@@ -71,7 +75,14 @@ export interface QuotePdfSource {
   orderNumber: number;
   clientName: string;
   cityName: string;
-  lines: { namePt: string; note: string | null; qty: number; unitPriceCents: number }[];
+  lines: {
+    namePt: string;
+    note: string | null;
+    qty: number;
+    unitPriceCents: number;
+    unit?: (typeof services.$inferSelect)["unit"];
+    work?: (typeof services.$inferSelect)["work"];
+  }[];
   company: CompanyFacts;
 }
 
@@ -120,6 +131,8 @@ export async function loadQuotePdfSource(
       note: quoteItems.note,
       qty: quoteItems.qty,
       unitPriceCents: quoteItems.unitPriceCents,
+      unit: services.unit,
+      work: services.work,
     })
     .from(quoteItems)
     .innerJoin(services, eq(services.id, quoteItems.serviceId))
@@ -155,6 +168,7 @@ export function quotePdfData(
     qty: l.qty,
     unitPriceCents: l.unitPriceCents,
     sumCents: l.qty * l.unitPriceCents,
+    ...(l.unit === "square_meter" && { perSquareMeter: true }),
   }));
   const linesTotal = lines.reduce((sum, l) => sum + l.sumCents, 0);
   const amounts = [
@@ -199,5 +213,6 @@ export function quotePdfData(
     modifiersCents: quote.modifiersCents,
     travelFeeCents: quote.travelFeeCents,
     totalCents: quote.totalCents,
+    ...(source.lines.some((l) => l.work === "washing") && { washing: true }),
   };
 }

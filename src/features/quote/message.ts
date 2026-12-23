@@ -19,15 +19,33 @@ export function greetingName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? "";
 }
 
-/** The `orcamento` text: greeting, what is installed, the total and the slots. */
+/** One line of the quote as the message names it. */
+export interface QuotePhrase {
+  phrase: string;
+  /** `services.work = washing` (B-50); anything else is installed. */
+  washing?: boolean;
+}
+
+/** "instalar a TV e a persiana rolô e lavar a fachada da casa com alta pressão" */
+export function quoteWorksPt(items: readonly QuotePhrase[]): string {
+  const installed = items.filter((i) => !i.washing).map((i) => i.phrase);
+  const washed = items.filter((i) => i.washing).map((i) => i.phrase);
+  return [
+    // A quote with no items yet keeps the installation wording.
+    ...(installed.length > 0 || washed.length === 0 ? [`instalar ${joinPt(installed)}`] : []),
+    ...(washed.length > 0 ? [`lavar ${joinPt(washed)} com alta pressão`] : []),
+  ].join(" e ");
+}
+
+/** The `orcamento` text: greeting, what is installed or washed, the total and the slots. */
 export function quoteMessagePt(
   name: string,
-  phrases: readonly string[],
+  items: readonly QuotePhrase[],
   totalCents: number,
   slotsPt: string,
 ) {
   return (
-    `Olá, ${greetingName(name)}! Segue o orçamento da Casa Prumo para instalar ${joinPt(phrases)}: ` +
+    `Olá, ${greetingName(name)}! Segue o orçamento da Casa Prumo para ${quoteWorksPt(items)}: ` +
     `${formatMoney(totalCents)}. O PDF com os detalhes está no link abaixo. ` +
     `Posso reservar ${slotsPt} para você?`
   );

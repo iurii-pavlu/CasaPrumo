@@ -37,6 +37,8 @@ export async function loadPriceList(
     // An inactive service is never offered, not even as an upsell.
     ...(r.upsell && r.active ? { upsell: true } : {}),
     ...(r.combo ? { combo: true } : {}),
+    ...(r.unit === "square_meter" ? { perSquareMeter: true } : {}),
+    ...(r.work === "washing" ? { washing: true } : {}),
     ...(r.active ? {} : { inactive: true }),
   }));
 

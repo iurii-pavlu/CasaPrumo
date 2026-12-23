@@ -47,9 +47,9 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: border, paddingVertical: 6 },
   head: { fontFamily: "Helvetica-Bold", fontSize: 8, color: muted, textTransform: "uppercase" },
   colService: { flexGrow: 1, flexShrink: 1, paddingRight: 8 },
-  colQty: { width: 40, textAlign: "center" },
-  colUnit: { width: 80, textAlign: "right" },
-  colSum: { width: 84, textAlign: "right" },
+  colQty: { width: 44, flexShrink: 0, textAlign: "center" },
+  colUnit: { width: 80, flexShrink: 0, textAlign: "right" },
+  colSum: { width: 84, flexShrink: 0, textAlign: "right" },
   extra: { color: soft },
   totalRow: { flexDirection: "row", paddingTop: 12, alignItems: "flex-end" },
   totalLabel: { flexGrow: 1, fontFamily: "Helvetica-Bold", fontSize: 12 },
@@ -144,8 +144,12 @@ export function QuotePdfDocument({ data }: { data: QuotePdfData }) {
           {data.lines.map((line, i) => (
             <View key={i} style={s.row} wrap={false}>
               <Text style={s.colService}>{line.description}</Text>
-              <Text style={s.colQty}>{line.qty}</Text>
-              <Text style={s.colUnit}>{formatMoney(line.unitPriceCents)}</Text>
+              <Text style={s.colQty}>{line.perSquareMeter ? t.squareMeters(line.qty) : line.qty}</Text>
+              <Text style={s.colUnit}>
+                {line.perSquareMeter
+                  ? t.perSquareMeter(formatMoney(line.unitPriceCents))
+                  : formatMoney(line.unitPriceCents)}
+              </Text>
               <Text style={s.colSum}>{formatMoney(line.sumCents)}</Text>
             </View>
           ))}
@@ -161,7 +165,7 @@ export function QuotePdfDocument({ data }: { data: QuotePdfData }) {
           </View>
         </View>
 
-        <Text style={s.note}>{t.payment}</Text>
+        <Text style={s.note}>{data.washing ? t.paymentWashing : t.payment}</Text>
         <Text style={s.note}>{t.validity(formatDate(data.validUntil))}</Text>
 
         <View style={s.footer} fixed>

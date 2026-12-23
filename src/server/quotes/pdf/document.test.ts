@@ -44,6 +44,33 @@ describe("quote PDF document (B-16)", () => {
     expect(pdfTextLines(bytes)).toMatchSnapshot();
   });
 
+  it("washing prints m², the price per m² and no «instalação» in the payment line (B-50)", async () => {
+    const lines = pdfTextLines(
+      await renderQuotePdf({
+        ...sample,
+        lines: [
+          {
+            description: "Lavagem de piso externo com alta pressão",
+            qty: 999,
+            unitPriceCents: 1_440,
+            sumCents: 1_438_560,
+            perSquareMeter: true,
+          },
+        ],
+        subtotalCents: 1_438_560,
+        extras: [],
+        modifiersCents: 0,
+        travelFeeCents: 0,
+        totalCents: 1_438_560,
+        washing: true,
+      }),
+    );
+    // The page's words in order; react-pdf may write "999 m²" as two runs.
+    expect(lines.join(" ").replace(/\s+/g, " ")).toContain("alta pressão 999 m² R$ 14,40/m² R$ 14.385,60");
+    expect(lines).toContain("Pagamento via Pix após a conclusão do serviço.");
+    expect(lines).not.toContain("Pagamento via Pix após a instalação.");
+  });
+
   it("the extras, subtotal and travel rows carry the stored centavos", () => {
     expect(summaryRows(sample)).toEqual([
       ["Subtotal dos serviços", "R$ 860,00"],

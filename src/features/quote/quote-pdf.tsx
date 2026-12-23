@@ -113,8 +113,14 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
                     {l.service.name["pt-BR"]}
                     {l.item.note ? `, ${l.item.note["pt-BR"]}` : ""}
                   </td>
-                  <td className="py-2 text-center tabular-nums">{l.item.qty}</td>
-                  <td className="py-2 text-right tabular-nums">{formatMoney(l.unitPriceCents)}</td>
+                  <td className="py-2 text-center tabular-nums">
+                    {l.service.perSquareMeter ? pdf.squareMeters(l.item.qty) : l.item.qty}
+                  </td>
+                  <td className="py-2 text-right tabular-nums">
+                    {l.service.perSquareMeter
+                      ? pdf.perSquareMeter(formatMoney(l.unitPriceCents))
+                      : formatMoney(l.unitPriceCents)}
+                  </td>
                   <td className="py-2 text-right tabular-nums">{formatMoney(l.sumCents)}</td>
                 </tr>
               ))}
@@ -139,7 +145,9 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
             </tfoot>
           </table>
 
-          <p className="text-ink-soft">{pdf.payment}</p>
+          <p className="text-ink-soft">
+            {totals.lines.some((l) => l.service.washing) ? pdf.paymentWashing : pdf.payment}
+          </p>
           <footer className="border-t border-border pt-4 text-xs text-muted-foreground">{pdf.footer}</footer>
         </article>
       </div>
