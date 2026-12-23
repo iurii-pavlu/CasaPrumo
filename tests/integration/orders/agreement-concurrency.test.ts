@@ -31,6 +31,7 @@ const ownerPool = new pg.Pool({ connectionString: databaseUrl(), max: 1 });
 let scratchOwner: pg.Pool;
 let scratchApp: pg.Pool;
 let manager: string;
+let ownerId: string;
 let installerA: string;
 let installerB: string;
 
@@ -109,6 +110,9 @@ beforeAll(async () => {
       `insert into users (name, email, role, status) values ('Gerente Teste', 'gerente@test.example', 'manager', 'active') returning id`,
     )
   ).id;
+  ownerId = (
+    await one<{ id: string }>(`select id from users where role = 'owner' and status = 'active' limit 1`)
+  ).id;
   installerA = (
     await one<{ id: string }>(
       `select id from users where role = 'installer' and status = 'active' order by email limit 1`,
@@ -145,8 +149,8 @@ describe("«Клиент согласился» under concurrency (B1a)", () => 
     const results = await Promise.all(
       Array.from({ length: 6 }, () =>
         outcome(
-          withAudit(app, web(manager), (tx, audit) =>
-            agreeOrder(tx, audit, manager, { orderNumber: label(order.number), draft }),
+          withAudit(app, web(ownerId), (tx, audit) =>
+            agreeOrder(tx, audit, ownerId, { orderNumber: label(order.number), draft }),
           ),
         ),
       ),
@@ -212,8 +216,8 @@ describe("«Клиент согласился» under concurrency (B1a)", () => 
       const order = await agreedOrder(true);
       const [change, finish] = await Promise.all([
         outcome(
-          withAudit(app, web(manager), (tx, audit) =>
-            changeAgreedAmount(tx, audit, manager, {
+          withAudit(app, web(ownerId), (tx, audit) =>
+            changeAgreedAmount(tx, audit, ownerId, {
               orderNumber: label(order.number),
               expectedCents: 45_000,
               amountCents: 52_000,

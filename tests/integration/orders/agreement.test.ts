@@ -16,6 +16,8 @@ import {
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
 import { localDate } from "@/server/repositories/db/shared";
+import { rowScopeOf, withRowScope } from "@/server/access/rows";
+import { loadInstallerDay } from "@/server/installer/day";
 import { asOwner, inWorld, readyToFinish, run, codeOf } from "../installer/world";
 
 // B1a on a real PostgreSQL, as the app role with row-level security: the owner
@@ -175,6 +177,37 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       );
       expect(summaries.some((s) => s.startsWith(`Выезд по заказу ${order.label}: `))).toBe(true);
 
+      // The helper sees the visit read-only (owner's decision of 22/12/2026): on the phone's day as
+      // a visit they help on, not as their own job, and the phone's steps stay with the lead.
+      const helperDay = await withRowScope(
+        tx,
+        rowScopeOf({ role: "installer", personId: w.installerB }),
+        (scoped) => loadInstallerDay(scoped, { personId: w.installerB, name: "Mestre Dois" }, new Date()),
+      );
+      expect(helperDay.jobs.map((j) => j.id)).not.toContain(agreed.jobId);
+      expect(helperDay.helping).toEqual([
+        expect.objectContaining({
+          id: agreed.jobId,
+          orderNumber: order.label,
+          leadName: nameA!.name,
+          time: "08:00",
+        }),
+      ]);
+      expect(await codeOf(run(tx, w.installerB, agreed.jobId, { type: "start" }))).toBe("JOB_NOT_FOUND");
+      // Another installer, not on the order, still sees nothing of it.
+      const stranger = (
+        await rows<{ id: string }>(
+          tx,
+          sql`insert into users (name, email, role, status) values ('Mestre Três', 'mestre.tres@test.example', 'installer', 'active') returning id`,
+        )
+      )[0]!.id;
+      const strangerDay = await withRowScope(
+        tx,
+        rowScopeOf({ role: "installer", personId: stranger }),
+        (scoped) => loadInstallerDay(scoped, { personId: stranger, name: "Mestre Três" }, new Date()),
+      );
+      expect(strangerDay.helping).toEqual([]);
+
       // The lead's phone takes the visit to Finish, and the Pix is for the agreed amount.
       await readyToFinish(tx, w.installerA, agreed.jobId);
       const done = await run(tx, w.installerA, agreed.jobId, { type: "finish" }, undefined, bank());
@@ -219,6 +252,11 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       const leadLabel = `#${String(lead!.number).padStart(4, "0")}`;
       const noQuote = { ...draft, quoteId: null, amountCents: 20_000 };
       expect(await code(agree(tx, owner, leadLabel, noQuote))).toBe("INVALID");
+      // Without a sent quote there is no total a manager may agree at.
+      const manager = await personOf(tx, "manager");
+      expect(
+        await code(agree(tx, manager, leadLabel, { ...noQuote, amountReason: "Combinado por telefone" })),
+      ).toBe("OWNER_ONLY");
       expect(
         await agree(tx, owner, leadLabel, { ...noQuote, amountReason: "Combinado por telefone" }),
       ).toMatchObject({
@@ -247,6 +285,16 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       expect(await code(agree(tx, manager, order.label, draft))).toBe("FORBIDDEN");
       await rows(tx, sql`update users set status = 'active' where id = ${manager}`);
       expect(await code(agree(tx, owner, "#9999", draft))).toBe("NOT_FOUND");
+      // A manager agrees at the sent quote's total only; another amount is the owner's, with or
+      // without a reason (owner's decision of 22/12/2026).
+      expect(await code(agree(tx, manager, order.label, { ...draft, amountCents: 40_000 }))).toBe(
+        "OWNER_ONLY",
+      );
+      expect(
+        await code(
+          agree(tx, manager, order.label, { ...draft, amountCents: 40_000, amountReason: "Desconto" }),
+        ),
+      ).toBe("OWNER_ONLY");
       expect(await code(agree(tx, owner, order.label, { ...draft, quoteId: null }))).toBe("QUOTE_CHANGED");
       expect(
         await code(agree(tx, owner, order.label, { ...draft, team: [{ userId: manager, shareBp: 10_000 }] })),
@@ -301,7 +349,7 @@ describe("«Клиент согласился» on the server (B1a)", () => {
       const [a] = await rows<{ number: number }>(tx, sql`select number from orders where id = ${w.orderA}`);
       const label = `#${String(a!.number).padStart(4, "0")}`;
       const change = (over: Partial<AmountChangeRequest> = {}) =>
-        amount(tx, manager, {
+        amount(tx, owner, {
           orderNumber: label,
           expectedCents: 45_000,
           amountCents: 50_000,
@@ -309,6 +357,17 @@ describe("«Клиент согласился» on the server (B1a)", () => {
           ...over,
         });
 
+      // An agreed amount is the owner's to change (owner's decision of 22/12/2026).
+      expect(
+        await code(
+          amount(tx, manager, {
+            orderNumber: label,
+            expectedCents: 45_000,
+            amountCents: 50_000,
+            reason: "Mais um varão",
+          }),
+        ),
+      ).toBe("OWNER_ONLY");
       expect(await code(change({ reason: "" }))).toBe("INVALID");
       expect(await code(change({ expectedCents: 40_000 }))).toBe("STALE");
       expect(await code(change({ amountCents: 45_000 }))).toBe("UNCHANGED");
