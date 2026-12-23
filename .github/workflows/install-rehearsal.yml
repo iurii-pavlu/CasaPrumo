@@ -25,6 +25,7 @@ on:
       - scripts/starting-data.mts
       - scripts/backup.mts
       - .github/scripts/update-rehearsal.py
+      - .github/scripts/update-rehearsal.sh
       - src/server/auth/**
       - src/server/backups/**
       - src/server/setup/**
@@ -45,6 +46,7 @@ on:
       - scripts/starting-data.mts
       - scripts/backup.mts
       - .github/scripts/update-rehearsal.py
+      - .github/scripts/update-rehearsal.sh
       - src/server/auth/**
       - src/server/backups/**
       - src/server/setup/**
@@ -331,6 +333,12 @@ jobs:
           if sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py /etc/casaprumo-updater/no-secret.conf > "$OUT" 2>&1; then echo "::error::the agent started without a secret"; exit 1; fi
           expect "SHARED_SECRET must have at least 32 characters"
           sudo rm /etc/casaprumo-updater/no-secret.conf
+          # What the owner sees in Settings → «Сервер и обновления»: the worker (uid 1000 in its container)
+          # reaches the agent through the mounted socket with the secret from deploy/.env, and its minute
+          # job writes the agent's answers into the panel's database.
+          . "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.sh"
+          test "$(synced)" = ok
+          test "$(sql "select health->>'runningVersion' from updater_state where id = 1")" = "$V1"
 
       - name: "Update rehearsal: requests without the right signature are refused"
         run: |
@@ -429,11 +437,22 @@ jobs:
           ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
           python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" release "$RUNNER_TEMP/gh" "$V2" \
             "$(cat "$RUNNER_TEMP/app-$V2.txt")" "$(cat "$RUNNER_TEMP/pg-$V2.txt")" "$(cat "$RUNNER_TEMP/migration-$V2.txt")" latest
-          ask install "{\"version\": \"$V2\", \"by\": \"CI\"}"
+          . "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.sh"
+          # From the panel, as the owner's «Установить» sends it: through updater_requests and the worker.
+          id="$(panel install "{\"version\": \"$V2\"}")"
+          test "$(answered "$id")" = ok
+          run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
+          test -n "$run_id"
           sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+          expect "\"id\": \"$run_id\""
           expect '"outcome": "done"'
           expect "\"message\": \"Updated to $V2\""
           expect '"migrated": true'
+          # The worker, recreated by the install, copies the run into the panel's history and reads the
+          # agent again: the screen shows v$V2 and the run.
+          test "$(run_row "$run_id")" = "done true"
+          test "$(synced)" = ok
+          test "$(sql "select health->>'runningVersion' from updater_state where id = 1")" = "$V2"
           test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/sha-$V2.txt")"
           test "$(sed -n 's/^CP_APP_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/app-$V2.txt")"
           test "$(sed -n 's/^CP_POSTGRES_IMAGE=//p' deploy/.env)" = "$(cat "$RUNNER_TEMP/pg-$V2.txt")"
@@ -445,22 +464,30 @@ jobs:
           expect "WAL archiving OK"
           expect "Offsite copy ON"
 
-      - name: "Update rehearsal: back to v${{ env.V1 }} with the agent's rollback command, and forward again"
+      - name: "Update rehearsal: back to v${{ env.V1 }} with the panel's «Вернуть прошлую версию», and forward again"
         run: |
           . .github/scripts/install-rehearsal.sh
-          ask() { sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask "$@"; }
+          . "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.sh"
           for target in "$V1" "$V2"; do
-            ask rollback '{"by": "CI"}'
+            # The version the owner confirmed: the worker sends it only while the agent still keeps it.
+            id="$(panel rollback "{\"version\": \"$target\"}")"
+            test "$(answered "$id")" = ok
+            run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
             sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
+            expect "\"id\": \"$run_id\""
             expect '"outcome": "done"'
             expect "\"message\": \"Back on $target\""
+            test "$(run_row "$run_id" | cut -d ' ' -f 1)" = done
             ask health | tee "$OUT"
             expect "\"runningVersion\": \"$target\""
             test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-ca.crt" https://localhost/api/health)" = '{"status":"ok"}'
             # The database keeps v$V2's change on both versions.
-            test "$(docker compose exec -T postgres psql -tAc 'select note from ci_update_rehearsal')" = "v$V2"
+            test "$(sql 'select note from ci_update_rehearsal')" = "v$V2"
           done
           test "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/sha-$V2.txt")"
+          # A rollback to a version the agent does not keep (the page was stale) is refused by the worker, never sent.
+          id="$(panel rollback '{"version": "90.0.0"}')"
+          test "$(answered "$id")" = PREVIOUS_CHANGED
 
       - name: "Update rehearsal: v${{ env.V3 }} is unhealthy, so the updater puts v${{ env.V2 }} back and leaves the database as it is"
         run: |
