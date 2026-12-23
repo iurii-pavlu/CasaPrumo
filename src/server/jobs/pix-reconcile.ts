@@ -35,7 +35,10 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
       const now = new Date();
       const window = reconcileWindow(now, await lastGoodRun(db));
       const result = await reconcileReceivedPix(db, provider(), window, now);
-      const level = result.skipped.length > 0 || result.failed.length > 0 || result.capped ? "warn" : "info";
+      const level =
+        result.skipped.length > 0 || result.failed.length > 0 || result.unreadable.length > 0 || result.capped
+          ? "warn"
+          : "info";
       (level === "warn" ? console.warn : console.log)(
         JSON.stringify({
           level,
@@ -47,6 +50,7 @@ export function pixReconcileJob(provider: () => PixProvider = appPixProvider): J
           repeats: result.repeats,
           skipped: result.skipped.length,
           failed: result.failed.length,
+          unreadable: result.unreadable.length,
           capped: result.capped,
         }),
       );

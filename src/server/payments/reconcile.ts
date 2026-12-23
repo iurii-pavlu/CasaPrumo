@@ -15,6 +15,8 @@
  * The whole window is listed before anything is booked: a bank error while
  * listing books nothing and fails the run (the job retries). One Pix that
  * cannot be booked is left out and counted; the next run tries it again.
+ * A record the bank lists that the panel cannot read (B-47 S3) is left out the
+ * same way and counted; the rest of the window is still booked.
  * One journal entry sums up a run that found something new or hit a problem;
  * a run that finds only known Pix writes nothing to the journal (`job_runs`
  * logs every run). A Pix left out is journalled once, by the first run that
@@ -79,6 +81,8 @@ export interface ReconcileResult {
   skipped: string[];
   /** EndToEndIds left for the next run (a broken payout setting). */
   failed: string[];
+  /** Records the bank listed that cannot be read (S3), by `UnreadablePix.ref`; left out, journalled once. */
+  unreadable: string[];
   /** The window was cut to the bank's 7 days (see `ReconcileWindow.capped`). */
   capped: boolean;
   /** Whether this run wrote its journal entry. */
@@ -89,8 +93,8 @@ export interface ReconcileResult {
 const JOURNAL_LOCK = "pix:reconcile:journal";
 
 /**
- * The EndToEndIds among `ids` that an earlier reconcile entry already named as
- * left out (skipped or failed).
+ * The EndToEndIds (or unreadable-record refs) among `ids` that an earlier
+ * reconcile entry already named as left out (skipped, failed or unreadable).
  */
 async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
@@ -99,25 +103,39 @@ async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promis
     from audit_events e,
          jsonb_array_elements_text(
            coalesce(e.diff -> 'after' -> 'skipped', '[]'::jsonb) ||
-           coalesce(e.diff -> 'after' -> 'failed', '[]'::jsonb)
+           coalesce(e.diff -> 'after' -> 'failed', '[]'::jsonb) ||
+           coalesce(e.diff -> 'after' -> 'unreadable', '[]'::jsonb)
          ) as x(id)
     where e.entity_type = 'pix_reconcile' and e.action = 'job_run'
       and x.id in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
   return new Set(rows.map((r) => r.id));
 }
 
+interface ListedWindow {
+  pix: ReceivedPix[];
+  /** Refs of the records that cannot be read, each once. */
+  unreadable: string[];
+}
+
 /** Lists the whole window, oldest first, each EndToEndId once. Throws the provider's PixError. */
-async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ReceivedPix[]> {
+async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ListedWindow> {
   const seen = new Map<string, ReceivedPix>();
+  const unreadable = new Set<string>();
+  const done = (): ListedWindow => ({
+    pix: [...seen.values()],
+    // A record that can be read on one page is not "unreadable" because a copy on another page is not.
+    unreadable: [...unreadable].filter((ref) => !seen.has(ref)),
+  });
   for (let page = 0; page < RECONCILE_MAX_PAGES; page += 1) {
     const result = await provider.listReceivedPix(from, to, page);
     for (const pix of result.payments) if (!seen.has(pix.e2eId)) seen.set(pix.e2eId, pix);
-    if (page + 1 >= result.pageCount) return [...seen.values()];
+    for (const record of result.unreadable ?? []) unreadable.add(record.ref);
+    if (page + 1 >= result.pageCount) return done();
   }
   console.warn(
     `[pix] reconcile: stopped after ${RECONCILE_MAX_PAGES} pages; Pix on later pages of this window are not checked`,
   );
-  return [...seen.values()];
+  return done();
 }
 
 /**
@@ -132,7 +150,11 @@ export async function reconcileReceivedPix(
 ): Promise<ReconcileResult> {
   const { from, to } = window;
   const capped = window.capped === true;
-  const listed = await listWindow(provider, from, to);
+  const { pix: listed, unreadable } = await listWindow(provider, from, to);
+  if (unreadable.length > 0)
+    console.error(
+      `[pix] reconcile: ${unreadable.length} record(s) from the bank cannot be read: ${unreadable.join(", ")}`,
+    );
   const ctx = systemContext("job");
 
   const booked: BookedPix[] = [];
@@ -160,18 +182,21 @@ export async function reconcileReceivedPix(
   const journalled = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JOURNAL_LOCK}, 0))`);
     // A Pix left out by an earlier run is already in the journal: only the server log names it again.
-    const seen = await alreadyJournalled(tx, [...skipped, ...failed]);
+    const seen = await alreadyJournalled(tx, [...skipped, ...failed, ...unreadable]);
     const newSkipped = skipped.filter((id) => !seen.has(id));
     const newFailed = failed.filter((id) => !seen.has(id));
+    const newUnreadable = unreadable.filter((ref) => !seen.has(ref));
     if (seen.size > 0)
       console.warn(`[pix] reconcile: still not booked (journalled before): ${[...seen].join(", ")}`);
-    if (booked.length === 0 && newSkipped.length === 0 && newFailed.length === 0 && !capped) return false;
+    const leftOut = newSkipped.length + newUnreadable.length;
+    if (booked.length === 0 && leftOut === 0 && newFailed.length === 0 && !capped) return false;
 
     const parts = [
       count("booked") > 0 ? `по заказам ${count("booked")}` : null,
       count("unmatched") > 0 ? `без заказа ${count("unmatched")}` : null,
       refunds > 0 ? `возвраты по известным Pix ${refunds}` : null,
       newSkipped.length > 0 ? `не удалось записать ${newSkipped.length}` : null,
+      newUnreadable.length > 0 ? `запись банка не прочитать ${newUnreadable.length}` : null,
       newFailed.length > 0 ? `ждут следующей сверки ${newFailed.length}` : null,
       capped ? `сверка не шла больше 7 дней: Pix до ${formatDate(localDate(from))} сверьте в банке` : null,
     ].filter(Boolean);
@@ -197,21 +222,27 @@ export async function reconcileReceivedPix(
             // Only the Pix this run is the first to leave out; earlier ones are in earlier entries.
             skipped: newSkipped,
             failed: newFailed,
+            unreadable: newUnreadable,
             leftOutBefore: seen.size,
           },
         },
-        result: newSkipped.length > 0 || newFailed.length > 0 || capped ? "error" : "ok",
+        result: leftOut > 0 || newFailed.length > 0 || capped ? "error" : "ok",
         errorCode:
-          newFailed.length > 0
-            ? "RETRY"
-            : newSkipped.length > 0
-              ? "NOT_BOOKABLE"
-              : capped
-                ? "WINDOW_CAPPED"
-                : null,
+          newFailed.length > 0 ? "RETRY" : leftOut > 0 ? "NOT_BOOKABLE" : capped ? "WINDOW_CAPPED" : null,
       },
     ]);
     return true;
   });
-  return { from, to, listed: listed.length, booked, repeats, skipped, failed, capped, journalled };
+  return {
+    from,
+    to,
+    listed: listed.length,
+    booked,
+    repeats,
+    skipped,
+    failed,
+    unreadable,
+    capped,
+    journalled,
+  };
 }
