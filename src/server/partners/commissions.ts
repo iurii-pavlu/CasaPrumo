@@ -873,12 +873,18 @@ export async function topUpPartnerCommission(
     )
     .for("update", { of: schema.partnerCommissions });
   if (!accrual) {
+    // An accrual the owner cancelled is final. One cancelled with its payment (S1: a payment
+    // cancelled as a mistake) is not: the order is then as if it had none.
     const [cancelled] = await tx
       .select({ partnerId: schema.partnerCommissions.partnerId, partnerName: schema.partners.name })
       .from(schema.partnerCommissions)
       .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
       .where(
-        and(eq(schema.partnerCommissions.orderId, order.id), eq(schema.partnerCommissions.kind, "accrual")),
+        and(
+          eq(schema.partnerCommissions.orderId, order.id),
+          eq(schema.partnerCommissions.kind, "accrual"),
+          isNull(schema.partnerCommissions.cancelledByPaymentId),
+        ),
       )
       .limit(1);
     const [client] = cancelled
@@ -960,12 +966,19 @@ export async function topUpPartnerCommission(
       kind: schema.partnerCommissions.kind,
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
+      cancelledByPaymentId: schema.partnerCommissions.cancelledByPaymentId,
     })
     .from(schema.partnerCommissions)
     .where(eq(schema.partnerCommissions.orderId, order.id));
+  // Handled: the live accrual and every top-up, the owner's cancelled ones included (they never
+  // come back), but not a top-up cancelled with its payment (S1): the right payment earns it.
   const handled = sumCents(
     rows
-      .filter((r) => r.kind === "top_up" || (r.kind === "accrual" && r.status !== "cancelled"))
+      .filter(
+        (r) =>
+          (r.kind === "top_up" && r.cancelledByPaymentId === null) ||
+          (r.kind === "accrual" && r.status !== "cancelled"),
+      )
       .map((r) => r.amountCents),
   );
   const target = commissionCents(Math.min(receivedCents, order.finalAmountCents), accrual.rateBp);
