@@ -14,7 +14,7 @@ import {
 import { company } from "@/demo/company";
 import type { ScheduledJob } from "@/demo/jobs";
 import { formatDayParts } from "@/lib/dates";
-import { freeSlots, slotOf } from "./logic";
+import { freeSlots, slotOf, weekDays } from "./logic";
 import { useInstallers } from "./jobs-context";
 
 /** "Ср 09/12, 14:00" */
@@ -31,14 +31,25 @@ interface RescheduleProps {
   jobs: readonly ScheduledJob[];
   onClose: () => void;
   onConfirm: (date: string, time: string) => void;
+  /**
+   * With the database: the São Paulo day of today, so the free slots are the
+   * next seven real days (B1b). The demo keeps its fixed week.
+   */
+  today?: string;
 }
 
 /** Move a job into a free slot of the same installer this week. */
-export function RescheduleDialog({ job, jobs, onClose, onConfirm }: RescheduleProps) {
+export function RescheduleDialog({ job, jobs, onClose, onConfirm, today }: RescheduleProps) {
   const t = useTranslations("jobs.rescheduleDialog");
   const when = useWhen();
   const [choice, setChoice] = useState<string | null>(null);
-  const slots = job ? freeSlots(jobs, job.installerId, company.today) : [];
+  const slots = job
+    ? today
+      ? freeSlots(jobs, job.installerId, today, weekDays(today, 7)).filter(
+          (s) => !(s.date === job.date && s.time === job.time),
+        )
+      : freeSlots(jobs, job.installerId, company.today)
+    : [];
   const close = () => {
     setChoice(null);
     onClose();
