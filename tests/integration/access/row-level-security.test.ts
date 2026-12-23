@@ -332,12 +332,18 @@ describe("row-level security (B-11)", () => {
       expect(contractor.rowCount).toBeGreaterThan(0);
     }));
 
-  it("lets only the money triggers call the payment-state check", () =>
+  it("lets only the money triggers call the payment-state and refund checks", () =>
     asApp(async (tx, p) => {
       expect(
         await codeOf(tx, async (t) => {
           await setRowScope(t, person("owner", p.owner));
           await t.execute(sql`select order_payment_state_check(${p.orderB}::uuid)`);
+        }),
+      ).toBe("42501");
+      expect(
+        await codeOf(tx, async (t) => {
+          await setRowScope(t, person("owner", p.owner));
+          await t.execute(sql`select payment_refunds_check(${p.orderB}::uuid)`);
         }),
       ).toBe("42501");
     }));
@@ -360,13 +366,7 @@ describe("row-level security (B-11)", () => {
       await as(tx, person("manager", p.manager), async (t) => {
         expect(await count(t, "orders")).toBe(allOrders);
         expect(await count(t, "message_queue")).toBeGreaterThanOrEqual(0);
-        for (const table of [
-          "ledger_entries",
-          "payouts",
-          "pay_models",
-          "partner_commissions",
-          "payment_refunds",
-        ])
+        for (const table of ["ledger_entries", "payouts", "pay_models", "partner_commissions"])
           expect(await count(t, table), table).toBe(0);
         const tasks = await t.execute<{ assignee_id: string | null }>(sql`select assignee_id from tasks`);
         expect(tasks.rows.every((r) => r.assignee_id === p.manager)).toBe(true);

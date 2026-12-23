@@ -155,12 +155,14 @@ CREATE CONSTRAINT TRIGGER payments_refunds_limit
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION payment_refunds_rows_trigger();
 --> statement-breakpoint
--- Refunds: like payments, the owner and the server write; the owner and the accountant read.
+-- Refunds: read exactly as payments are (an order's received money is its payments less their
+-- refunds, so whoever sees the payments must see the refunds), written by the owner and the server.
 -- Money records are corrected, never removed: the app role gets no DELETE.
 ALTER TABLE payment_refunds ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY payment_refunds_read ON payment_refunds FOR SELECT TO casaprumo_app
-  USING (app_scope_in('owner', 'accountant', 'system'));
+  USING (app_scope_in('owner', 'manager', 'accountant', 'system')
+    OR (app_scope_role() = 'installer' AND EXISTS (SELECT 1 FROM orders o WHERE o.id = payment_refunds.order_id)));
 --> statement-breakpoint
 CREATE POLICY payment_refunds_write ON payment_refunds FOR ALL TO casaprumo_app
   USING (app_scope_in('owner', 'system'))
