@@ -10,6 +10,7 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { KrProgress } from "@/components/blocks/kr-progress";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useCityFilter } from "@/components/shell/city-filter";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
   const [role] = useDemoRole();
   const router = useRouter();
   const [city] = useCityFilter();
+  const canEdit = useCanEdit("partners");
   const { partners, add } = usePartners(data.partners, { local: !data.onServer });
   const [formOpen, setFormOpen] = useState(false);
 
@@ -139,6 +141,7 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3">
+        <ReadOnlyNote page="partners" />
         {target !== null && target > 0 && (
           <Card className="gap-3 p-4" data-testid="partners-kr">
             <KrProgress label={t("kr")} valueText={`${active} / ${target}`} progress={active / target} />
@@ -150,10 +153,12 @@ export function PartnersScreen({ data }: { data: PartnersData }) {
           <h2 className="text-base font-bold">{t("listTitle", { city: cityLabel })}</h2>
           <div className="flex flex-wrap gap-2">
             <DiscussButton topic={t("discuss")} />
-            <Button onClick={() => setFormOpen(true)} data-testid="add-partner">
-              <Plus aria-hidden="true" />
-              {t("add")}
-            </Button>
+            {canEdit && (
+              <Button onClick={() => setFormOpen(true)} data-testid="add-partner">
+                <Plus aria-hidden="true" />
+                {t("add")}
+              </Button>
+            )}
           </div>
         </div>
 

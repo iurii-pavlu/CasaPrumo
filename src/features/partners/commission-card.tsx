@@ -14,11 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
+import { parseAmountInput } from "@/features/finance/logic";
 import { sumCents } from "@/lib/money";
 import {
   commissionMethods,
   commissionTotals,
   MAX_PER_PAYOUT,
+  orderTotal,
   payoutOf,
   preselected,
   selectedTotal,
@@ -26,6 +28,9 @@ import {
   type PartnerCommission,
 } from "./commissions";
 import { commissionText } from "./logic";
+
+/** Test ids of the rows by kind. */
+const KIND_TESTID = { accrual: "commission", correction: "correction", top_up: "top-up" } as const;
 
 const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-[13px] md:min-h-9";
 
@@ -45,6 +50,13 @@ interface Props {
   onCancel: (commission: PartnerCommission, reason: string) => Promise<boolean>;
   /** Undoes the payout `payoutId` (every commission it paid). */
   onUndo: (payoutId: string, totalCents: number, reason: string) => Promise<boolean>;
+  /** The owner's correction on the order of `accrual` (centavos, plus or minus). */
+  onCorrect: (
+    accrual: PartnerCommission,
+    amountCents: number,
+    reason: string,
+    expectedOrderTotalCents: number,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -54,7 +66,7 @@ interface Props {
  * total shown here. A payout made by mistake (or whose Pix came back) is
  * undone as a whole, with a reason; the dialog names every order it paid.
  */
-export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUndo }: Props) {
+export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUndo, onCorrect }: Props) {
   const t = useTranslations("partners.card.commissions");
   const tMethods = useTranslations("partners.card.commissions.methods");
   const locale = useLocale();
@@ -65,6 +77,20 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
   const [paidOn, setPaidOn] = useState(today);
   const [cancelling, setCancelling] = useState<PartnerCommission | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState<PartnerCommission | null>(null);
+  const [direction, setDirection] = useState<"plus" | "minus">("plus");
+  const [amountText, setAmountText] = useState("");
+  const typed = parseAmountInput(amountText);
+  const delta = typed === null ? null : direction === "plus" ? typed : -typed;
+  const currentTotal = correcting ? orderTotal(commissions, correcting.orderNumber) : 0;
+  const newTotal = delta === null ? null : currentTotal + delta;
+  const closeCorrection = () => {
+    setCorrecting(null);
+    setDirection("plus");
+    setAmountText("");
+    setReason("");
+  };
+  const signed = (cents: number) => `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents))}`;
   const [reason, setReason] = useState("");
   const undoList = undoing ? payoutOf(commissions, undoing) : [];
   const undoTotal = sumCents(undoList.map((c) => c.amountCents));
@@ -110,7 +136,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
             <li
               key={c.id}
               className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 last:border-b-0 last:pb-0"
-              data-testid={`commission-${c.orderNumber.slice(1)}`}
+              data-testid={`${KIND_TESTID[c.kind]}-${c.orderNumber.slice(1)}`}
               data-status={c.status}
             >
               <label className="flex min-h-11 items-center gap-2.5">
@@ -125,13 +151,24 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
                 )}
                 <span className="flex flex-col">
                   <b className="font-semibold">
-                    {c.orderNumber} · {formatMoney(c.amountCents)}
+                    {c.orderNumber} ·{" "}
+                    {c.kind === "correction" ? signed(c.amountCents) : formatMoney(c.amountCents)}
                   </b>
                   <span className="text-xs text-muted-foreground">
-                    {t("rateOf", { rate: commissionText(c.rateBp, locale), base: formatMoney(c.baseCents) })}
+                    {c.kind === "correction"
+                      ? t("correctionOf", { reason: c.reason ?? "" })
+                      : t(c.kind === "top_up" ? "topUpOf" : "rateOf", {
+                          rate: commissionText(c.rateBp, locale),
+                          base: formatMoney(c.baseCents),
+                        })}
                   </span>
                 </span>
               </label>
+              {c.kind === "accrual" && c.status !== "cancelled" && (
+                <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setCorrecting(c)}>
+                  {t("correct")}
+                </Button>
+              )}
               {c.status === "accrued" ? (
                 <Button variant="ghost" className="min-h-11" onClick={() => setCancelling(c)}>
                   {t("cancel")}
@@ -166,7 +203,7 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
       {accrued.length > 0 && (
         <Button
           className="min-h-11 font-semibold md:self-start"
-          disabled={chosen.size === 0 || overLimit || busy}
+          disabled={chosen.size === 0 || total <= 0 || overLimit || busy}
           onClick={() => {
             setPaidOn(today);
             setPaying(true);
@@ -321,6 +358,73 @@ export function CommissionCard({ commissions, today, busy, onPay, onCancel, onUn
               }}
             >
               {t("undoConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={correcting !== null} onOpenChange={(open) => !open && closeCorrection()}>
+        <DialogContent data-testid="correct-commission">
+          <DialogHeader>
+            <DialogTitle>{t("correctTitle", { number: correcting?.orderNumber ?? "" })}</DialogTitle>
+            <DialogDescription>{t("correctBody", { total: formatMoney(currentTotal) })}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 text-[13px]">
+            <label className="flex flex-col gap-1">
+              <span className="text-ink-soft">{t("direction")}</span>
+              <select
+                value={direction}
+                onChange={(e) => setDirection(e.target.value as "plus" | "minus")}
+                className={field}
+              >
+                <option value="plus">{t("plus")}</option>
+                <option value="minus">{t("minus")}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-ink-soft">{t("amount")}</span>
+              <input
+                inputMode="decimal"
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value)}
+                placeholder="0,00"
+                className={field}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-ink-soft">{t("reason")}</span>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={3}
+                maxLength={300}
+                className="w-full rounded-md border border-input bg-card px-2 py-1.5"
+              />
+            </label>
+            {newTotal !== null &&
+              (newTotal < 0 ? (
+                <p className="text-xs text-destructive" role="alert">
+                  {t("belowZero")}
+                </p>
+              ) : (
+                <p className="text-xs text-ink-soft">{t("newTotal", { total: formatMoney(newTotal) })}</p>
+              ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" className="min-h-11" onClick={closeCorrection}>
+              {t("back")}
+            </Button>
+            <Button
+              className="min-h-11 font-semibold"
+              disabled={
+                busy || delta === null || newTotal === null || newTotal < 0 || reason.trim().length < 5
+              }
+              onClick={async () => {
+                if (!correcting || delta === null) return;
+                if (await onCorrect(correcting, delta, reason, currentTotal)) closeCorrection();
+              }}
+            >
+              {t("correctConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
