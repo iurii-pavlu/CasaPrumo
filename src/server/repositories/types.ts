@@ -6,6 +6,7 @@ import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
 import type { FridayReviewData } from "@/features/goals/friday-review-data";
 import type { ServerHealthLive } from "@/features/settings/server-health-data";
+import type { ServerUpdatesLive } from "@/features/settings/server-updates-data";
 import type { OrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -108,6 +109,8 @@ export interface SettingsRepository {
   reviewRules(): Promise<ReviewRules | null>;
   /** Settings → Server: the server's recorded health (B-44b). Null in the demo. */
   serverHealth(): Promise<ServerHealthLive | null>;
+  /** Settings → Server: the updater agent's state, the update history and the newest command (B-43b-2). Null in the demo. */
+  serverUpdates(): Promise<ServerUpdatesLive | null>;
 }
 
 export interface ReportsRepository {

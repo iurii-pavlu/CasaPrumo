@@ -246,7 +246,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
 
   const field = (
     key: Exclude<keyof CompanyDraft, "travel">,
-    unit: "money" | "percent" | "days" | "count",
+    unit: "money" | "percent" | "days" | "count" | "hours",
     hint?: string,
   ) => (
     <label className={labelClass}>
@@ -255,7 +255,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
         {unit === "money" && <span className="text-sm text-muted-foreground">R$</span>}
         <input
           className={fieldClass}
-          inputMode={unit === "days" || unit === "count" ? "numeric" : "decimal"}
+          inputMode={unit === "days" || unit === "count" || unit === "hours" ? "numeric" : "decimal"}
           value={draft[key]}
           onChange={(e) => set(key, e.target.value)}
           {...fieldProps(key)}
@@ -263,6 +263,9 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
         {unit === "percent" && <span className="text-sm text-muted-foreground">%</span>}
         {unit === "days" && (
           <span className="text-sm whitespace-nowrap text-muted-foreground">{t("daysUnit")}</span>
+        )}
+        {unit === "hours" && (
+          <span className="text-sm whitespace-nowrap text-muted-foreground">{t("hoursUnit")}</span>
         )}
       </span>
       {hint && <span className="text-[12px] font-normal text-muted-foreground">{hint}</span>}
@@ -349,6 +352,15 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
           <SectionTitle>{t("jobs.title")}</SectionTitle>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             {field("minPhotosAfter", "count", t("fields.minPhotosAfterHint"))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2" data-testid="company-cases">
+          <SectionTitle>{t("cases.title")}</SectionTitle>
+          <p className="text-[13px] text-muted-foreground">{t("cases.lead")}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+            {field("complaintHours", "hours", t("fields.caseHoursHint", { hours: 24 }))}
+            {field("warrantyHours", "hours", t("fields.caseHoursHint", { hours: 72 }))}
           </div>
         </div>
 

@@ -272,5 +272,6 @@ export const demoRepositories: Repositories = {
     legal: async () => null,
     reviewRules: async () => null,
     serverHealth: async () => null,
+    serverUpdates: async () => null,
   },
 };

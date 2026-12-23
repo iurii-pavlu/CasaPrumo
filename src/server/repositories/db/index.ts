@@ -14,6 +14,7 @@ import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
 import { loadFridayReview } from "./friday-review";
 import { loadServerHealth } from "./server-health";
+import { loadServerUpdates } from "./server-updates";
 import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
@@ -93,6 +94,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       legal: () => read("settings", (tx) => loadCompanyLegal(tx, new Date())),
       reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
       serverHealth: () => read("settings", (tx) => loadServerHealth(tx)),
+      // Updates are the owner's alone (BACKEND §18); row-level security hides them from anyone else too.
+      serverUpdates: () =>
+        scope.role === "owner"
+          ? read("settings", (tx) => loadServerUpdates(tx))
+          : Promise.reject(new AccessDenied(403)),
     },
   };
 }
