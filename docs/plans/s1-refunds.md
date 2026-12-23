@@ -33,11 +33,13 @@ A refund of an advance on an order the client called off (the review's point 6) 
   - `order_action`: `reduce_amount`, `await_payment` or `close_order`, null until the owner decides; `decided_by`, `decided_at`;
   - `reason` (the owner's, 5–300 characters; for `bank` set when the owner decides), `recorded_by`, `created_at`.
   - The sum of a payment's refunds never exceeds the payment: checked in the service under the payment's row lock, and by a trigger, so no other writer can pass it.
+- The order's money check of migration 0006 (`order_payment_state_check`, run at COMMIT) counts received money instead of confirmed payments, and a constraint trigger on `payment_refunds` runs it too. So a refund on a paid order without the order's new state is refused by the database, as the review found for a `reversed` payment (`docs/reviews/money-path-b.md`, S1). The service always decides the new state in the same transaction: a refund whose order action is still open moves a paid order to `partially_paid` (or `awaiting_payment` at 0 received) until the owner decides, like `await_payment`, and the owner's later `reduce_amount` makes it paid again at the new amount.
+- Row security (B-11) on `payment_refunds`: the owner and the server write it; the owner and the accountant read it, like `payments`. The app role gets no DELETE, as for `payments` and `ledger_entries`.
 - `ledger_entries`: `refund_id` (unique while live). A refund's row is type `income`, category `services` (or `measurementVisit` when its payment's row was), with a **negative** amount: the amount check becomes «above 0, or below 0 for a row that names a refund». The P&L, the MEI ceiling and every income sum then net it by themselves. The Операции tab shows it as «Возврат клиенту» and locks it like a payment's row. No new ledger category, so no enum change.
 
 ## The order's action after a refund (rule 2)
 
-The owner picks it when recording the refund, or later for a bank refund (the order shows «Возврат: решите, что с заказом»). Until then a bank refund already counts in received money and in the books; only the order's amount and the shares wait.
+The owner picks it when recording the refund, or later for a bank refund (the order shows «Возврат: решите, что с заказом»). Until then a bank refund already counts in received money and in the books, and a paid order waits for the refunded money as with `await_payment` (the database check above needs a state that agrees with the money); only the order's amount and the shares wait for the owner.
 
 | Action | Order | Installer pay | Partner commission | Margin |
 | --- | --- | --- | --- | --- |
