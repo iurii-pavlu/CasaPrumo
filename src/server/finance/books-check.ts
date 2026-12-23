@@ -27,8 +27,9 @@
  * 7. `commission_amount`, before the owner pays it: each live accrual is its
  *    rate of its base, rounded once (half away from zero, as `percentOf`),
  *    and its base is at most the money the order had received when it was
- *    accrued (capped at its amount; S1f: a later refund does not make an
- *    old accrual wrong); and each order with a live accrual carries, in
+ *    accrued, or holds now, whichever is more (capped at its amount; S1f: a
+ *    later refund does not make an old accrual wrong, and a paid accrual whose
+ *    payment was cancelled and typed again is clean once the order is paid); and each order with a live accrual carries, in
  *    accrual, top-ups (B-42e) and the automatic corrections made for a
  *    refund (S1b, `refund_id`), exactly its rate of the money it has
  *    received now, so a lost or wrong top-up shows. Top-ups count as
@@ -37,7 +38,8 @@
  *    corrections (B-42d) are his and are not compared. A wrong accrual shows
  *    twice: the row and its order's total.
  * 8. `commission_missing`: each paid order of a partner's client has its
- *    accrual, or the journal says why it earned nothing (the paying
+ *    accrual (S1f: not one cancelled with its payment; the owner's cancel
+ *    still counts), or the journal says why it earned nothing (the paying
  *    transaction always does one or the other). Partner status has no
  *    history, so the check reads that journal entry instead of asking whether
  *    the partner was active on the day. An order paid before its client was
@@ -45,7 +47,8 @@
  *    is skipped. Orders paid before commissions existed (B-42) show here; there
  *    are none on the live books.
  * 9. `refund_undecided` (S1f): a refund the bank reported (S1d) that the
- *    owner has not decided for 7 days. (An overpayment open for 30 days is
+ *    owner has not decided for 7 days (no order action yet; the server's own
+ *    `none` on a refund with nothing to decide counts as decided). (An overpayment open for 30 days is
  *    added with S1c, which brings overpayments.)
  *
  * It reads only and writes nothing but the result's journal line; it never
@@ -172,12 +175,17 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
           select c.id from partner_commissions c join orders o on o.id = c.order_id
            where c.kind = 'accrual' and c.status <> 'cancelled'
              and (c.amount_cents <> round(c.base_cents::numeric * c.rate_bp / 10000)
-               -- the money it had received when it was accrued (a later refund does not make it wrong)
-               or c.base_cents > (select coalesce(sum(p.amount_cents), 0) from payments p
-                                   where p.order_id = o.id and p.status = 'confirmed' and p.created_at <= c.created_at)
-                               - (select coalesce(sum(rf.amount_cents), 0) from payment_refunds rf
-                                   join payments p on p.id = rf.payment_id and p.status = 'confirmed'
-                                  where rf.order_id = o.id and rf.reversed_at is null and rf.created_at <= c.created_at)
+               -- the money it had received when it was accrued (a later refund does not make it
+               -- wrong): payments and refunds as they stood then, also those cancelled since; or
+               -- the money it holds now (a paid accrual whose payment was cancelled as a mistake and
+               -- recorded again, or a Pix moved back to the inbox, leaves no trace at the accrual)
+               or c.base_cents > greatest(${receivedNow},
+                    (select coalesce(sum(p.amount_cents), 0) from payments p
+                      where p.order_id = o.id and p.created_at <= c.created_at
+                        and (p.status = 'confirmed' or p.reversed_at > c.created_at))
+                    - (select coalesce(sum(rf.amount_cents), 0) from payment_refunds rf
+                        where rf.order_id = o.id and rf.created_at <= c.created_at
+                          and (rf.reversed_at is null or rf.reversed_at > c.created_at)))
                -- capped at the order's amount, unless a refund reduced that amount since (S1b, its correction)
                or (c.base_cents > coalesce(o.final_amount_cents, 0)
                    and not exists (select 1 from partner_commissions k
@@ -199,7 +207,9 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
             join clients cl on cl.id = o.client_id
             join partners pa on pa.id = cl.partner_id and pa.deleted_at is null
            where o.status = 'paid' and o.deleted_at is null
-             and not exists (select 1 from partner_commissions c where c.order_id = o.id and c.kind = 'accrual')
+             -- an accrual cancelled with its payment (S1) no longer counts: the order paid again owes a new one
+             and not exists (select 1 from partner_commissions c where c.order_id = o.id and c.kind = 'accrual'
+                                and c.cancelled_by_payment_id is null)
              and not exists (select 1 from audit_events e
                               where e.entity_type = 'order' and e.entity_id = o.id::text
                                 and e.section = 'partners' and e.diff -> 'after' ? 'reason')
@@ -214,7 +224,7 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
     ...(await ids(
       "refund_undecided",
       sql`select r.id from payment_refunds r
-           where r.source = 'bank' and r.decided_at is null and r.reversed_at is null
+           where r.source = 'bank' and r.order_action is null and r.reversed_at is null
              and r.refunded_at < now() - interval '7 days'`,
     )),
   ];

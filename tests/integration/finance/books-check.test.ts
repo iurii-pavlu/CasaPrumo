@@ -588,9 +588,79 @@ describe("nightly books check (B-47 S4)", () => {
         );
       await bankRefund("D-recent", 6);
       const old = await bankRefund("D-old", 8);
+      // The server's own «none» (a refund with nothing to decide) has no person and no time: decided.
+      const settled = await bankRefund("D-none", 9);
+      await tx.execute(sql`update payment_refunds set order_action = 'none' where id = ${settled}`);
       const check = await checkBooks(tx);
       // Not decided, no minus line yet: the money check lists both refunds; the age check only the old one.
       expect(check.byKind.refund_undecided).toBe(1);
       expect(check.issues).toContainEqual({ kind: "refund_undecided", id: old });
+      expect(check.issues).not.toContainEqual({ kind: "refund_undecided", id: settled });
+    }));
+
+  it("a paid commission whose payment was cancelled and recorded again is clean once the order is paid again (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const owner = await ownerOf(tx);
+      await tx.execute(
+        sql`update partners set status = 'active', commission_bp = 1000, contract_since = '2026-01-01' where id = ${b.partner}`,
+      );
+      await tx.execute(sql`update clients set partner_id = ${b.partner} where id = ${b.client}`);
+      // The card payment was typed on the wrong day: cancelled (S1a), its income gone, and typed
+      // again an hour later. The partner's commission was already paid and stays.
+      await tx.execute(
+        sql`update payments set status = 'reversed', reversed_at = now() + interval '30 minutes',
+              reversed_by = ${owner}, reversal_reason = 'Dia digitado errado' where id = ${b.payment}`,
+      );
+      await tx.execute(
+        sql`update ledger_entries set deleted_at = now() + interval '30 minutes' where id = ${b.income}`,
+      );
+      const again = await one(
+        tx,
+        sql`insert into payments (order_id, method, amount_cents, paid_at, status, created_at)
+            values (${b.a}, 'card', 100000, '2026-12-11T15:00:00Z', 'confirmed', now() + interval '1 hour') returning id`,
+      );
+      await tx.execute(
+        sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, payment_id, method)
+            values ('income', 'services', 100000, '2026-12-11', 'Заказ', ${b.a}, ${again}, 'card')`,
+      );
+      expect((await checkBooks(tx)).issues).toEqual([]);
+    }));
+
+  it("a partner's paid order whose accrual went with its payment needs a new one (S1f)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const owner = await ownerOf(tx);
+      await tx.execute(
+        sql`update partners set status = 'active', commission_bp = 1000, contract_since = '2026-01-01' where id = ${b.partner}`,
+      );
+      await tx.execute(sql`update clients set partner_id = ${b.partner} where id = ${b.client}`);
+      const c = await b.order();
+      const first = await one(
+        tx,
+        sql`insert into payments (order_id, method, amount_cents, paid_at, status, reversed_at, reversed_by, reversal_reason)
+            values (${c}, 'cash', 100000, '2026-12-12T15:00:00Z', 'reversed', now(), ${owner}, 'Pedido errado') returning id`,
+      );
+      const accrual = await one(
+        tx,
+        sql`insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, status, cancelled_by_payment_id)
+            values (${b.partner}, ${c}, 100000, 1000, 10000, 'cancelled', ${first}) returning id`,
+      );
+      const again = await one(
+        tx,
+        sql`insert into payments (order_id, method, amount_cents, paid_at, status)
+            values (${c}, 'cash', 100000, '2026-12-13T15:00:00Z', 'confirmed') returning id`,
+      );
+      await tx.execute(
+        sql`insert into ledger_entries (type, category, amount_cents, date, description, order_id, payment_id, method)
+            values ('income', 'services', 100000, '2026-12-13', 'Заказ', ${c}, ${again}, 'cash')`,
+      );
+      // Paid again and no new accrual: the money the partner is owed is missing.
+      expect((await checkBooks(tx)).issues).toEqual([{ kind: "commission_missing", id: c }]);
+      // An accrual the owner cancelled himself still counts as handled.
+      await tx.execute(
+        sql`update partner_commissions set cancelled_by_payment_id = null where id = ${accrual}`,
+      );
+      expect((await checkBooks(tx)).issues).toEqual([]);
     }));
 });
