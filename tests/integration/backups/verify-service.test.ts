@@ -21,6 +21,7 @@ import {
   type RestoreSession,
 } from "@/server/backups";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import { backupVerifyJob } from "@/server/jobs/backups";
 import { finalFailureAlert } from "@/server/jobs/job-alerts";
 import { runJob } from "@/server/jobs/runner";
@@ -58,6 +59,8 @@ async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> 
 
 async function owner(tx: DbExecutor) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const [row] = await tx
     .insert(users)
     .values({

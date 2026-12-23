@@ -183,6 +183,8 @@ describe("app role casaprumo_app", () => {
   it("reads and writes the business tables", () =>
     rolledBack(pool, async (client) => {
       await client.query("set local role casaprumo_app");
+      // People are written only in a marked transaction (S5b, migration 0035): here the server's.
+      await client.query("select set_config('casaprumo.scope_role', 'system', true)");
       await client.query("insert into users (name, email, role) values ('App', 'app@x.test', 'manager')");
       const { rowCount } = await client.query(
         "update users set position = 'Менеджер' where email = 'app@x.test'",

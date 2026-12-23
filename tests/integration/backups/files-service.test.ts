@@ -18,6 +18,7 @@ import {
   type FilesCryptoDriver,
 } from "@/server/backups";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-36b part 3, docs/adr/0013-backups-offsite.md: the nightly encrypted copy of the file
 // storage, on a real PostgreSQL as the app's own login. Every test runs in a transaction that is
@@ -57,6 +58,8 @@ async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> 
 
 async function owner(tx: DbExecutor) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const [row] = await tx
     .insert(users)
     .values({

@@ -21,6 +21,7 @@ import { notificationSamples } from "@/server/notifications/samples";
 import { runTelegramCheck, type CheckStep } from "@/server/telegram/check";
 import { FAKE_BOT_TOKEN, startUpdate } from "@/server/telegram/testing";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-31, docs/BACKEND.md §16.2: long polling links chats; `npm run telegram:check` end to end on
 // the mock bot. Real PostgreSQL as the app's own login, every test rolled back, no network.
@@ -49,6 +50,8 @@ async function person(
   role: "owner" | "installer" = "installer",
 ) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const [row] = await tx
     .insert(users)
     .values({ name: `Pessoa ${tag}`, email: `pessoa.${tag}@test.example`, role, locale: "pt-BR", status })
