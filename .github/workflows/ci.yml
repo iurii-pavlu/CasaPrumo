@@ -33,6 +33,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - run: npm run i18n:check
+      - name: The English and Russian install runbooks have the same steps and commands (B-46)
+        run: node .github/scripts/runbook.mjs check docs/RUNBOOK_INSTALL.md docs/RUNBOOK_INSTALL.ru.md
 
   services:
     # B-01: `npm run db:up` from a clean checkout (no .env) must start both services, and the
@@ -940,6 +942,62 @@ jobs:
           grep -q "Database is up to date." migrate.txt
           grep -q "Job tables are up to date." migrate.txt
           test "$(psql "$DATABASE_URL" -tAc 'select count(*) from drizzle.__drizzle_migrations')" = "$(node -p 'require("./drizzle/meta/_journal.json").entries.length')"
+
+  updater-agent:
+    # B-43a: the updater agent (deploy/updater, docs/adr/0015-updater-agent.md). Its tests (real git,
+    # a fake docker and a fake GitHub), then the install on this runner as on the server: systemd
+    # with its hardening, the socket for the worker's group only, signed commands, the secret kept
+    # by a second run, and removal. The full install of a release with Docker is B-43c.
+    name: Updater agent (tests and systemd install)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tests (Python of Ubuntu 24.04, standard library only), also against the real Docker CLI
+        env:
+          CP_UPDATER_REAL_DOCKER: "1"
+        run: |
+          python3 --version
+          docker compose version
+          python3 -W error::ResourceWarning -m unittest discover -s deploy/updater -v
+      - name: Install with systemd as on the server
+        run: |
+          printf 'CP_DOMAIN=painel.example.com\nCP_APP_IMAGE=ghcr.io/iurii-pavlu/casaprumo-app:0.1.0@sha256:%064d\n' 0 > deploy/.env
+          chmod 600 deploy/.env
+          sudo sh deploy/updater/setup.sh
+          systemctl is-active casaprumo-updater
+          test "$(sudo stat -c '%a %u %g' /run/casaprumo-updater/agent.sock)" = "660 0 1000"
+          test "$(sudo stat -c '%a %u %g' /run/casaprumo-updater)" = "750 0 1000"
+          test "$(sudo stat -c '%a %u' /etc/casaprumo-updater/config)" = "600 0"
+          test -f /etc/logrotate.d/casaprumo-updater
+          grep -qE '^UPDATER_SHARED_SECRET=[0-9a-f]{64}$' deploy/.env
+          test "$(stat -c '%a %U' deploy/.env)" = "600 $(id -un)"
+      - name: Signed commands reach it; a wrong signature does not
+        run: |
+          agent=/usr/local/lib/casaprumo-updater/casaprumo-updater.py
+          sudo python3 "$agent" ask health | tee health.json
+          grep -q '"configuredVersion": "0.1.0"' health.json
+          sudo python3 "$agent" ask status
+          if sudo python3 "$agent" ask install '{"version": "nope"}'; then exit 1; fi
+          sudo sed 's/^SHARED_SECRET=.*/SHARED_SECRET=wrong-wrong-wrong-wrong-wrong-wrong/' /etc/casaprumo-updater/config > wrong.conf
+          if sudo python3 "$agent" ask status '{}' wrong.conf > denied.json; then exit 1; fi
+          cat denied.json
+          grep -q DENIED denied.json
+          sudo grep -q 'denied: Wrong signature' /var/log/casaprumo-updater.log
+      - name: A second run keeps the secret; remove stops it
+        run: |
+          before="$(grep '^UPDATER_SHARED_SECRET=' deploy/.env)"
+          sudo sh deploy/updater/setup.sh
+          test "$(grep '^UPDATER_SHARED_SECRET=' deploy/.env)" = "$before"
+          test "$(grep -c '^UPDATER_SHARED_SECRET=' deploy/.env)" = 1
+          sudo systemctl restart casaprumo-updater
+          sleep 2
+          sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask status
+          sudo sh deploy/updater/setup.sh remove
+          if systemctl is-active --quiet casaprumo-updater; then echo "still running"; exit 1; fi
+      - if: failure()
+        run: sudo journalctl -u casaprumo-updater -n 100 --no-pager || true
 
   e2e-auth:
     # B-08: the real sign-in end to end (login, sign-out, password reset by the e-mailed link)

@@ -194,14 +194,25 @@ describe("InterPixAdapter: token cache", () => {
     expect([page.page, page.pageCount, page.payments[0].amountCents]).toEqual([1, 3, 45_000]);
   });
 
-  it("refuses a list with one malformed Pix", async () => {
+  it("leaves a malformed Pix out of a list and keeps the rest (B-47 S3)", async () => {
+    const other = { ...pixReceived, endToEndId: pixReceived.endToEndId.replace(/.$/, "Z"), chave: undefined };
     const { transport } = scripted(
       tokenOk,
       ok({
         parametros: { paginacao: { paginaAtual: 0, quantidadeDePaginas: 1 } },
-        pix: [{ ...pixReceived, valor: "1" }],
+        pix: [{ ...pixReceived, valor: "1" }, other],
       }),
     );
+    const page = await new InterPixAdapter(config, { transport }).listReceivedPix(
+      START,
+      new Date(START.getTime() + 1000),
+    );
+    expect(page.payments.map((p) => p.e2eId)).toEqual([other.endToEndId]);
+    expect(page.unreadable).toEqual([{ ref: pixReceived.endToEndId, index: 0 }]);
+  });
+
+  it("refuses an answer that is not a Pix list", async () => {
+    const { transport } = scripted(tokenOk, ok({ pix: [pixReceived] }));
     const error = await errorOf(() =>
       new InterPixAdapter(config, { transport }).listReceivedPix(START, new Date(START.getTime() + 1000)),
     );

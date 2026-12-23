@@ -45,6 +45,21 @@ export const demoFinanceCalendar: FinanceCalendar = {
   taxRule,
 };
 
+/** A paid order without the installer's pay (`unaccruedOrders`, src/server/payouts/payouts.ts). */
+export interface UnaccruedOrder {
+  orderId: string;
+  orderNumber: string;
+  paidOn: string;
+  finalAmountCents: number;
+  userId: string;
+  name: string;
+  orderShareBp: number;
+  firstModelFrom: string | null;
+  /** The first model's share, when it is a percentage; with `amountCents`, what «Начислить» accrues. */
+  firstModelShareBp: number | null;
+  amountCents: number | null;
+}
+
 export interface FinanceData {
   /** The ledger (`ledger_entries`), newest last as the demo lists it. */
   ledger: readonly LedgerEntry[];
@@ -74,4 +89,9 @@ export interface FinanceData {
    * this page.
    */
   onServer: boolean;
+  /**
+   * Paid orders on which an installer got no pay because no pay model was in
+   * force when they were paid (B-47 B2): the owner's alone, from the database.
+   */
+  unaccrued?: readonly UnaccruedOrder[];
 }

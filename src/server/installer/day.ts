@@ -144,7 +144,7 @@ export async function loadInstallerDay(
   }
 
   // Visits the person helps on (B1c): another installer's, on an order the person is on. Row
-  // security shows them (migration 0031); the phone's steps stay with the lead (`lockOwnJob`).
+  // security shows them (migration 0032); the phone's steps stay with the lead (`lockOwnJob`).
   const helpRows = await db
     .select({ job: schema.jobs, order: schema.orders, client: schema.clients, lead: schema.users.name })
     .from(schema.jobs)

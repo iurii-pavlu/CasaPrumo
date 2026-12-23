@@ -30,10 +30,12 @@ interface Props {
   planner: { pending: number; review: boolean } | null;
   /** The person looking: their own list shows even with no task yet, so they can add the first one. */
   selfId?: string;
+  /** The owner left Goals view only for this person: no toggling, no adding. */
+  readOnly?: boolean;
 }
 
 /** "ЗАДАЧИ НЕДЕЛИ · 07–13/12": tasks per person with the KR they move. */
-export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner, selfId }: Props) {
+export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner, selfId, readOnly = false }: Props) {
   const t = useTranslations("goals.tasks");
   const { week: planningWeek } = useGoalsData();
   const range = `${formatDate(planningWeek.from).slice(0, 2)}–${formatDate(planningWeek.to).slice(0, 5)}`;
@@ -53,6 +55,7 @@ export function WeekTasks({ tasks, keyResults, onToggle, onAdd, planner, selfId 
             keyResults={keyResults}
             onToggle={onToggle}
             onAdd={onAdd}
+            readOnly={readOnly}
           />
         ))}
       </div>
@@ -88,12 +91,14 @@ function PersonTasks({
   keyResults,
   onToggle,
   onAdd,
+  readOnly,
 }: {
   assigneeId: string;
   tasks: WeekTask[];
   keyResults: KeyResult[];
   onToggle: (id: string) => void;
   onAdd: (assigneeId: string, title: string, krId: string) => void | Promise<boolean>;
+  readOnly: boolean;
 }) {
   const t = useTranslations("goals.tasks");
   const locale = useLocale() as Locale;
@@ -121,6 +126,7 @@ function PersonTasks({
             <button
               type="button"
               onClick={() => onToggle(task.id)}
+              disabled={readOnly}
               aria-label={t("toggle", { task: task.title[locale], status: t(`status.${task.status}`) })}
               className="flex min-h-11 w-full items-center justify-between gap-3 py-1.5 text-left hover:bg-surface"
               data-testid={`task-${task.id}`}
@@ -141,7 +147,7 @@ function PersonTasks({
           </li>
         ))}
       </ul>
-      {adding ? (
+      {readOnly ? null : adding ? (
         <form
           className="flex flex-col gap-2"
           onSubmit={async (e) => {

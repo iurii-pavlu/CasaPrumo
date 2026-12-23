@@ -9,17 +9,11 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { legalData, stages, workingHours, type Weekday } from "@/demo/company-settings";
-import { payModels, taxRule } from "@/demo/finance";
-import { pricingSettings } from "@/demo/pricing";
+import { stages, workingHours, type Weekday } from "@/demo/company-settings";
 import { travelByCity } from "@/demo/quotes";
 import { orderStatuses, type CityId } from "@/demo/types";
-import { offeredServices, stepsInForce } from "@/features/quote/price-list";
-import { usePriceList } from "@/features/quote/price-list-context";
-import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { weekdayName } from "@/features/quote/use-quote";
 import type { Locale } from "@/i18n/config";
-import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canEditSettings } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -43,6 +37,9 @@ import { useServerCompanySettings } from "./company-settings-context";
 import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import { useCompanySettings } from "./use-company-settings";
+import { PriceListCard } from "./price-list-card";
+import { LegalCard } from "./legal-card";
+import type { CompanyLegal } from "./legal-logic";
 
 const fieldClass =
   "min-h-11 w-full rounded-md border border-input bg-card px-2.5 text-base text-ink tabular-nums md:min-h-9 md:text-[13.5px] aria-invalid:border-destructive disabled:bg-surface disabled:text-muted-foreground";
@@ -69,12 +66,19 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
  * Settings → «Компания» (S-24 `GUESS`, A-28a). The editable part is the
  * target average ticket, the quote modifiers and validity, and the travel fee
  * and cost per city: one shared value that the quote reads (docs/BACKEND.md
- * §4.2: "target average ticket, default R$ 750, setting"). Legal data,
+ * §4.2: "target average ticket, default R$ 750, setting"). With the
+ * database the owner also edits the legal data (`legal-card.tsx`, B-48a);
  * stages, the price list, statuses, working hours, tax regime and pay models
  * are shown from the demo seed; their editors come with Phase B, where every
  * change is versioned with `effective_from`.
  */
-export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules | null }) {
+export function CompanyTab({
+  reviewRules = null,
+  legal = null,
+}: {
+  reviewRules?: ReviewRules | null;
+  legal?: CompanyLegal | null;
+}) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
   const [role] = useDemoRole();
@@ -151,11 +155,11 @@ export function CompanyTab({ reviewRules = null }: { reviewRules?: ReviewRules |
             {reviewRules && (
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
-            <LegalCard />
+            <LegalCard legal={legal} canEdit={canEdit} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <StagesCard />
-            <PriceListCard />
+            <PriceListCard canEdit={canEdit} onServer={onServer} />
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
               <StatusesCard />
               <HoursCard />
@@ -240,7 +244,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
 
   const field = (
     key: Exclude<keyof CompanyDraft, "travel">,
-    unit: "money" | "percent" | "days" | "count",
+    unit: "money" | "percent" | "days" | "count" | "hours",
     hint?: string,
   ) => (
     <label className={labelClass}>
@@ -249,7 +253,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
         {unit === "money" && <span className="text-sm text-muted-foreground">R$</span>}
         <input
           className={fieldClass}
-          inputMode={unit === "days" || unit === "count" ? "numeric" : "decimal"}
+          inputMode={unit === "days" || unit === "count" || unit === "hours" ? "numeric" : "decimal"}
           value={draft[key]}
           onChange={(e) => set(key, e.target.value)}
           {...fieldProps(key)}
@@ -257,6 +261,9 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
         {unit === "percent" && <span className="text-sm text-muted-foreground">%</span>}
         {unit === "days" && (
           <span className="text-sm whitespace-nowrap text-muted-foreground">{t("daysUnit")}</span>
+        )}
+        {unit === "hours" && (
+          <span className="text-sm whitespace-nowrap text-muted-foreground">{t("hoursUnit")}</span>
         )}
       </span>
       {hint && <span className="text-[12px] font-normal text-muted-foreground">{hint}</span>}
@@ -343,6 +350,15 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
           <SectionTitle>{t("jobs.title")}</SectionTitle>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             {field("minPhotosAfter", "count", t("fields.minPhotosAfterHint"))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2" data-testid="company-cases">
+          <SectionTitle>{t("cases.title")}</SectionTitle>
+          <p className="text-[13px] text-muted-foreground">{t("cases.lead")}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+            {field("complaintHours", "hours", t("fields.caseHoursHint", { hours: 24 }))}
+            {field("warrantyHours", "hours", t("fields.caseHoursHint", { hours: 72 }))}
           </div>
         </div>
 
@@ -465,48 +481,6 @@ function ReviewRequestCard({ rules, canEdit }: { rules: ReviewRules; canEdit: bo
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5 border-t border-border py-2 first:border-t-0 sm:flex-row sm:justify-between sm:gap-4">
-      <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="text-[13.5px] font-semibold sm:text-right">{children}</dd>
-    </div>
-  );
-}
-
-function LegalCard() {
-  const t = useTranslations("companySettings.legal");
-  const installer = payModels.find((p) => p.personId === "installer-1");
-  return (
-    <Card className="gap-2 p-4" data-testid="company-legal">
-      <SectionTitle>{t("title")}</SectionTitle>
-      <dl>
-        <Row label={t("tradeName")}>{legalData.tradeName}</Row>
-        <Row label={t("legalName")}>{legalData.legalName}</Row>
-        <Row label={t("cnpj")}>{legalData.cnpjMasked}</Row>
-        <Row label={t("baseCity")}>{legalData.baseCity}</Row>
-        <Row label={t("timeZone")}>{t("timeZoneValue")}</Row>
-        <Row label={t("regime")}>
-          <Link href="/finance?tab=taxes" className="text-primary hover:underline">
-            {t(`regimes.${taxRule.regime}`)}
-          </Link>
-        </Row>
-        {installer && (
-          <Row label={t("payModel")}>
-            <Link href="/finance?tab=payouts" className="text-primary hover:underline">
-              {t("payModelValue", {
-                pct: formatBp(pricingSettings.installerShareBp),
-                from: formatDate(installer.effectiveFrom),
-              })}
-            </Link>
-          </Row>
-        )}
-      </dl>
-      <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
-    </Card>
-  );
-}
-
 function StagesCard() {
   const t = useTranslations("companySettings.stages");
   const tCities = useTranslations("cities");
@@ -533,78 +507,6 @@ function StagesCard() {
           </li>
         ))}
       </ol>
-    </Card>
-  );
-}
-
-function PriceListCard() {
-  const t = useTranslations("companySettings.prices");
-  const tSteps = useTranslations("quote.priceSteps");
-  const locale = useLocale() as Locale;
-  const [weekStep] = useActivePriceStep();
-  const list = usePriceList();
-  return (
-    <Card className="gap-3 p-4" data-testid="company-prices">
-      <SectionTitle>{t("title")}</SectionTitle>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[340px] border-collapse text-[13px]">
-          <thead>
-            <tr>
-              <th scope="col" className={cn(th, "pl-0")}>
-                {t("service")}
-              </th>
-              <th scope="col" className={cn(th, "text-right")}>
-                {t("base")}
-              </th>
-              <th scope="col" className={cn(th, "pr-0 text-right")}>
-                {t("b2b")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {offeredServices(list).map((s) => (
-              <tr key={s.id}>
-                <th scope="row" className={cn(td, "pl-0 text-left font-normal")}>
-                  {s.name[locale]}
-                </th>
-                <td className={cn(td, "text-right whitespace-nowrap tabular-nums")}>
-                  {formatMoneyWhole(s.basePriceCents)}
-                </td>
-                <td className={cn(td, "pr-0 text-right whitespace-nowrap tabular-nums")}>
-                  {formatMoneyWhole(s.b2bPriceCents)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] font-semibold text-ink-soft">{t("steps")}</span>
-        <ul className="flex flex-wrap gap-2" data-testid="company-price-steps">
-          {stepsInForce(list).map((step) => (
-            <li
-              key={step}
-              className={cn(
-                "rounded-lg border px-2.5 py-1 text-[12.5px]",
-                step === weekStep
-                  ? "border-primary bg-accent-soft font-semibold text-primary"
-                  : "border-border-strong",
-              )}
-              aria-current={step === weekStep ? "true" : undefined}
-            >
-              {tSteps(step)} · ×{formatBp(list.steps[step]! / 100)}
-            </li>
-          ))}
-          <li className="rounded-lg border border-border-strong px-2.5 py-1 text-[12.5px]">{t("b2bStep")}</li>
-        </ul>
-        <p className="text-[12.5px] text-muted-foreground">
-          {t("stepNote", { step: tSteps(weekStep) })}{" "}
-          <Link href="/orders?tab=price-test" className="font-semibold text-primary hover:underline">
-            {t("openPriceTest")}
-          </Link>
-        </p>
-        <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
-      </div>
     </Card>
   );
 }

@@ -509,6 +509,7 @@
       },
       "managerQuoteOnly": "Valor do orçamento. Outro valor só o dono define: se o serviço mudar, envie um novo orçamento.",
       "noQuoteOwner": "Não há orçamento enviado: o aceite sem orçamento é registrado pelo dono. Envie um orçamento ao cliente."
-    }
+    },
+    "readOnly": "Somente leitura: o proprietário deixou «Pedidos» sem permissão de alteração para você."
   }
 }
