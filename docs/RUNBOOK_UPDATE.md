@@ -55,17 +55,35 @@ The server never builds anything: these images were built and checked by GitHub 
 
 ## If something goes wrong
 
-**Step 8 stops with `migrate` failed.** The new version did not start and the old one is already stopped, so the panel is down. The schema changes of a release run in one transaction, so a failure leaves the tables as they were. Put back the two lines you noted in step 2 in `deploy/.env`, run `git checkout <the old tag>`, then steps 7 and 8 again: the old version comes back. Send `docker compose -f deploy/compose.yml logs migrate` to the developer.
+**Step 8 stops with `migrate` failed.** The new version did not start and the old one is already stopped, so the panel is down. The schema changes of a release run in one transaction, so a failure in them leaves the tables as they were (a failure after them, while setting up the app's login or the job queue, leaves the new schema; the previous version works on it too). Put back the two lines you noted in step 2 in `deploy/.env`, run `git checkout <the old tag>`, then steps 7 and 8 again: the old version comes back. Send `docker compose -f deploy/compose.yml logs migrate` to the developer.
 
-**The new version starts but misbehaves.**
-- If the release page says «No migration»: go back exactly as above (old lines in `deploy/.env`, `git checkout` of the old tag, steps 7 and 8). Nothing is lost.
-- If the release had a migration: the database has already changed, and the old version may not work on it. Do not go back on your own. Either wait for a fixed version from the developer (usually the better way), or restore the backup from step 4 with `RUNBOOK_RESTORE.md` (B-37b). A restore loses everything entered after step 4, so write down what was entered in between.
+**The new version starts but misbehaves.** Go back exactly as above (old lines in `deploy/.env`, `git checkout` of the old tag, steps 7 and 8). Every release's database changes only add to the schema, so the previous version works on the database the new one left (docs/BACKEND.md §18 «Migrations»); nothing entered is lost. The updater in the panel does the same by itself when the new version is unhealthy. Restore the backup from step 4 (`RUNBOOK_RESTORE.md`, to the moment just before the update with `--to-time`) only if the new version damaged data, and only after writing down what was entered since: a restore loses it. Send `docker compose -f deploy/compose.yml logs --tail 200 app worker` to the developer either way.
+
+**The panel says an update rolled back, and the database had already changed.** Nothing to do at once: the previous version runs, with everything entered. Tell the developer; a fixed version follows, and the panel offers it as soon as it is out. Until then «Вернуть прошлую версию» is not offered (the version before would run two releases behind the database). The panel never restores the database by itself.
+
+**Neither version starts.** The worker cannot send Telegram then: the outside uptime monitor (Settings → Server, B-44b) is what tells you. Follow «Step 8 stops with `migrate` failed» above, and send the logs to the developer.
 
 **`pull` says `denied` or `unauthorized`.** The images on GitHub are private. Make them public once (the code is public too, and the images hold no password: CI checks this on every change): GitHub → your profile → Packages → `casaprumo-app` → Package settings → Change visibility → Public, and the same for `casaprumo-postgres`. Then repeat step 7.
 
+## The updater agent (once per server)
+
+The «Сервер и обновления» button (B-43b) works through a small service on the server, the updater agent (`deploy/updater`, docs/adr/0015-updater-agent.md). Install it once, after the panel itself (`RUNBOOK_INSTALL.md`), from the panel's folder:
+
+```
+sudo sh deploy/updater/setup.sh
+```
+
+It ends with `The updater is running`. It also adds `UPDATER_SHARED_SECRET=` to `deploy/.env` (do not change or share that line: the panel signs its commands with it). Then restart the panel's worker once, so it reads the new line: `docker compose -f deploy/compose.yml up -d worker`. Check it at any time with `sudo sh deploy/updater/setup.sh status`, or ask it directly:
+
+```
+sudo python3 /usr/local/lib/casaprumo-updater/casaprumo-updater.py ask health
+```
+
+which answers with the running version, the containers and whether the server asks for a restart. If a release page says «Updater changed», run `sudo sh deploy/updater/setup.sh` again after the update (it keeps the secret). `sudo sh deploy/updater/setup.sh remove` takes it away; the steps above still work without it.
+
 ## Making a release (developer)
 
-1. In a pull request: set the new version in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`), and in `CHANGELOG.md` rename `## [Unreleased]` to `## [0.2.0] - <date>`, with a new empty `## [Unreleased]` above it. Say in the section whether there is a migration and which `deploy/.env` lines are new.
+1. In a pull request: set the new version in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`), and in `CHANGELOG.md` rename `## [Unreleased]` to `## [0.2.0] - <date>`, with a new empty `## [Unreleased]` above it. Say in the section whether there is a migration and which `deploy/.env` lines are new. Add a line `Reboot: yes` if the server should restart after this version, and «Updater changed» if `deploy/updater` changed.
 2. After the merge, tag the merge commit on main and push the tag: `git tag v0.2.0 <commit> && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section and the two lines for `deploy/.env`, each pinned by its image digest. A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
+3. `.github/workflows/release.yml` then checks that the tag, `package.json` and `CHANGELOG.md` agree, that the commit is on main and that CI passed on it, publishes both images to ghcr.io, starts them as the server does and checks `/api/health` and the sign-in page, and creates the release page with the CHANGELOG section and the two lines for `deploy/.env`, each pinned by its image digest, and two lines for the updater agent: the migrations the release adds (`CP_MIGRATIONS=`) and whether to restart (`CP_REQUIRES_REBOOT=`). A failed check before publishing stops it with nothing published; if the start check after publishing fails, the images exist but no release page is made, so nobody is told to use them. Fix it and release a new version: never move or reuse a published tag.
 4. The first time only: make both packages public (above).
