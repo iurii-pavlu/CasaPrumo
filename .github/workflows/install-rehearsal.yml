@@ -558,8 +558,26 @@ jobs:
       - name: Logs
         if: failure()
         run: |
+          # Who stopped or recreated what, and when: twice on 23/12/2026 the stack went down about
+          # 40 s after a finished rollback, with no step of the rehearsal running Docker Compose.
+          echo "::group::docker events (last 30 minutes)"
+          docker events --since 30m --until 0s --filter type=container \
+            --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} {{index .Actor.Attributes "exitCode"}} {{index .Actor.Attributes "signal"}}' || true
+          echo "::endgroup::"
+          echo "::group::containers"
+          docker ps -a --format '{{.Names}} {{.Status}} {{.Image}}' || true
+          echo "::endgroup::"
+          echo "::group::updater agent log"
+          sudo tail -n 300 /var/log/casaprumo-updater.log || true
+          sudo journalctl -u casaprumo-updater --no-pager -n 100 || true
+          echo "::endgroup::"
+          echo "::group::docker, containerd, apt and needrestart on this runner"
+          sudo journalctl -u docker -u containerd --no-pager --since "-30 min" | tail -n 120 || true
+          sudo tail -n 40 /var/log/apt/history.log || true
+          sudo journalctl --no-pager --since "-30 min" | grep -iE 'needrestart|unattended|apt-daily|Stopping docker|Starting docker' | tail -n 40 || true
+          echo "::endgroup::"
           cd "$HOME/casa-prumo" 2> /dev/null || exit 0
-          COMPOSE_FILE="deploy/compose.yml:$HOME/ci-install.yml" docker compose logs --tail 200 || true
+          COMPOSE_FILE="deploy/compose.yml:$HOME/ci-install.yml" docker compose logs --tail 200 --timestamps || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
