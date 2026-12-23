@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
+import { orderMargin } from "@/server/margin/inputs";
 import {
+  accrueLateInstallerPay,
   payInstallerPayout,
   PayoutError,
   setPayModel,
@@ -190,6 +192,86 @@ describe("installer pay models and payouts (B-47 B2)", () => {
             values (${w.installerB}, 'fixed', '{"monthly_cents": 300000}'::jsonb, ${today()})`,
       );
       expect(await ofB()).toEqual([]);
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("the owner accrues a paid order from before the pay model by hand, once, into this month, and the margin agrees (owner's decision)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const manager = await personOf(tx, "manager");
+      await payOrder(tx, owner, w.installerB, w.jobB, w.orderB);
+      // The installer's first model starts tomorrow: the order was paid before it.
+      await setModel(tx, owner, w.installerB, 5_000, at(1));
+      const ofB = async () =>
+        (await asOwner(tx, () => unaccruedOrders(tx))).filter((u) => u.orderId === w.orderB);
+      expect(await ofB()).toEqual([
+        expect.objectContaining({ firstModelFrom: at(1), firstModelShareBp: 5_000, amountCents: 22_500 }),
+      ]);
+      const accrue = (actor: string, role: "owner" | "manager", expected: number) =>
+        as(tx, actor, role, (inner, audit) =>
+          accrueLateInstallerPay(inner, audit, actor, {
+            orderId: w.orderB,
+            userId: w.installerB,
+            expectedAmountCents: expected,
+          }),
+        );
+      expect(await code(accrue(manager, "manager", 22_500))).toBe("FORBIDDEN");
+      expect(await code(accrue(owner, "owner", 18_000))).toBe("STALE");
+      const done = await accrue(owner, "owner", 22_500);
+      expect(done.amountCents).toBe(22_500);
+      expect(await code(accrue(owner, "owner", 22_500))).toBe("ALREADY_ACCRUED");
+      expect(await ofB()).toEqual([]);
+
+      const [accrual] = await rows<{ amount_cents: string; rate_bp: number; period_start: string }>(
+        tx,
+        sql`select a.amount_cents::text, a.rate_bp, p.period_start::text from payout_accruals a
+            join payouts p on p.id = a.payout_id where a.order_id = ${w.orderB} and a.user_id = ${w.installerB}`,
+      );
+      expect(accrual).toEqual({
+        amount_cents: "22500",
+        rate_bp: 5_000,
+        period_start: `${today().slice(0, 7)}-01`,
+      });
+      const [line] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_id = ${done.accrualId}`,
+      );
+      expect(line!.summary_ru).toMatch(
+        /^Начислено позднее R\$ 225,00 для Mestre Dois за заказ #\d{4}, оплаченный \d\d\.\d\d\.\d{4} до модели оплаты \(50% по модели с /,
+      );
+      // The margin counts the pay with the model it was accrued with, not the default share.
+      const margin = await asOwner(tx, () => orderMargin(tx, w.orderB, new Date()));
+      expect(margin!.breakdown.installerCents).toBe(22_500);
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("refuses a late accrual without a model, or with monthly pay", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      await payOrder(tx, owner, w.installerB, w.jobB, w.orderB);
+      const accrue = () =>
+        as(tx, owner, "owner", (inner, audit) =>
+          accrueLateInstallerPay(inner, audit, owner, {
+            orderId: w.orderB,
+            userId: w.installerB,
+            expectedAmountCents: 18_000,
+          }),
+        );
+      expect(await code(accrue())).toBe("NO_MODEL");
+      await rows(
+        tx,
+        sql`insert into pay_models (user_id, type, params, effective_from)
+            values (${w.installerB}, 'fixed', '{"monthly_cents": 300000}'::jsonb, ${at(1)})`,
+      );
+      expect(
+        (await asOwner(tx, () => unaccruedOrders(tx))).find((u) => u.orderId === w.orderB),
+      ).toMatchObject({
+        amountCents: null,
+      });
+      expect(await code(accrue())).toBe("MONTHLY_PAY");
+      expect(await rows(tx, sql`select 1 from payout_accruals where order_id = ${w.orderB}`)).toEqual([]);
       await tx.execute(sql`set constraints all immediate`);
     });
   });

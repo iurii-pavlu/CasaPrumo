@@ -5,6 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { readTelegramEnv, runTelegramPolling } from "@/server/telegram";
+import { runUpdaterRequests } from "@/server/updater/requests-loop";
 import { jobs } from "./registry";
 import { JOBS_TIME_ZONE } from "./types";
 import { startWorker } from "./worker";
@@ -61,6 +62,13 @@ const polling = runTelegramPolling(worker.db, { signal: stopPolling.signal }).ca
   );
 });
 
+// B-43b: the owner's update commands go to the updater agent within seconds.
+const updaterRequests = runUpdaterRequests(worker.db, { signal: stopPolling.signal }).catch((error) => {
+  console.error(
+    JSON.stringify({ level: "error", msg: "updater requests stopped", reason: (error as Error)?.name }),
+  );
+});
+
 let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
@@ -69,6 +77,7 @@ async function shutdown(signal: string) {
   try {
     stopPolling.abort();
     await polling;
+    await updaterRequests;
     await worker.stop();
   } finally {
     process.exit(0);

@@ -218,6 +218,20 @@
       "when": 1797929012104,
       "tag": "0030_reporting_partner_commission_due",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797986271288,
+      "tag": "0031_updater",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798023017155,
+      "tag": "0032_helpers_see_visit",
+      "breakpoints": true
     }
   ]
 }

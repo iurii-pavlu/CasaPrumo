@@ -1,7 +1,7 @@
 {
   "$comment": [
     "Starting data of a new installation (docs/RUNBOOK_INSTALL.md, step 31): copy this file to deploy/starting-data.local.json, fill it in, then `sh deploy/panel.sh starting-data deploy/starting-data.local.json` loads it once.",
-    "Every value comes from the repository's docs, named in `source`. A value the docs do not fix is null: fill it in, or the command refuses and lists it.",
+    "Every value comes from the repository's docs or from the owner, named in `source`. A value marked placeholder stands in until the owner sets the real one; after loading he changes prices in Settings → Компания.",
     "Prices are in reais: 380 = R$ 380,00; 12.5 = R$ 12,50. Percents are whole numbers: 30 = 30 %.",
     "Check every price and text, then set confirmedByOwner to true. The command runs once: running it again changes nothing.",
     "No clients, orders or people here: those are entered in the panel. The CNPJ is not here: Settings, when it exists."
@@ -71,9 +71,24 @@
       "percentOfList": 100,
       "source": "PLANNER_DEV §1 price test; names BACKEND §2"
     },
-    { "code": "plus20", "name": "+20%", "percentOfList": 120, "source": "PLANNER_DEV §1 price test" },
-    { "code": "plus40", "name": "+40%", "percentOfList": 140, "source": "PLANNER_DEV §1 price test" },
-    { "code": "plus60", "name": "+60%", "percentOfList": 160, "source": "PLANNER_DEV §1 price test" },
+    {
+      "code": "plus20",
+      "name": "+20%",
+      "percentOfList": 120,
+      "source": "PLANNER_DEV §1 price test"
+    },
+    {
+      "code": "plus40",
+      "name": "+40%",
+      "percentOfList": 140,
+      "source": "PLANNER_DEV §1 price test"
+    },
+    {
+      "code": "plus60",
+      "name": "+60%",
+      "percentOfList": 160,
+      "source": "PLANNER_DEV §1 price test"
+    },
     {
       "code": "b2b",
       "name": "B2B",
@@ -88,11 +103,11 @@
       "namePt": "Instalação de TV com cabos embutidos",
       "ptPhrase": "a TV com cabos embutidos",
       "basePrice": 380,
-      "b2bPrice": null,
-      "consumablesEstimate": null,
+      "b2bPrice": 285,
+      "consumablesEstimate": 0,
       "upsell": false,
       "combo": false,
-      "source": "docs/mockups/Quote.dc.html (name RU, R$ 380, «com cabos embutidos»); name PT: the panel's price list"
+      "source": "docs/mockups/Quote.dc.html (name RU, R$ 380, «com cabos embutidos»); name PT: the panel's price list; B2B price: placeholder, the owner's B2B target price in his notes of 28/11/2026 (B2B price list «Prumo Parceiros»), to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
     },
     {
       "code": "roller-blind",
@@ -100,11 +115,11 @@
       "namePt": "Persiana rolô",
       "ptPhrase": "a persiana rolô",
       "basePrice": 150,
-      "b2bPrice": null,
-      "consumablesEstimate": null,
+      "b2bPrice": 85,
+      "consumablesEstimate": 0,
       "upsell": false,
       "combo": false,
-      "source": "docs/mockups/Quote.dc.html (name RU, R$ 150, «persiana rolô»)"
+      "source": "docs/mockups/Quote.dc.html (name RU, R$ 150, «persiana rolô»); B2B price: placeholder, the owner's B2B target price in his notes of 28/11/2026 (B2B price list «Prumo Parceiros»), to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
     },
     {
       "code": "shelves-mirrors",
@@ -112,11 +127,11 @@
       "namePt": "Prateleiras e espelhos, até 5 pontos",
       "ptPhrase": "as prateleiras e espelhos",
       "basePrice": 250,
-      "b2bPrice": null,
-      "consumablesEstimate": null,
+      "b2bPrice": 140,
+      "consumablesEstimate": 0,
       "upsell": true,
       "combo": false,
-      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (upsell chip, up to 5 points, R$ 250); name PT: the panel's price list"
+      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (upsell chip, up to 5 points, R$ 250); name PT: the panel's price list; B2B price: placeholder, the owner's B2B target price in his notes of 28/11/2026 (B2B price list «Prumo Parceiros»), to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
     },
     {
       "code": "combo-apartamento-novo",
@@ -124,11 +139,11 @@
       "namePt": "Combo Apartamento Novo",
       "ptPhrase": "o combo Apartamento Novo (cortinas em até 4 janelas, TV e prateleiras)",
       "basePrice": 1190,
-      "b2bPrice": null,
-      "consumablesEstimate": null,
+      "b2bPrice": 1190,
+      "consumablesEstimate": 0,
       "upsell": true,
       "combo": true,
-      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (combo chip, R$ 1.190; curtains up to 4 windows, TV and shelves)"
+      "source": "docs/mockups/Quote.dc.html and docs/03_screens.md (combo chip, R$ 1.190; curtains up to 4 windows, TV and shelves); B2B price: placeholder, no B2B price in the owner's notes, so the retail price, to be agreed with partners; consumables 0: placeholder, the owner counts them later (22/12/2026)"
     }
   ],
   "quoteRules": {
@@ -141,14 +156,14 @@
   },
   "travelByCity": {
     "blumenau": {
-      "fee": null,
-      "cost": null,
-      "source": "not in docs: the fee the client pays for the visit, and your fuel cost"
+      "fee": 0,
+      "cost": 11.58,
+      "source": "placeholder: visit fee R$ 0 for the client; cost = fuel at R$ 5,79 a litre of gasolina comum (the owner, 22/12/2026) × 20 km there and back ÷ 10 km a litre (km and consumption are assumptions)"
     },
     "balneario-camboriu": {
       "fee": 0,
-      "cost": 35,
-      "source": "docs/mockups/Quote.dc.html: visit to Balneário Camboriú R$ 0 (Monday); margin «Дорога, топливо» R$ 35"
+      "cost": 81.06,
+      "source": "placeholder: visit fee R$ 0 for the client; cost = fuel at R$ 5,79 a litre of gasolina comum (the owner, 22/12/2026) × 140 km there and back ÷ 10 km a litre (km and consumption are assumptions)"
     }
   },
   "templates": []

@@ -102,7 +102,30 @@
       },
       "payModel": "Pagamento do instalador",
       "payModelValue": "Mestre: {pct}% de cada serviço, desde {from}",
-      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B."
+      "note": "Os dados de demonstração são inventados. Os dados reais da empresa entram na fase B.",
+      "phone": "Telefone",
+      "email": "E-mail",
+      "notSet": "não informado",
+      "edit": "Editar",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "cnpjHint": "Com ou sem pontos. Vazio: o orçamento sai sem CNPJ.",
+      "noteServer": "Estes dados saem no cabeçalho do orçamento em PDF para o cliente. Campos vazios não são impressos. Orçamentos já enviados não mudam.",
+      "saved": "Dados da empresa salvos",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field}: {from} → {to}",
+      "errors": {
+        "required": "Informe o nome",
+        "tooLong": "Texto longo demais",
+        "cnpj": "CNPJ inválido: os dígitos verificadores não conferem",
+        "email": "Informe um e-mail, por exemplo contato@casaprumo.com.br"
+      },
+      "saveFailed": {
+        "signed_out": "Entre para salvar os dados da empresa.",
+        "forbidden": "Só o dono pode alterar os dados da empresa.",
+        "demo": "Modo demonstração: os dados não foram salvos.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
     },
     "stages": {
       "title": "Cidades e etapas",
@@ -127,7 +150,30 @@
       "b2bStep": "B2B · tabela B2B",
       "stepNote": "Degrau desta semana: {step}. É escolhido em Pedidos.",
       "openPriceTest": "Abrir «Teste de preços»",
-      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela."
+      "note": "Preços e degraus são editados na fase B, com data de início. Agora o orçamento usa esta tabela.",
+      "consumables": "Materiais",
+      "notCounted": "não calculados",
+      "active": "À venda",
+      "edit": "Editar preços",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "offSale": "Fora de venda: {names}.",
+      "noteServer": "Orçamentos novos e rascunhos salvos de novo usam esta tabela. Orçamentos enviados não mudam; um rascunho com preços antigos pede para ser salvo de novo antes do envio.",
+      "editNote": "Materiais: nossa estimativa por serviço, entra na margem, o cliente não vê. Um serviço fora de venda não aparece em orçamentos novos.",
+      "saved": "Tabela salva: {count, plural, one {# serviço} other {# serviços}}",
+      "unchanged": "Nada mudou",
+      "changeLine": "{field} {from} → {to}",
+      "changeOnSale": "de volta à venda",
+      "changeOffSale": "fora de venda",
+      "lastService": "Pelo menos um serviço (que não seja combo) precisa continuar à venda.",
+      "saveFailed": {
+        "stale": "A tabela foi alterada em outra janela. Mostrando os preços novos; confira e tente de novo.",
+        "last_service": "Pelo menos um serviço precisa continuar à venda.",
+        "signed_out": "Entre para salvar a tabela.",
+        "forbidden": "Só o dono pode alterar a tabela de preços.",
+        "demo": "Modo demonstração: a tabela não foi salva.",
+        "error": "Não foi possível salvar a tabela. Tente de novo."
+      }
     },
     "statuses": {
       "title": "Status dos pedidos",
