@@ -52,6 +52,7 @@ import { averageTicketSince, demoOrdersKpi, paidSince, type OrdersKpi } from "./
 import { priceTestRows } from "./price-test";
 import { buildClientRows, drawerOrderFor, emptySegment, type SegmentFilters } from "./segments";
 import { useDesktop } from "./use-desktop";
+import { distanceReadOnly } from "./travel-distance";
 
 // A-37b: tabs other than the pipeline and the closed sheets and dialogs load on demand, so the
 // first visit downloads less JS on a slow phone. Tabs keep server rendering for ?tab= links.
@@ -76,6 +77,12 @@ const NewCaseSheet = dynamic(() => import("./new-case-sheet").then((mod) => mod.
   ssr: false,
 });
 const PaymentSheet = dynamic(() => import("./payment-sheet").then((mod) => mod.PaymentSheet), {
+  ssr: false,
+});
+const AgreementSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.AgreementSheet), {
+  ssr: false,
+});
+const AmountSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.AmountSheet), {
   ssr: false,
 });
 const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
@@ -143,6 +150,9 @@ export function OrdersScreen({
   const [pixFor, setPixFor] = useState<string | null>(null);
   /** «Оплата получена» open for this order number (B-27c). */
   const [paymentFor, setPaymentFor] = useState<string | null>(null);
+  /** «Клиент согласился» and «Изменить сумму» (B1b), by order number; with the database only. */
+  const [agreeFor, setAgreeFor] = useState<string | null>(null);
+  const [amountFor, setAmountFor] = useState<string | null>(null);
   /** Demo: money recorded on this page, by order number. */
   const [demoPaid, setDemoPaid] = useState<Record<string, number>>({});
   const router = useRouter();
@@ -427,6 +437,12 @@ export function OrdersScreen({
     if (!order || moving) return;
     const step = moveStep(order.status, to);
     if (step === "none") return;
+    // With the database an order reaches «Монтаж в графике» by the client's agreement: its
+    // amount, installers and visit (B1b), not by a bare move.
+    if (to === "job_scheduled" && data.agreements?.[number]?.agreeable) {
+      setAgreeFor(number);
+      return;
+    }
     if (step === "move") void commitMove(number, to);
     else if (step === "paidOverride" && role === "owner" && order.amountCents === null)
       toast.error(t("moveErrors.no_amount", { number }));
@@ -656,7 +672,21 @@ export function OrdersScreen({
         onMove={canEdit ? (to) => requestMove(selectedOrder.number, to) : undefined}
         onPix={() => setPixFor(selectedOrder.number)}
         payment={paymentOf(selectedOrder)}
+        travel={
+          data.travel && (role === "owner" || role === "manager")
+            ? {
+                origin: data.travel.origin,
+                metres: data.travel.orders[selectedOrder.number]?.metres ?? null,
+                destination: data.travel.orders[selectedOrder.number]?.destination ?? null,
+                readOnly: distanceReadOnly(role, data.travel.orders[selectedOrder.number]?.paid ?? false),
+              }
+            : undefined
+        }
         onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
+        agreement={data.agreements?.[selectedOrder.number]}
+        onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}
+        // An agreed amount is the owner's to change (owner's decision of 22/12/2026).
+        onChangeAmount={canEdit && role === "owner" ? () => setAmountFor(selectedOrder.number) : undefined}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -892,6 +922,35 @@ export function OrdersScreen({
             onServer={data.onServer}
             onClose={() => setPaymentFor(null)}
             onDone={(payment, onServer) => paymentDone(paymentOrder.number, payment, onServer)}
+          />
+        )}
+        {agreeFor && data.agreements?.[agreeFor] && (
+          <AgreementSheet
+            key={agreeFor}
+            orderNumber={agreeFor}
+            agreement={data.agreements[agreeFor]}
+            people={data.visitPeople ?? []}
+            today={kpi.now.slice(0, 10)}
+            ownerAmount={role === "owner"}
+            onClose={() => setAgreeFor(null)}
+            onDone={() => {
+              toast(t("agreement.saved", { number: agreeFor }));
+              setAgreeFor(null);
+              router.refresh();
+            }}
+          />
+        )}
+        {amountFor && data.agreements?.[amountFor]?.agreedCents != null && (
+          <AmountSheet
+            key={amountFor}
+            orderNumber={amountFor}
+            agreedCents={data.agreements[amountFor].agreedCents!}
+            onClose={() => setAmountFor(null)}
+            onDone={() => {
+              toast(t("agreement.amountSaved", { number: amountFor }));
+              setAmountFor(null);
+              router.refresh();
+            }}
           />
         )}
         <NewLeadSheet

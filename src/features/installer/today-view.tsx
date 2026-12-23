@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { CircleCheck } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { Badge } from "@/components/ui/badge";
+import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
 import { CurrentJobCard } from "./current-job-card";
@@ -17,6 +18,8 @@ export function TodayView() {
   const pixError = useSearchParams().get("pix") === "error";
   const { data, state, dispatch, pending, uploadPhotos, uploading } = useWorkday();
   const jobs = data.jobs;
+  const helping = data.helping ?? [];
+  const tCities = useTranslations("cities");
   const current = jobs.find((j) => j.id === state.currentId);
   const later = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id]?.status !== "paid");
   const done = jobs.filter((j) => j.id !== state.currentId && state.jobs[j.id]?.status === "paid");
@@ -37,7 +40,7 @@ export function TodayView() {
         </div>
       }
       empty={{ text: t("emptyToday"), action: { label: t("nav.agenda") } }}
-      isEmpty={jobs.length === 0}
+      isEmpty={jobs.length === 0 && helping.length === 0}
       errorText={t("offline")}
     >
       <div className="flex items-baseline justify-between">
@@ -103,6 +106,43 @@ export function TodayView() {
                     {t("openJob")}
                   </button>
                 )}
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+
+      {helping.length > 0 && (
+        <>
+          <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+            {t("helping.title")}
+          </span>
+          {helping.map((visit) => (
+            <div
+              key={visit.id}
+              data-testid="helping-visit"
+              className="flex justify-between gap-2 rounded-xl border border-dashed border-border bg-card px-3.5 py-3 text-[13px]"
+            >
+              <span>
+                <b className="font-semibold">
+                  {visit.date === data.today
+                    ? visit.time
+                    : t("helping.when", { day: formatDate(visit.date).slice(0, 5), time: visit.time })}{" "}
+                  · {visit.clientFirstName} · {visit.place}
+                </b>
+                <br />
+                <span className="text-muted-foreground">
+                  {visit.district}, {tCities(visit.cityId)} · {visit.summary}
+                </span>
+                <br />
+                <span className="text-muted-foreground">
+                  {visit.running
+                    ? t("helping.running", { lead: visit.leadName })
+                    : t("helping.lead", { lead: visit.leadName })}
+                </span>
+              </span>
+              <span className="self-center">
+                <AccessBadge status={visit.accessStatus} />
               </span>
             </div>
           ))}

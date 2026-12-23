@@ -13,8 +13,9 @@ import { orderStatuses, type Client, type OrderStatus } from "@/demo/types";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
-import type { OrderPaymentState } from "./data";
+import type { OrderAgreement, OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
+import { TravelDistanceField } from "./travel-distance-field";
 
 interface Props {
   order: BoardOrder;
@@ -35,6 +36,14 @@ interface Props {
   onClose?: () => void;
   /** LGPD actions (owner only): data export and erasure on request. */
   lgpd?: { onExport: () => void; onErase: () => void };
+  /** The order's distance for the fuel (B-49b, owner and manager, database only). */
+  travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
+  /** What the client agreed to (B1b); with the database, for the owner and a manager. */
+  agreement?: OrderAgreement;
+  /** «Клиент согласился». */
+  onAgree?: () => void;
+  /** «Изменить сумму» until Finish. */
+  onChangeAmount?: () => void;
 }
 
 const accessTone = { cleared: "green", pending: "amber", house: "neutral" } as const;
@@ -52,6 +61,10 @@ export function ClientPanel({
   onRecordPayment,
   onClose,
   lgpd,
+  travel,
+  agreement,
+  onAgree,
+  onChangeAmount,
 }: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
@@ -130,6 +143,21 @@ export function ClientPanel({
         >
           {t("drawer.pix")}
         </Button>
+        {agreement?.agreeable && onAgree && (
+          <Button onClick={onAgree} className="col-span-2 min-h-11 font-semibold" data-testid="agree-order">
+            {t("drawer.agree")}
+          </Button>
+        )}
+        {agreement?.amountChangeable && onChangeAmount && (
+          <Button
+            variant="outline"
+            onClick={onChangeAmount}
+            className="col-span-2 min-h-11 font-semibold"
+            data-testid="change-amount"
+          >
+            {t("drawer.changeAmount")}
+          </Button>
+        )}
         {onRecordPayment && payment && (
           <Button
             variant="outline"
@@ -141,6 +169,13 @@ export function ClientPanel({
           </Button>
         )}
       </div>
+      {agreement && (
+        <p className="text-ink-soft" data-testid="order-agreement">
+          {agreement.agreedCents === null
+            ? t("drawer.notAgreed")
+            : t("drawer.agreed", { amount: formatMoney(agreement.agreedCents) })}
+        </p>
+      )}
       {payment && payment.confirmedCents > 0 && (
         <p className="text-ink-soft" data-testid="order-paid-so-far">
           {t("drawer.paidSoFar", {
@@ -158,6 +193,17 @@ export function ClientPanel({
           </div>
         ))}
       </dl>
+
+      {travel && (
+        <TravelDistanceField
+          key={`${order.number}:${travel.metres ?? ""}`}
+          orderNumber={order.number}
+          origin={travel.origin}
+          metres={travel.metres}
+          destination={travel.destination}
+          readOnly={travel.readOnly}
+        />
+      )}
 
       <div className="flex flex-col gap-1.5 border-t border-border pt-3">
         <CardLabel>{t("drawer.orders")}</CardLabel>

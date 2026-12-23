@@ -11,9 +11,10 @@ import type { FollowUp } from "@/demo/leads";
 import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import type { PriceStepId } from "@/demo/pricing";
 import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo/types";
-import type { OrderPaymentState, OrdersData } from "@/features/orders/data";
+import type { OrderAgreement, OrderPaymentState, OrdersData, VisitPerson } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
+import { DEFAULT_FUEL_ORIGIN, loadFuelSettings } from "@/server/settings/fuel";
 import {
   citySlugs,
   displayPhone,
@@ -58,9 +59,15 @@ const isClientTag = (tag: string): tag is ClientTag => (clientTags as readonly s
  */
 export async function loadOrdersData(
   db: DbExecutor,
-  options: { payments?: boolean } = {},
+  options: { payments?: boolean; agreements?: boolean } = {},
 ): Promise<OrdersData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
+  const cityNames = new Map(
+    (await db.select({ id: schema.cities.id, name: schema.cities.name }).from(schema.cities)).map((c) => [
+      c.id,
+      c.name,
+    ]),
+  );
 
   const clientRows = await db
     .select()
@@ -282,6 +289,27 @@ export async function loadOrdersData(
     };
   }
 
+  // The order's distance field (B-49b): the origin of the fuel settings and the client's address.
+  const clientById = new Map(clientRows.map((c) => [c.id, c]));
+  const travelOrders: Record<string, { metres: number | null; destination: string | null; paid: boolean }> =
+    {};
+  for (const { order } of orderRows) {
+    const c = clientById.get(order.clientId);
+    const city = cityNames.get(order.cityId);
+    const destination = c?.address ? [c.address, c.district, city, "SC"].filter(Boolean).join(", ") : null;
+    travelOrders[orderNumber(order.number)] = {
+      metres: order.travelDistanceM,
+      destination,
+      paid: order.paidAt !== null,
+    };
+  }
+  const { agreements, visitPeople } = options.agreements
+    ? await loadAgreements(
+        db,
+        orderRows.map(({ order }) => order),
+      )
+    : { agreements: {}, visitPeople: [] };
+
   return {
     clients,
     orders,
@@ -298,5 +326,97 @@ export async function loadOrdersData(
     people,
     onServer: true,
     payments,
+    travel: { origin: await fuelOriginOf(db), orders: travelOrders },
+    agreements,
+    visitPeople,
   };
+}
+
+/** The origin of the fuel settings in force; the default while none is saved or the row is broken. */
+async function fuelOriginOf(db: DbExecutor): Promise<string> {
+  try {
+    return (await loadFuelSettings(db, new Date()))?.origin ?? DEFAULT_FUEL_ORIGIN;
+  } catch {
+    return DEFAULT_FUEL_ORIGIN;
+  }
+}
+
+const AGREEABLE: ReadonlySet<DbOrderStatus> = new Set([
+  "new_lead",
+  "quote_sent",
+  "visit_scheduled",
+  "job_scheduled",
+]);
+
+/**
+ * What each open order agreed to (B1b): the same facts `src/server/orders/agreement.ts`
+ * checks, so the screen offers only what the server will take, and names back the quote,
+ * the visit's time and the team it showed.
+ */
+async function loadAgreements(
+  db: DbExecutor,
+  orders: (typeof schema.orders.$inferSelect)[],
+): Promise<{ agreements: Record<string, OrderAgreement>; visitPeople: VisitPerson[] }> {
+  const open = orders.filter((o) => o.status !== "paid" && o.status !== "lost");
+  const ids = new Set(open.map((o) => o.id));
+  // The newest by send time, as the service picks it.
+  const quotes = await db
+    .select({ id: schema.quotes.id, orderId: schema.quotes.orderId, totalCents: schema.quotes.totalCents })
+    .from(schema.quotes)
+    .where(and(isNull(schema.quotes.deletedAt), isNotNull(schema.quotes.sentAt)))
+    .orderBy(desc(schema.quotes.sentAt), desc(schema.quotes.id));
+  const quoteOf = new Map<string, { id: string; totalCents: number }>();
+  for (const q of quotes)
+    if (ids.has(q.orderId) && !quoteOf.has(q.orderId))
+      quoteOf.set(q.orderId, { id: q.id, totalCents: q.totalCents });
+  const jobs = await db
+    .select({
+      id: schema.jobs.id,
+      orderId: schema.jobs.orderId,
+      installerId: schema.jobs.installerId,
+      scheduledAt: schema.jobs.scheduledAt,
+      startedAt: schema.jobs.startedAt,
+      finishedAt: schema.jobs.finishedAt,
+    })
+    .from(schema.jobs)
+    .where(isNull(schema.jobs.deletedAt))
+    .orderBy(asc(schema.jobs.id));
+  const team = await db
+    .select({
+      orderId: schema.orderInstallers.orderId,
+      userId: schema.orderInstallers.userId,
+      shareBp: schema.orderInstallers.shareBp,
+    })
+    .from(schema.orderInstallers)
+    .orderBy(desc(schema.orderInstallers.shareBp), asc(schema.orderInstallers.userId));
+  const agreements: Record<string, OrderAgreement> = {};
+  for (const o of open) {
+    const own = jobs.filter((j) => j.orderId === o.id);
+    const live = own.filter((j) => j.finishedAt === null);
+    const visit = live.length === 1 ? live[0]! : null;
+    const members = team
+      .filter((m) => m.orderId === o.id)
+      .map(({ userId, shareBp }) => ({ userId, shareBp }));
+    if (visit)
+      members.sort((a, b) => Number(b.userId === visit.installerId) - Number(a.userId === visit.installerId));
+    agreements[orderNumber(o.number)] = {
+      agreedCents: o.finalAmountCents,
+      quote: quoteOf.get(o.id) ?? null,
+      visit: visit
+        ? { jobId: visit.id, at: visit.scheduledAt?.toISOString() ?? null, started: visit.startedAt !== null }
+        : null,
+      team: members,
+      amountChangeable:
+        o.finalAmountCents !== null &&
+        o.status === "job_scheduled" &&
+        own.every((j) => j.finishedAt === null),
+      agreeable: AGREEABLE.has(o.status) && o.finalAmountCents === null && own.length === 0,
+    };
+  }
+  const people = await db
+    .select({ id: schema.users.id, name: schema.users.name })
+    .from(schema.users)
+    .where(and(eq(schema.users.status, "active"), sql`${schema.users.role} in ('installer', 'owner')`))
+    .orderBy(asc(schema.users.name));
+  return { agreements, visitPeople: people };
 }

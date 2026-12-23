@@ -268,7 +268,9 @@ export const demoRepositories: Repositories = {
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
   settings: {
     company: async () => null,
+    fuel: async () => null,
     priceList: async () => null,
+    legal: async () => null,
     reviewRules: async () => null,
     serverHealth: async () => null,
     serverUpdates: async () => null,

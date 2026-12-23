@@ -270,24 +270,24 @@ jobs:
           . .github/scripts/install-rehearsal.sh
           # The file as committed: refused until the owner fills in the gaps and confirms it.
           if run 31 1; then echo "::error::the committed starting data must be refused"; exit 1; fi
-          expect "The file is not ready (11 problem(s)); nothing changed:"
-          expect "services\[tv-hidden-cable\]\.b2bPrice: still empty (null), fill it in"
-          expect "travelByCity\.blumenau\.cost: still empty (null), fill it in"
+          expect "The file is not ready (1 problem(s)); nothing changed:"
           expect "confirmedByOwner: "
-          # Block 2 is the owner's `nano`: here CI test values for every null, and the confirmation.
+          # Block 2 is the owner's `nano`: here the confirmation (and CI test values for any null).
           test "$(rb 31 2)" = "nano deploy/starting-data.local.json"
           node -e '
             const fs = require("fs"), f = "deploy/starting-data.local.json";
             const data = JSON.parse(fs.readFileSync(f, "utf8"));
             data.confirmedByOwner = true;
             for (const s of data.services) { s.b2bPrice ??= Math.round(s.basePrice * 0.85); s.consumablesEstimate ??= 10; }
-            data.travelByCity.blumenau = { fee: 0, cost: 20 };
             fs.writeFileSync(f, JSON.stringify(data, null, 2));
           '
           # The check again: the first block's second command.
           check="$(rb 31 1 | sed -n 2p)"
           case "$check" in *"--check") ;; *) echo "::error::block 1 line 2 is not the check: $check"; exit 1 ;; esac
           bash -euo pipefail -c "$check" 2>&1 | tee "$OUT"
+          expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
+          # The whole first block again (an owner who repeats it): `cp --update=none` keeps the filled copy.
+          run 31 1
           expect "File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check)."
           run 31 3
           expect "Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates."

@@ -19,6 +19,8 @@ import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
 import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
+import type { CompanyLegal } from "@/features/settings/legal-logic";
+import type { FuelSettingsData } from "@/features/settings/fuel-logic";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -102,12 +104,16 @@ export interface SettingsRepository {
    * (`services`, `price_steps`). Null in the demo: the screens use the demo list.
    */
   priceList(): Promise<PriceList | null>;
+  /** Settings → Компания → «Реквизиты»: the legal data in force now (B-48a). Null in the demo. */
+  legal(): Promise<CompanyLegal | null>;
   /** The review request's delay and Google link in force now (B-26b). Null in the demo. */
   reviewRules(): Promise<ReviewRules | null>;
   /** Settings → Server: the server's recorded health (B-44b). Null in the demo. */
   serverHealth(): Promise<ServerHealthLive | null>;
   /** Settings → Server: the updater agent's state, the update history and the newest command (B-43b-2). Null in the demo. */
   serverUpdates(): Promise<ServerUpdatesLive | null>;
+  /** Settings → Компания → fuel and cars (`travel.fuel`, B-49b). Null in the demo. */
+  fuel(): Promise<FuelSettingsData | null>;
 }
 
 export interface ReportsRepository {
