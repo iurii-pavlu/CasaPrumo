@@ -9,6 +9,7 @@ import { matchUnmatchedPix, PixMatchError } from "@/server/payments/match";
 import { reversePayment, ReversalError } from "@/server/payments/reverse";
 import { cancelRefund, recordRefund, RefundError, type RefundRequest } from "@/server/payments/refunds";
 import { runSqlReadonly } from "@/server/reporting/run-sql";
+import { checkBooks } from "@/server/finance/books-check";
 import { receivedOf } from "@/server/payments/received";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder, MoveError } from "@/server/orders/moves";
@@ -221,11 +222,18 @@ const minusLines = (tx: DbExecutor, refundId: string) =>
           from ledger_entries where refund_id = ${refundId}`,
   );
 
+/**
+ * The nightly books check's count of differences by kind (S1f). The demo's invented books
+ * do not agree, so a test compares the count before and after: a refund adds no difference.
+ */
+const booksDiff = async (tx: DbExecutor) => (await checkBooks(tx)).byKind;
+
 describe("money given back to a client (S1b-2)", () => {
   it("part of an advance goes back: the order stays scheduled and owes it again; the books get a minus line", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const books = await booksDiff(tx);
       const result = await refund(tx, owner, {
         paymentId: adv.paymentId,
         amountCents: 3_000,
@@ -246,6 +254,7 @@ describe("money given back to a client (S1b-2)", () => {
           order_id: w.orderB,
         },
       ]);
+      expect(await booksDiff(tx)).toEqual(books);
       // The screen's figure moved: the next refund must name what the payment holds now.
       expect(
         await refundCode(
@@ -273,6 +282,7 @@ describe("money given back to a client (S1b-2)", () => {
       await finishA(tx, w, pix);
       const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
       expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
+      const books = await booksDiff(tx);
 
       const back = await refund(
         tx,
@@ -288,11 +298,13 @@ describe("money given back to a client (S1b-2)", () => {
         sql`select cancelled_by_payment_id from partner_commissions where order_id = ${w.orderA} and kind = 'accrual'`,
       );
       expect(cancelled!.cancelled_by_payment_id).toBe(paid.paymentId);
+      expect(await booksDiff(tx)).toEqual(books);
 
       const undone = await unrefund(tx, owner, back.refundId, 5_000, pix);
       expect(undone).toMatchObject({ orderStatus: "paid", receivedCents: 45_000, dueCents: 0 });
       expect((await minusLines(tx, back.refundId))[0]).toMatchObject({ deleted: true });
       expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
+      expect(await booksDiff(tx)).toEqual(books);
       // The cancel is final for that refund; the payment holds its full amount again.
       expect(await refundCode(unrefund(tx, owner, back.refundId, 5_000, pix))).toBe("STALE");
       expect(
