@@ -67,7 +67,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_partners",
-    row: "partner: type, city, status, contract since, clients, orders, paid orders, paid revenue; commission rate for the owner only",
+    row: "partner: type, city, status, contract since, clients, orders, paid orders, paid revenue; commission rate and commission due (accrued, not yet paid, with corrections and top-ups) for the owner only",
     roles: ["owner", "manager"],
     period: "created_at",
     task: "B-41a",
