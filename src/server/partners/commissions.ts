@@ -51,6 +51,7 @@ import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { receivedOf } from "@/server/payments/received";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
 export type CommissionErrorCode =
@@ -233,11 +234,8 @@ export async function accruePartnerCommission(
       }
     : current;
   if (!row || row.partnerDeleted) return { accrued: false, reason: "no_partner" };
-  const [money] = await tx
-    .select({ received: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text` })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-  const receivedCents = Number(money?.received ?? 0);
+  // The money the order holds: confirmed payments less their refunds (S1).
+  const { receivedCents } = await receivedOf(tx, order.id);
   const finalCents = order.finalAmountCents ?? 0;
   const base = Math.min(receivedCents, finalCents);
   const amount = commissionCents(base, row.commissionBp);

@@ -53,6 +53,7 @@ import { dropOrderCommissions, type DroppedCommissions } from "@/server/partners
 import { dropOrderPay, type DroppedPay } from "@/server/payouts/accrual";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError, METHOD_RU } from "./manual";
+import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -365,11 +366,8 @@ export async function reversePayment(
     }
   }
 
-  const [sums] = await tx
-    .select({ confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)` })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-  const confirmedCents = Number(sums.confirmed);
+  // Received money (confirmed payments less their refunds, invariant 2).
+  const { receivedCents: confirmedCents } = await receivedOf(tx, order.id);
   const dueCents = order.finalAmountCents - confirmedCents;
   const orderStatus: Reversible =
     status === "job_scheduled"
