@@ -22,7 +22,7 @@ BACKEND §18 wants the owner to update the panel from Settings → «Серве�
 ## Consequences
 
 - One new service to install on the server, once: `sudo sh deploy/updater/setup.sh` (again after a release whose notes say «Updater changed»). `RUNBOOK_UPDATE.md` keeps the SSH steps for when the panel is down.
-- Every release must follow the migrations rule (BACKEND §18 «Migrations»); the pull request template asks for it, and B-43c starts the previous release on the new schema in CI.
+- Every release must follow the migrations rule (BACKEND §18 «Migrations»); the pull request template asks for it, and B-43d (after the first published release, before the first update of the working server) starts the previous release on the new schema in CI.
 - No new dependency and no paid service. `UPDATER_SHARED_SECRET` is written by `setup.sh`; the socket path is fixed in the compose file (B-43b), like `BACKUP_AGENT_SOCKET`.
-- The panel's side (worker client, history table, journal, re-entering the password and 2FA before an install, maintenance banner, Telegram, the 04:30 check) is B-43b; a full install and rollback of real images in CI is B-43c.
+- The panel's side (worker client, history table, journal, re-entering the password and 2FA before an install, maintenance banner, Telegram, the 04:30 check) is B-43b; a full install and rollback of real images in CI is B-43c (the update rehearsal in the install rehearsal).
 - CI's `updater-agent` job runs the agent's tests (real git, a fake `docker` for each failure the review found), its Docker Compose command lines against the real Docker CLI on a small busybox stack, and installs it with systemd on the runner, as on the server.
