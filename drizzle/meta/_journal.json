@@ -232,6 +232,13 @@
       "when": 1798023017155,
       "tag": "0032_helpers_see_visit",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798025541544,
+      "tag": "0033_fuel_distance",
+      "breakpoints": true
     }
   ]
 }

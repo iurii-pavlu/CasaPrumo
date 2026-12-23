@@ -15,6 +15,7 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import type { OrderAgreement, OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
+import { TravelDistanceField } from "./travel-distance-field";
 
 interface Props {
   order: BoardOrder;
@@ -35,6 +36,8 @@ interface Props {
   onClose?: () => void;
   /** LGPD actions (owner only): data export and erasure on request. */
   lgpd?: { onExport: () => void; onErase: () => void };
+  /** The order's distance for the fuel (B-49b, owner and manager, database only). */
+  travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
   /** What the client agreed to (B1b); with the database, for the owner and a manager. */
   agreement?: OrderAgreement;
   /** «Клиент согласился». */
@@ -58,6 +61,7 @@ export function ClientPanel({
   onRecordPayment,
   onClose,
   lgpd,
+  travel,
   agreement,
   onAgree,
   onChangeAmount,
@@ -189,6 +193,17 @@ export function ClientPanel({
           </div>
         ))}
       </dl>
+
+      {travel && (
+        <TravelDistanceField
+          key={`${order.number}:${travel.metres ?? ""}`}
+          orderNumber={order.number}
+          origin={travel.origin}
+          metres={travel.metres}
+          destination={travel.destination}
+          readOnly={travel.readOnly}
+        />
+      )}
 
       <div className="flex flex-col gap-1.5 border-t border-border pt-3">
         <CardLabel>{t("drawer.orders")}</CardLabel>
