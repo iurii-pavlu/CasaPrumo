@@ -9,17 +9,20 @@
  *   books (income, below 0, on the São Paulo day the money went back). The
  *   order's action (rule 2) comes with it:
  *   - `none`: nothing to decide on an order: a Pix on no order sent back, or
- *     money above a paid order's amount given back;
+ *     money above the order's amount given back (a paid order, or an advance
+ *     above the amount);
  *   - `await_payment`: the order waits for the refunded money again: a paid
  *     order goes back to `awaiting_payment` / `partially_paid`, loses
  *     `paid_at` and its unpaid shares (`unpayOrder`); an order still waiting
  *     has its active Pix QR withdrawn at the bank (it shows the old amount);
  *     an advance (`job_scheduled`) stays as it is and Finish asks for the
  *     whole amount;
- *   - `reduce_amount` and `close_order` come with S1b-2b (`NOT_YET`); until
- *     then the owner closes an order whose money was all given back by
- *     moving it to «Потерян», which closes its waiting refunds
- *     (`src/server/orders/moves.ts`).
+ *   - `reduce_amount` and `close_order` come with S1b-2b (`NOT_YET`). Until
+ *     then an order whose advance was all given back can be moved to
+ *     «Потерян» from «Работа запланирована», which closes its waiting refunds
+ *     (`src/server/orders/moves.ts`); an order that went back to «Ждёт
+ *     оплату» can't be (the board refuses it, `MONEY_OWED`) and waits for
+ *     `close_order` in S1b-2b.
  * - `cancelRefund`: rule 4, a refund typed by mistake: the row keeps its
  *   figures and gets `reversed_*`, its minus line leaves the books, and the
  *   order's money is computed again. An order that now has its amount again
@@ -141,6 +144,13 @@ const STATUS_RU: Record<Refundable, string> = {
 const normalize = (reason: string) => reason.replace(/\s+/g, " ").trim();
 
 /** The refund's instant: now for today, else midday of that São Paulo day. */
+/** A real calendar day written YYYY-MM-DD (2026-02-31 is not one). */
+const isRealDay = (day: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const at = new Date(`${day}T12:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day;
+};
+
 const refundedAtOf = (date: string, now: Date) =>
   date === localDate(now) ? now : new Date(`${date}T12:00:00-03:00`);
 
@@ -247,7 +257,7 @@ export async function recordRefund(
     throw new RefundError("INVALID", "The amount is above R$ 0,00 and at most the payment");
   if (!(REFUND_METHODS as readonly string[]).includes(request.method))
     throw new RefundError("INVALID", "Unknown refund method");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(request.refundedOn) || request.refundedOn > localDate(now))
+  if (!isRealDay(request.refundedOn) || request.refundedOn > localDate(now))
     throw new RefundError("INVALID", "The day is a São Paulo day not after today");
   if (request.orderAction === "reduce_amount" || request.orderAction === "close_order")
     throw new RefundError("NOT_YET", `The order action ${request.orderAction} comes with S1b-2b`);
@@ -278,9 +288,10 @@ export async function recordRefund(
       );
     status = order.status as Refundable;
     receivedAfter = (await receivedOf(tx, order.id)).receivedCents - cents;
-    // `none` only where nothing changes: a paid order still holding its amount (an overpayment
-    // given back). Everything else waits for the money again.
-    const overpayment = status === "paid" && receivedAfter >= order.finalAmountCents;
+    // `none` only where nothing changes: an order that still holds its amount after the refund
+    // (money above it given back; a paid order, or an advance above the amount). Everything else
+    // waits for the money again. An order still waiting for its money never gets here.
+    const overpayment = receivedAfter >= order.finalAmountCents;
     if (request.orderAction === "none" ? !overpayment : overpayment)
       throw new RefundError(
         "ACTION",

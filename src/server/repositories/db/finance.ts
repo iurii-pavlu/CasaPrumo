@@ -138,7 +138,8 @@ export async function loadFinanceData(
       ...(channel && { channel }),
       ...(entry.personId && { personId: entry.personId }),
       ...(service && { service }),
-      ...(entry.paymentId
+      // A refund's minus line (S1) is locked like its payment's row.
+      ...(entry.paymentId || entry.refundId
         ? { linked: "payment" as const }
         : entry.payoutId
           ? { linked: "payout" as const }

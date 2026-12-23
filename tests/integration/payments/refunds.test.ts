@@ -10,6 +10,8 @@ import { reversePayment, ReversalError } from "@/server/payments/reverse";
 import { cancelRefund, recordRefund, RefundError, type RefundRequest } from "@/server/payments/refunds";
 import { runSqlReadonly } from "@/server/reporting/run-sql";
 import { checkBooks } from "@/server/finance/books-check";
+import { loadFinanceData } from "@/server/repositories/db/finance";
+import { deleteLedgerEntry, LedgerError, updateLedgerEntry } from "@/server/finance/ledger";
 import { receivedOf } from "@/server/payments/received";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder, MoveError } from "@/server/orders/moves";
@@ -209,7 +211,12 @@ const refundCode = async (p: Promise<unknown>) => {
     await p;
     return "saved";
   } catch (error) {
-    if (error instanceof RefundError || error instanceof PixMatchError || error instanceof MoveError)
+    if (
+      error instanceof RefundError ||
+      error instanceof PixMatchError ||
+      error instanceof MoveError ||
+      error instanceof LedgerError
+    )
       return error.code;
     throw error;
   }
@@ -446,6 +453,8 @@ describe("money given back to a client (S1b-2)", () => {
       expect(await refundCode(refund(tx, owner, { ...base, orderAction: "reduce_amount" }))).toBe("NOT_YET");
       expect(await refundCode(refund(tx, owner, { ...base, orderAction: "none" }))).toBe("ACTION");
       expect(await refundCode(refund(tx, owner, { ...base, refundedOn: "2020-01-01" }))).toBe("INVALID");
+      // A day that does not exist is refused before the database sees it.
+      expect(await refundCode(refund(tx, owner, { ...base, refundedOn: "2026-02-31" }))).toBe("INVALID");
       expect(await refundCode(refund(tx, owner, { ...base, reason: "erro" }))).toBe("INVALID");
       const [manager] = await rows<{ id: string }>(
         tx,
@@ -455,6 +464,206 @@ describe("money given back to a client (S1b-2)", () => {
       // A payment with a live refund cannot be cancelled as a mistake.
       await refund(tx, owner, base);
       expect(await code(reverse(tx, owner, adv.paymentId, 10_000))).toBe("HAS_REFUNDS");
+    });
+  });
+
+  it("a refund's minus line is never edited or deleted by hand, with or without an order", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const onOrder = await refund(tx, owner, {
+        paymentId: adv.paymentId,
+        amountCents: 2_000,
+        expectedRefundableCents: 10_000,
+      });
+      const stray = await strayPix(tx, 20_000);
+      const onNoOrder = await refund(tx, owner, {
+        paymentId: stray.paymentId,
+        amountCents: 20_000,
+        expectedRefundableCents: 20_000,
+        method: "pix",
+        orderAction: "none",
+      });
+      for (const refundId of [onOrder.refundId, onNoOrder.refundId]) {
+        const [line] = await rows<{ id: string; version: string }>(
+          tx,
+          sql`select id, to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as version
+                from ledger_entries where refund_id = ${refundId} and deleted_at is null`,
+        );
+        const today = localDate(new Date());
+        expect(
+          await refundCode(
+            withAudit(tx, ctxOf(owner), (inner, audit) =>
+              updateLedgerEntry(inner, audit, owner, {
+                id: line!.id,
+                version: line!.version,
+                draft: {
+                  type: "expense",
+                  category: "consumables",
+                  amount: "1,00",
+                  date: today,
+                  method: "pix",
+                  orderNumber: "",
+                  note: "Teste",
+                },
+                reason: "Teste de bloqueio",
+              }),
+            ),
+          ),
+        ).toBe("LOCKED");
+        expect(
+          await refundCode(
+            withAudit(tx, ctxOf(owner), (inner, audit) =>
+              deleteLedgerEntry(inner, audit, owner, {
+                id: line!.id,
+                version: line!.version,
+                reason: "Teste de bloqueio",
+              }),
+            ),
+          ),
+        ).toBe("LOCKED");
+        expect((await minusLines(tx, refundId))[0]).toMatchObject({ deleted: false });
+        // The Finance screen shows it locked too.
+        const shown = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger.find(
+          (e) => e.id === line!.id,
+        );
+        expect(shown?.linked).toBe("payment");
+      }
+    });
+  });
+
+  it("money above an advance's amount goes back with no decision; the order stays scheduled", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      // The whole amount in advance, a refund typed by mistake, the client pays it again,
+      // the refund is cancelled: the order now holds twice its amount.
+      const first = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      const mistake = await refund(tx, owner, {
+        paymentId: first.paymentId,
+        amountCents: 45_000,
+        expectedRefundableCents: 45_000,
+      });
+      expect(mistake).toMatchObject({ orderStatus: "job_scheduled", dueCents: 45_000 });
+      const again = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      expect(await unrefund(tx, owner, mistake.refundId, 45_000)).toMatchObject({
+        orderStatus: "job_scheduled",
+        receivedCents: 90_000,
+      });
+      const extra = { paymentId: again.paymentId, amountCents: 45_000, expectedRefundableCents: 45_000 };
+      // The order still holds its amount, so it waits for nothing.
+      expect(await refundCode(refund(tx, owner, extra))).toBe("ACTION");
+      expect(await refund(tx, owner, { ...extra, orderAction: "none" })).toMatchObject({
+        orderStatus: "job_scheduled",
+        receivedCents: 45_000,
+        dueCents: 0,
+      });
+    });
+  });
+
+  it("a refunded paid order paid again by new money accrues once; the refund cancelled later gives the extra back with no decision", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const books = await booksDiff(tx);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 5_000, expectedRefundableCents: 45_000 },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "partially_paid", dueCents: 5_000 });
+
+      // (a) The client pays the R$ 50 again: paid once more, one accrual, one commission.
+      const rest = await pay(tx, owner, w.orderA, "50,00", 5_000, pix);
+      expect(await orderOf(tx, w.orderA)).toMatchObject({ status: "paid" });
+      expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
+      const [days] = await rows<{ order_paid: Date; rest_paid: Date }>(
+        tx,
+        sql`select o.paid_at as order_paid, p.paid_at as rest_paid
+              from orders o, payments p where o.id = ${w.orderA} and p.id = ${rest.paymentId}`,
+      );
+      expect(new Date(days!.order_paid).toISOString()).toBe(new Date(days!.rest_paid).toISOString());
+      expect(await booksDiff(tx)).toEqual(books);
+
+      // (b) The first refund was typed by mistake: the order stays paid with R$ 50 above its amount,
+      // nothing accrues twice, and the R$ 50 goes back with no decision.
+      expect(await unrefund(tx, owner, back.refundId, 5_000, pix)).toMatchObject({
+        orderStatus: "paid",
+        receivedCents: 50_000,
+      });
+      expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
+      expect(
+        await refund(
+          tx,
+          owner,
+          {
+            paymentId: rest.paymentId,
+            amountCents: 5_000,
+            expectedRefundableCents: 5_000,
+            orderAction: "none",
+          },
+          pix,
+        ),
+      ).toMatchObject({ orderStatus: "paid", receivedCents: 45_000, unpaid: null });
+      expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("a refund withdraws the order's active QR; a QR the client already paid stops it before anything is written", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const qr = async () =>
+        (
+          await rows<{ txid: string }>(
+            tx,
+            sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+          )
+        )[0];
+      const before = await qr();
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: advance.paymentId, amountCents: 10_000, expectedRefundableCents: 30_000 },
+        pix,
+      );
+      expect(back).toMatchObject({
+        orderStatus: "partially_paid",
+        dueCents: 25_000,
+        closedChargeTxid: before!.txid,
+      });
+      expect(await qr()).toBeUndefined();
+
+      // The «new QR» button, and the client pays it before the next refund reaches the bank.
+      await run(tx, w.installerA, w.jobA, { type: "finish" }, undefined, pix);
+      const fresh = await qr();
+      pix.simulatePayment({ txid: fresh!.txid });
+      const count = () =>
+        rows<{ refunds: string; lines: string }>(
+          tx,
+          sql`select (select count(*) from payment_refunds) as refunds,
+                     (select count(*) from ledger_entries where refund_id is not null) as lines`,
+        ).then((r) => r[0]!);
+      const counted = await count();
+      expect(
+        await refundCode(
+          refund(
+            tx,
+            owner,
+            { paymentId: advance.paymentId, amountCents: 1_000, expectedRefundableCents: 20_000 },
+            pix,
+          ),
+        ),
+      ).toBe("PIX_PAID");
+      expect(await count()).toEqual(counted);
+      expect(await qr()).toEqual(fresh);
     });
   });
 });
