@@ -17,6 +17,8 @@ import { setRowScope, systemScope } from "@/server/access/rows";
 import { recordAuditEvent, systemContext, type AuditRecorder } from "@/server/audit";
 import type { DbExecutor } from "@/server/audit/types";
 import { queueNotification, type NotificationTexts } from "@/server/notifications/outbox";
+import { afterQuietHours, QUIET_HOURS } from "@/server/notifications/rules";
+import { loadQuietHours, type QuietHours } from "@/server/notifications/settings";
 import {
   checkSchema,
   healthSchema,
@@ -430,8 +432,33 @@ function databaseTexts(run: Finished): NotificationTexts {
   };
 }
 
-/** What the owner reads on Telegram about a finished run (no addresses, no secrets). */
-export function runTexts(run: Finished): {
+/**
+ * When to look at the server if the report after a restart at `at` has not come. The report that
+ * all services run is not urgent, so a restart in quiet hours sends it when they end; only a
+ * problem is told at once (BACKEND §16.3, §18.3).
+ */
+function reportWait(at: Date, quiet: QuietHours): NotificationTexts {
+  const due = afterQuietHours(at, quiet);
+  if (due.getTime() === at.getTime())
+    return {
+      ru: "Если через 15 минут после перезагрузки не придёт отчёт, проверьте сервер.",
+      "pt-BR": "Se 15 minutos depois do reinício não chegar um relatório, verifique o servidor.",
+    };
+  const by = new Date(due.getTime() + 15 * 60_000);
+  return {
+    ru: `Это тихие часы: о проблеме сообщу сразу, а отчёт, что всё работает, придёт ${whenText(due, "ru")}. Если до ${whenText(by, "ru")} отчёта нет, проверьте сервер.`,
+    "pt-BR": `É horário de silêncio: um problema é avisado na hora, e o relatório de que tudo funciona chega ${whenText(due, "pt-BR")}. Se até ${whenText(by, "pt-BR")} não chegar, verifique o servidor.`,
+  };
+}
+
+/**
+ * What the owner reads on Telegram about a finished run (no addresses, no secrets). `quiet`:
+ * the quiet hours, for what a restart message says about its report.
+ */
+export function runTexts(
+  run: Finished,
+  quiet: QuietHours = { ...QUIET_HOURS },
+): {
   event: "serverUpdate" | "serverUpdateFailed";
   texts: NotificationTexts;
 } {
@@ -445,20 +472,22 @@ export function runTexts(run: Finished): {
           "pt-BR": "Casa Prumo: o reinício programado do servidor foi cancelado.",
         },
       };
-    if (run.rebootAt)
+    if (run.rebootAt) {
+      const wait = reportWait(run.rebootAt, quiet);
       return {
         event: "serverUpdate",
         texts: {
-          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления. Если через 15 минут после перезагрузки не придёт отчёт, проверьте сервер.`,
-          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações. Se 15 minutos depois do reinício não chegar um relatório, verifique o servidor.`,
+          ru: `Casa Prumo: перезагрузка сервера запланирована на ${whenText(run.rebootAt, "ru")}. Панель будет недоступна пару минут. Отменить: Настройки → Сервер и обновления. ${wait.ru}`,
+          "pt-BR": `Casa Prumo: reinício do servidor programado para ${whenText(run.rebootAt, "pt-BR")}. O painel fica fora do ar por uns dois minutos. Para cancelar: Configurações → Servidor e atualizações. ${wait["pt-BR"]}`,
         },
       };
+    }
+    const wait = reportWait(run.startedAt, quiet);
     return {
       event: "serverUpdate",
       texts: {
-        ru: "Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут. Если через 15 минут не придёт отчёт, проверьте сервер.",
-        "pt-BR":
-          "Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos. Se em 15 minutos não chegar um relatório, verifique o servidor.",
+        ru: `Casa Prumo: сервер перезагружается по вашей команде. Панель вернётся через пару минут. ${wait.ru}`,
+        "pt-BR": `Casa Prumo: o servidor está reiniciando a seu pedido. O painel volta em uns dois minutos. ${wait["pt-BR"]}`,
       },
     };
   }
@@ -633,7 +662,7 @@ export async function syncUpdater(db: DbExecutor, ask: AskAgent, now: Date = new
       });
       const ended = run.endedAt ?? run.startedAt;
       if (failed || now.getTime() - ended.getTime() <= ANNOUNCE_WINDOW_MS) {
-        const { event, texts } = runTexts(run);
+        const { event, texts } = runTexts(run, await loadQuietHours(tx, now));
         await queueNotification(tx, { event, entityType: "update_run", entityId: run.runId, texts }, now, {
           inTransaction: true,
         });
