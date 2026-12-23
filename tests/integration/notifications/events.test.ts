@@ -254,6 +254,7 @@ describe("telegram:check samples (B-31b)", () => {
         "auditChainBroken",
         "morningDigest",
         "serverHealth",
+        "pixAttention",
       ]),
     );
     for (const s of samples) {
