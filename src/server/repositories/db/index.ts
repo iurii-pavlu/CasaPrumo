@@ -5,6 +5,7 @@
  * a section the role never reads, filters the query, and PostgreSQL's
  * row-level security (migration 0013) checks the same rule again.
  */
+import { canSeeFirstSteps } from "@/lib/permissions";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
@@ -12,6 +13,7 @@ import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
+import { loadFirstSteps } from "./first-steps";
 import { loadFridayReview } from "./friday-review";
 import { loadServerHealth } from "./server-health";
 import { loadServerUpdates } from "./server-updates";
@@ -74,6 +76,12 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () => read("goals", (tx) => loadGoalsData(tx, scope)),
       // The review is the owner's page (the route checks it); the row scope still names the reader.
       review: () => read("goals", (tx) => loadFridayReview(tx)),
+      // The whole plan, future sprints included: the owner and a manager, whatever the role matrix
+      // opens (as the page, `canSeeFirstSteps`). Goals shows the others the current sprint.
+      steps: () =>
+        scope.role === "system" || canSeeFirstSteps(scope.role)
+          ? read("goals", (tx) => loadFirstSteps(tx))
+          : Promise.reject(new AccessDenied(403)),
     },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
     // The partners' commission rates are the owner's alone (B-42).

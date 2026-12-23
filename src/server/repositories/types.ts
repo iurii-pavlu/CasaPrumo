@@ -4,6 +4,7 @@
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
+import type { FirstStepsData } from "@/features/goals/first-steps-data";
 import type { FridayReviewData } from "@/features/goals/friday-review-data";
 import type { ServerHealthLive } from "@/features/settings/server-health-data";
 import type { ServerUpdatesLive } from "@/features/settings/server-updates-data";
@@ -59,6 +60,8 @@ export interface GoalsRepository {
   load(): Promise<GoalsData>;
   /** The Friday review of this week (S-03): KR changes and the week's tasks; owner's page. */
   review(): Promise<FridayReviewData>;
+  /** Every sprint with its objectives and key results («Первые шаги», B-51c); the owner and a manager. */
+  steps(): Promise<FirstStepsData>;
 }
 
 export interface TeamRepository {
