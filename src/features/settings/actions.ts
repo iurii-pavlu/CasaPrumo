@@ -39,6 +39,8 @@ const draftInput = z
     urgent: field,
     validityDays: field,
     minPhotosAfter: field,
+    complaintHours: field,
+    warrantyHours: field,
     travel: z.record(z.string().max(40), z.object({ fee: field, cost: field }).strict()),
   })
   .strict();
