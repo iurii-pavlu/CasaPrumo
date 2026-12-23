@@ -28,6 +28,7 @@
  * Lock order: the EndToEndId, then the order row, then the charge row, the
  * same order as Finish and the charge service (B-23), so they never deadlock.
  */
+import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
@@ -36,7 +37,9 @@ import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { isValidE2eId, isValidTxid, MAX_CHARGE_CENTS } from "./format";
+import { queueNotification } from "@/server/notifications/outbox";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { countsAsRefunded, pixRefundText } from "./pix-alert";
 import { receivedOf } from "./received";
 import type { PixRefund, ReceivedPix } from "./types";
 
@@ -47,6 +50,12 @@ export interface BookingSource {
 }
 
 export type UnmatchedReason = "no_txid" | "unknown_txid" | "charge_closed";
+
+/** Refunds the bank reported that the journal had not seen (B-24a), for the owner's alert (B-47 S2). */
+export interface RefundsReported {
+  count: number;
+  cents: number;
+}
 
 export type BookingOutcome =
   | {
@@ -60,9 +69,17 @@ export type BookingOutcome =
       finalAmountCents: number;
       /** Set when this payment made the order paid. */
       paid: OrderPaidResult | null;
+      /** Refunds the bank already reported on its first record, if any. */
+      refunds?: RefundsReported;
     }
-  | { kind: "unmatched"; paymentId: string; reason: UnmatchedReason; orderNumber: string | null }
-  | { kind: "duplicate"; paymentId: string; refundsReported: number };
+  | {
+      kind: "unmatched";
+      paymentId: string;
+      reason: UnmatchedReason;
+      orderNumber: string | null;
+      refunds?: RefundsReported;
+    }
+  | { kind: "duplicate"; paymentId: string; refundsReported: number; refundCentsReported: number };
 
 export type BookingErrorCode = "INVALID_PIX";
 
@@ -92,7 +109,19 @@ const UNMATCHED_RU: Record<UnmatchedReason, string> = {
   charge_closed: "по уже закрытому счёту",
 };
 
-/** Refund ids with status the journal already holds for this payment. */
+/**
+ * A refund id and status as the journal can keep them: the journal masks
+ * digits that look like a phone or a card (`maskValue`), and BCB refund ids
+ * are digits, so the raw pair may not read back the same. The mark is letters
+ * only (16 hex digits of SHA-256 spelled a–p), which masking leaves alone
+ * (B-47 S2 review).
+ */
+export function refundMark(refund: { id: string; status: string }): string {
+  const hex = createHash("sha256").update(`${refund.id}:${refund.status}`, "utf8").digest("hex").slice(0, 16);
+  return `rf${[...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("")}`;
+}
+
+/** Refund marks (and, for entries before marks, raw id:status pairs) the journal holds for this payment. */
 async function reportedRefunds(tx: DbExecutor, paymentId: string): Promise<Set<string>> {
   const rows = await tx
     .select({ diff: schema.auditEvents.diff })
@@ -106,9 +135,13 @@ async function reportedRefunds(tx: DbExecutor, paymentId: string): Promise<Set<s
     );
   const seen = new Set<string>();
   for (const row of rows) {
-    const refunds = (row.diff as { after?: { refunds?: { id?: unknown; status?: unknown }[] } } | null)?.after
-      ?.refunds;
-    for (const r of refunds ?? []) seen.add(`${String(r.id)}:${String(r.status)}`);
+    const after = (
+      row.diff as {
+        after?: { refunds?: { id?: unknown; status?: unknown }[]; refundMarks?: unknown };
+      } | null
+    )?.after;
+    for (const r of after?.refunds ?? []) seen.add(`${String(r.id)}:${String(r.status)}`);
+    if (Array.isArray(after?.refundMarks)) for (const m of after.refundMarks) seen.add(String(m));
   }
   return seen;
 }
@@ -116,34 +149,73 @@ async function reportedRefunds(tx: DbExecutor, paymentId: string): Promise<Set<s
 /**
  * Journals the refunds of `pix` the journal has not seen for this payment
  * (`refund_reported`, once per refund id and status); the money is not touched.
- * Returns how many were journalled.
+ * In the same transaction, behind a savepoint so a queue failure never fails
+ * the booking, the owner's urgent `pixAttention` (B-47 S2) is queued with the
+ * state of each refund, one message per report. Returns what was journalled;
+ * `cents` leaves out refunds the bank says did not happen (`NAO_REALIZADO`).
  */
 async function reportRefunds(
   tx: DbExecutor,
   audit: AuditRecorder,
   pix: ReceivedPix,
   payment: { id: string; amountCents: number; orderId: string | null },
-): Promise<number> {
-  if (pix.refunds.length === 0) return 0;
+): Promise<RefundsReported> {
+  const none = { count: 0, cents: 0 };
+  if (pix.refunds.length === 0) return none;
   const seen = await reportedRefunds(tx, payment.id);
-  const fresh: PixRefund[] = pix.refunds.filter((r) => !seen.has(`${r.id}:${r.status}`));
-  if (fresh.length === 0) return 0;
-  const total = fresh.reduce((sum, r) => sum + r.amountCents, 0);
+  const fresh: PixRefund[] = pix.refunds.filter(
+    (r) => !seen.has(`${r.id}:${r.status}`) && !seen.has(refundMark(r)),
+  );
+  if (fresh.length === 0) return none;
+  const total = fresh.filter(countsAsRefunded).reduce((sum, r) => sum + r.amountCents, 0);
+  const marks = fresh.map(refundMark);
   audit.record({
     section: "finance",
     action: "refund_reported",
     entityType: "payment",
     entityId: payment.id,
-    summaryRu: `Банк сообщил о возврате Pix на ${formatMoney(total)} из ${formatMoney(payment.amountCents)}: проверьте оплату`,
+    summaryRu: `Банк сообщил о возврате Pix на ${formatMoney(total)} из ${formatMoney(payment.amountCents)} (${fresh
+      .map((r) => `${formatMoney(r.amountCents)}: ${r.status}`)
+      .join(", ")}): проверьте оплату`,
     diff: {
       after: {
         e2eId: pix.e2eId,
         orderId: payment.orderId,
         refunds: fresh.map((r) => ({ id: r.id, amountCents: r.amountCents, status: r.status })),
+        refundMarks: marks,
       },
     },
   });
-  return fresh.length;
+  try {
+    await tx.transaction(async (sp) => {
+      const [order] = payment.orderId
+        ? await sp
+            .select({ number: schema.orders.number })
+            .from(schema.orders)
+            .where(eq(schema.orders.id, payment.orderId))
+        : [];
+      const refund = {
+        refunds: fresh.map((r) => ({ amountCents: r.amountCents, status: r.status })),
+        paidCents: payment.amountCents,
+        orderNumber: order ? orderNumber(order.number) : null,
+      };
+      await queueNotification(
+        sp,
+        {
+          event: "pixAttention",
+          entityType: "payment",
+          // One message per report: two refunds of one Pix within the 10-minute dedupe are both told.
+          entityId: `${payment.id}:${createHash("sha256").update(marks.join(","), "utf8").digest("hex").slice(0, 12)}`,
+          texts: { ru: pixRefundText(refund, "ru"), "pt-BR": pixRefundText(refund, "pt-BR") },
+        },
+        new Date(),
+        { inTransaction: true },
+      );
+    });
+  } catch (error) {
+    console.error("[pix] refund alert not queued:", (error as Error).name);
+  }
+  return { count: fresh.length, cents: total };
 }
 
 /** A known Pix again: books nothing; new refunds are journalled once. */
@@ -153,8 +225,13 @@ async function repeat(
   pix: ReceivedPix,
   payment: { id: string; amountCents: number; orderId: string | null },
 ): Promise<BookingOutcome> {
-  const refundsReported = await reportRefunds(tx, audit, pix, payment);
-  return { kind: "duplicate", paymentId: payment.id, refundsReported };
+  const reported = await reportRefunds(tx, audit, pix, payment);
+  return {
+    kind: "duplicate",
+    paymentId: payment.id,
+    refundsReported: reported.count,
+    refundCentsReported: reported.cents,
+  };
 }
 
 async function insertPayment(
@@ -320,8 +397,18 @@ export async function bookReceivedPix(
     });
     await insertIncome(tx, audit, pix, paymentId, null);
     // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
-    await reportRefunds(tx, audit, pix, { id: paymentId, amountCents: pix.amountCents, orderId: null });
-    return { kind: "unmatched", paymentId, reason, orderNumber: label };
+    const refunds = await reportRefunds(tx, audit, pix, {
+      id: paymentId,
+      amountCents: pix.amountCents,
+      orderId: null,
+    });
+    return {
+      kind: "unmatched",
+      paymentId,
+      reason,
+      orderNumber: label,
+      ...(refunds.count > 0 && { refunds }),
+    };
   }
 
   // Matched: an active charge of an order that waits for money.
@@ -405,7 +492,7 @@ export async function bookReceivedPix(
   });
   await insertIncome(tx, audit, pix, paymentId, matchedOrder);
   // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
-  await reportRefunds(tx, audit, pix, {
+  const refunds = await reportRefunds(tx, audit, pix, {
     id: paymentId,
     amountCents: pix.amountCents,
     orderId: matchedOrder.id,
@@ -421,6 +508,7 @@ export async function bookReceivedPix(
     confirmedCents,
     finalAmountCents,
     paid,
+    ...(refunds.count > 0 && { refunds }),
   };
 }
 

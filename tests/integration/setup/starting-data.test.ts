@@ -137,8 +137,8 @@ describe("loadStartingData", () => {
       .where(eq(schema.services.code, "tv-hidden-cable"));
     expect(tv).toMatchObject({
       basePriceCents: 38_000,
-      b2bPriceCents: 32_300,
-      consumablesEstCents: 1_000,
+      b2bPriceCents: 28_500,
+      consumablesEstCents: 0,
       namePt: "Instalação de TV com cabos embutidos",
       active: true,
     });

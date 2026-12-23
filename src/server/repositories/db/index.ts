@@ -90,7 +90,9 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     },
     settings: {
       company: () => read("settings", (tx) => loadCompanySettings(tx, new Date())),
-      priceList: () => read("settings", (tx) => loadPriceList(tx, new Date())),
+      // The consumables estimate is a cost: the owner's alone, like the margin (B-48b).
+      priceList: () =>
+        read("settings", (tx) => loadPriceList(tx, new Date(), { costs: scope.role === "owner" })),
       legal: () => read("settings", (tx) => loadCompanyLegal(tx, new Date())),
       reviewRules: () => read("settings", (tx) => loadReviewRules(tx, new Date())),
       serverHealth: () => read("settings", (tx) => loadServerHealth(tx)),

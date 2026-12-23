@@ -13,7 +13,12 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import type { UnaccruedOrder } from "./data";
 import { useFinanceData } from "./finance-context";
-import { setPayModelAction, undoInstallerPayoutAction, type PayoutActionResult } from "./payout-actions";
+import {
+  accrueLateInstallerPayAction,
+  setPayModelAction,
+  undoInstallerPayoutAction,
+  type PayoutActionResult,
+} from "./payout-actions";
 
 const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-base";
 const REASON_MIN = 5;
@@ -251,11 +256,13 @@ export function UndoPayoutDrawer({ payout, onClose }: { payout: Payout; onClose:
 
 /**
  * Paid orders on which an installer got no pay because no pay model was in
- * force when they were paid. Shown so they are not lost; what to do with them
- * is the owner's decision, so nothing here accrues them.
+ * force when they were paid. «Начислить» accrues one of them at a time, at the
+ * owner's press (the owner's decision of 22/12/2026), with the person's first
+ * percentage model, into the payout still due of this month.
  */
 export function UnaccruedCard({ rows }: { rows: readonly UnaccruedOrder[] }) {
   const t = useTranslations("finance.payouts.server");
+  const [accruing, setAccruing] = useState<UnaccruedOrder | null>(null);
   if (rows.length === 0) return null;
   return (
     <Card className="gap-3 p-4" data-testid="unaccrued-orders">
@@ -265,19 +272,92 @@ export function UnaccruedCard({ rows }: { rows: readonly UnaccruedOrder[] }) {
         {rows.map((r) => (
           <li
             key={`${r.orderId}-${r.userId}`}
-            className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2 last:border-b-0 last:pb-0"
+            data-testid={`unaccrued-${r.orderId}-${r.userId}`}
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 last:border-b-0 last:pb-0"
           >
-            <span>
-              <b className="font-semibold">{r.orderNumber}</b> · {r.name} · {formatMoney(r.finalAmountCents)}
-              {r.orderShareBp < 10_000 && ` · ${t("shareOfOrder", { share: formatBp(r.orderShareBp) })}`}
+            <span className="flex flex-col gap-0.5">
+              <span>
+                <b className="font-semibold">{r.orderNumber}</b> · {r.name} ·{" "}
+                {formatMoney(r.finalAmountCents)}
+                {r.orderShareBp < 10_000 && ` · ${t("shareOfOrder", { share: formatBp(r.orderShareBp) })}`}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t("paidOn", { date: formatDate(r.paidOn) })} ·{" "}
+                {r.firstModelFrom ? t("modelLater", { date: formatDate(r.firstModelFrom) }) : t("modelNone")}
+              </span>
             </span>
-            <span className="text-xs text-muted-foreground">
-              {t("paidOn", { date: formatDate(r.paidOn) })} ·{" "}
-              {r.firstModelFrom ? t("modelLater", { date: formatDate(r.firstModelFrom) }) : t("modelNone")}
-            </span>
+            {r.amountCents !== null ? (
+              <Button size="touch" variant="outline" onClick={() => setAccruing(r)}>
+                {t("accrue", { amount: formatMoney(r.amountCents) })}
+              </Button>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {r.firstModelFrom ? t("accrueMonthly") : t("accrueNoModel")}
+              </span>
+            )}
           </li>
         ))}
       </ul>
+      {accruing && (
+        <AccrueLateDrawer
+          key={`${accruing.orderId}-${accruing.userId}`}
+          row={accruing}
+          onClose={() => setAccruing(null)}
+        />
+      )}
     </Card>
+  );
+}
+
+function AccrueLateDrawer({ row, onClose }: { row: UnaccruedOrder; onClose: () => void }) {
+  const t = useTranslations("finance.payouts.server");
+  const router = useRouter();
+  const fail = useFailure();
+  const [busy, setBusy] = useState(false);
+  const amount = formatMoney(row.amountCents ?? 0);
+
+  const save = async () => {
+    setBusy(true);
+    let result: PayoutActionResult;
+    try {
+      result = await accrueLateInstallerPayAction(row.orderId, row.userId, row.amountCents ?? 0);
+    } catch {
+      result = { status: "error" };
+    }
+    setBusy(false);
+    if (result.status === "ok") {
+      toast(t("accrued", { amount, name: row.name }));
+      onClose();
+      router.refresh();
+      return;
+    }
+    fail(result);
+    // The order or the model changed meanwhile, or the save may have gone through: show the server's state.
+    if (result.status !== "invalid" && result.status !== "forbidden") {
+      onClose();
+      router.refresh();
+    }
+  };
+
+  return (
+    <Drawer
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t("accrueTitle", { name: row.name, order: row.orderNumber })}
+      description={t("accrueDescription", {
+        amount,
+        share: formatBp(row.firstModelShareBp ?? 0),
+        from: formatDate(row.firstModelFrom ?? row.paidOn),
+      })}
+    >
+      <div className="flex gap-2" data-testid="accrue-late-form">
+        <Button size="touch" className="flex-1" disabled={busy} onClick={() => void save()}>
+          {t("accrueConfirm", { amount })}
+        </Button>
+        <Button type="button" variant="outline" size="touch" onClick={onClose} disabled={busy}>
+          {t("cancel")}
+        </Button>
+      </div>
+    </Drawer>
   );
 }

@@ -35,12 +35,24 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
-import { rowScopeOf, setRowScope } from "@/server/access/rows";
+import { shareOfShare } from "@/lib/margin-engine";
+import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { payModelTerms } from "@/server/margin/inputs";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
+import { combinedRateBp, loadPayoutRules, openPayout } from "./accrual";
 
 export type PayoutErrorCode =
-  "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "IN_USE" | "NOT_DUE" | "STALE" | "NOTHING_TO_PAY";
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "INVALID"
+  | "IN_USE"
+  | "NOT_DUE"
+  | "STALE"
+  | "NOTHING_TO_PAY"
+  | "ALREADY_ACCRUED"
+  | "NO_MODEL"
+  | "MONTHLY_PAY";
 
 /** The pay model or payout cannot be changed as asked; nothing was written. */
 export class PayoutError extends Error {
@@ -480,6 +492,10 @@ export interface UnaccruedOrder {
   orderShareBp: number;
   /** The first pay model the person got after that day, if any. */
   firstModelFrom: string | null;
+  /** Its share of each job, when it is a percentage (the one «Начислить» uses). */
+  firstModelShareBp: number | null;
+  /** What «Начислить» would accrue with it, or null without a percentage model. */
+  amountCents: number | null;
 }
 
 /**
@@ -525,6 +541,7 @@ export async function unaccruedOrders(tx: DbExecutor): Promise<UnaccruedOrder[]>
     .select({
       userId: schema.payModels.userId,
       type: schema.payModels.type,
+      params: schema.payModels.params,
       effectiveFrom: schema.payModels.effectiveFrom,
     })
     .from(schema.payModels)
@@ -537,6 +554,9 @@ export async function unaccruedOrders(tx: DbExecutor): Promise<UnaccruedOrder[]>
     // with no accrual was saved after the order was paid (the same day).
     const inForce = mine.filter((m) => m.effectiveFrom <= paidOn).at(-1);
     if (inForce && inForce.type !== "pct_of_job") return [];
+    const first = inForce ?? mine.find((m) => m.effectiveFrom > paidOn);
+    const terms = first ? payModelTerms(first.type, first.params) : null;
+    const shareBp = terms?.type === "pct_of_job" ? terms.shareBp : null;
     return [
       {
         orderId: r.orderId,
@@ -546,8 +566,170 @@ export async function unaccruedOrders(tx: DbExecutor): Promise<UnaccruedOrder[]>
         userId: r.userId,
         name: r.name,
         orderShareBp: r.orderShareBp,
-        firstModelFrom: (inForce ?? mine.find((m) => m.effectiveFrom > paidOn))?.effectiveFrom ?? null,
+        firstModelFrom: first?.effectiveFrom ?? null,
+        firstModelShareBp: shareBp,
+        amountCents: shareBp === null ? null : shareOfShare(r.finalAmountCents!, shareBp, r.orderShareBp),
       },
     ];
   });
+}
+
+// ── Late accrual by the owner (the owner's decision of 22/12/2026) ───────
+
+export interface LateAccrualRequest {
+  orderId: string;
+  userId: string;
+  /** The amount the screen showed, in centavos: another is STALE. */
+  expectedAmountCents: number;
+}
+
+export interface LateAccrual {
+  accrualId: string;
+  payoutId: string;
+  amountCents: number;
+}
+
+/**
+ * Accrues one installer's pay for one paid order that got none because the
+ * person had no pay model when it was paid (`unaccruedOrders`), at the
+ * owner's press of «Начислить», one order at a time (the owner's decision of
+ * 22/12/2026: never automatic, so pay already handed over in cash is not paid
+ * twice). Active owner only. The share is the person's first percentage model
+ * after the paid day (or the one saved later that same day), the amount the
+ * same `shareOfShare` as any accrual, into the person's payout of the current
+ * month still due (`openPayout`), journalled as late. The writes run as the
+ * server, as the accrual does. Locks: the order, the person's pay-model lock
+ * (shared, as the accrual), then the payout. Refused: FORBIDDEN, NOT_FOUND (no
+ * such paid order or person on it), ALREADY_ACCRUED, NO_MODEL (no model after
+ * that day), MONTHLY_PAY (the model is monthly pay: payroll), STALE (another
+ * amount than the screen showed).
+ */
+export async function accrueLateInstallerPay(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  request: LateAccrualRequest,
+  now: Date = new Date(),
+): Promise<LateAccrual> {
+  await assertOwner(tx, actorId);
+  if (!UUID.test(request.orderId) || !UUID.test(request.userId))
+    throw new PayoutError("NOT_FOUND", "No such order or person");
+  if (!Number.isSafeInteger(request.expectedAmountCents) || request.expectedAmountCents <= 0)
+    throw new PayoutError("INVALID", "The amount is not a number of centavos");
+  // Payout rows and accruals are written by the server's own role, as the accrual of B-24 does.
+  await setRowScope(tx, systemScope);
+
+  const [order] = await tx
+    .select({
+      id: schema.orders.id,
+      number: schema.orders.number,
+      status: schema.orders.status,
+      finalAmountCents: schema.orders.finalAmountCents,
+      paidAt: schema.orders.paidAt,
+    })
+    .from(schema.orders)
+    .where(and(eq(schema.orders.id, request.orderId), isNull(schema.orders.deletedAt)))
+    .for("update");
+  if (!order || order.status !== "paid" || !order.paidAt || (order.finalAmountCents ?? 0) <= 0)
+    throw new PayoutError("NOT_FOUND", "No such paid order");
+  const [person] = await tx
+    .select({
+      shareBp: schema.orderInstallers.shareBp,
+      name: schema.users.name,
+    })
+    .from(schema.orderInstallers)
+    .innerJoin(schema.users, eq(schema.users.id, schema.orderInstallers.userId))
+    .where(
+      and(eq(schema.orderInstallers.orderId, order.id), eq(schema.orderInstallers.userId, request.userId)),
+    );
+  if (!person) throw new PayoutError("NOT_FOUND", "This person is not on the order");
+
+  await tx.execute(
+    sql`select pg_advisory_xact_lock_shared(hashtextextended(${`cp:pay-model:${request.userId}`}, 0))`,
+  );
+  const [done] = await tx
+    .select({ id: schema.payoutAccruals.id })
+    .from(schema.payoutAccruals)
+    .where(
+      and(eq(schema.payoutAccruals.orderId, order.id), eq(schema.payoutAccruals.userId, request.userId)),
+    );
+  if (done) throw new PayoutError("ALREADY_ACCRUED", "This person's pay for the order is accrued already");
+
+  const paidOn = localDate(order.paidAt);
+  const models = await tx
+    .select({
+      id: schema.payModels.id,
+      type: schema.payModels.type,
+      params: schema.payModels.params,
+      effectiveFrom: schema.payModels.effectiveFrom,
+    })
+    .from(schema.payModels)
+    .where(eq(schema.payModels.userId, request.userId))
+    .orderBy(asc(schema.payModels.effectiveFrom));
+  const inForce = models.filter((m) => m.effectiveFrom <= paidOn).at(-1);
+  const model = inForce ?? models.find((m) => m.effectiveFrom > paidOn);
+  if (!model) throw new PayoutError("NO_MODEL", "The person has no pay model yet");
+  const terms = payModelTerms(model.type, model.params);
+  if (terms.type !== "pct_of_job") throw new PayoutError("MONTHLY_PAY", "Monthly pay is payroll");
+
+  const baseCents = order.finalAmountCents!;
+  const amountCents = shareOfShare(baseCents, terms.shareBp, person.shareBp);
+  if (amountCents !== request.expectedAmountCents)
+    throw new PayoutError("STALE", "The amount changed since the page was loaded");
+  const rateBp = combinedRateBp(terms.shareBp, person.shareBp);
+  const rules = await loadPayoutRules(tx, now);
+  const payout = await openPayout(
+    tx,
+    audit,
+    { id: request.userId, name: person.name },
+    localDate(now),
+    rules,
+  );
+
+  const [accrual] = await tx
+    .insert(schema.payoutAccruals)
+    .values({
+      payoutId: payout.id,
+      orderId: order.id,
+      userId: request.userId,
+      payModelId: model.id,
+      baseCents,
+      rateBp,
+      amountCents,
+    })
+    .onConflictDoNothing()
+    .returning({ id: schema.payoutAccruals.id });
+  if (!accrual)
+    throw new PayoutError("ALREADY_ACCRUED", "This person's pay for the order is accrued already");
+  await tx
+    .update(schema.payouts)
+    .set({ amountCents: sql`${schema.payouts.amountCents} + ${amountCents}`, updatedAt: now })
+    .where(eq(schema.payouts.id, payout.id));
+  audit.record({
+    section: "finance",
+    action: "create",
+    entityType: "payout_accrual",
+    entityId: accrual.id,
+    summaryRu: `Начислено позднее ${formatMoney(amountCents)} для ${person.name} за заказ ${orderNumber(order.number)}, оплаченный ${ruDay(paidOn)} до модели оплаты (${pct(terms.shareBp)} по модели с ${ruDay(model.effectiveFrom)}, от ${formatMoney(baseCents)}, доля в заказе ${pct(person.shareBp)}); в выплату с ${ruDay(payout.periodStart)}`,
+    diff: {
+      after: {
+        late: true,
+        orderId: order.id,
+        userId: request.userId,
+        payoutId: payout.id,
+        periodStart: payout.periodStart,
+        payModelId: model.id,
+        modelFrom: model.effectiveFrom,
+        paidOn,
+        baseCents,
+        modelShareBp: terms.shareBp,
+        orderShareBp: person.shareBp,
+        rateBp,
+        amountCents,
+        payoutCentsBefore: payout.amountCents,
+        payoutCentsAfter: payout.amountCents + amountCents,
+      },
+    },
+  });
+  return { accrualId: accrual.id, payoutId: payout.id, amountCents };
 }

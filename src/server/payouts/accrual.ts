@@ -141,7 +141,7 @@ interface PaidOrder {
  * The person's payout row for the period of `day`, created when missing,
  * locked (`FOR UPDATE`); a paid one is closed, so the next due month is used.
  */
-async function openPayout(
+export async function openPayout(
   tx: DbExecutor,
   audit: AuditRecorder,
   person: { id: string; name: string },

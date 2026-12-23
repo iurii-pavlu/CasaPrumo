@@ -627,6 +627,33 @@ describe("a payment recorded by mistake (S1a)", () => {
     });
   });
 
+  it("a late first accrual after a hand mark takes the terms of the day the money comes, never the cancelled accrual's", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const partnerId = await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      // Marked paid by hand with nothing received: the cancelled accrual is not reused (no money).
+      const label = (
+        await rows<{ n: number }>(tx, sql`select number as n from orders where id = ${w.orderA}`)
+      )[0]!.n;
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        moveOrder(inner, audit, pix, owner, {
+          orderNumber: `#${String(label).padStart(4, "0")}`,
+          draft: { from: "job_scheduled", to: "paid", overrideReason: "Cliente paga na semana que vem" },
+        }),
+      );
+      await rows(tx, sql`update partners set commission_bp = 500 where id = ${partnerId}`);
+
+      // The money comes: the first accrual is late, at today's 5 %, not at the cancelled 10 %.
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const live = (await commissionsOf(tx, w.orderA)).filter((c) => c.status !== "cancelled");
+      expect(live.map((c) => [c.kind, c.rate_bp, c.amount_cents])).toEqual([["accrual", 500, "2250"]]);
+    });
+  });
+
   it("a Pix whose only refund was cancelled goes back to the inbox with that refund", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
