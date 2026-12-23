@@ -299,7 +299,14 @@ export async function saveSprint(
   if (JSON.stringify(old) === JSON.stringify(after)) throw new OkrUnchanged(before.id);
   await tx
     .update(schema.sprints)
-    .set({ ...after, updatedAt: now })
+    .set({
+      ...after,
+      // The main metric follows the kind of sprint, as at creation.
+      ...(old.isPreparation !== after.isPreparation && {
+        omtmMetricKey: after.isPreparation ? null : LEAD_TO_AGREED_QUOTE_METRIC,
+      }),
+      updatedAt: now,
+    })
     .where(eq(schema.sprints.id, before.id));
   audit.record({
     section: "goals",
