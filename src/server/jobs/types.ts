@@ -45,5 +45,12 @@ export interface JobDefinition {
   retryLimit?: number;
   retryDelaySeconds?: number;
   timeoutSeconds?: number;
+  /**
+   * The job tells the owner itself when a run fails (the backup jobs): the worker adds no second
+   * message (S6). A run cut off mid-way is still told by `jobs_missed_check`.
+   */
+  ownFailureAlert?: boolean;
+  /** Another job already tells the owner when this one did not run (`backup_overdue_check`). */
+  ownMissedAlert?: boolean;
   run(context: JobContext): Promise<void>;
 }

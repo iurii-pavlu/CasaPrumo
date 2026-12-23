@@ -25,7 +25,8 @@ export type ServerEvent =
   | "pixAttention"
   | "serverUpdate"
   | "serverUpdateFailed"
-  | "booksMismatch";
+  | "booksMismatch"
+  | "jobProblem";
 
 export interface Rule {
   event: ServerEvent;
@@ -93,6 +94,16 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: false,
   },
+  // BACKEND §5 (S6): a background job failed its last retry or missed its run; the owner's, not
+  // urgent (it waits out the quiet hours). The backup jobs' problems go as `backupFailed`.
+  {
+    event: "jobProblem",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -107,6 +118,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "serverUpdate",
   "serverUpdateFailed",
   "booksMismatch",
+  "jobProblem",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;

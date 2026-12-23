@@ -285,8 +285,9 @@ The server already makes a backup every night and keeps the database's every cha
 34. **Set up the outside check** (10 minutes, free). The server warns you itself when its disk, memory or processor run short (Settings → Server, and an urgent Telegram message), but it cannot tell you that it is down. A free outside service can:
     1. Create a free account at [UptimeRobot](https://uptimerobot.com) (the free plan allows business use, checks every 5 minutes and alerts by e-mail and the UptimeRobot phone app; Telegram alerts need a paid plan).
     2. **New monitor** → type **Keyword**, URL `https://<your domain>/api/health`, keyword `ok`, alert when the keyword is **not** found. Name it «Casa Prumo».
-    3. Alert contacts: your e-mail; install the UptimeRobot app on your phone and turn on its notifications.
-    4. **Check it:** the monitor shows **Up** within 5 minutes. To see an alert once, stop the panel at a quiet hour (`docker compose -f deploy/compose.yml stop app`), wait for the e-mail (up to 10 minutes), then `docker compose -f deploy/compose.yml start app`.
+    3. A second **New monitor** the same way, URL `https://<your domain>/api/health?jobs=1`, keyword `ok`. Name it «Casa Prumo: фоновые задачи». It goes off when the background worker stops (backups, Pix checks, Telegram messages), which the panel cannot tell you itself.
+    4. Alert contacts: your e-mail; install the UptimeRobot app on your phone and turn on its notifications.
+    5. **Check it:** both monitors show **Up** within 5 minutes. To see an alert once, stop the panel at a quiet hour (`docker compose -f deploy/compose.yml stop app`), wait for the e-mail (up to 10 minutes), then `docker compose -f deploy/compose.yml start app`; the same with `worker` in place of `app` for the second monitor (its e-mail can take up to 15 minutes).
     `/api/health` answers only `ok` or `unavailable`, never anything about your data, so a public check is safe.
 35. **Install the updater** (once; 2 minutes). It lets you install a new version from the panel (Settings → «Сервер и обновления», with your password and a code): a small service on the server makes a backup, installs the version, watches it for 5 minutes and, if the new version misbehaves, puts the previous one back by itself, leaving the database as it is (`RUNBOOK_UPDATE.md`). Server:
     ```bash
