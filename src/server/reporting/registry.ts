@@ -144,14 +144,14 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_payments",
-    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it",
+    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it, refunded (the part of the amount given back; amount less refunded is what the payment holds)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",
   },
   {
     name: "v_unmatched_payments",
-    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved",
+    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved, refunded (the part of the amount sent back)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",

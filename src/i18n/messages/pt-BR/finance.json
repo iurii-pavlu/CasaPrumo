@@ -373,6 +373,7 @@
         "too_much": "O Pix é maior do que falta pagar no pedido. Não é possível associar um pagamento a mais.",
         "pix_paid": "O cliente acabou de pagar a cobrança Pix deste pedido. Aguarde a confirmação do banco e confira o saldo.",
         "pix_unavailable": "O banco não confirmou o cancelamento da cobrança Pix do pedido, então a associação não foi salva. Tente de novo em um minuto.",
+        "refunded": "Parte deste Pix já foi devolvida ao cliente, então ainda não dá para associá-lo a um pedido.",
         "signed_out": "Entre de novo para associar o pagamento.",
         "forbidden": "Só o proprietário pode associar pagamentos.",
         "error": "Não foi possível associar o pagamento. Tente de novo."

@@ -178,7 +178,12 @@ async function lockOfRow(tx: DbExecutor, row: Row) {
     type: row.type,
     category: row.category as LedgerEntry["category"],
     orderNumber: (await numberOfOrder(tx, row.orderId)) ?? undefined,
-    ...(row.paymentId ? { linked: "payment" as const } : row.payoutId ? { linked: "payout" as const } : {}),
+    // A refund's minus line (S1) follows its refund, a record of the payment, like the payment's own row.
+    ...(row.paymentId || row.refundId
+      ? { linked: "payment" as const }
+      : row.payoutId
+        ? { linked: "payout" as const }
+        : {}),
   });
 }
 
