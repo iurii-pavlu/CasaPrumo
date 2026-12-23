@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { and, asc, eq, gt, max, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { queuedAlerts } from "./queued-alerts";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
@@ -22,6 +22,9 @@ import {
 } from "@/server/backups";
 import { appDatabaseUrl } from "../db/helpers";
 import { setRowScope, systemScope } from "@/server/access/rows";
+import { backupVerifyJob } from "@/server/jobs/backups";
+import { finalFailureAlert } from "@/server/jobs/job-alerts";
+import { runJob } from "@/server/jobs/runner";
 
 // B-36b part 2 `backup_verify`, on a real PostgreSQL as the app's own login. Every test runs in a
 // transaction that is rolled back; WAL-G and age are a fake driver, the bucket is in memory and
@@ -316,6 +319,32 @@ describe("backup_verify", () => {
       expect(result).toMatchObject({ backup: null, ok: false });
       const [row] = await verifyRows(tx);
       expect(row).toMatchObject({ status: "failed", location: "local", error: "there is no base backup" });
+    });
+  });
+
+  it("one failure of the job run by the worker is one message to the owner (S6)", async () => {
+    await rolledBack(async (tx) => {
+      await owner(tx);
+      const driver = new FakeDriver();
+      driver.listError = new Error("docker compose exec failed: no such service");
+      const job = backupVerifyJob({ driver, env: {} });
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(
+        runJob(
+          tx as never,
+          job,
+          { id: "s6-test", data: {}, retryCount: 0, signal: new AbortController().signal },
+          finalFailureAlert(tx, (name) => (name === job.name ? job : undefined)),
+        ),
+      ).rejects.toThrow(/no such service/);
+      log.mockRestore();
+      // One message per owner (the database may hold other test owners), all the job's own.
+      const outbox = await tx.select().from(schema.notificationOutbox);
+      expect(outbox.length).toBeGreaterThan(0);
+      expect(new Set(outbox.map((r) => `${r.eventType}:${r.entityType}`))).toEqual(
+        new Set(["backupFailed:backup"]),
+      );
+      expect(new Set(outbox.map((r) => r.userId)).size).toBe(outbox.length);
     });
   });
 });
