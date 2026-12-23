@@ -29,7 +29,8 @@ export type MoveErrorStatus =
   | "money_owed"
   | "override_required"
   | "pix_paid"
-  | "pix_unavailable";
+  | "pix_unavailable"
+  | "refund_decision";
 
 export type MoveOrderResult =
   | { status: "ok"; to: OrderStatus; overridden: boolean }
@@ -63,6 +64,7 @@ const codeStatus: Record<Exclude<MoveErrorCode, "INVALID">, MoveErrorStatus | "f
   OVERRIDE_REQUIRED: "override_required",
   PIX_PAID: "pix_paid",
   PIX_UNAVAILABLE: "pix_unavailable",
+  REFUND_DECISION: "refund_decision",
 };
 
 /** Moves order `orderNumber` («#0142») from the column the screen showed to another. */

@@ -420,6 +420,7 @@
       "owner_only": "Só o dono pode marcar um pedido como pago",
       "no_amount": "O pedido {number} ainda não tem valor: combine o orçamento primeiro",
       "has_payments": "O pedido {number} tem dinheiro recebido: não pode ser marcado como perdido",
+      "refund_decision": "O pedido {number} tem uma devolução que só o dono pode encerrar",
       "job_in_progress": "A instalação do pedido {number} está em andamento: mova depois de terminar",
       "money_owed": "O pedido {number} aguarda pagamento: sai da coluna quando for pago",
       "override_required": "Não há pagamentos do valor total: informe o motivo da marcação manual",

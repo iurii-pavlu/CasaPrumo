@@ -36,7 +36,7 @@
  *   in the same transaction, as the server, like every other way an order
  *   turns paid.
  */
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { RefusalReason } from "@/demo/orders-board";
 import type { OrderStatus } from "@/demo/types";
@@ -66,7 +66,8 @@ export type MoveErrorCode =
   | "MONEY_OWED"
   | "OVERRIDE_REQUIRED"
   | "PIX_PAID"
-  | "PIX_UNAVAILABLE";
+  | "PIX_UNAVAILABLE"
+  | "REFUND_DECISION";
 
 /** The move cannot be made as asked; nothing was written. */
 export class MoveError extends Error {
@@ -206,6 +207,9 @@ export async function moveOrder(
 
   if (to === "lost" && confirmed > 0)
     throw new MoveError("HAS_PAYMENTS", `Order ${label} holds ${confirmed} centavos of received money`);
+  // S1, rule 2: money given back whose order still waits for it (or a bank refund not decided
+  // yet) is closed with the order: closing it is the owner's decision for that refund.
+  if (to === "lost") await closeOrderRefunds(tx, audit, actor.role, actorId, order, refusalReason, now);
 
   const lostReason = to === "lost" ? refusalReason : null;
   await tx
@@ -243,6 +247,62 @@ export async function moveOrder(
     closedChargeTxid: null,
     paid: null,
   };
+}
+
+/**
+ * Before an order with refunded money goes to lost: each of its live refunds that waits for the
+ * money again (`await_payment`) or is not decided yet (a bank refund) gets `close_order`, by the
+ * owner, with the refusal as its reason when it has none. A manager cannot take that decision
+ * (`REFUND_DECISION`): the owner decides refunds.
+ */
+async function closeOrderRefunds(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  role: string,
+  actorId: string,
+  order: { id: string; number: number },
+  refusalReason: string | null,
+  now: Date,
+): Promise<void> {
+  const open = await tx
+    .select({
+      id: schema.paymentRefunds.id,
+      amountCents: schema.paymentRefunds.amountCents,
+      orderAction: schema.paymentRefunds.orderAction,
+      reason: schema.paymentRefunds.reason,
+    })
+    .from(schema.paymentRefunds)
+    .where(
+      and(
+        eq(schema.paymentRefunds.orderId, order.id),
+        isNull(schema.paymentRefunds.reversedAt),
+        or(isNull(schema.paymentRefunds.orderAction), eq(schema.paymentRefunds.orderAction, "await_payment")),
+      ),
+    )
+    .for("update");
+  if (open.length === 0) return;
+  const label = orderNumber(order.number);
+  if (role !== "owner")
+    throw new MoveError("REFUND_DECISION", `Order ${label} has refunds only the owner decides on`);
+  const why = `Заказ закрыт как потерянный: ${refusalReason ? REFUSAL_RU[refusalReason as keyof typeof REFUSAL_RU] : "без причины"}`;
+  for (const refund of open) {
+    const reason = refund.reason ?? why;
+    await tx
+      .update(schema.paymentRefunds)
+      .set({ orderAction: "close_order", decidedBy: actorId, decidedAt: now, reason })
+      .where(eq(schema.paymentRefunds.id, refund.id));
+    audit.record({
+      section: "finance",
+      action: "update",
+      entityType: "payment_refund",
+      entityId: refund.id,
+      summaryRu: `Возврат ${formatMoney(Number(refund.amountCents))} по заказу ${label}: заказ закрыт (${why})`,
+      diff: {
+        before: { orderAction: refund.orderAction },
+        after: { orderAction: "close_order", decidedBy: actorId, reason },
+      },
+    });
+  }
 }
 
 async function markPaid(
