@@ -50,3 +50,6 @@ next-env.d.ts
 
 # Python bytecode (deploy/updater)
 __pycache__/
+
+# The owner's filled copy of the starting data (docs/RUNBOOK_INSTALL.md step 31)
+deploy/starting-data.local.json

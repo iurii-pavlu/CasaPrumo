@@ -96,6 +96,8 @@ export async function loadPartnersData(
       method: schema.partnerCommissions.method,
       paidOn: schema.ledgerEntries.date,
       payoutId: schema.partnerCommissions.ledgerEntryId,
+      kind: schema.partnerCommissions.kind,
+      reason: schema.partnerCommissions.reason,
     })
     .from(schema.partnerCommissions)
     .innerJoin(schema.orders, eq(schema.orders.id, schema.partnerCommissions.orderId))
@@ -112,6 +114,8 @@ export async function loadPartnersData(
     paidOn: c.paidOn,
     method: (c.method as CommissionMethod | null) ?? null,
     payoutId: c.payoutId,
+    kind: c.kind,
+    reason: c.reason,
   }));
 
   return {

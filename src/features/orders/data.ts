@@ -14,12 +14,14 @@ import type { Client, Order, Person } from "@/demo/types";
 /**
  * Money an order may still take (B-27c): an accepted order not yet paid in
  * full. `advance` while its job is not finished (the money is an advance and
- * Finish bills only the rest); `due` once it waits for its payment.
+ * Finish bills only the rest); `due` once it waits for its payment; `late`
+ * for an order the owner marked paid by hand while money is still missing
+ * (B-42e: it stays paid and takes the rest).
  */
 export interface OrderPaymentState {
   /** The order's id, which the server action names. */
   orderId: string;
-  stage: "advance" | "due";
+  stage: "advance" | "due" | "late";
   finalCents: number;
   /** Confirmed payments so far (Pix and recorded by hand). */
   confirmedCents: number;
