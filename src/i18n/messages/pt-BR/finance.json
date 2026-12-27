@@ -548,7 +548,8 @@
         "job_scheduled": "serviço agendado",
         "awaiting_payment": "aguardando pagamento",
         "partially_paid": "pago em parte",
-        "paid": "pago"
+        "paid": "pago",
+        "lost": "pedido perdido"
       },
       "status": {
         "invalid": "Confira os campos do formulário",

@@ -31,7 +31,7 @@ import {
   type RefundTarget,
 } from "./refund-form";
 
-const ORDER_STATUSES = ["job_scheduled", "awaiting_payment", "partially_paid", "paid"] as const;
+const ORDER_STATUSES = ["job_scheduled", "awaiting_payment", "partially_paid", "paid", "lost"] as const;
 
 const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-base";
 
@@ -172,11 +172,17 @@ function RefundForm({
   const [busy, setBusy] = useState(false);
   // The order's choices follow the amount: «ничего» only while the order keeps its amount,
   // «закрыть» only once all of its money goes back; a choice that still fits stays.
-  const set = (patch: Partial<RefundDraft>) =>
+  // The owner's own choice is kept apart from the one that applies now, so a half-typed amount
+  // ("", "50,") never drops it: it comes back as soon as it fits the amount again.
+  const [chosen, setChosen] = useState<string>(draft.action);
+  const set = (patch: Partial<RefundDraft>) => {
+    const wanted = patch.action ?? chosen;
+    if (patch.action) setChosen(patch.action);
     setDraft((prev) => {
       const next = { ...prev, ...patch };
-      return { ...next, action: fittingAction(target, parseOpeningCashAmount(next.amount), next.action) };
+      return { ...next, action: fittingAction(target, parseOpeningCashAmount(next.amount), wanted) };
     });
+  };
   const cents = parseOpeningCashAmount(draft.amount);
   const choices = allowedActions(target, cents);
   const lower = cents !== null && cents > 0 ? reducedAmount(target, cents) : null;

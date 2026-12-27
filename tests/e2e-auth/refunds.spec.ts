@@ -15,6 +15,7 @@ import { passSecondFactor } from "./two-factor";
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const OWNER = "iurii@casaprumo.example";
 const NOTE = "Adiantamento teste S1e";
+const NOTE_DISCOUNT = "Adiantamento teste S1e-2";
 
 test.use({ baseURL: `http://localhost:${DB_PORT}` });
 
@@ -30,7 +31,7 @@ async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
 }
 
 /** An order of its own with a R$ 200,00 cash advance before the work, as «Оплата получена» writes it. */
-const setUp = () =>
+const setUp = (note = NOTE) =>
   withOwnerDb(async (db) => {
     const { rows: orders } = await db.query<{ id: string }>(
       `insert into orders (client_id, city_id, title, status, final_amount_cents)
@@ -47,9 +48,9 @@ const setUp = () =>
       `insert into ledger_entries (type, category, amount_cents, date, method, description, order_id, payment_id, city_id)
        select 'income', 'services', 20000, (now() at time zone 'America/Sao_Paulo')::date, 'cash', $3, o.id, $2, o.city_id
        from orders o where o.id = $1`,
-      [orders[0].id, payments[0].id, NOTE],
+      [orders[0].id, payments[0].id, note],
     );
-    return { paymentId: payments[0].id };
+    return { paymentId: payments[0].id, orderId: orders[0].id };
   });
 
 async function shoot(page: Page, name: string) {
@@ -133,4 +134,32 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   await expect.poll(() => lines(paymentId)).toEqual(["20000 gone", "-5000 gone"]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shoot(page, "done");
+
+  // S1e-2: another advance of R$ 200,00 on R$ 500,00; R$ 50,00 back as a discount lowers the order.
+  const discount = await setUp(NOTE_DISCOUNT);
+  await page.reload();
+  await page
+    .getByRole("button", { name: `Возврат или отмена: ${NOTE_DISCOUNT}` })
+    .first()
+    .click();
+  const lower = page.getByTestId("refund-form");
+  await lower.getByLabel("Сумма").fill("50,00");
+  await lower.getByLabel("Уменьшить сумму заказа").check();
+  await expect(page.getByTestId("refund-action")).toContainText("R$ 450,00");
+  await expect(page.getByTestId("refund-irreversible")).toBeVisible();
+  await lower.getByLabel("Причина").fill("Desconto combinado");
+  await shoot(page, "discount");
+  await lower.getByRole("button", { name: "Записать возврат R$ 50,00" }).click();
+  await expect(page.getByText("Возврат записан")).toBeVisible();
+  await expect
+    .poll(() =>
+      withOwnerDb(async (db) => {
+        const { rows } = await db.query<{ final_amount_cents: string }>(
+          "select final_amount_cents from orders where id = $1",
+          [discount.orderId],
+        );
+        return rows[0]?.final_amount_cents;
+      }),
+    )
+    .toBe("45000");
 });

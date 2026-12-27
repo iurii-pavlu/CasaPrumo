@@ -1,3 +1,4 @@
+import { parseOpeningCashAmount } from "./opening-cash";
 import { describe, expect, it } from "vitest";
 import {
   allowedActions,
@@ -123,6 +124,16 @@ describe("refund form (S1e)", () => {
         value: { action: "close_order", lostReason: "too_expensive", cents: 45_000 },
       },
     );
+  });
+
+  it("keeps the owner's choice while the amount is retyped key by key", () => {
+    const chosen = "reduce_amount";
+    const seen = ["", "6", "60", "60,", "60,0", "60,00"].map((typed) =>
+      fittingAction(target, parseOpeningCashAmount(typed), chosen),
+    );
+    // On the way it shows what fits ("" and "60," are no amount yet), and ends back on the choice.
+    expect(seen.at(-1)).toBe("reduce_amount");
+    expect(seen[0]).toBe("await_payment");
   });
 
   it("folds a reason's spaces and keeps it to 5–300 characters", () => {
