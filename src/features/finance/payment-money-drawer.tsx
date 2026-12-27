@@ -274,7 +274,7 @@ function RefundForm({
         <select value={draft.method} onChange={(e) => set({ method: e.target.value })} className={fieldClass}>
           {refundMethods.map((m) => (
             <option key={m} value={m}>
-              {t(`methods.${m}`)}
+              {m === "pix" ? t("methodPixOption") : t(`methods.${m}`)}
             </option>
           ))}
         </select>
