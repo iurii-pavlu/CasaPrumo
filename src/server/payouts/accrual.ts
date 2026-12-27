@@ -39,6 +39,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { payModelTerms } from "@/server/margin/inputs";
 import { settingAt } from "@/server/quotes/rules";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
+import { releaseWithholdings } from "./withholdings";
 
 /** `settings.key`: `{ payDay }`, the day of the next month a month's payout is due. */
 export const PAYOUT_RULES_KEY = "payouts.rules";
@@ -368,6 +369,15 @@ export async function dropOrderPay(
       result.paid.push(entry);
       continue;
     }
+    // A withholding on this payout that the accruals left no longer cover goes back to the owner
+    // (S1c-2), so the payout never goes below zero and the refund or cancel is never refused.
+    await releaseWithholdings(
+      tx,
+      audit,
+      { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
+      amountCents,
+      new Date(),
+    );
     await tx.delete(schema.payoutAccruals).where(eq(schema.payoutAccruals.id, row.id));
     await tx
       .update(schema.payouts)

@@ -41,6 +41,7 @@ const RLS_TABLES = [
   "payment_refunds",
   "payments",
   "payout_accruals",
+  "payout_adjustments",
   "payouts",
   "pix_charges",
   "quote_items",

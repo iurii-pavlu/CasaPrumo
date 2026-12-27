@@ -65,6 +65,7 @@ import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { snapshotOnClose } from "@/server/margin/snapshot";
 import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
+import { releaseWithholdings } from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
@@ -507,6 +508,16 @@ async function reduceOrderAmount(
     if (payout?.status !== "due")
       throw new RefundError("PAID_SHARES", `The payout of ${row.name} is no longer due`);
     if (after === before && Number(row.baseCents) === newFinal) continue;
+    // A payout that holds a withholding can be left below what it withholds (S1c-2): that part
+    // goes back first, and the overpayment is open again for it.
+    if (after < before)
+      await releaseWithholdings(
+        tx,
+        audit,
+        { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
+        before - after,
+        now,
+      );
     await tx
       .update(schema.payoutAccruals)
       .set({ amountCents: after, baseCents: newFinal })
