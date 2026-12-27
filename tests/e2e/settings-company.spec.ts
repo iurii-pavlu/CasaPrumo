@@ -47,6 +47,7 @@ test("Settings opens on «Компания» with the target, travel, stages and
   await expect(form.getByLabel("Потолок выше 3,2 м")).toHaveValue("30");
   await expect(form.getByLabel("Срочно")).toHaveValue("25");
   await expect(form.getByLabel("Керамогранит, за узел")).toHaveValue("80");
+  await expect(form.getByLabel("Минимальный заказ с мойкой")).toHaveValue("250");
   await expect(form.getByLabel("Наш расход на выезд, Балнеариу-Камбориу")).toHaveValue("35");
   await expect(form.getByLabel("Мин. фото после работы")).toHaveValue("2");
 
@@ -56,6 +57,9 @@ test("Settings opens on «Компания» with the target, travel, stages and
   await expect(page.getByTestId("company-prices")).toContainText("R$ 1.190");
   await expect(page.getByTestId("company-statuses")).toContainText("Сдано и оплачено");
   await expect(page.getByTestId("company-hours")).toContainText("08:00–12:00");
+  // The demo shows the official holidays, read-only (C-02).
+  await expect(page.getByTestId("company-holidays")).toContainText("07/09/2027 Вт · День независимости");
+  await expect(page.getByTestId("company-holidays").getByRole("button")).toHaveCount(0);
   await expect(page.getByTestId("company-legal")).toContainText("XX.XXX.XXX/0001-XX");
   await shoot(page, "company");
   expect(errors).toEqual([]);

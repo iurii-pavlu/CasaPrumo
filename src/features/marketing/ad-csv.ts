@@ -209,6 +209,8 @@ export interface CsvSpend {
   totals: number;
   /** The file's currency when it is not the real; nothing may be imported then. */
   currency: string | null;
+  /** False when the file names no currency: the amounts are taken as reais, and the screen says so. */
+  currencyNamed: boolean;
 }
 
 /** "--" is Google's empty cell. */
@@ -303,9 +305,11 @@ export function readCsvSpend(table: CsvTable, columns: CsvColumns, today: string
   const isPeriod = columns.day !== null && periodStarts.includes(plain(columns.day));
   const currencyAt = plainHeaders.findIndex((h) => currencyHeaders.includes(h));
 
-  const result: CsvSpend = { lines: [], problems: [], totals: 0, currency: null };
+  const result: CsvSpend = { lines: [], problems: [], totals: 0, currency: null, currencyNamed: false };
   const inHeader = /\(([A-Z]{3})\)/.exec(columns.spend ?? "")?.[1];
   if (inHeader && inHeader !== "BRL") result.currency = inHeader;
+  // Google's «Cost» has no currency in its name, and the currency column is optional there.
+  let unnamed = 0;
 
   const data = table.rows.filter(({ cells }) => {
     const name = cellOf(cells, index.campaign);
@@ -318,7 +322,8 @@ export function readCsvSpend(table: CsvTable, columns: CsvColumns, today: string
 
   for (const { line, cells } of data) {
     const currency = cellOf(cells, currencyAt).toUpperCase();
-    if (/^[A-Z]{3}$/.test(currency) && currency !== "BRL") result.currency ??= currency;
+    if (!/^[A-Z]{3}$/.test(currency)) unnamed += 1;
+    else if (currency !== "BRL") result.currency ??= currency;
 
     const dayCell = cellOf(cells, index.day);
     const date = parseCsvDay(dayCell, table.delimiter);
@@ -346,6 +351,7 @@ export function readCsvSpend(table: CsvTable, columns: CsvColumns, today: string
     if (date === null || spendCents === null) continue;
     result.lines.push({ line, name: cellOf(cells, index.campaign), date, spendCents, ...counts });
   }
+  result.currencyNamed = inHeader !== undefined || (data.length > 0 && unnamed === 0);
   return result;
 }
 

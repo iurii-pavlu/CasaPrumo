@@ -484,7 +484,7 @@ describe("money after a hand-marked paid order (B-42e)", () => {
     });
   });
 
-  it("a refund of a late Pix after its top-up is only journalled: the top-up stays", async () => {
+  it("a bank refund of a late Pix after its top-up leaves the top-up as it is", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       await partnerOf(tx, w.orderA);
@@ -509,6 +509,12 @@ describe("money after a hand-marked paid order (B-42e)", () => {
         sql`select count(*)::text as n from audit_events where action = 'refund_reported' and entity_id = ${stray.paymentId}`,
       );
       expect(journal[0]!.n).toBe("1");
+      // Booked as money that went back (S1d); the commission follows the owner's decision, not the bank.
+      const refunds = await rows<{ source: string }>(
+        tx,
+        sql`select source from payment_refunds where payment_id = ${stray.paymentId}`,
+      );
+      expect(refunds).toEqual([{ source: "bank" }]);
       expect(await commissionsOf(tx, w.orderA)).toEqual(before);
       await tx.execute(sql`set constraints all immediate`);
     });

@@ -4,7 +4,7 @@
  * `clients.campaign_code` and `metric_events.campaign_code` hold the same
  * text, also for a lead that came before its campaign was entered. So a code
  * is unique for good: the app's login may neither change a code nor delete a
- * campaign (migration 0036); an ended campaign is closed (`active = false`).
+ * campaign (migration 0045); an ended campaign is closed (`active = false`).
  *
  * `ad_spend_daily` (C-04) is what each campaign cost on each day, typed or
  * imported from a CSV. It feeds the marketing figures only and is never a
@@ -64,7 +64,7 @@ export const campaigns = pgTable(
 /**
  * One row per campaign and day (C-04): a day typed or imported again replaces
  * the row, so no spend is ever counted twice. The app's login cannot delete a
- * row (migration 0037); a day entered by mistake is set to zero.
+ * row (migration 0046); a day entered by mistake is set to zero.
  */
 export const adSpendDaily = pgTable(
   "ad_spend_daily",

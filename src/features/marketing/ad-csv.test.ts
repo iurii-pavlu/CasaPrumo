@@ -143,6 +143,20 @@ describe("reading an ad platform's CSV (C-04)", () => {
     expect(read("Campaign,Day,Currency code,Cost\nIG05,2027-01-10,USD,5.00\n").currency).toBe("USD");
   });
 
+  it("says when the file names no currency, so the screen can ask to check the account", () => {
+    expect(read(META).currencyNamed).toBe(true);
+    expect(read(GOOGLE).currencyNamed).toBe(true);
+    expect(read("Campaign,Day,Cost\nGA02,2027-01-10,5.00\n")).toMatchObject({
+      currency: null,
+      currencyNamed: false,
+    });
+    // One line without its currency is enough to ask.
+    expect(
+      read("Campaign,Day,Currency code,Cost\nGA02,2027-01-10,BRL,5.00\nGA02,2027-01-11,,5.00\n")
+        .currencyNamed,
+    ).toBe(false);
+  });
+
   it("tells the decimal mark from the file's own amounts", () => {
     expect(decimalMark(["1.234", "12,5"])).toBe(",");
     expect(decimalMark(["1,234.00", "7"])).toBe(".");

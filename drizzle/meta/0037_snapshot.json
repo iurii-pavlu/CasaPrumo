@@ -1,6 +1,6 @@
 {
-  "id": "5db37dd8-8175-48e2-ae50-1f69b5ba57b5",
-  "prevId": "3dc649af-efff-4947-b784-537a12911d33",
+  "id": "1b39c17f-f3db-44fa-97e1-7f33b05fb221",
+  "prevId": "c0377c19-f470-4025-b2da-2a3f64455a99",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3890,6 +3890,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refund_id": {
+          "name": "refund_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attachment_id": {
           "name": "attachment_id",
           "type": "uuid",
@@ -4003,6 +4009,22 @@
           "method": "btree",
           "where": "\"ledger_entries\".\"deleted_at\" is null",
           "concurrently": false
+        },
+        "ledger_entries_refund_key": {
+          "name": "ledger_entries_refund_key",
+          "columns": [
+            {
+              "expression": "refund_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"ledger_entries\".\"deleted_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -4039,6 +4061,19 @@
             "payout_id"
           ],
           "tableTo": "payouts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "ledger_entries_refund_id_payment_refunds_id_fk": {
+          "name": "ledger_entries_refund_id_payment_refunds_id_fk",
+          "tableFrom": "ledger_entries",
+          "columnsFrom": [
+            "refund_id"
+          ],
+          "tableTo": "payment_refunds",
           "columnsTo": [
             "id"
           ],
@@ -4104,7 +4139,7 @@
       "checkConstraints": {
         "ledger_entries_amount_positive": {
           "name": "ledger_entries_amount_positive",
-          "value": "\"ledger_entries\".\"amount_cents\" > 0"
+          "value": "case when \"ledger_entries\".\"refund_id\" is null then \"ledger_entries\".\"amount_cents\" > 0\n        else \"ledger_entries\".\"amount_cents\" < 0 and \"ledger_entries\".\"type\" = 'income' and \"ledger_entries\".\"payment_id\" is null end"
         },
         "ledger_entries_category_type": {
           "name": "ledger_entries_category_type",
@@ -4186,6 +4221,18 @@
         },
         "payment_id": {
           "name": "payment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_by_payment_id": {
+          "name": "cancelled_by_payment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_id": {
+          "name": "refund_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -4296,6 +4343,7 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
+          "where": "\"partner_commissions\".\"cancelled_by_payment_id\" is null",
           "concurrently": false
         }
       },
@@ -4339,6 +4387,32 @@
           "onUpdate": "no action",
           "onDelete": "restrict"
         },
+        "partner_commissions_cancelled_by_payment_id_payments_id_fk": {
+          "name": "partner_commissions_cancelled_by_payment_id_payments_id_fk",
+          "tableFrom": "partner_commissions",
+          "columnsFrom": [
+            "cancelled_by_payment_id"
+          ],
+          "tableTo": "payments",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "partner_commissions_refund_id_payment_refunds_id_fk": {
+          "name": "partner_commissions_refund_id_payment_refunds_id_fk",
+          "tableFrom": "partner_commissions",
+          "columnsFrom": [
+            "refund_id"
+          ],
+          "tableTo": "payment_refunds",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
         "partner_commissions_proof_file_id_files_id_fk": {
           "name": "partner_commissions_proof_file_id_files_id_fk",
           "tableFrom": "partner_commissions",
@@ -4373,6 +4447,14 @@
         "partner_commissions_paid_ledger": {
           "name": "partner_commissions_paid_ledger",
           "value": "(\"partner_commissions\".\"status\" = 'paid') = (\"partner_commissions\".\"ledger_entry_id\" is not null)"
+        },
+        "partner_commissions_cancelled_by_payment": {
+          "name": "partner_commissions_cancelled_by_payment",
+          "value": "\"partner_commissions\".\"cancelled_by_payment_id\" is null or \"partner_commissions\".\"status\" = 'cancelled'"
+        },
+        "partner_commissions_refund": {
+          "name": "partner_commissions_refund",
+          "value": "\"partner_commissions\".\"refund_id\" is null or \"partner_commissions\".\"kind\" = 'correction'"
         },
         "partner_commissions_top_up_payment": {
           "name": "partner_commissions_top_up_payment",
@@ -4509,6 +4591,268 @@
       },
       "isRLSEnabled": false
     },
+    "public.payment_refunds": {
+      "name": "payment_refunds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuid_generate_v7()"
+        },
+        "payment_id": {
+          "name": "payment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refunded_at": {
+          "name": "refunded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "refund_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "method": {
+          "name": "method",
+          "type": "payment_method",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bank_refund_id": {
+          "name": "bank_refund_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_action": {
+          "name": "order_action",
+          "type": "refund_order_action",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_at": {
+          "name": "reversed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_by": {
+          "name": "reversed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversal_reason": {
+          "name": "reversal_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "payment_refunds_payment_idx": {
+          "name": "payment_refunds_payment_idx",
+          "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "payment_refunds_order_idx": {
+          "name": "payment_refunds_order_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "payment_refunds_bank_refund_key": {
+          "name": "payment_refunds_bank_refund_key",
+          "columns": [
+            {
+              "expression": "bank_refund_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "payment_refunds_payment_id_payments_id_fk": {
+          "name": "payment_refunds_payment_id_payments_id_fk",
+          "tableFrom": "payment_refunds",
+          "columnsFrom": [
+            "payment_id"
+          ],
+          "tableTo": "payments",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "payment_refunds_decided_by_users_id_fk": {
+          "name": "payment_refunds_decided_by_users_id_fk",
+          "tableFrom": "payment_refunds",
+          "columnsFrom": [
+            "decided_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "payment_refunds_recorded_by_users_id_fk": {
+          "name": "payment_refunds_recorded_by_users_id_fk",
+          "tableFrom": "payment_refunds",
+          "columnsFrom": [
+            "recorded_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "payment_refunds_reversed_by_users_id_fk": {
+          "name": "payment_refunds_reversed_by_users_id_fk",
+          "tableFrom": "payment_refunds",
+          "columnsFrom": [
+            "reversed_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "payment_refunds_payment_fk": {
+          "name": "payment_refunds_payment_fk",
+          "tableFrom": "payment_refunds",
+          "columnsFrom": [
+            "payment_id",
+            "order_id"
+          ],
+          "tableTo": "payments",
+          "columnsTo": [
+            "id",
+            "order_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "payment_refunds_amount_positive": {
+          "name": "payment_refunds_amount_positive",
+          "value": "\"payment_refunds\".\"amount_cents\" > 0"
+        },
+        "payment_refunds_source": {
+          "name": "payment_refunds_source",
+          "value": "case \"payment_refunds\".\"source\"\n        when 'bank' then \"payment_refunds\".\"bank_refund_id\" is not null and \"payment_refunds\".\"method\" is null\n        else \"payment_refunds\".\"bank_refund_id\" is null and \"payment_refunds\".\"method\" is not null and \"payment_refunds\".\"recorded_by\" is not null\n      end"
+        },
+        "payment_refunds_reversed": {
+          "name": "payment_refunds_reversed",
+          "value": "(\"payment_refunds\".\"reversed_at\" is null) = (\"payment_refunds\".\"reversed_by\" is null)\n        and (\"payment_refunds\".\"reversed_at\" is null) = (\"payment_refunds\".\"reversal_reason\" is null)\n        and (\"payment_refunds\".\"reversal_reason\" is null or length(trim(\"payment_refunds\".\"reversal_reason\")) between 5 and 300)\n        and (\"payment_refunds\".\"reversed_at\" is null or \"payment_refunds\".\"source\" = 'owner')"
+        },
+        "payment_refunds_decided": {
+          "name": "payment_refunds_decided",
+          "value": "(\"payment_refunds\".\"decided_by\" is null) = (\"payment_refunds\".\"decided_at\" is null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"order_action\" is not null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"reason\" is not null)\n        and (\"payment_refunds\".\"order_action\" is null or \"payment_refunds\".\"order_action\" = 'none' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"source\" = 'bank' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"order_id\" is not null or \"payment_refunds\".\"order_action\" is not distinct from 'none' or \"payment_refunds\".\"reversed_at\" is not null)"
+        },
+        "payment_refunds_reason": {
+          "name": "payment_refunds_reason",
+          "value": "\"payment_refunds\".\"reason\" is null or length(trim(\"payment_refunds\".\"reason\")) between 5 and 300"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.payments": {
       "name": "payments",
       "schema": "",
@@ -4586,6 +4930,24 @@
         "recorded_by": {
           "name": "recorded_by",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_at": {
+          "name": "reversed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_by": {
+          "name": "reversed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversal_reason": {
+          "name": "reversal_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -4693,6 +5055,19 @@
           "onUpdate": "no action",
           "onDelete": "restrict"
         },
+        "payments_reversed_by_users_id_fk": {
+          "name": "payments_reversed_by_users_id_fk",
+          "tableFrom": "payments",
+          "columnsFrom": [
+            "reversed_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
         "payments_pix_charge_fk": {
           "name": "payments_pix_charge_fk",
           "tableFrom": "payments",
@@ -4712,7 +5087,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "payments_id_order_key": {
+          "name": "payments_id_order_key",
+          "columns": [
+            "id",
+            "order_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "payments_amount_positive": {
@@ -4738,6 +5122,10 @@
         "payments_order_unless_pix": {
           "name": "payments_order_unless_pix",
           "value": "\"payments\".\"order_id\" is not null or \"payments\".\"method\" = 'pix'"
+        },
+        "payments_reversed": {
+          "name": "payments_reversed",
+          "value": "(\"payments\".\"status\" = 'reversed') = (\"payments\".\"reversed_at\" is not null)\n        and (\"payments\".\"reversed_at\" is null) = (\"payments\".\"reversed_by\" is null)\n        and (\"payments\".\"reversed_at\" is null) = (\"payments\".\"reversal_reason\" is null)\n        and (\"payments\".\"reversal_reason\" is null or length(trim(\"payments\".\"reversal_reason\")) between 5 and 300)"
         }
       },
       "isRLSEnabled": false
@@ -9136,387 +9524,6 @@
         }
       },
       "isRLSEnabled": false
-    },
-    "public.campaigns": {
-      "name": "campaigns",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel": {
-          "name": "channel",
-          "type": "campaign_channel",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "city_id": {
-          "name": "city_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "contractor_id": {
-          "name": "contractor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "campaigns_code_key": {
-          "name": "campaigns_code_key",
-          "columns": [
-            {
-              "expression": "code",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "campaigns_contractor_idx": {
-          "name": "campaigns_contractor_idx",
-          "columns": [
-            {
-              "expression": "contractor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "campaigns_city_id_cities_id_fk": {
-          "name": "campaigns_city_id_cities_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "city_id"
-          ],
-          "tableTo": "cities",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "campaigns_contractor_id_users_id_fk": {
-          "name": "campaigns_contractor_id_users_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "contractor_id"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "campaigns_created_by_users_id_fk": {
-          "name": "campaigns_created_by_users_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "campaigns_code_format": {
-          "name": "campaigns_code_format",
-          "value": "\"campaigns\".\"code\" ~ '^[A-Z]{2,5}[0-9]{0,3}$'"
-        },
-        "campaigns_name_length": {
-          "name": "campaigns_name_length",
-          "value": "char_length(\"campaigns\".\"name\") between 1 and 80"
-        },
-        "campaigns_closed": {
-          "name": "campaigns_closed",
-          "value": "\"campaigns\".\"active\" = (\"campaigns\".\"closed_at\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ad_spend_daily": {
-      "name": "ad_spend_daily",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "spend_cents": {
-          "name": "spend_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "impressions": {
-          "name": "impressions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clicks": {
-          "name": "clicks",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "conversations": {
-          "name": "conversations",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "ad_spend_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ad_spend_daily_campaign_date_key": {
-          "name": "ad_spend_daily_campaign_date_key",
-          "columns": [
-            {
-              "expression": "campaign_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "ad_spend_daily_campaign_id_campaigns_id_fk": {
-          "name": "ad_spend_daily_campaign_id_campaigns_id_fk",
-          "tableFrom": "ad_spend_daily",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "tableTo": "campaigns",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "ad_spend_daily_updated_by_users_id_fk": {
-          "name": "ad_spend_daily_updated_by_users_id_fk",
-          "tableFrom": "ad_spend_daily",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ad_spend_daily_spend": {
-          "name": "ad_spend_daily_spend",
-          "value": "\"ad_spend_daily\".\"spend_cents\" between 0 and 10000000"
-        },
-        "ad_spend_daily_impressions": {
-          "name": "ad_spend_daily_impressions",
-          "value": "\"ad_spend_daily\".\"impressions\" >= 0"
-        },
-        "ad_spend_daily_clicks": {
-          "name": "ad_spend_daily_clicks",
-          "value": "\"ad_spend_daily\".\"clicks\" >= 0"
-        },
-        "ad_spend_daily_conversations": {
-          "name": "ad_spend_daily_conversations",
-          "value": "\"ad_spend_daily\".\"conversations\" >= 0"
-        },
-        "ad_spend_daily_version": {
-          "name": "ad_spend_daily_version",
-          "value": "\"ad_spend_daily\".\"version\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ad_csv_columns": {
-      "name": "ad_csv_columns",
-      "schema": "",
-      "columns": {
-        "channel": {
-          "name": "channel",
-          "type": "campaign_channel",
-          "typeSchema": "public",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "columns": {
-          "name": "columns",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "ad_csv_columns_updated_by_users_id_fk": {
-          "name": "ad_csv_columns_updated_by_users_id_fk",
-          "tableFrom": "ad_csv_columns",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -9607,16 +9614,6 @@
         "verify",
         "restore_test",
         "offsite"
-      ]
-    },
-    "public.campaign_channel": {
-      "name": "campaign_channel",
-      "schema": "public",
-      "values": [
-        "meta",
-        "google_ads",
-        "google_maps",
-        "other"
       ]
     },
     "public.case_status": {
@@ -9914,6 +9911,24 @@
         "refused"
       ]
     },
+    "public.refund_order_action": {
+      "name": "refund_order_action",
+      "schema": "public",
+      "values": [
+        "reduce_amount",
+        "await_payment",
+        "close_order",
+        "none"
+      ]
+    },
+    "public.refund_source": {
+      "name": "refund_source",
+      "schema": "public",
+      "values": [
+        "bank",
+        "owner"
+      ]
+    },
     "public.refusal_reason": {
       "name": "refusal_reason",
       "schema": "public",
@@ -10036,14 +10051,6 @@
         "invited",
         "active",
         "inactive"
-      ]
-    },
-    "public.ad_spend_source": {
-      "name": "ad_spend_source",
-      "schema": "public",
-      "values": [
-        "manual",
-        "csv"
       ]
     }
   },

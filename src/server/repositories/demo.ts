@@ -16,6 +16,7 @@ import {
   payouts,
   unmatchedPix,
 } from "@/demo/finance";
+import { demoFirstSteps } from "@/demo/first-steps";
 import { objectives } from "@/demo/goals";
 import { fridayReview, plannerPlan } from "@/demo/goals-planner";
 import { assigneeInitials, assigneeLines, krShortLabels, planningWeek, weekTasks } from "@/demo/goals-week";
@@ -300,7 +301,11 @@ export const demoRepositories: Repositories = {
     load: async (id) => demoQuoteSource(id),
   },
   finance: { load: async () => financeData },
-  goals: { load: async () => goalsData, review: async () => fridayReviewData },
+  goals: {
+    load: async () => goalsData,
+    review: async () => fridayReviewData,
+    steps: async () => demoFirstSteps,
+  },
   team: { load: async () => teamData },
   partners: { load: async () => partnersData },
   mailing: { load: async () => mailingData },
@@ -311,6 +316,7 @@ export const demoRepositories: Repositories = {
   settings: {
     company: async () => null,
     fuel: async () => null,
+    workCalendar: async () => null,
     priceList: async () => null,
     legal: async () => null,
     reviewRules: async () => null,

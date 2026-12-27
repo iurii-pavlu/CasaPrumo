@@ -5,6 +5,7 @@
  * a section the role never reads, filters the query, and PostgreSQL's
  * row-level security (migration 0013) checks the same rule again.
  */
+import { canSeeFirstSteps } from "@/lib/permissions";
 import { loadFuelSettingsData } from "@/server/settings/fuel";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
@@ -13,6 +14,7 @@ import { demoMarketingData, demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
+import { loadFirstSteps } from "./first-steps";
 import { loadFridayReview } from "./friday-review";
 import { loadServerHealth } from "./server-health";
 import { loadServerUpdates } from "./server-updates";
@@ -28,6 +30,7 @@ import { loadJournal } from "./journal";
 import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { loadCompanyLegal } from "@/server/settings/legal";
+import { loadWorkCalendarData } from "@/server/settings/work-calendar";
 import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
@@ -76,6 +79,12 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () => read("goals", (tx) => loadGoalsData(tx, scope)),
       // The review is the owner's page (the route checks it); the row scope still names the reader.
       review: () => read("goals", (tx) => loadFridayReview(tx)),
+      // The whole plan, future sprints included: the owner and a manager, whatever the role matrix
+      // opens (as the page, `canSeeFirstSteps`). Goals shows the others the current sprint.
+      steps: () =>
+        scope.role === "system" || canSeeFirstSteps(scope.role)
+          ? read("goals", (tx) => loadFirstSteps(tx))
+          : Promise.reject(new AccessDenied(403)),
     },
     team: { load: () => read("team", (tx) => loadTeamData(tx)) },
     // The partners' commission rates are the owner's alone (B-42).
@@ -119,6 +128,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
           ? read("settings", (tx) => loadServerUpdates(tx))
           : Promise.reject(new AccessDenied(403)),
       fuel: () => read("settings", (tx) => loadFuelSettingsData(tx, new Date())),
+      workCalendar: () => read("settings", (tx) => loadWorkCalendarData(tx, new Date())),
     },
   };
 }
