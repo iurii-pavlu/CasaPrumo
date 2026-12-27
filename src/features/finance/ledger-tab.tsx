@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Paperclip, Pencil } from "lucide-react";
+import { Paperclip, Pencil, RotateCcw } from "lucide-react";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip } from "@/components/blocks/status-chip";
 import type { CityFilter } from "@/components/shell/city-filter";
@@ -40,6 +40,11 @@ interface Props {
    * roles; rows booked by a payment or a payout get no button.
    */
   onEdit?: (entry: LedgerEntry) => void;
+  /**
+   * Owner with the database (S1e): opens a payment's row for «Возврат клиенту»
+   * and «Отменить запись», or a refund's minus line for «Отменить возврат».
+   */
+  onMoney?: (entry: LedgerEntry) => void;
   /** True for a row that follows a payment or a payout. */
   isLocked?: (entry: LedgerEntry) => boolean;
   /** Owner: attaches or replaces the receipt of an expense or an investment (B-27b). */
@@ -62,6 +67,7 @@ export function LedgerTab({
   onOpenOrder,
   onEdit,
   isLocked,
+  onMoney,
   onReceipt,
   receiptHref,
 }: Props) {
@@ -104,6 +110,19 @@ export function LedgerTab({
                 <Pencil className="size-4" aria-hidden />
               </button>
             )}
+            {onMoney && (e.payment || e.refund?.cancellable) && (
+              <button
+                type="button"
+                onClick={() => onMoney(e)}
+                aria-label={t(e.refund ? "money.cancelRefundButton" : "money.refundButton", {
+                  name: e.description[locale],
+                })}
+                className="-my-2 ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface"
+                data-testid={e.refund ? "ledger-cancel-refund" : "ledger-money"}
+              >
+                <RotateCcw className="size-4" aria-hidden />
+              </button>
+            )}
           </span>
           <span className="text-xs text-muted-foreground">
             {t(`types.${e.type}`)} · {t(`categories.${e.category}`)}
@@ -123,10 +142,14 @@ export function LedgerTab({
       sortValue: (e) => cashEffect(e),
       cell: (e) => (
         <span
-          className={cn("font-semibold whitespace-nowrap", e.type === "income" ? "text-success" : "text-ink")}
+          className={cn(
+            "font-semibold whitespace-nowrap",
+            e.type === "income" && e.amountCents >= 0 ? "text-success" : "text-ink",
+          )}
         >
-          {e.type === "income" ? "+" : "−"}
-          {formatMoney(e.amountCents)}
+          {/* A refund's minus line (S1) is income below zero. */}
+          {e.type === "income" && e.amountCents >= 0 ? "+" : "−"}
+          {formatMoney(Math.abs(e.amountCents))}
         </span>
       ),
     },

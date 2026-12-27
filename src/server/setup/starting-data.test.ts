@@ -46,6 +46,34 @@ describe("checkStartingData", () => {
       expect(t.source).toMatch(/^placeholder/);
   });
 
+  it("sells washing by m² at placeholder prices; the rest stays an installation per piece (B-50)", () => {
+    const file = committed();
+    const washing = file.services.filter((s: { work?: string }) => s.work === "washing");
+    expect(washing.map((s: { source: string }) => /retail price: placeholder/.test(s.source))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    const result = checkStartingData(filled());
+    if (!result.ok) throw new Error(result.problems.join("\n"));
+    expect(
+      result.data.services
+        .filter((s) => s.work === "washing")
+        .map((s) => [s.code, s.unit, s.basePriceCents, s.b2bPriceCents, s.consumablesEstCents]),
+    ).toEqual([
+      ["house-facade-wash", "square_meter", 1_200, 1_200, 0],
+      ["fence-wall-wash", "square_meter", 600, 600, 0],
+      ["driveway-yard-wash", "square_meter", 1_500, 1_500, 0],
+    ]);
+    // The service is sold for a wall or a fence, so the client's message names both.
+    expect(result.data.services.find((s) => s.code === "fence-wall-wash")?.ptPhrase).toBe(
+      "o muro ou a cerca",
+    );
+    expect(
+      result.data.services.filter((s) => s.work === "installation").every((s) => s.unit === "piece"),
+    ).toBe(true);
+  });
+
   it("turns reais and percents into centavos and basis points", () => {
     const result = checkStartingData(filled());
     if (!result.ok) throw new Error(result.problems.join("\n"));
@@ -71,6 +99,7 @@ describe("checkStartingData", () => {
       urgentBp: 2_500,
       validityDays: 7,
     });
+    expect(data.washing).toEqual({ minimumCents: 25_000 });
     expect(data.travelByCity).toEqual({
       blumenau: { feeCents: 0, costCents: 2_000 },
       "balneario-camboriu": { feeCents: 0, costCents: 8_106 },
