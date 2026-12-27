@@ -65,7 +65,8 @@ const channelSum = (column: "spend_cents" | "paid" | "revenue_cents"): Part => (
   view: "v_channel_performance",
   agg: "sum",
   column,
-  where: `${column} > 0`,
+  // A day entered as R$ 0 is known spend; a row with none entered is not.
+  where: column === "spend_cents" ? "spend_cents is not null" : `${column} > 0`,
   period: { column: "day", type: "date" },
   city: false,
   channel: true,
@@ -252,7 +253,7 @@ export const metricDefinitions: readonly MetricDefinition[] = [
   {
     key: "roas",
     description:
-      "Return on ad spend: agreed amount of the orders paid ÷ ad spend; over all channels the revenue is every channel's, group by channel or campaign for each one's own; null when no spend was entered",
+      "Return on ad spend: agreed amount of the orders paid now (not the money kept after refunds) ÷ ad spend; over all channels the revenue is every channel's, group by channel or campaign for each one's own; null when no spend was entered",
     unit: "ratio",
     value: channelSum("revenue_cents"),
     per: channelSum("spend_cents"),

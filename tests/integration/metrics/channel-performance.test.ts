@@ -22,9 +22,12 @@ import { asOwner, inWorld } from "../installer/world";
 //   Meta      450,00 (TSA01, 12/03 at 23:30) + 300,00 (TSA01) + 250,00 (no code) = 3 orders, R$ 1.000,00
 //   referral  600,00 (its client once came by TSA01)                              = 1 order
 //   Maps      700,00 (no lead: the client's source)                               = 1 order
-//   all                                                                           = 5 orders, R$ 2.300,00
-// CAC: Meta 150,00 ÷ 3 = 50,00; TSA01 150,00 ÷ 2 = 75,00; blended 200,01 ÷ 5 = 40,002 → 40,00.
-// ROAS: Meta 1.000 ÷ 150 = 6,67 → 6,7; TSA01 750 ÷ 150 = 5; blended 2.300 ÷ 200,01 = 11,499… → 11,5.
+//   Google    500,00 (its lead says «other» but carries TSB01: the campaign wins)  = 1 order
+//   all                                                                           = 6 orders, R$ 2.800,00
+// CAC: Meta 150,00 ÷ 3 = 50,00; TSA01 150,00 ÷ 2 = 75,00; Google 30,00 ÷ 1 = 30,00; Maps 0,00 ÷ 1 = 0,00;
+//   blended 200,01 ÷ 6 = 33,335 → 33,34 (whole centavos, half up).
+// ROAS: Meta 1.000 ÷ 150 = 6,67 → 6,7; TSA01 750 ÷ 150 = 5; Google 500 ÷ 30 = 16,67 → 16,7;
+//   blended 2.800 ÷ 200,01 = 13,999… → 14.
 
 const WEEK = { from: "2027-03-10", to: "2027-03-16" };
 const NOW = new Date("2027-03-16T20:00:00Z");
@@ -144,6 +147,12 @@ async function week(tx: DbExecutor) {
     paidAt: "2027-03-13T13:00:00Z",
   });
   await sale(tx, { client: { source: "google_maps" }, cents: 70_000, paidAt: "2027-03-15T13:00:00Z" });
+  await sale(tx, {
+    client: { source: "other", code: "TSB01" },
+    lead: { source: "other", code: "TSB01" },
+    cents: 50_000,
+    paidAt: "2027-03-14T18:00:00Z",
+  });
   // Not counted: 09/03 at 23:59 in São Paulo, a deleted order, and one whose payment was cancelled or
   // given back: its `paid` step stays in the append-only stream, the order waits for its money again.
   await sale(tx, { client: ad, lead: ad, cents: 80_000, paidAt: "2027-03-10T02:59:00Z" });
@@ -172,38 +181,50 @@ describe("CAC per channel (C-07)", () => {
         expect(await groups("ad_spend", "channel")).toEqual({
           ig_ads: 15_000,
           google_ads: 3_000,
+          google_maps: 0,
           other: 2_001,
         });
 
         expect(await ask("cac")).toMatchObject({
-          value: 4_000,
-          counts: { value: 20_001, per: 5 },
-          n: 5,
+          value: 3_334,
+          counts: { value: 20_001, per: 6 },
+          n: 6,
           fewData: true,
         });
-        // Paid without spend, or spend without an order paid: not known, never R$ 0.
+        // Spend entered as zero is R$ 0; none entered, or no order paid, is not known.
         expect(await groups("cac", "channel")).toEqual({
           ig_ads: 5_000,
-          google_ads: null,
-          google_maps: null,
+          google_ads: 3_000,
+          google_maps: 0,
           other: null,
           referral: null,
         });
-        expect(await groups("cac", "campaign")).toEqual({ "": null, TSA01: 7_500, TSB01: null, TSC01: null });
+        expect(await groups("cac", "campaign")).toEqual({
+          "": null,
+          TSA01: 7_500,
+          TSB01: 3_000,
+          TSC01: null,
+          TSD01: null,
+        });
 
         expect(await ask("roas")).toMatchObject({
-          value: 11.5,
-          counts: { value: 230_000, per: 20_001 },
-          n: 5,
+          value: 14,
+          counts: { value: 280_000, per: 20_001 },
+          n: 6,
           fewData: true,
           unit: "ratio",
         });
-        expect(await groups("roas", "channel")).toMatchObject({ ig_ads: 6.7, google_ads: 0, referral: null });
+        expect(await groups("roas", "channel")).toMatchObject({
+          ig_ads: 6.7,
+          google_ads: 16.7,
+          google_maps: null,
+          referral: null,
+        });
         expect(await groups("roas", "campaign")).toMatchObject({ TSA01: 5, "": null });
 
         // The same orders and money as the metrics over `v_orders`.
-        expect(await ask("orders_paid")).toMatchObject({ value: 5 });
-        expect(await ask("revenue")).toMatchObject({ value: 230_000 });
+        expect(await ask("orders_paid")).toMatchObject({ value: 6 });
+        expect(await ask("revenue")).toMatchObject({ value: 280_000 });
 
         // A campaign of every city belongs to no city; a metric over leads has no channel.
         await expect(ask("cac", "city")).rejects.toMatchObject({ code: "INVALID" });
@@ -219,7 +240,7 @@ describe("CAC per channel (C-07)", () => {
         tx,
         sql`insert into sprints (name, starts_on, ends_on) values ('Teste C-07', '2027-03-10', '2027-05-09')`,
       );
-      // Margins of two of the five orders: 228,25 and 150,50 → 189,375 on average, before ads.
+      // Margins of two of the six orders: 228,25 and 150,50 → 189,375 on average, before ads.
       const margin = (order: string, revenue: number, parts: number[], cents: number) => {
         const [installerCents, consumablesCents, travelCostCents, taxCents] = parts;
         return rows(
@@ -256,8 +277,8 @@ describe("CAC per channel (C-07)", () => {
         // Four leads of 10/03: three orders paid in the week, one paid the evening before it.
         ["metaWhatsapp", 15_000, "2027-03-12", 4, 4, 3, 100_000, 5_000],
         ["instagramBot", null, null, 0, 0, 0, 0, null],
-        ["googleAds", 3_000, "2027-03-11", 0, 0, 0, 0, null],
-        ["googleMaps", 0, "2027-03-10", 0, 0, 1, 70_000, null],
+        ["googleAds", 3_000, "2027-03-11", 1, 1, 1, 50_000, 3_000],
+        ["googleMaps", 0, "2027-03-10", 0, 0, 1, 70_000, 0],
         ["referrals", null, null, 1, 1, 1, 60_000, null],
         ["aiAssistants", null, null, 0, 0, 0, 0, null],
         ["partnersB2b", null, null, 0, 0, 0, 0, null],
@@ -266,8 +287,8 @@ describe("CAC per channel (C-07)", () => {
 
       const unit = owner.unitEconomics;
       expect(unit).toMatchObject({
-        paidOrders: 5,
-        avgTicketCents: 46_000,
+        paidOrders: 6,
+        avgTicketCents: 46_667,
         margin: {
           orders: 2,
           revenueCents: 37_500,
@@ -277,15 +298,15 @@ describe("CAC per channel (C-07)", () => {
           taxCents: 563,
           marginCents: 18_938,
         },
-        blended: { spendCents: 20_001, paid: 5, spendLate: "2027-03-10" },
+        blended: { spendCents: 20_001, paid: 6, spendLate: "2027-03-10" },
       });
       expect(unit.channels.map((c) => [c.channel, cacCents(c)])).toEqual([
         ["metaWhatsapp", 5_000],
-        ["googleAds", null],
-        ["googleMaps", null],
+        ["googleAds", 3_000],
+        ["googleMaps", 0],
         ["other", null],
       ]);
-      expect(cacCents(unit.blended)).toBe(4_000);
+      expect(cacCents(unit.blended)).toBe(3_334);
       // 189,38 ÷ 50,00
       expect(marginToCac(18_938, unit.channels[0]!)).toBeCloseTo(3.7876, 4);
 

@@ -62,12 +62,13 @@ describe("CAC", () => {
     expect(cacCents({ spendCents: 20_001, paid: 5 })).toBe(4_000);
     expect(cacCents({ spendCents: 10_000, paid: 3 })).toBe(3_333);
     expect(cacCents({ spendCents: null, paid: 5 })).toBeNull();
-    expect(cacCents({ spendCents: 0, paid: 5 })).toBeNull();
+    expect(cacCents({ spendCents: 0, paid: 5 })).toBe(0);
     expect(cacCents({ spendCents: 20_001, paid: 0 })).toBeNull();
     // From the exact 33,33…, not from the rounded centavos.
     expect(marginToCac(10_000, { spendCents: 10_000, paid: 3 })).toBe(3);
     expect(marginToCac(-5_000, { spendCents: 10_000, paid: 1 })).toBe(-0.5);
     expect(marginToCac(10_000, { spendCents: null, paid: 3 })).toBeNull();
+    expect(marginToCac(10_000, { spendCents: 0, paid: 3 })).toBeNull();
   });
 
   it("names the last day with spend only when it is before yesterday", () => {

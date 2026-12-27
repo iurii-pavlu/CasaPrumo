@@ -16,11 +16,13 @@
 --   back (S1) would count for ever.
 -- * channel and campaign of an order: its lead's, both together; an order without a lead has its
 --   client's. A referral of a client who once came by an ad is not counted to that ad's campaign.
+-- * a code of a known campaign decides the channel, whatever source was chosen on the lead, so a
+--   campaign's spend and its orders are always in one channel.
 CREATE VIEW reporting.v_channel_performance WITH (security_barrier = true) AS
 WITH steps AS (
   SELECT
     a.date AS day,
-    CASE ca.channel WHEN 'meta' THEN 'ig_ads' ELSE ca.channel::text END AS channel,
+    NULL::text AS source,
     ca.code AS campaign_code,
     ca.city_id,
     a.spend_cents,
@@ -59,7 +61,7 @@ WITH steps AS (
 )
 SELECT
   s.day,
-  s.channel,
+  CASE ca.channel WHEN 'meta' THEN 'ig_ads' ELSE coalesce(ca.channel::text, s.source) END AS channel,
   s.campaign_code,
   ci.slug AS city,
   sum(s.spend_cents)::bigint AS spend_cents,
@@ -70,8 +72,9 @@ SELECT
   sum(s.paid)::integer AS paid,
   sum(s.revenue_cents)::bigint AS revenue_cents
 FROM steps s
+LEFT JOIN campaigns ca ON ca.code = s.campaign_code
 LEFT JOIN cities ci ON ci.id = s.city_id
-GROUP BY s.day, s.channel, s.campaign_code, ci.slug;
+GROUP BY s.day, 2, s.campaign_code, ci.slug;
 --> statement-breakpoint
 ALTER VIEW reporting.v_channel_performance OWNER TO casaprumo_reporting;
 --> statement-breakpoint

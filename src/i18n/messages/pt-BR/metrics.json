@@ -126,7 +126,7 @@
     },
     "channels": {
       "title": "Canais em 7 dias · todas as cidades",
-      "formula": "CAC = gasto com anúncios ÷ pedidos pagos do canal",
+      "formula": "Como se calcula: CAC = gasto com anúncios ÷ pedidos pagos do canal; receita = valor combinado dos pedidos pagos agora",
       "channel": "Canal",
       "spend": "Gasto",
       "dialogs": "Conversas",
