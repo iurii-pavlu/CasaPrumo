@@ -269,6 +269,7 @@ export const demoRepositories: Repositories = {
   settings: {
     company: async () => null,
     fuel: async () => null,
+    workCalendar: async () => null,
     priceList: async () => null,
     legal: async () => null,
     reviewRules: async () => null,

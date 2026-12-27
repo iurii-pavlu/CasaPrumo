@@ -67,7 +67,8 @@ const counts = (tx: DbExecutor) =>
     sql`select (select count(*) from cases) as cases, (select count(*) from audit_events) as audit`,
   ).then((r) => r[0]);
 
-const at = new Date("2026-12-20T15:00:00Z");
+// A Monday, so the 24 h answer time meets no closed day (C-02).
+const at = new Date("2026-12-21T15:00:00Z");
 const later = (hours: number) => new Date(at.getTime() + hours * 3_600_000);
 
 describe("cases (B-20)", () => {
@@ -232,6 +233,27 @@ describe("cases (B-20)", () => {
           ),
         ),
       ).toBe("SETTINGS_INVALID");
+    });
+  });
+
+  it("does not count closed days in the answer time (C-02)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await personOf(tx, "owner");
+      const orderLabel = await doneOrderA(tx, w);
+      const open = (type: string, now: string) =>
+        as(tx, owner, (inner, audit) =>
+          openCase(
+            inner,
+            audit,
+            owner,
+            { orderNumber: orderLabel, draft: { type, description: "Штора задевает подоконник" } },
+            new Date(now),
+          ),
+        );
+      // Saturday 10:00: Sunday is not counted, so 24 h end on Monday at 10:00.
+      expect((await open("complaint", "2027-08-28T13:00:00Z")).slaDueAt).toBe("2027-08-30T10:00:00-03:00");
+      // Monday 6 September at 16:00, Independence Day on Tuesday: 72 h end on Friday.
+      expect((await open("warranty", "2027-09-06T19:00:00Z")).slaDueAt).toBe("2027-09-10T16:00:00-03:00");
     });
   });
 

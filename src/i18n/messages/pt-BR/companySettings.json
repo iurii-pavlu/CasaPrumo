@@ -41,7 +41,7 @@
     },
     "cases": {
       "title": "Casos: prazo de resposta",
-      "lead": "O prazo conta a partir da abertura do caso. Casos já abertos mantêm o seu prazo."
+      "lead": "O prazo conta a partir da abertura do caso, sem contar dias fechados e feriados. Casos já abertos mantêm o seu prazo."
     },
     "review": {
       "label": "Avaliações",
@@ -191,7 +191,18 @@
         "sat": "Sábado",
         "sun": "Domingo"
       },
-      "note": "Os lembretes de orçamento são agendados só no horário de trabalho, no horário de São Paulo."
+      "note": "Os lembretes de orçamento são agendados só no horário de trabalho, no horário de São Paulo. O novo horário vale para orçamentos e casos depois de salvar.",
+      "edit": "Alterar",
+      "cancel": "Cancelar",
+      "from": "{day}: início",
+      "to": "{day}: fim",
+      "saved": "Horário de trabalho salvo",
+      "changeLine": "{day}: {from} → {to}",
+      "errors": {
+        "time": "Informe o horário, por exemplo 08:00",
+        "order": "O fim deve ser depois do início",
+        "closed": "Deixe pelo menos um dia aberto"
+      }
     },
     "fuel": {
       "title": "Combustível e carros",
@@ -232,6 +243,46 @@
         "amount": "Digite o preço, por exemplo 5,79",
         "kmPerLitre": "Digite um consumo de 1 a 50 km/l, por exemplo 10,5",
         "twoCars": "Este instalador já tem um carro"
+      }
+    },
+    "holidays": {
+      "title": "Feriados",
+      "lead": "Nesses dias não há lembretes de orçamento e o prazo de resposta dos casos não corre. O feriado municipal vale para os pedidos dessa cidade.",
+      "missingYear": "Os feriados de {year} ainda não estão na lista. Adicione-os aqui ou atualize o painel.",
+      "scopes": {
+        "BR": "Todo o Brasil",
+        "SC": "Santa Catarina"
+      },
+      "closed": "fechado",
+      "working": "trabalhamos",
+      "unconfirmed": "Data baseada em anos anteriores: confira o decreto da cidade.",
+      "work": "Trabalhamos",
+      "close": "Fechado",
+      "remove": "Remover",
+      "workLabel": "Trabalhar em {date}, {name}",
+      "closeLabel": "Fechar em {date}, {name}",
+      "removeLabel": "Remover {date}, {name}",
+      "worked": "Marcado: trabalhamos nesse dia",
+      "closedAgain": "O dia voltou a ser fechado",
+      "added": "Dia fechado adicionado",
+      "removed": "Dia fechado removido",
+      "add": "Adicionar dia fechado",
+      "addDay": "Adicionar",
+      "cancel": "Cancelar",
+      "date": "Data",
+      "where": "Onde",
+      "name": "Nome",
+      "namePlaceholder": "Por exemplo, férias",
+      "note": "Vale para orçamentos e casos depois da alteração. Os lembretes já agendados não mudam.",
+      "errors": {
+        "date": "Informe uma data nos próximos dois anos",
+        "past": "Esse dia já passou",
+        "name": "Informe um nome de até 60 letras",
+        "scope": "Escolha uma cidade da lista",
+        "exists": "Esse dia já está na lista",
+        "full": "A lista já tem 100 dias seus: remova os que sobram",
+        "missing": "Esse dia não está mais na lista",
+        "unchanged": "Esse dia já está marcado assim"
       }
     }
   }
