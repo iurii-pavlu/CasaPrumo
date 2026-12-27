@@ -10,7 +10,7 @@
  * confirmed payment can have refunds (the database refuses any other), so the
  * refunds below are always those of counted payments.
  */
-import { and, eq, inArray, isNotNull, isNull, max, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { DbExecutor } from "@/server/audit/types";
 
@@ -21,37 +21,36 @@ export interface ReceivedMoney {
   refundedCents: number;
   /** Confirmed less refunded: what the order holds. */
   receivedCents: number;
-  /** The newest confirmed payment's time: an order turning paid takes it as `paid_at`. */
+  /**
+   * The newest confirmed payment that still holds money (not refunded in full): an order turning
+   * paid takes its time as `paid_at`, so the pay model's and the partner's day come from money
+   * the client kept.
+   */
   lastPaidAt: Date | null;
 }
 
 /** The order's received money. Reads what the caller's row scope lets it see. */
 export async function receivedOf(tx: DbExecutor, orderId: string): Promise<ReceivedMoney> {
+  const live = sql`coalesce((select sum(r.amount_cents) from payment_refunds r
+                              where r.payment_id = ${schema.payments.id} and r.reversed_at is null), 0)`;
   const [paid] = await tx
     .select({
       confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text`,
-      lastAt: max(schema.payments.paidAt),
+      refunded: sql<string>`coalesce(sum(${live}), 0)::text`,
+      // The newest payment that still holds money: one refunded in full no longer pays the order.
+      lastAt: sql<
+        string | null
+      >`max(${schema.payments.paidAt}) filter (where ${schema.payments.amountCents} > ${live})`,
     })
     .from(schema.payments)
     .where(and(eq(schema.payments.orderId, orderId), eq(schema.payments.status, "confirmed")));
-  const [back] = await tx
-    .select({ refunded: sql<string>`coalesce(sum(${schema.paymentRefunds.amountCents}), 0)::text` })
-    .from(schema.paymentRefunds)
-    .innerJoin(schema.payments, eq(schema.payments.id, schema.paymentRefunds.paymentId))
-    .where(
-      and(
-        eq(schema.paymentRefunds.orderId, orderId),
-        eq(schema.payments.status, "confirmed"),
-        isNull(schema.paymentRefunds.reversedAt),
-      ),
-    );
   const confirmedCents = Number(paid?.confirmed ?? 0);
-  const refundedCents = Number(back?.refunded ?? 0);
+  const refundedCents = Number(paid?.refunded ?? 0);
   return {
     confirmedCents,
     refundedCents,
     receivedCents: confirmedCents - refundedCents,
-    lastPaidAt: paid?.lastAt ?? null,
+    lastPaidAt: paid?.lastAt ? new Date(paid.lastAt) : null,
   };
 }
 
@@ -93,7 +92,10 @@ export async function receivedByOrder(
       and(
         eq(schema.payments.status, "confirmed"),
         isNull(schema.paymentRefunds.reversedAt),
-        inArray(schema.paymentRefunds.orderId, [...result.keys()]),
+        // Every order: no list of ids to pass back.
+        ids
+          ? inArray(schema.paymentRefunds.orderId, [...result.keys()])
+          : isNotNull(schema.paymentRefunds.orderId),
       ),
     )
     .groupBy(schema.paymentRefunds.orderId);

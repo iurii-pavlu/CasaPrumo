@@ -19,8 +19,11 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0038). */
+/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0048). */
 const RLS_TABLES = [
+  "ad_csv_columns",
+  "ad_spend_daily",
+  "campaigns",
   "cases",
   "clients",
   "follow_ups",
@@ -35,12 +38,15 @@ const RLS_TABLES = [
   "order_installers",
   "order_margins",
   "orders",
+  "overpayments",
   "partner_commissions",
   "partners",
   "pay_models",
+  "payment_refund_clashes",
   "payment_refunds",
   "payments",
   "payout_accruals",
+  "payout_adjustments",
   "payouts",
   "pix_charges",
   "quote_items",

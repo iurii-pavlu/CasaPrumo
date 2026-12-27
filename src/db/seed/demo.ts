@@ -1,6 +1,7 @@
 /**
  * Loads the Phase A demo set into an empty database (B-04): cities, users and
- * the role matrix, partners, clients, leads, the price list and price steps,
+ * the role matrix, partners, ad campaigns (C-01) with a week of spend (C-04),
+ * clients, leads, the price list and price steps,
  * orders, quotes, installers on orders and jobs (B-04); Pix charges and
  * payments of the paid and waiting orders, pay models, payouts and the ledger
  * (B-05a); the sprint with its OKRs and the week's tasks, service cases, the
@@ -39,6 +40,8 @@ import {
 import { objectives as demoObjectives } from "@/demo/goals";
 import { weekTasks } from "@/demo/goals-week";
 import { followUps as demoFollowUps, followUpText } from "@/demo/leads";
+import { adSpendDays } from "@/demo/ad-spend";
+import { campaigns as demoCampaigns } from "@/demo/marketing";
 import { syncFunnelEvents } from "@/server/metrics/events";
 import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
@@ -48,6 +51,7 @@ import { quotes as demoQuotes, travelByCity } from "@/demo/quotes";
 import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
 import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
+import { campaignChannelOf } from "@/features/marketing/campaign-logic";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
@@ -177,6 +181,8 @@ export interface SeedCounts {
   cities: number;
   users: number;
   partners: number;
+  campaigns: number;
+  adSpendDays: number;
   clients: number;
   leads: number;
   services: number;
@@ -271,6 +277,36 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     .returning();
   const partnerId = (demoId: string) => partnerRows[demoPartners.findIndex((p) => p.id === demoId)].id;
 
+  // Ad campaigns (C-01); their codes are the ones the leads below carry.
+  const campaignRows = await db
+    .insert(schema.campaigns)
+    .values(
+      demoCampaigns.map((c) => ({
+        code: c.code,
+        name: c.name,
+        channel: campaignChannelOf(c.channel),
+        cityId: cityId(c.cityId),
+        contractorId: userId(c.contractorId),
+        active: c.status === "active",
+        closedAt: c.status === "active" ? null : local("2026-12-06", "18:00"),
+        createdBy: ownerId,
+      })),
+    )
+    .returning();
+  const spendRows = await db
+    .insert(schema.adSpendDaily)
+    .values(
+      adSpendDays.map(({ code, ...day }) => ({
+        ...day,
+        campaignId: campaignRows.find((c) => c.code === code)!.id,
+        source: "manual" as const,
+        updatedBy: ownerId,
+        createdAt: local("2026-12-06", "20:00"),
+        updatedAt: local("2026-12-06", "20:00"),
+      })),
+    )
+    .returning({ id: schema.adSpendDaily.id });
+
   // Clients: those of the board, then those of the week's jobs that are not on it.
   const firstOrderOf = (clientId: string) => demoOrders.find((o) => o.clientId === clientId)!.number;
   const boardClients = demoClients.map((c) => {
@@ -339,6 +375,8 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         nameRu: s.name.ru,
         namePt: s.name["pt-BR"],
         ptPhrase: s.ptPhrase,
+        unit: s.perSquareMeter ? ("square_meter" as const) : ("piece" as const),
+        work: s.washing ? ("washing" as const) : ("installation" as const),
         basePriceCents: s.basePriceCents,
         b2bPriceCents: s.b2bPriceCents,
         consumablesEstCents: s.consumablesCents,
@@ -508,7 +546,12 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
   const sentQuotes = await db.insert(schema.quotes).values(quoteValues).returning();
 
   // The saved draft is priced by the quote engine, as the server prices every quote (B-15).
-  const priceList = serviceRows.map((s) => ({ ...s, id: s.code, rowId: s.id }));
+  const priceList = serviceRows.map((s) => ({
+    ...s,
+    id: s.code,
+    rowId: s.id,
+    washing: s.work === "washing",
+  }));
   let quoteItems = 0;
   for (const draft of demoQuotes) {
     const client = clientInput.find(
@@ -540,6 +583,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         modifiers: draft.modifiers,
         subtotalCents: priced.itemsSubtotalCents,
         modifiersCents: priced.modifiersCents,
+        minimumTopUpCents: priced.minimumTopUpCents,
         travelFeeCents: priced.travelFeeCents,
         totalCents: priced.totalCents,
         targetOk: priced.targetOk,
@@ -945,6 +989,8 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     cities: cityRows.length,
     users: userRows.length,
     partners: partnerRows.length,
+    campaigns: campaignRows.length,
+    adSpendDays: spendRows.length,
     clients: clientRows.length,
     leads: leadRows.length,
     services: serviceRows.length,

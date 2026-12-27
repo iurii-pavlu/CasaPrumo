@@ -355,6 +355,15 @@ describe("measurements on a job (C-06)", () => {
       expect(await seen("installer", w.installerB)).toEqual([input.setId]);
       expect(await rows("installer", w.installerB)).toEqual([1, 2]);
       expect(await codeOf(save(tx, w.installerB, w.jobA, input))).toBe("JOB_NOT_FOUND");
+
+      // Taken off the order, B no longer reads them.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`delete from order_installers where order_id = ${w.orderA} and user_id = ${w.installerB}`,
+        ),
+      );
+      expect(await seen("installer", w.installerB)).toEqual([]);
+      expect(await rows("installer", w.installerB)).toEqual([0, 0]);
     });
   });
 

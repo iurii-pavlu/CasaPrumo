@@ -53,7 +53,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_quotes",
-    row: "quote and its items: order number, city, price step, subtotal, modifiers, travel fee, total, target ok, sent, valid until, response, refusal reason",
+    row: "quote and its items: order number, city, price step, subtotal, modifiers, travel fee, total, minimum top-up, target ok, sent, valid until, response, refusal reason",
     roles: ["owner", "manager"],
     period: "created_at",
     task: "B-41a",
@@ -74,7 +74,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_okr_progress",
-    row: "key result: sprint, objective, label, unit, target, current value, score, confidence, metric binding, last check-in",
+    row: "key result: sprint, objective, label, unit, target, current value, score, confidence, metric binding, last check-in, whether the sprint is a preparation (never counted for the launch of cities) and whether the key result waits as «later» (outside every score)",
     roles: ["owner", "manager"],
     period: "starts_on",
     task: "B-41a",
@@ -144,14 +144,14 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_payments",
-    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it",
+    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it, refunded (the part of the amount given back; amount less refunded is what the payment holds)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",
   },
   {
     name: "v_unmatched_payments",
-    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved",
+    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved, refunded (the part of the amount sent back)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",
@@ -190,6 +190,13 @@ export const reportingViews: readonly ReportingView[] = [
     roles: ["owner"],
     period: "started_at",
     task: "B-41b",
+  },
+  {
+    name: "v_channel_performance",
+    row: "São Paulo day × channel (lead source) × campaign code × city: ad spend (empty where none was entered), dialogs, leads, quotes sent, agreed, orders paid and their agreed amount; every column adds up. CAC = sum(spend_cents) / sum(paid) and ROAS = sum(revenue_cents) / sum(spend_cents) over the rows asked about, never an average of daily ratios; a city empty on a spend row is a campaign of every city",
+    roles: ["owner", "manager"],
+    period: "day",
+    task: "C-07",
   },
 ];
 

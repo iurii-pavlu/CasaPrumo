@@ -37,6 +37,7 @@ const draftInput = z
     highCeiling: field,
     porcelain: field,
     urgent: field,
+    washingMinimum: field,
     validityDays: field,
     minPhotosAfter: field,
     complaintHours: field,

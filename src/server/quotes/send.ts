@@ -22,7 +22,6 @@ import {
 } from "@/features/quote/message";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { WORKING_HOURS_KEY } from "@/features/orders/follow-up-schedule";
 import { withAudit } from "@/server/audit/journal";
 import { FollowUpError, planFollowUps } from "@/server/follow-ups/service";
 import type { AuditContext } from "@/server/audit/types";
@@ -154,7 +153,11 @@ export async function sendQuote(
 
       if (message === null) {
         const items = await tx
-          .select({ phrase: quoteItems.ptPhrase, servicePhrase: services.ptPhrase })
+          .select({
+            phrase: quoteItems.ptPhrase,
+            servicePhrase: services.ptPhrase,
+            work: services.work,
+          })
           .from(quoteItems)
           .innerJoin(services, eq(services.id, quoteItems.serviceId))
           .where(eq(quoteItems.quoteId, quote.id))
@@ -162,7 +165,10 @@ export async function sendQuote(
         message = quoteMessagePt(
           order.clientName,
           // The same phrases as the screen's preview (`clientMessage`).
-          items.map((i) => i.phrase ?? i.servicePhrase ?? ""),
+          items.map((i) => ({
+            phrase: i.phrase ?? i.servicePhrase ?? "",
+            washing: i.work === "washing",
+          })),
           quote.totalCents,
           DEFAULT_SLOTS_PT,
         );
@@ -205,7 +211,7 @@ export async function sendQuote(
           await planFollowUps(tx, audit, { id: quote.id, orderId: order.id, orderNumber }, now);
         } catch (error) {
           if (error instanceof FollowUpError && error.code === "SETTINGS_INVALID")
-            throw new QuoteError("SETTINGS_INVALID", error.message, { key: WORKING_HOURS_KEY });
+            throw new QuoteError("SETTINGS_INVALID", error.message);
           throw error;
         }
 

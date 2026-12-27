@@ -269,7 +269,7 @@ describe("a payment recorded by mistake (S1a)", () => {
         sql`select summary_ru from audit_events where entity_id = ${w.orderA} and summary_ru ~ 'Переплата' order by seq desc limit 1`,
       );
       expect(note!.summary_ru).toMatch(
-        /больше не оплачен, но уже выплачено по нему: .* R\$ 180,00\. Переплата ждёт решения владельца$/,
+        /больше не оплачен, но уже выплачено по нему: .* R\$ 180,00\. Переплата записана и ждёт решения владельца$/,
       );
 
       await pay(tx, owner, w.orderA, "450,00", 45_000, pix);

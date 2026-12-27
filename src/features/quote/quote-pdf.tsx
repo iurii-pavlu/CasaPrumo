@@ -35,8 +35,9 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
   const draft = saved ?? initialDraft(ctx.seed);
   const totals = calculateQuote(inputFor(ctx, draft), settings, list);
   const m = draft.modifiers;
+  const installs = totals.lines.some((l) => !l.service.washing);
   const rows: [string, string][] = [
-    ...(m.highCeiling
+    ...(m.highCeiling && installs
       ? [
           [pdf.highCeiling(formatBp(settings.highCeilingBp)), formatMoney(totals.highCeilingCents)] as [
             string,
@@ -44,11 +45,19 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
           ],
         ]
       : []),
-    ...(m.porcelainPoints > 0
+    ...(m.porcelainPoints > 0 && installs
       ? [[pdf.porcelain(m.porcelainPoints), formatMoney(totals.porcelainCents)] as [string, string]]
       : []),
     ...(m.urgent
       ? [[pdf.urgent(formatBp(settings.urgentBp)), formatMoney(totals.urgentCents)] as [string, string]]
+      : []),
+    ...(totals.minimumTopUpCents > 0
+      ? [
+          [
+            pdf.minimumTopUp(formatMoney(settings.washingMinimumCents)),
+            formatMoney(totals.minimumTopUpCents),
+          ] as [string, string],
+        ]
       : []),
     [
       pdf.travel(weekdayName(ctx.seed.travel.date, "pt-BR")),
@@ -113,8 +122,14 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
                     {l.service.name["pt-BR"]}
                     {l.item.note ? `, ${l.item.note["pt-BR"]}` : ""}
                   </td>
-                  <td className="py-2 text-center tabular-nums">{l.item.qty}</td>
-                  <td className="py-2 text-right tabular-nums">{formatMoney(l.unitPriceCents)}</td>
+                  <td className="py-2 text-center tabular-nums">
+                    {l.service.perSquareMeter ? pdf.squareMeters(l.item.qty) : l.item.qty}
+                  </td>
+                  <td className="py-2 text-right tabular-nums">
+                    {l.service.perSquareMeter
+                      ? pdf.perSquareMeter(formatMoney(l.unitPriceCents))
+                      : formatMoney(l.unitPriceCents)}
+                  </td>
                   <td className="py-2 text-right tabular-nums">{formatMoney(l.sumCents)}</td>
                 </tr>
               ))}
@@ -139,7 +154,9 @@ export function QuotePdfPreview({ source }: { source: QuoteSource }) {
             </tfoot>
           </table>
 
-          <p className="text-ink-soft">{pdf.payment}</p>
+          <p className="text-ink-soft">
+            {totals.lines.some((l) => l.service.washing) ? pdf.paymentWashing : pdf.payment}
+          </p>
           <footer className="border-t border-border pt-4 text-xs text-muted-foreground">{pdf.footer}</footer>
         </article>
       </div>
