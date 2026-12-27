@@ -93,6 +93,9 @@ export const leadSource = pgEnum("lead_source", [
   "other",
 ]);
 
+/** `campaigns.channel` (`campaignChannels` in src/features/marketing/campaign-logic.ts; docs/UTM.md). */
+export const campaignChannel = pgEnum("campaign_channel", ["meta", "google_ads", "google_maps", "other"]);
+
 /** How the client agreed to mailings (`ConsentSource`, invariant 5). */
 export const consentSource = pgEnum("consent_source", ["whatsapp", "leadForm", "afterJob"]);
 

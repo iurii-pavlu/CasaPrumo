@@ -1,6 +1,6 @@
 /**
  * Loads the Phase A demo set into an empty database (B-04): cities, users and
- * the role matrix, partners, clients, leads, the price list and price steps,
+ * the role matrix, partners, ad campaigns (C-01), clients, leads, the price list and price steps,
  * orders, quotes, installers on orders and jobs (B-04); Pix charges and
  * payments of the paid and waiting orders, pay models, payouts and the ledger
  * (B-05a); the sprint with its OKRs and the week's tasks, service cases, the
@@ -39,6 +39,7 @@ import {
 import { objectives as demoObjectives } from "@/demo/goals";
 import { weekTasks } from "@/demo/goals-week";
 import { followUps as demoFollowUps, followUpText } from "@/demo/leads";
+import { campaigns as demoCampaigns } from "@/demo/marketing";
 import { syncFunnelEvents } from "@/server/metrics/events";
 import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
@@ -48,6 +49,7 @@ import { quotes as demoQuotes, travelByCity } from "@/demo/quotes";
 import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
 import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
+import { campaignChannelOf } from "@/features/marketing/campaign-logic";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
@@ -177,6 +179,7 @@ export interface SeedCounts {
   cities: number;
   users: number;
   partners: number;
+  campaigns: number;
   clients: number;
   leads: number;
   services: number;
@@ -270,6 +273,23 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     )
     .returning();
   const partnerId = (demoId: string) => partnerRows[demoPartners.findIndex((p) => p.id === demoId)].id;
+
+  // Ad campaigns (C-01); their codes are the ones the leads below carry.
+  const campaignRows = await db
+    .insert(schema.campaigns)
+    .values(
+      demoCampaigns.map((c) => ({
+        code: c.code,
+        name: c.name,
+        channel: campaignChannelOf(c.channel),
+        cityId: cityId(c.cityId),
+        contractorId: userId(c.contractorId),
+        active: c.status === "active",
+        closedAt: c.status === "active" ? null : local("2026-12-06", "18:00"),
+        createdBy: ownerId,
+      })),
+    )
+    .returning();
 
   // Clients: those of the board, then those of the week's jobs that are not on it.
   const firstOrderOf = (clientId: string) => demoOrders.find((o) => o.clientId === clientId)!.number;
@@ -945,6 +965,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
     cities: cityRows.length,
     users: userRows.length,
     partners: partnerRows.length,
+    campaigns: campaignRows.length,
     clients: clientRows.length,
     leads: leadRows.length,
     services: serviceRows.length,

@@ -386,6 +386,7 @@ describe("demo seed (npm run db:seed)", () => {
         cities: 5,
         users: 5,
         partners: 5,
+        campaigns: 5,
         services: 7,
         priceSteps: 5,
         jobs: 13,
