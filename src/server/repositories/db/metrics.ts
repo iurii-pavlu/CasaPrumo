@@ -239,6 +239,7 @@ async function omtmTarget(db: DbExecutor, now: Date): Promise<number> {
         eq(schema.objectives.sprintId, sprint.id),
         eq(schema.keyResults.metricBinding, metric),
         isNull(schema.keyResults.deletedAt),
+        eq(schema.keyResults.isLater, false),
         isNull(schema.objectives.deletedAt),
       ),
     )
@@ -281,8 +282,11 @@ export async function loadMetricsData(
   const { omtm, trend } = omtmOf([...days.values()], today, await omtmTarget(db, now), alert);
 
   const { sprint } = await currentSprint(db, now);
-  // The sprint so far; before any sprint is entered, the 7 days of the channels.
-  const soFar = { from: sprint?.startsOn ?? addDays(today, -6), to: today };
+  // The sprint so far, up to its last day as its key results (B-51b); before any sprint is entered,
+  // the 7 days of the channels.
+  const soFar = sprint
+    ? { from: sprint.startsOn, to: sprint.endsOn < today ? sprint.endsOn : today }
+    : { from: addDays(today, -6), to: today };
 
   return {
     ...demoMetricsData,
@@ -291,7 +295,7 @@ export async function loadMetricsData(
     omtmTrend: trend,
     channels: channelsOf(await loadSourcePerformance(db, { from: addDays(today, -6), to: today }), today),
     unitEconomics: unitEconomicsOf(
-      channelsOf(await loadSourcePerformance(db, soFar), today),
+      channelsOf(await loadSourcePerformance(db, soFar), soFar.to),
       margin ? await loadAverageMargin(db, soFar) : "hidden",
     ),
   };

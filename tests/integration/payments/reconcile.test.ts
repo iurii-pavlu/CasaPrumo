@@ -235,9 +235,19 @@ describe("Pix reconcile with the bank (B-25a)", () => {
       const [entry] = await reconcileEntries(tx, mark);
       expect(entry).toMatchObject({ result: "error", error_code: "NOT_BOOKABLE" });
       expect(entry.summary_ru).toContain("возвраты по известным Pix 1");
-      // The money did not move: one payment, the order still paid.
+      // One payment still; the bank gave the whole Pix back, so it is booked as a refund (S1d, rule 5)
+      // and the order waits for its money again, with the decision left to the owner.
       expect(await rows(tx, sql`select amount_cents from payments where raw_ref like 'mock:%'`)).toEqual([
         { amount_cents: "45000" },
+      ]);
+      expect(
+        await rows(
+          tx,
+          sql`select amount_cents, source, order_action from payment_refunds where bank_refund_id = ${refunded.refunds[0]!.id}`,
+        ),
+      ).toEqual([{ amount_cents: "45000", source: "bank", order_action: null }]);
+      expect(await rows(tx, sql`select status from orders where id = ${w.orderB}`)).toEqual([
+        { status: "awaiting_payment" },
       ]);
 
       // Seen once, the refund is not journalled again; the record that cannot be booked is still left

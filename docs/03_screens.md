@@ -56,6 +56,7 @@ flowchart LR
   subgraph Shell[Desktop / mobile shell]
     G[Goals /goals] --> G2[Weekly review /goals/review]
     G --> G3[Plan draft /goals/plan]
+    G --> G4[First steps /goals/first-steps]
     O[Orders /orders] --> O1[Pipeline]
     O --> O2[Clients]
     O --> O3[Cases]
@@ -113,6 +114,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 | S-01 | `/goals` | Goals — OKRs and weekly tasks (owner home) | MOCKUP: Main |
 | S-02 | `/goals/plan` | Planner weekly plan draft (approve tasks) | GUESS |
 | S-03 | `/goals/review` | Friday review | GUESS |
+| S-03a | `/goals/first-steps` | First steps: the launch plan as OKRs | GUESS (owner, 23/12/2026) |
 | S-04 | `/orders` | Orders — KPI strip, pipeline, client drawer | MOCKUP: Market |
 | S-05 | `/orders?tab=clients` | Clients table + segments builder | GUESS |
 | S-06 | `/orders?tab=cases` | Cases (complaints, warranty) | GUESS |
@@ -203,7 +205,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 **Actions:** click KR → check-in sheet (value, confidence 1–10, comment) `GUESS`; click task → toggle status / edit; "+ задача" per person `GUESS`; Planner button → S-02; "Карта городов" → launch-rules sheet (stages, thresholds, editable by owner) `GUESS`; "Discuss" on any KR.
 **Mobile order:** Sprint card → objectives → tasks → finance week.
-**Empty:** no active sprint → "Спринт не настроен · Создать спринт" (owner). **Error:** per card.
+**Empty:** no sprint → "Спринт не настроен · Создать спринт" (owner; opens S-03a), the tasks stay. **Error:** per card.
 **Roles:** owner full; manager sees objectives and own tasks, no finance card; installer/contractor/accountant: no access.
 
 ### S-02 Planner plan draft · GUESS · PHASE A (static)
@@ -213,6 +215,11 @@ Built in A-33: rows also show city and effort (PLANNER_AGENT §8); ✎ edits tit
 ### S-03 Friday review · GUESS · PHASE A (static)
 KR deltas for the week, 3 insights, one proposed experiment (links to S-17 Experiments), check-in form per KR in one list. Owner only.
 Built in A-33: deltas show start → end of the reviewed week and the target; paid orders and average ticket are counted from orders, other KRs end at their Goals values. Insights follow PLANNER_AGENT §4.2 (fact → cause → action → KR). The experiment is the Metrics "experiment of the week" record. Check-ins: value and confidence 1–10 per KR plus one comment for the week (Phase B: `create_okr_checkin_draft`). Phase A keeps no check-in values, so the Goals bars do not move (the S-01 check-in sheet does not save either); Phase B writes `checkins` rows with their audit events and recomputes KR progress.
+
+### S-03a First steps · GUESS · PHASE B (B-51c)
+The launch plan (`docs/OKR.md`) as the owner asked for it: global objectives and key results only, no tasks. One section per sprint, the one under way first, then what is ahead, then the finished ones: name, state (идёт / впереди / завершён), dates, "Выполнено 3 из 7" and the progress in percent (the average of its objectives, the OKR score of S-01). Under it one card per objective: title, percent, and its key results with a done mark, value / target and a bar. A key result that waits for a third party reads "позже", takes no mark and counts nowhere; an objective made only of such ones stands last.
+**Actions (owner):** tap a key result → the S-01 check-in sheet; "Изменить" shows the pencils and the "+" buttons (sprint, objective, key result: text in RU and PT-BR, who counts it, unit, target, "позже"); removing asks once more. **Empty:** the owner loads the ready plan from the first day of the sprint (10/01/2027 suggested) or creates a sprint of their own; a manager reads "Плана ещё нет". **Mobile:** one column.
+**Roles:** owner full; manager reads; nobody else (a contractor's Goals keeps the current sprint only).
 
 ### S-04 Orders — pipeline and client drawer · MOCKUP: Market · PHASE A
 
@@ -320,7 +327,7 @@ Built in A-25b from the same rows as the Settings AI spend (`src/demo/ai-usage.t
 Opened from the gear. Tabs: Компания · Пользователи и права · ИИ и уведомления · Интеграции · Сервер и обновления · Резервные копии. Banner "Изменять может только владелец".
 - **ИИ и уведомления** (MOCKUP: Settings): AI connections table (DeepSeek Flash, DeepSeek Pro, Claude (отчёты)) + edit form (type, endpoint, write-only key, model, daily cap, Проверить подключение, Сохранить); routing table (use case → model → fallback); AI spend line; Telegram bot (token, recipients with link status, Отправить тест); notification rules table (14 events × recipients × frequency × time, urgent flags), timezone + quiet hours line.
 - **Сервер и обновления** (MOCKUP: Server): reboot-required banner; version card (v0.3.2 installed, v0.4.0 available, release notes, Проверить / Установить / Вернуть прошлую версию; password re-entry note); last update steps; health tiles (CPU, RAM, disk, latency); services table; update history; alerts footnote. Built in A-27. Tile colours follow the alert limits of BACKEND §19; the latency tile has no limit there, so `ASSUMPTION`: amber from 500 ms p95 or 1% errors, red from 1 s or 5% errors.
-- **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours, target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models.
+- **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours and holidays (C-02), target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models.
 - **Пользователи и права** `GUESS`: users table (name, role, position, status, 2FA, last login), invite, deactivate (never delete); permission matrix role × module × view/edit/export; devices list. Built in A-28b; the matrix is read from `src/lib/permissions.ts` (`moduleAccess`, `accessScope`) and is read-only until Phase B. The manager changes Goals (own tasks), Orders, Jobs and Mailing (PLANNER_DEV §4: clients, orders, schedule, client messaging) and Partners without contract terms (A-30), and only reads Marketing, Metrics and Social (A-28b review; B-12c lets the owner narrow these rights, not widen them); `ASSUMPTION`: the contractor ticks off own tasks; exports exist for Finance, Reports and a client's LGPD data (Orders); the owner role cannot be invited and the owner cannot deactivate themselves. B-12a: with the real sign-in the users table comes from the database (real 2FA state); an invite shows a copyable one-time link (7 days, also mailed) that opens `/invite` to set the password, «Новая ссылка» for an invited person, a contractor's work (ads / content) in the invite; B-12b: «Сбросить 2FA» (with a confirmation) and «Выйти везде» on a staff member's row, never on an owner's; the devices card lists staff devices (browser, address, last activity) with «Выйти на устройстве»; owners' own devices stay on «Безопасность». B-12c: «Изменить роль» on a staff member's row (role, position, a contractor's work; an installer with an unfinished visit keeps the role until it is finished); the matrix cells the owner may change are buttons (a cell can be switched off and back on up to the defaults, never above them), a changed cell is marked «изменено», and «Вернуть по умолчанию» (with a confirmation) restores every cell; the owner's column and Settings are fixed; the dock follows the saved matrix. In the demo the matrix stays read-only.
 - **Интеграции** `GUESS`: one row per adapter (Banco Inter, Meta, Google Ads, GA4, Google Business, ManyChat, TikTok, YouTube, SMTP) with status "Мок · ждёт ключи" and the env variable name to set — never a secret field in Phase A. Built in A-28b; variable names in `.env.example` (`ASSUMPTION`: names chosen here, Phase B adapters keep them).
 - **Резервные копии** `GUESS`: same cards as S-21 + schedule, retention, "Проверить восстановление сейчас". Built in A-27 with a table of the latest runs; retention can only be raised above BACKEND §9 (7/4/12); the full backup can be moved between 00:00 and 03:00 only, so it and its alert finish before the night reboot (04:15) and the update check (04:30); runs are append-only, and the panel has no delete and no restore of the live database (that follows `RUNBOOK_RESTORE.md`).
@@ -369,6 +376,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 | Screen | Owner | Manager | Installer | Contractor | Accountant |
 |---|---|---|---|---|---|
 | Goals S-01–03 | ✓ | own tasks | — | own tasks | — |
+| First steps S-03a | ✓ | view | — | — | — |
 | Orders S-04–09 | ✓ | ✓ (no margin) | — | — | — |
 | Quote S-10 | ✓ | ✓ (no margin) | — | — | — |
 | Jobs S-11–13 | ✓ | ✓ | own via /m | — | — |

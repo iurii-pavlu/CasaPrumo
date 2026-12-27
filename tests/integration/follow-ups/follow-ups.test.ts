@@ -175,6 +175,42 @@ describe("follow-ups of a sent quote (B-18)", () => {
     });
   });
 
+  it("skips the holidays of the order's own city (C-02)", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const [order] = await rows<{ id: string }>(tx, sql`select id from orders where number = 142`);
+      // Wednesday 1 September 2027 at 10:00; Thursday is Blumenau's own holiday, Saturday closes at 12:00.
+      const sentAt = new Date("2027-09-01T13:00:00Z");
+      const plan = async (city: string) => {
+        const [quote] = await rows<{ id: string }>(
+          tx,
+          sql`with moved as (update orders set city_id = (select id from cities where slug = ${city})
+                              where id = ${order!.id})
+              insert into quotes (order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents,
+                                  travel_fee_cents, total_cents, target_ok, created_by)
+              select order_id, price_step_id, modifiers, subtotal_cents, modifiers_cents,
+                     travel_fee_cents, total_cents, target_ok, created_by
+                from quotes where order_id = ${order!.id} order by created_at desc limit 1
+              returning id`,
+        );
+        const planned = await as(tx, owner, (inner, audit) =>
+          asOwner(inner, () =>
+            planFollowUps(inner, audit, { id: quote!.id, orderId: order!.id, orderNumber: 142 }, sentAt),
+          ),
+        );
+        return Object.fromEntries(planned.map((p) => [p.kind, p.dueAt.toISOString()]));
+      };
+      expect(await plan("blumenau")).toEqual({
+        retorno_24h: "2027-09-03T11:00:00.000Z",
+        ultimo_72h: "2027-09-04T13:00:00.000Z",
+      });
+      expect(await plan("balneario-camboriu")).toEqual({
+        retorno_24h: "2027-09-02T13:00:00.000Z",
+        ultimo_72h: "2027-09-04T13:00:00.000Z",
+      });
+    });
+  });
+
   it("prepares no chat for a client erased under LGPD", async () => {
     await inWorld(async (tx) => {
       const owner = await personOf(tx, "owner");

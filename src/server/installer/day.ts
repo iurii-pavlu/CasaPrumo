@@ -5,7 +5,7 @@
  * here were wrong. The owner opening `/m` sees their own jobs too (usually none).
  */
 import { connection } from "next/server";
-import { and, asc, countDistinct, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, countDistinct, eq, gte, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
 import { demoInstallerData, type InstallerData, type InstallerHelpVisit } from "@/features/installer/data";
@@ -16,6 +16,7 @@ import { requestAccess } from "@/server/access/session";
 import type { DbExecutor } from "@/server/audit/types";
 import { pixTestMode } from "@/server/payments/app-provider";
 import { orderPixViews } from "@/server/payments/charges";
+import { receivedByOrder } from "@/server/payments/received";
 import { appDb, dataSource } from "@/server/repositories";
 import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
 import { monthBounds } from "@/server/repositories/db/team";
@@ -69,18 +70,8 @@ export async function loadInstallerDay(
 
   // Confirmed payments per order (an advance): the phone shows what is still due, not the full price.
   const orderIds = [...new Set(rows.map((r) => r.order.id))];
-  const confirmed = new Map<string, number>();
-  if (orderIds.length > 0) {
-    const sums = await db
-      .select({
-        orderId: schema.payments.orderId,
-        cents: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text`,
-      })
-      .from(schema.payments)
-      .where(and(inArray(schema.payments.orderId, orderIds), eq(schema.payments.status, "confirmed")))
-      .groupBy(schema.payments.orderId);
-    for (const row of sums) if (row.orderId) confirmed.set(row.orderId, Number(row.cents));
-  }
+  // Received money: confirmed payments less their refunds (S1).
+  const confirmed = await receivedByOrder(db, orderIds);
 
   // The photos of the jobs on Today (B-21b): the strip under each job.
   const photosByJob = await jobPhotosOf(

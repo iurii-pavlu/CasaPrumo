@@ -264,16 +264,18 @@ describe("Pix booking (B-24)", () => {
     });
   });
 
-  it("journals refunds of a known Pix once and leaves the money as it is", async () => {
+  it("journals refunds of a known Pix once and leaves the payment as it is", async () => {
     await inWorld(async (tx, w) => {
       const first = strayPix();
       const booked = await bookPix(tx, ctx, first, webhook);
       const refunded = { ...first, refunds: [{ id: "D1", amountCents: 2_000, status: "DEVOLVIDO" }] };
+      // A refund done is booked as money that went back (S1d, tests/integration/payments/bank-refunds.test.ts).
       expect(await bookPix(tx, ctx, refunded, webhook)).toEqual({
         kind: "duplicate",
         paymentId: booked.paymentId,
         refundsReported: 1,
         refundCentsReported: 2_000,
+        refundsBooked: { count: 1, cents: 2_000, undecided: 0, clashes: 0 },
       });
       expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsReported: 0 });
       const journal = await rows<{ summary_ru: string }>(

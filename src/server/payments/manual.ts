@@ -38,7 +38,7 @@
  *   is not run again, the partner's commission is topped up and the mark is
  *   cleared once the money is complete (`afterLateMoney`, `./late-money.ts`).
  */
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import {
   parseManualPayment,
@@ -53,6 +53,7 @@ import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { PixError } from "./errors";
 import { afterLateMoney, takesLateMoney, type LateMoneyResult } from "./late-money";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -206,15 +207,10 @@ export async function recordManualPayment(
   if (!order) throw new ManualPaymentError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
 
+  // Received money (confirmed payments less their refunds, invariant 2).
   const confirmedOf = async () => {
-    const [sums] = await tx
-      .select({
-        confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-        lastAt: max(schema.payments.paidAt),
-      })
-      .from(schema.payments)
-      .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-    return { confirmed: Number(sums.confirmed), lastAt: sums.lastAt };
+    const money = await receivedOf(tx, order.id);
+    return { confirmed: money.receivedCents, lastAt: money.lastPaidAt };
   };
   const before = (await confirmedOf()).confirmed;
   // A paid order takes money only when the owner marked it paid by hand with money missing (B-42e).

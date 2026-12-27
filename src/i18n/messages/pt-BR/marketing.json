@@ -172,6 +172,7 @@
         "noColumn": "Não há no arquivo",
         "missingColumns": "Indique as colunas de campanha, dia e gasto. O painel vai lembrar para o próximo arquivo.",
         "currency": "Os valores do arquivo estão em {currency}, e o painel usa reais. Este arquivo não pode ser importado.",
+        "noCurrency": "O arquivo não informa a moeda, e os valores são lidos em reais. Importe só se a conta de anúncios estiver em reais (BRL).",
         "problemsTitle": "Linhas com erro: {count}. Enquanto houver, nada será importado.",
         "line": "Linha {line}:",
         "problems": {

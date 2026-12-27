@@ -16,7 +16,7 @@
  * (the same QR, or a new one when it ran out). No payment or payout is written
  * here: those come with the bank's confirmation (B-24).
  */
-import { and, eq, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { ChecklistItemId } from "@/demo/types";
@@ -28,6 +28,7 @@ import { appPixProvider } from "@/server/payments/app-provider";
 import { ChargeError, ensureOrderCharge, orderPixViews } from "@/server/payments/charges";
 import { PixError } from "@/server/payments/errors";
 import { onOrderPaid } from "@/server/payments/order-paid";
+import { receivedOf } from "@/server/payments/received";
 import type { PixProvider } from "@/server/payments/types";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
@@ -298,14 +299,10 @@ async function finish(
   // An advance paid before the job (recorded by the owner) counts: the order then waits for the
   // rest, or is paid already (invariant 2, and the money check of migration 0006).
   const totalCents = order.finalAmountCents!;
-  const [paid] = await tx
-    .select({
-      confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-      lastAt: max(schema.payments.paidAt),
-    })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-  const confirmedCents = Number(paid?.confirmed ?? 0);
+  // Received money: confirmed payments less their refunds (S1).
+  const received = await receivedOf(tx, order.id);
+  const paid = { lastAt: received.lastPaidAt };
+  const confirmedCents = received.receivedCents;
   const dueCents = totalCents - confirmedCents;
   const next =
     dueCents <= 0

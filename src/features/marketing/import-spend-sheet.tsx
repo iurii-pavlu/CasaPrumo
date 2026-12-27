@@ -221,6 +221,11 @@ export function ImportSpendSheet({ campaigns, onClose }: Props) {
             {t("import.currency", { currency: spend.currency })}
           </p>
         )}
+        {spend && spend.lines.length > 0 && spend.currency === null && !spend.currencyNamed && (
+          <p className="rounded-md bg-warning-soft px-2.5 py-2" data-testid="import-no-currency">
+            {t("import.noCurrency")}
+          </p>
+        )}
         {spend && spend.problems.length > 0 && (
           <div className="rounded-md bg-warning-soft px-2.5 py-2" role="alert" data-testid="import-problems">
             <p className="font-semibold">{t("import.problemsTitle", { count: spend.problems.length })}</p>

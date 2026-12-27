@@ -116,6 +116,8 @@ test("owner: a typed day and a CSV are saved once each, and a changed day is not
     await sheet.getByLabel("День", { exact: true }).selectOption("Quando");
     await sheet.getByLabel("Расход", { exact: true }).selectOption("Quanto");
     await expect(sheet.getByTestId("import-summary")).toContainText("К загрузке дней: 2");
+    // The file names no currency: the sheet says the amounts are read as reais.
+    await expect(sheet.getByTestId("import-no-currency")).toBeVisible();
     await sheet.getByRole("button", { name: "Проверить" }).click();
     await expect(sheet.getByTestId("import-plan")).toContainText("Новых дней: 1, изменятся: 1");
     await shoot(page, "import");

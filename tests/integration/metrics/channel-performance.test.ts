@@ -313,6 +313,14 @@ describe("CAC per channel (C-07)", () => {
       const manager = await load("manager");
       expect(manager.channels).toEqual(owner.channels);
       expect(manager.unitEconomics).toEqual({ ...unit, margin: "hidden" });
+
+      // A finished sprint stops on its last day: the orders of 15/03 and 16/03 are left out.
+      await rows(tx, sql`update sprints set ends_on = '2027-03-14' where name = 'Teste C-07'`);
+      expect((await load("owner")).unitEconomics).toMatchObject({
+        paidOrders: 4,
+        margin: { orders: 1, marginCents: 22_825 },
+        blended: { spendCents: 20_001, paid: 4 },
+      });
     });
   });
 
