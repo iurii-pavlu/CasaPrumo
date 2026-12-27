@@ -308,15 +308,19 @@ async function settleShare(
   const want = Math.max(0, overpaid - decided);
 
   if (want > 0) {
+    // The event names the row only when it is new or the event raised it: a row it leaves as it was,
+    // or lowers, keeps the payment and the refund that made it (a discount is not the cause of an
+    // older overpayment it does not touch).
+    const names = source && (!open || want > Number(open.amountCents));
     const values = {
       paidCents: paid,
       amountCents: want,
       updatedAt: now,
-      ...(source ?? {}),
+      ...(names ? source : {}),
     };
     let id: string;
     if (open) {
-      if (Number(open.amountCents) === want && Number(open.paidCents) === paid && !source)
+      if (Number(open.amountCents) === want && Number(open.paidCents) === paid)
         return line(open, share, "open");
       await tx.update(schema.overpayments).set(values).where(eq(schema.overpayments.id, open.id));
       id = open.id;

@@ -1208,6 +1208,46 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
     });
   });
 
+  it("a second discount names only the overpayments it raises; one it leaves as it was keeps the first refund", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      const first = await refundOf(tx, owner, pix, paid.paymentId, 5_000, 45_000, "reduce_amount");
+      // R$ 0,01 more: 40 % of R$ 399,99 and 10 % of it round to the same shares, so nothing is raised.
+      await refundOf(tx, owner, pix, paid.paymentId, 1, 40_000, "reduce_amount");
+      expect(await overpaymentsOf(tx, w.orderA)).toMatchObject([
+        { kind: "installer", status: "open", amount_cents: "2000", refund_id: first.refundId },
+        { kind: "partner", status: "open", amount_cents: "500", refund_id: first.refundId },
+      ]);
+      // R$ 49,99 more (R$ 350,00): both are raised by it, so it names them.
+      const third = await refundOf(tx, owner, pix, paid.paymentId, 4_999, 39_999, "reduce_amount");
+      expect(await overpaymentsOf(tx, w.orderA)).toMatchObject([
+        { kind: "installer", status: "open", amount_cents: "4000", refund_id: third.refundId },
+        { kind: "partner", status: "open", amount_cents: "1000", refund_id: third.refundId },
+      ]);
+    });
+  });
+
+  it("a discount that leaves an older overpayment as it was writes no journal line on it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await refundOf(tx, owner, pix, paid.paymentId, 5_000, 45_000, "reduce_amount");
+      const before = await rows<{ n: string }>(
+        tx,
+        sql`select count(*)::text as n from audit_events where entity_type = 'overpayment'`,
+      );
+      await refundOf(tx, owner, pix, paid.paymentId, 1, 40_000, "reduce_amount");
+      const after = await rows<{ n: string }>(
+        tx,
+        sql`select count(*)::text as n from audit_events where entity_type = 'overpayment'`,
+      );
+      expect(after[0]!.n).toBe(before[0]!.n);
+    });
+  });
+
   it("a paid order with both shares paid out, given back in full and closed: all of both is overpaid", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
