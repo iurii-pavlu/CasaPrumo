@@ -18,6 +18,7 @@ import {
   type CompanyLegal,
   type LegalChange,
 } from "@/features/settings/legal-logic";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit";
 import { settingAt } from "@/server/quotes/rules";
 import { CompanySettingsError } from "./company";
@@ -71,6 +72,8 @@ export async function saveCompanyLegal(
     .where(eq(users.id, actorId));
   if (!actor || actor.status !== "active" || actor.role !== "owner")
     throw new CompanySettingsError("FORBIDDEN", "Only the active owner edits the company's legal data");
+  // The database checks again that this transaction is the active owner's (migrations 0034, 0035).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
 
   const parsed = companyLegalValue.safeParse(next);
   if (!parsed.success) throw new CompanySettingsError("INVALID", "The legal data does not pass its checks");

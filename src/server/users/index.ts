@@ -139,6 +139,8 @@ export async function inviteUser(
   if (!invitable.has(input.role)) throw new UsersError("INVALID", "role");
   if (input.role !== "contractor" && input.contractorWork.length > 0) throw new UsersError("INVALID", "work");
   const { user, token } = await withAudit(db, context, async (tx, audit) => {
+    // The database checks again that this transaction is the active owner's (migration 0034).
+    await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [taken] = await tx
       .select({ id: users.id })
       .from(users)
@@ -234,6 +236,8 @@ export async function deactivateUser(
 ): Promise<{ endedSessions: number }> {
   assertOwner(actor);
   return withAudit(db, context, async (tx, audit) => {
+    // The database checks again that this transaction is the active owner's (migration 0034).
+    await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({ id: users.id, name: users.name, role: users.role, status: users.status })
       .from(users)
@@ -289,6 +293,8 @@ export async function reactivateUser(
 ): Promise<{ status: "active" | "invited" }> {
   assertOwner(actor);
   return withAudit(db, context, async (tx, audit) => {
+    // The database checks again that this transaction is the active owner's (migration 0034).
+    await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({ id: users.id, name: users.name, status: users.status })
       .from(users)
@@ -370,6 +376,8 @@ export async function changeUserRole(
   )
     return { changed: false };
   return withAudit(db, context, async (tx, audit) => {
+    // The database checks again that this transaction is the active owner's (migration 0034).
+    await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
     const [person] = await tx
       .select({
         id: users.id,
@@ -389,9 +397,6 @@ export async function changeUserRole(
     const after = { role: input.role, position: input.position, contractorWork: input.contractorWork };
     const sameWork = sameWorks(before.contractorWork, after.contractorWork);
     if (person.role === "installer" && input.role !== "installer") {
-      // jobs is under row-level security (migration 0013): with no scope it shows no rows,
-      // so name the owner for the rest of this transaction before looking.
-      await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actor.id }));
       const [open] = await tx
         .select({ id: jobs.id })
         .from(jobs)

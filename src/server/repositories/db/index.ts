@@ -5,6 +5,7 @@
  * a section the role never reads, filters the query, and PostgreSQL's
  * row-level security (migration 0013) checks the same rule again.
  */
+import { loadFuelSettingsData } from "@/server/settings/fuel";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
@@ -108,6 +109,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
         scope.role === "owner"
           ? read("settings", (tx) => loadServerUpdates(tx))
           : Promise.reject(new AccessDenied(403)),
+      fuel: () => read("settings", (tx) => loadFuelSettingsData(tx, new Date())),
     },
   };
 }

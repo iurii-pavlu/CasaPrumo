@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "travel_distance_m" integer;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_travel_distance" CHECK ("orders"."travel_distance_m" is null or "orders"."travel_distance_m" between 0 and 2000000);

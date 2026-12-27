@@ -17,6 +17,7 @@ import { count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import { systemContext, withAudit, type DbExecutor } from "../audit";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import { QUOTE_RULES_KEY, rulesValue, TRAVEL_KEY, travelValue } from "../quotes/rules";
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -358,6 +359,8 @@ export async function loadStartingData(db: DbExecutor, input: unknown, at = new 
   const data = checked.data;
   try {
     return await withAudit(db, systemContext("system"), async (tx, audit) => {
+      // A console command marks its writes as the server's (S5b: unmarked writes are refused).
+      await setRowScope(tx, systemScope);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('casa-prumo:starting-data'))`);
       const filled: string[] = [];
       for (const [name, table] of FILLED) {
