@@ -115,7 +115,8 @@ export type AccrualOutcome =
         | "zero_rate"
         | "not_received"
         | "zero_amount"
-        | "already_accrued";
+        | "already_accrued"
+        | "owner_cancelled";
     };
 
 const NOT_ACCRUED_RU = {
@@ -140,6 +141,15 @@ const NOT_ACCRUED_RU = {
  * earned the partner nothing (paused or prospect partner, no terms, terms
  * that start after the payment day, a 0 % rate, no money received or a
  * commission under one centavo), so the owner sees it.
+ *
+ * An order paid again after a payment of it was cancelled as a mistake (S1)
+ * reuses the partner and rate of the accrual that cancel removed, when the
+ * new paid day is not later than the day that accrual was made: the money's
+ * day did not move, so the terms of that day hold (the owner's decision of
+ * 22/12/2026, terms on the day the money arrives), whatever the partner's
+ * terms or status are now. When the order's latest accrual was cancelled by
+ * the owner (not with a payment), nothing is accrued again: the owner's
+ * decision stands, as for a top-up, and the order's journal says so.
  */
 export async function accruePartnerCommission(
   tx: DbExecutor,
@@ -152,19 +162,76 @@ export async function accruePartnerCommission(
    */
   late?: { paymentId: string; paymentCents: number; markReason: string },
 ): Promise<AccrualOutcome> {
-  const [row] = await tx
+  const paidDay = localDate(order.paidAt ?? new Date());
+  // The order's latest accrual, whatever became of it.
+  const [latest] = await tx
     .select({
-      partnerId: schema.partners.id,
+      id: schema.partnerCommissions.id,
+      status: schema.partnerCommissions.status,
+      cancelledByPaymentId: schema.partnerCommissions.cancelledByPaymentId,
+      partnerId: schema.partnerCommissions.partnerId,
+      rateBp: schema.partnerCommissions.rateBp,
+      amountCents: schema.partnerCommissions.amountCents,
+      createdAt: schema.partnerCommissions.createdAt,
       name: schema.partners.name,
-      status: schema.partners.status,
-      commissionBp: schema.partners.commissionBp,
-      contractSince: schema.partners.contractSince,
-      partnerDeleted: schema.partners.deletedAt,
     })
-    .from(schema.orders)
-    .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
-    .innerJoin(schema.partners, eq(schema.partners.id, schema.clients.partnerId))
-    .where(eq(schema.orders.id, order.id));
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .where(
+      and(eq(schema.partnerCommissions.orderId, order.id), eq(schema.partnerCommissions.kind, "accrual")),
+    )
+    .orderBy(desc(schema.partnerCommissions.createdAt), desc(schema.partnerCommissions.id))
+    .limit(1);
+  // Still live (accrued, or paid and kept when a payment was cancelled): nothing to accrue,
+  // whatever the partner's terms are now.
+  if (latest && latest.status !== "cancelled") return { accrued: false, reason: "already_accrued" };
+  if (latest?.status === "cancelled" && latest.cancelledByPaymentId === null) {
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Заказ ${orderNumber(order.number)} оплачен, комиссия партнёру «${latest.name}» не начислена снова: владелец отменил её (${formatMoney(Number(latest.amountCents))})`,
+      diff: {
+        after: {
+          partnerId: latest.partnerId,
+          reason: "owner_cancelled",
+          cancelledCommissionId: latest.id,
+          paidDay,
+        },
+      },
+    });
+    return { accrued: false, reason: "owner_cancelled" };
+  }
+  const previous = latest?.status === "cancelled" ? latest : null;
+  // A late first accrual (B-42e) takes the terms of the day the money arrives, never old ones.
+  const reused = !late && previous && paidDay <= localDate(previous.createdAt) ? previous : null;
+  const [current] = reused
+    ? []
+    : await tx
+        .select({
+          partnerId: schema.partners.id,
+          name: schema.partners.name,
+          status: schema.partners.status,
+          commissionBp: schema.partners.commissionBp,
+          contractSince: schema.partners.contractSince,
+          partnerDeleted: schema.partners.deletedAt,
+        })
+        .from(schema.orders)
+        .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
+        .innerJoin(schema.partners, eq(schema.partners.id, schema.clients.partnerId))
+        .where(eq(schema.orders.id, order.id));
+  const row = reused
+    ? {
+        partnerId: reused.partnerId,
+        name: reused.name,
+        status: "active" as const,
+        commissionBp: reused.rateBp,
+        // The terms held on the money's day: nothing here to check again.
+        contractSince: paidDay,
+        partnerDeleted: null,
+      }
+    : current;
   if (!row || row.partnerDeleted) return { accrued: false, reason: "no_partner" };
   const [money] = await tx
     .select({ received: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text` })
@@ -174,7 +241,6 @@ export async function accruePartnerCommission(
   const finalCents = order.finalAmountCents ?? 0;
   const base = Math.min(receivedCents, finalCents);
   const amount = commissionCents(base, row.commissionBp);
-  const paidDay = localDate(order.paidAt ?? new Date());
   const skipped: keyof typeof NOT_ACCRUED_RU | null =
     row.status !== "active"
       ? "not_active"
@@ -242,7 +308,7 @@ export async function accruePartnerCommission(
     action: "create",
     entityType: "partner_commission",
     entityId: inserted.id,
-    summaryRu: `Комиссия партнёру «${row.name}» за заказ ${orderNumber(order.number)}${late ? ` (после доплаты ${formatMoney(late.paymentCents)}, условия на день поступления денег)` : ""}: ${formatMoney(amount)} (${rateText(row.commissionBp)} от ${base < finalCents ? `полученных ${formatMoney(base)} из ${formatMoney(finalCents)}` : formatMoney(base)})`,
+    summaryRu: `Комиссия партнёру «${row.name}» за заказ ${orderNumber(order.number)}${late ? ` (после доплаты ${formatMoney(late.paymentCents)}, условия на день поступления денег)` : ""}: ${formatMoney(amount)} (${rateText(row.commissionBp)} от ${base < finalCents ? `полученных ${formatMoney(base)} из ${formatMoney(finalCents)}` : formatMoney(base)})${reused ? `, на условиях прежнего начисления от ${ruDay(localDate(reused.createdAt))}` : ""}`,
     diff: {
       after: {
         partnerId: row.partnerId,
@@ -259,6 +325,7 @@ export async function accruePartnerCommission(
         status: "accrued",
         receivedCents,
         finalAmountCents: finalCents,
+        ...(reused && { termsOfAccrualOn: localDate(reused.createdAt) }),
       },
     },
   });
@@ -806,12 +873,18 @@ export async function topUpPartnerCommission(
     )
     .for("update", { of: schema.partnerCommissions });
   if (!accrual) {
+    // An accrual the owner cancelled is final. One cancelled with its payment (S1: a payment
+    // cancelled as a mistake) is not: the order is then as if it had none.
     const [cancelled] = await tx
       .select({ partnerId: schema.partnerCommissions.partnerId, partnerName: schema.partners.name })
       .from(schema.partnerCommissions)
       .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
       .where(
-        and(eq(schema.partnerCommissions.orderId, order.id), eq(schema.partnerCommissions.kind, "accrual")),
+        and(
+          eq(schema.partnerCommissions.orderId, order.id),
+          eq(schema.partnerCommissions.kind, "accrual"),
+          isNull(schema.partnerCommissions.cancelledByPaymentId),
+        ),
       )
       .limit(1);
     const [client] = cancelled
@@ -893,12 +966,19 @@ export async function topUpPartnerCommission(
       kind: schema.partnerCommissions.kind,
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
+      cancelledByPaymentId: schema.partnerCommissions.cancelledByPaymentId,
     })
     .from(schema.partnerCommissions)
     .where(eq(schema.partnerCommissions.orderId, order.id));
+  // Handled: the live accrual and every top-up, the owner's cancelled ones included (they never
+  // come back), but not a top-up cancelled with its payment (S1): the right payment earns it.
   const handled = sumCents(
     rows
-      .filter((r) => r.kind === "top_up" || (r.kind === "accrual" && r.status !== "cancelled"))
+      .filter(
+        (r) =>
+          (r.kind === "top_up" && r.cancelledByPaymentId === null) ||
+          (r.kind === "accrual" && r.status !== "cancelled"),
+      )
       .map((r) => r.amountCents),
   );
   const target = commissionCents(Math.min(receivedCents, order.finalAmountCents), accrual.rateBp);
@@ -944,4 +1024,122 @@ export async function topUpPartnerCommission(
     },
   });
   return { toppedUp: true, commissionId: inserted.id, amountCents: amount, orderTotalCents: orderTotal };
+}
+
+export interface DroppedCommissions {
+  /** Rows that were still accrued and are now cancelled with the payment. */
+  cancelled: { id: string; kind: "accrual" | "correction" | "top_up"; amountCents: number }[];
+  /**
+   * The owner's corrections cancelled with an unpaid accrual: the new accrual,
+   * when the order is paid again, is the full amount, so the owner may enter
+   * them again.
+   */
+  droppedCorrections: { id: string; amountCents: number }[];
+  /** The owner's corrections kept: they apply to an accrual already paid, which stays. */
+  keptCorrections: { id: string; amountCents: number }[];
+  /** What the partner was already paid for the order: an overpayment the owner decides on (S1c). */
+  paidCents: number;
+  partnerName: string | null;
+}
+
+/**
+ * An order that is no longer paid (S1: a payment cancelled as a mistake)
+ * keeps no unpaid commission. Accrued rows are cancelled with
+ * `cancelled_by_payment_id` set (top-ups and corrections before the
+ * accrual), each with a journal entry ending in `whyRu`:
+ *
+ * - when the order's accrual is unpaid, every accrued row goes, the owner's
+ *   corrections with it; those are returned and said once on the order, so
+ *   the owner can enter them again on the new accrual;
+ * - when the accrual is already paid, it stays, and so do the owner's
+ *   accrued corrections of it (they still apply to the paid accrual); its
+ *   accrued top-ups go.
+ *
+ * What was already paid stays as it was and is returned, so the caller can
+ * report it as an overpayment. Call with the order row locked `FOR UPDATE`
+ * and the `system` row scope.
+ */
+export async function dropOrderCommissions(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: { id: string; number: number },
+  paymentId: string,
+  whyRu: string,
+  now: Date,
+): Promise<DroppedCommissions> {
+  const none: DroppedCommissions = {
+    cancelled: [],
+    droppedCorrections: [],
+    keptCorrections: [],
+    paidCents: 0,
+    partnerName: null,
+  };
+  const live = await liveRowsOf(tx, order.id);
+  if (live.length === 0) return none;
+  const rows = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      kind: schema.partnerCommissions.kind,
+      status: schema.partnerCommissions.status,
+      amountCents: schema.partnerCommissions.amountCents,
+      partnerName: schema.partners.name,
+    })
+    .from(schema.partnerCommissions)
+    .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
+    .where(
+      inArray(
+        schema.partnerCommissions.id,
+        live.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(schema.partnerCommissions.createdAt), asc(schema.partnerCommissions.id));
+  const label = orderNumber(order.number);
+  const accrualPaid = rows.some((r) => r.kind === "accrual" && r.status === "paid");
+  const keep = (r: (typeof rows)[number]) => accrualPaid && r.kind === "correction";
+  // Corrections and top-ups first, the accrual last, as an owner's cancel must go.
+  const accrued = rows
+    .filter((r) => r.status === "accrued" && !keep(r))
+    .sort((a, b) => Number(a.kind === "accrual") - Number(b.kind === "accrual"));
+  const result: DroppedCommissions = { ...none, partnerName: rows[0].partnerName };
+  for (const row of accrued) {
+    const amountCents = Number(row.amountCents);
+    await tx
+      .update(schema.partnerCommissions)
+      .set({ status: "cancelled", cancelledByPaymentId: paymentId, updatedAt: now })
+      .where(eq(schema.partnerCommissions.id, row.id));
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "partner_commission",
+      entityId: row.id,
+      summaryRu: `${KIND_RU[row.kind]} партнёру «${row.partnerName}» за заказ ${label} (${signedMoney(amountCents, row.kind)}) отменена: ${whyRu}`,
+      diff: {
+        before: { status: "accrued" },
+        after: { status: "cancelled", reason: whyRu, orderId: order.id, cancelledByPaymentId: paymentId },
+      },
+    });
+    result.cancelled.push({ id: row.id, kind: row.kind, amountCents });
+    if (row.kind === "correction") result.droppedCorrections.push({ id: row.id, amountCents });
+  }
+  result.keptCorrections = rows
+    .filter((r) => r.status === "accrued" && keep(r))
+    .map((r) => ({ id: r.id, amountCents: Number(r.amountCents) }));
+  result.paidCents = sumCents(rows.filter((r) => r.status === "paid").map((r) => Number(r.amountCents)));
+  if (result.droppedCorrections.length > 0)
+    audit.record({
+      section: "partners",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Заказ ${label}: корректировки комиссии партнёру «${result.partnerName}» сняты вместе с неоплаченной комиссией (${result.droppedCorrections
+        .map((c) => signedMoney(c.amountCents, "correction"))
+        .join(", ")}); после новой оплаты начисление будет полным, при необходимости внесите их снова`,
+      diff: {
+        after: {
+          droppedCorrections: result.droppedCorrections,
+          cancelledByPaymentId: paymentId,
+        },
+      },
+    });
+  return result;
 }
