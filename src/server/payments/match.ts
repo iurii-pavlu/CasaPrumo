@@ -59,7 +59,8 @@ export type PixMatchErrorCode =
   | "STALE"
   | "TOO_MUCH"
   | "PIX_PAID"
-  | "PIX_UNAVAILABLE";
+  | "PIX_UNAVAILABLE"
+  | "REFUNDED";
 
 /** The Pix cannot be matched as asked; nothing was written. */
 export class PixMatchError extends Error {
@@ -177,6 +178,14 @@ export async function matchUnmatchedPix(
     .for("update");
   if (payment.orderId !== null || payment.method !== "pix" || payment.status !== "confirmed")
     throw new PixMatchError("ALREADY_MATCHED", "This Pix already belongs to an order");
+  // A Pix partly sent back (S1): matching by its net amount, with its refunds taking the order,
+  // comes with S1b-2b. Until then it stays in the inbox rather than paying an order in full.
+  const [refunded] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.paymentRefunds)
+    .where(and(eq(schema.paymentRefunds.paymentId, payment.id), isNull(schema.paymentRefunds.reversedAt)));
+  if (refunded.n > 0)
+    throw new PixMatchError("REFUNDED", "This Pix was partly sent back; it cannot be matched yet");
   const [entry] = await tx
     .select()
     .from(schema.ledgerEntries)

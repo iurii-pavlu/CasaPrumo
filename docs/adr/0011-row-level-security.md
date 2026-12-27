@@ -36,5 +36,5 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
 - `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
-- C-09: `bot_conversations` and `bot_step_events` (migration `0038`): owner, manager and system read, only the system writes (the bot's webhook).
+- C-09: `bot_conversations` and `bot_step_events` (migration `0039`): owner, manager and system read, only the system writes (the bot's webhook).
 - Contractor campaigns: Marketing has no tables yet (Phase C1); the contractor panel keeps its demo campaigns until then.

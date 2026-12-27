@@ -49,12 +49,11 @@ import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
-import { dropOrderCommissions, type DroppedCommissions } from "@/server/partners/commissions";
-import { dropOrderPay, type DroppedPay } from "@/server/payouts/accrual";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError, METHOD_RU } from "./manual";
 import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
+import { hadOverride, unpayOrder, type UnpaidOrder } from "./unpay";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -104,7 +103,7 @@ export interface ReversedPayment {
   /** The active Pix QR that was withdrawn at the bank (it showed the old amount due), if there was one. */
   closedChargeTxid: string | null;
   /** The order was paid and is no longer: what was undone. */
-  unpaid: { pay: DroppedPay; commissions: DroppedCommissions; marginRemoved: boolean } | null;
+  unpaid: UnpaidOrder | null;
 }
 
 /** Orders whose payments may be cancelled: the ones that take money, and paid ones. */
@@ -402,37 +401,8 @@ export async function reversePayment(
       },
     });
   }
-  if (status === "paid" && orderStatus !== "paid") {
-    const pay = await dropOrderPay(tx, audit, order, whyRu);
-    const commissions = await dropOrderCommissions(tx, audit, order, payment.id, whyRu, now);
-    const marginRemoved = await dropOrderMargin(tx, audit, order, whyRu);
-    unpaid = { pay, commissions, marginRemoved };
-    // What was already paid out stays; the owner decides on it (S1c). Said once, on the order.
-    const over = [
-      ...pay.paid.map((p) => `${p.name} ${formatMoney(p.amountCents)}`),
-      ...(commissions.paidCents > 0
-        ? [`партнёр «${commissions.partnerName}» ${formatMoney(commissions.paidCents)}`]
-        : []),
-    ];
-    if (over.length > 0)
-      audit.record({
-        section: "finance",
-        action: "update",
-        entityType: "order",
-        entityId: order.id,
-        summaryRu: `Заказ ${label} больше не оплачен, но уже выплачено по нему: ${over.join(", ")}. Переплата ждёт решения владельца`,
-        diff: {
-          after: {
-            overpaidPay: pay.paid.map((p) => ({
-              userId: p.userId,
-              payoutId: p.payoutId,
-              amountCents: p.amountCents,
-            })),
-            overpaidCommissionCents: commissions.paidCents,
-          },
-        },
-      });
-  }
+  if (status === "paid" && orderStatus !== "paid")
+    unpaid = await unpayOrder(tx, audit, order, payment.id, whyRu, now);
 
   return {
     paymentId: payment.id,
@@ -444,56 +414,4 @@ export async function reversePayment(
     closedChargeTxid,
     unpaid,
   };
-}
-
-/**
- * Whether the owner's «оплачено вручную» mark was ever cleared on the order
- * (B-42e: the money came in full later). Such an order's payments wait for
- * S1b, like an order that still carries the mark.
- */
-async function hadOverride(tx: DbExecutor, orderId: string): Promise<boolean> {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(schema.auditEvents)
-    .where(
-      and(
-        eq(schema.auditEvents.entityType, "order"),
-        eq(schema.auditEvents.entityId, orderId),
-        sql`${schema.auditEvents.diff} -> 'before' ->> 'paidOverrideBy' is not null`,
-        sql`${schema.auditEvents.diff} -> 'after' ? 'paidOverrideBy'`,
-        sql`${schema.auditEvents.diff} -> 'after' ->> 'paidOverrideBy' is null`,
-      ),
-    );
-  return row.n > 0;
-}
-
-/** An order that is no longer paid has no margin: its snapshot row goes, journalled with its figures. */
-async function dropOrderMargin(
-  tx: DbExecutor,
-  audit: AuditRecorder,
-  order: { id: string; number: number },
-  whyRu: string,
-): Promise<boolean> {
-  const [margin] = await tx
-    .delete(schema.orderMargins)
-    .where(eq(schema.orderMargins.orderId, order.id))
-    .returning();
-  if (!margin) return false;
-  audit.record({
-    section: "finance",
-    action: "delete",
-    entityType: "order_margin",
-    entityId: order.id,
-    summaryRu: `Маржа заказа ${orderNumber(order.number)} убрана: заказ больше не оплачен (${whyRu})`,
-    diff: {
-      before: {
-        revenueCents: Number(margin.revenueCents),
-        marginCents: Number(margin.marginCents),
-        marginBp: margin.marginBp,
-        paidAt: margin.paidAt.toISOString(),
-      },
-      after: null,
-    },
-  });
-  return true;
 }
