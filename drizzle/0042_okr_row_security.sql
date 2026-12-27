@@ -7,44 +7,62 @@
 --
 -- Read: the roles that may open Goals (owner, manager, contractor) and the server; the objectives stay
 -- shared between them. `sprints` also the accountant: the Finance calendar shows the sprint's days.
--- Write: the owner and the server ("system"). Check-ins stay history: the app role has no right to
--- change or delete one (migration 0008), whatever the policy says.
+-- Write: the server ("system") and the owner, who must be an active owner in `users`
+-- (app_scope_is_owner(), migration 0034), as the services check.
 --
--- The role lists stand in the policies themselves, not app_scope_is_owner() of migration 0034: that
--- function reads `users`, which an agent's role reading reporting.v_okr_progress may not. The
--- services check that the owner is active.
+-- One policy per command here, not the FOR ALL of 0013: a FOR ALL policy is weighed on reads too, and
+-- app_scope_is_owner() reads `users`, which an agent's role reading reporting.v_okr_progress may not.
+-- Check-ins are history: they have no policy to change or delete one, and the app role has no right
+-- to (migration 0008).
 ALTER TABLE sprints ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY sprints_read ON sprints FOR SELECT TO casaprumo_app
   USING (app_scope_in('owner', 'manager', 'contractor', 'accountant', 'system'));
 --> statement-breakpoint
-CREATE POLICY sprints_write ON sprints FOR ALL TO casaprumo_app
-  USING (app_scope_in('owner', 'system'))
-  WITH CHECK (app_scope_in('owner', 'system'));
+CREATE POLICY sprints_insert ON sprints FOR INSERT TO casaprumo_app
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY sprints_update ON sprints FOR UPDATE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner())
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY sprints_delete ON sprints FOR DELETE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner());
 --> statement-breakpoint
 ALTER TABLE objectives ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY objectives_read ON objectives FOR SELECT TO casaprumo_app
   USING (app_scope_in('owner', 'manager', 'contractor', 'system'));
 --> statement-breakpoint
-CREATE POLICY objectives_write ON objectives FOR ALL TO casaprumo_app
-  USING (app_scope_in('owner', 'system'))
-  WITH CHECK (app_scope_in('owner', 'system'));
+CREATE POLICY objectives_insert ON objectives FOR INSERT TO casaprumo_app
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY objectives_update ON objectives FOR UPDATE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner())
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY objectives_delete ON objectives FOR DELETE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner());
 --> statement-breakpoint
 ALTER TABLE key_results ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY key_results_read ON key_results FOR SELECT TO casaprumo_app
   USING (app_scope_in('owner', 'manager', 'contractor', 'system'));
 --> statement-breakpoint
-CREATE POLICY key_results_write ON key_results FOR ALL TO casaprumo_app
-  USING (app_scope_in('owner', 'system'))
-  WITH CHECK (app_scope_in('owner', 'system'));
+CREATE POLICY key_results_insert ON key_results FOR INSERT TO casaprumo_app
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY key_results_update ON key_results FOR UPDATE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner())
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());
+--> statement-breakpoint
+CREATE POLICY key_results_delete ON key_results FOR DELETE TO casaprumo_app
+  USING (app_scope_in('system') OR app_scope_is_owner());
 --> statement-breakpoint
 ALTER TABLE checkins ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY checkins_read ON checkins FOR SELECT TO casaprumo_app
   USING (app_scope_in('owner', 'manager', 'contractor', 'system'));
 --> statement-breakpoint
-CREATE POLICY checkins_write ON checkins FOR ALL TO casaprumo_app
-  USING (app_scope_in('owner', 'system'))
-  WITH CHECK (app_scope_in('owner', 'system'));
+CREATE POLICY checkins_insert ON checkins FOR INSERT TO casaprumo_app
+  WITH CHECK (app_scope_in('system') OR app_scope_is_owner());

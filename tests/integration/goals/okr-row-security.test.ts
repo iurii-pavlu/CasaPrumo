@@ -4,12 +4,12 @@ import type { Role } from "@/demo/types";
 import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit";
 import { dbRepositories } from "@/server/repositories/db";
-import { asOwner, inWorld } from "../installer/world";
+import { asOwner, inWorld, type World } from "../installer/world";
 
 // C-05 on a real PostgreSQL, as the app role: the policies of migration 0042 let the roles that open
-// Goals read the OKR tables and only the owner and the server write them, whatever a service forgets.
+// Goals read the OKR tables and only the active owner and the server write them, whatever a service forgets.
 
-/** The demo team has no manager or accountant; the policies read the role of the scope only. */
+/** The demo team has no manager or accountant; for them the policies read the role of the scope only. */
 const PERSON = "00000000-0000-4000-8000-000000000001";
 const TABLES = ["sprints", "objectives", "key_results", "checkins"] as const;
 type Table = (typeof TABLES)[number];
@@ -50,11 +50,14 @@ interface Ids {
   sprint: string;
   objective: string;
   keyResult: string;
+  /** The active owner of the demo team. */
+  owner: string;
 }
 const someIds = (tx: DbExecutor) =>
   asOwner(tx, async () => {
     const { rows } = await tx.execute<{ [K in keyof Ids]: string }>(
-      sql`select s.id as sprint, o.id as objective, k.id as "keyResult"
+      sql`select s.id as sprint, o.id as objective, k.id as "keyResult",
+                 (select id from users where role = 'owner' and status = 'active' limit 1) as owner
           from key_results k join objectives o on o.id = k.objective_id join sprints s on s.id = o.sprint_id
           order by o.position, k.position limit 1`,
     );
@@ -62,11 +65,11 @@ const someIds = (tx: DbExecutor) =>
   });
 
 /** The demo set plus one check-in of the owner (the seed has none). */
-const inOkrWorld = (fn: (tx: DbExecutor, ids: Ids) => Promise<void>) =>
-  inWorld(async (tx) => {
+const inOkrWorld = (fn: (tx: DbExecutor, ids: Ids, world: World) => Promise<void>) =>
+  inWorld(async (tx, world) => {
     const ids = await someIds(tx);
     await asOwner(tx, () => tx.execute(inserts(ids).checkins));
-    await fn(tx, ids);
+    await fn(tx, ids, world);
   });
 
 const inserts = (ids: Ids): Record<Table, ReturnType<typeof sql>> => ({
@@ -99,8 +102,8 @@ describe("row-level security of the OKR tables (C-05)", () => {
       }
     }));
 
-  it("refuses a manager, an installer, a contractor and an accountant any write", () =>
-    inOkrWorld(async (tx, ids) => {
+  it("refuses any write to every other role, and to an owner who is not active", () =>
+    inOkrWorld(async (tx, ids, world) => {
       const content = () =>
         asOwner(tx, async () => {
           const { rows } = await tx.execute<{ all: string }>(
@@ -110,9 +113,24 @@ describe("row-level security of the OKR tables (C-05)", () => {
           );
           return rows[0]!.all;
         });
+      const formerOwner = await asOwner(tx, async () => {
+        const { rows } = await tx.execute<{ id: string }>(
+          sql`insert into users (name, email, role, status) values ('Dona Antiga', 'dona.c05@test.example', 'owner', 'inactive') returning id`,
+        );
+        return rows[0]!.id;
+      });
+      const refused: [string, RowScope][] = [
+        ...(["manager", "installer", "contractor", "accountant"] as const).map((role): [string, RowScope] => [
+          role,
+          scopeOf(role),
+        ]),
+        ["a deactivated owner", rowScopeOf({ role: "owner", personId: formerOwner })],
+        // A scope that says «owner» but names nobody in `users`, or a person of another role.
+        ["an unknown owner", scopeOf("owner")],
+        ["an installer as owner", rowScopeOf({ role: "owner", personId: world.installerA })],
+      ];
       const before = await content();
-      for (const role of ["manager", "installer", "contractor", "accountant"] as const) {
-        const scope = scopeOf(role);
+      for (const [role, scope] of refused) {
         for (const table of TABLES)
           expect(await outcome(tx, scope, (t) => t.execute(inserts(ids)[table])), `${role} ${table}`).toBe(
             "42501",
@@ -139,10 +157,10 @@ describe("row-level security of the OKR tables (C-05)", () => {
       expect(await content()).toBe(before);
     }));
 
-  it("lets the owner and the server write, but never rewrite a check-in", () =>
+  it("lets the active owner and the server write, but never rewrite a check-in", () =>
     inOkrWorld(async (tx, ids) => {
-      for (const role of ["owner", "system"] as const) {
-        const scope = scopeOf(role);
+      for (const scope of [rowScopeOf({ role: "owner", personId: ids.owner }), systemScope]) {
+        const { role } = scope;
         for (const table of TABLES)
           expect(await outcome(tx, scope, (t) => t.execute(inserts(ids)[table])), `${role} ${table}`).toBe(
             "ok",

@@ -40,9 +40,10 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 
 ## Amendment, C-05: the OKR tables (27/12/2026)
 
-B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0042_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read and a write policy like the other tables:
+B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0042_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read policy and write policies:
 
 - **Read:** every role that may open Goals (owner, manager, contractor) and `system`; the objectives stay shared between them. `sprints` also the accountant, because the Finance calendar shows the current sprint's days. An installer opens neither and reads none.
-- **Write:** `owner` and `system` only. A check-in is still never changed or deleted by the app (migration 0008 took the right away).
-- The services keep checking that the owner is **active**. The policies name the roles only: `app_scope_is_owner()` (migration 0034) reads `users`, which an agent's role may not, and a write policy (`FOR ALL`) is also weighed when a row is read, so an agent's query on `v_okr_progress` would end in «permission denied».
+- **Write:** `system`, and the owner, who must be an active owner in `users` (`app_scope_is_owner()`, migration 0034), as the services check. A check-in is never changed or deleted by the app: there is no policy for it, and migration 0008 took the right away.
+- **One policy per command** (`_insert`, `_update`, `_delete`), not the `FOR ALL` write policy of 0013: PostgreSQL weighs a `FOR ALL` policy on reads too, and `app_scope_is_owner()` reads `users`, which an agent's role may not, so an agent's query on `v_okr_progress` would end in «permission denied». With separate policies a read meets the read policy only.
+- **Background jobs:** a job that reads or writes goals sets `systemScope` first (`setRowScope`), as the morning digest does. Without it the job gets no error: it sees no goals and reports none.
 - `v_tasks` names a task's key result only to the roles that read key results: for an installer or an accountant `kr_ru` is empty.
