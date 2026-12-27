@@ -1019,6 +1019,15 @@ export async function cancelRefund(
   };
 }
 
+/** The amount of the order's active Pix QR, or null when it has none. */
+async function activeChargeCents(tx: DbExecutor, orderId: string): Promise<number | null> {
+  const [charge] = await tx
+    .select({ amountCents: schema.pixCharges.amountCents })
+    .from(schema.pixCharges)
+    .where(and(eq(schema.pixCharges.orderId, orderId), eq(schema.pixCharges.status, "active")));
+  return charge ? Number(charge.amountCents) : null;
+}
+
 /** Orders that still wait for money: an earlier decision may change only there. */
 const WAITING = ["job_scheduled", "awaiting_payment", "partially_paid"] as const;
 
@@ -1031,7 +1040,9 @@ const WAITING = ["job_scheduled", "awaiting_payment", "partially_paid"] as const
  * (an order that was paid lost its unpaid shares then, `unpayOrder`), so nothing is taken twice.
  *
  * - `await_payment` (an undecided bank refund only): the decision is written; the order stays as
- *   it is, its active QR (the old amount) withdrawn.
+ *   it is, and its active QR is withdrawn only when it does not show what is due. An order the
+ *   client has paid again meanwhile takes this one too (the money did go back): only the decision
+ *   is written, so the nightly check no longer lists it.
  * - `reduce_amount`: the amount goes down by the refund, never below the money the order still
  *   holds and never to zero (`ACTION`); its state follows its money. An order that now holds its
  *   amount turns paid and `onOrderPaid` accrues afresh on the new amount (installer, partner,
@@ -1085,7 +1096,14 @@ export async function decideRefund(
     request.orderAction === refund.orderAction
   )
     throw new RefundError("NOT_DECIDABLE", `Refund ${refund.id} is decided as ${refund.orderAction}`);
-  if (!(WAITING as readonly string[]).includes(order.status) || order.finalAmountCents === null)
+  // A bank refund not decided yet on an order the client has paid again: the money did go back,
+  // so «ждать доплату» only writes the decision (nothing else changes); the other two are final.
+  const paidAgain =
+    order.status === "paid" && refund.orderAction === null && request.orderAction === "await_payment";
+  if (
+    (!(WAITING as readonly string[]).includes(order.status) && !paidAgain) ||
+    order.finalAmountCents === null
+  )
     throw new RefundError(
       "NOT_DECIDABLE",
       `Order ${label} is ${order.status}: the decision on its refund is final`,
@@ -1113,8 +1131,13 @@ export async function decideRefund(
       `Order ${label} has pay or commission already paid out; that waits for overpayments (S1c)`,
     );
 
+  // The active QR shows the old amount once the amount changes or the order closes. «Ждать
+  // доплату» changes neither: its QR goes only when it does not show what is due now.
   let closedChargeTxid: string | null = null;
-  if (status === "awaiting_payment" || status === "partially_paid")
+  const qrStale =
+    request.orderAction !== "await_payment" ||
+    (await activeChargeCents(tx, order.id)) !== oldFinal - received;
+  if ((status === "awaiting_payment" || status === "partially_paid") && qrStale)
     closedChargeTxid = await withdrawQr(
       tx,
       audit,
@@ -1210,7 +1233,7 @@ export async function decideRefund(
     orderNumber: label,
     orderStatus: next,
     receivedCents: received,
-    dueCents: newFinal - received,
+    dueCents: Math.max(0, newFinal - received),
     closedChargeTxid,
     paid,
   };

@@ -1245,7 +1245,8 @@ describe("a later decision on a refund: an order that waits is lowered or closed
         pix,
       );
       expect(waits).toMatchObject({ orderStatus: "partially_paid", receivedCents: 20_000, dueCents: 25_000 });
-      expect(waits.closedChargeTxid).not.toBeNull();
+      // The QR already asks for the R$ 250,00 due: it stays for the client to pay.
+      expect(waits.closedChargeTxid).toBeNull();
       const [decided] = await rows<{ order_action: string; reason: string }>(
         tx,
         sql`select order_action, reason from payment_refunds where id = ${back.refundId}`,
@@ -1257,7 +1258,50 @@ describe("a later decision on a refund: an order that waits is lowered or closed
       ).toMatchObject({
         orderStatus: "partially_paid",
         dueCents: 15_000,
+        closedChargeTxid: expect.any(String),
       });
+    });
+  });
+
+  it("a bank refund on an order paid again before the owner decided takes «ждать доплату» and leaves the nightly list", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 10_000, expectedRefundableCents: 45_000 },
+        pix,
+      );
+      await rows(
+        tx,
+        sql`update payment_refunds set source = 'bank', bank_refund_id = 'D00000000TESTE02', method = null,
+              recorded_by = null, order_action = null, decided_by = null, decided_at = null, reason = null,
+              refunded_at = now() - interval '8 days'
+            where id = ${back.refundId}`,
+      );
+      // The client pays the R$ 100,00 again before the owner looks.
+      await pay(tx, owner, w.orderA, "100,00", 10_000, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      const ask = { refundId: back.refundId, expectedOrderAction: null };
+      expect(await refundCode(decide(tx, owner, { ...ask, orderAction: "reduce_amount" }, pix))).toBe(
+        "NOT_DECIDABLE",
+      );
+      expect(
+        await refundCode(
+          decide(tx, owner, { ...ask, orderAction: "close_order", lostReason: "postponed" }, pix),
+        ),
+      ).toBe("NOT_DECIDABLE");
+      expect(await decide(tx, owner, { ...ask, orderAction: "await_payment" }, pix)).toMatchObject({
+        orderStatus: "paid",
+        receivedCents: 45_000,
+        dueCents: 0,
+        closedChargeTxid: null,
+        paid: null,
+      });
+      expect((await checkBooks(tx)).byKind.refund_undecided ?? 0).toBe(0);
     });
   });
 
@@ -1340,12 +1384,37 @@ describe("a later decision on a refund: an order that waits is lowered or closed
       expect(await refundCode(decide(tx, owner, { ...ask, reason: "não" }, pix))).toBe("INVALID");
       // R$ 200,00 are still held: closing waits for them to go back.
       expect(await refundCode(decide(tx, owner, ask, pix))).toBe("ACTION");
-      // A refund shown with another decision is stale; one decided as «ничего» is final.
+      // A refund shown with another decision is stale.
       expect(
         await refundCode(
           decide(tx, owner, { ...ask, orderAction: "reduce_amount", expectedOrderAction: null }, pix),
         ),
       ).toBe("STALE");
+
+      // One decided as «ничего» (money above the amount given back) is final.
+      const extra = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      const mistake = await refund(tx, owner, {
+        paymentId: extra.paymentId,
+        amountCents: 45_000,
+        expectedRefundableCents: 45_000,
+      });
+      const again = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      await unrefund(tx, owner, mistake.refundId, 45_000);
+      const nothing = await refund(tx, owner, {
+        paymentId: again.paymentId,
+        amountCents: 45_000,
+        expectedRefundableCents: 45_000,
+        orderAction: "none",
+      });
+      expect(
+        await refundCode(
+          decide(tx, owner, {
+            refundId: nothing.refundId,
+            orderAction: "reduce_amount",
+            expectedOrderAction: "none" as never,
+          }),
+        ),
+      ).toBe("NOT_DECIDABLE");
 
       // All of it back with «ждать доплату»: lowering the amount by it would leave nothing.
       const rest = await refund(
