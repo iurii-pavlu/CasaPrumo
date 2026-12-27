@@ -1,0 +1,42 @@
+{
+  "measurements": {
+    "templates": {
+      "title": "Modelos de medição",
+      "note": "O que o instalador mede no pedido, por tipo de serviço e em ordem. As mudanças valem para novas medições; as anteriores ficam como estavam.",
+      "notSaved": "Esta é a lista inicial. Confira e salve a sua.",
+      "jobTypes": {
+        "curtains_blinds": "Cortinas e persianas",
+        "tv_mount": "Suporte de TV",
+        "furniture_assembly": "Montagem de móveis"
+      },
+      "typesLabel": "Tipo de serviço",
+      "labelRu": "Nome em russo",
+      "labelPt": "Nome em português",
+      "unit": "Unidade",
+      "units": {
+        "mm": "mm",
+        "cm": "cm",
+        "m": "m"
+      },
+      "up": "Subir: {name}",
+      "down": "Descer: {name}",
+      "remove": "Remover: {name}",
+      "unnamed": "campo {number}",
+      "add": "Adicionar campo",
+      "save": "Salvar",
+      "saved": "Modelos de medição salvos",
+      "unchanged": "Nada mudou",
+      "stale": "Os modelos já foram alterados em outra janela. Atualize a página e repita.",
+      "failed": "Não foi possível salvar. Tente de novo.",
+      "forbidden": "Só o proprietário altera isso.",
+      "checkFields": "Confira os campos: {types}",
+      "errors": {
+        "required": "Preencha o nome",
+        "tooLong": "No máximo 60 caracteres",
+        "repeated": "Este campo já existe",
+        "empty": "Deixe pelo menos um campo",
+        "tooMany": "No máximo 30 campos"
+      }
+    }
+  }
+}

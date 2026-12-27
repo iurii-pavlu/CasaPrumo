@@ -176,6 +176,15 @@ export function canApprovePlannerDrafts(role: Role): boolean {
   return role === "owner";
 }
 
+/**
+ * Taking a client's photo out of the panel (Marketing → «Портфолио», C-03) is the
+ * owner's: the manager sees the portfolio and records the client's answer. The
+ * download checks the same rule on the server.
+ */
+export function canDownloadPortfolio(role: Role): boolean {
+  return role === "owner";
+}
+
 /** The Friday review with its KR check-ins is owner-only (docs/03_screens.md S-03). */
 export function canSeeFridayReview(role: Role): boolean {
   return role === "owner";

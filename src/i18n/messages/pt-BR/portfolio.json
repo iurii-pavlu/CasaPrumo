@@ -1,0 +1,24 @@
+{
+  "portfolio": {
+    "title": "Portfólio",
+    "back": "Marketing",
+    "rule": "Aqui ficam só as fotos «depois» de trabalhos concluídos em que o cliente respondeu «sim, sem nome e endereço». A resposta é registrada pelo instalador antes de finalizar ou por você no pedido.",
+    "forKr": "Trabalhos com fotos antes e depois",
+    "forKrHint": "Para a meta «Trabalhos no portfólio»",
+    "withoutConsent": "Sem autorização",
+    "withoutConsentHint": "Concluídos, com fotos, mas o cliente não respondeu «sim»",
+    "checkPhoto": "Antes de publicar, confira se a foto não mostra pessoas, documentos, número da casa ou do apartamento.",
+    "finished": "entregue em {date}",
+    "hasBefore": "Também há fotos «antes», no cartão do serviço",
+    "noBefore": "Sem fotos «antes», não conta para a meta",
+    "photoAlt": "{title}, foto depois {index}",
+    "download": "Baixar",
+    "downloadPhoto": "Baixar foto {index}, pedido {order}",
+    "downloaded": "Foto baixada e anotada no registro de atividades",
+    "downloadDemo": "No protótipo não há fotos reais",
+    "gone": "Esta foto não pode mais ser usada: a autorização foi retirada ou a foto foi apagada. Atualize a página.",
+    "failed": "Não foi possível baixar a foto. Tente de novo.",
+    "empty": "Ainda não há trabalhos para mostrar. Eles aparecem quando o instalador finaliza e o cliente responde «sim, sem nome e endereço».",
+    "error": "Não foi possível carregar o portfólio."
+  }
+}

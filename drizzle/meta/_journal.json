@@ -337,6 +337,20 @@
       "when": 1798409576577,
       "tag": "0047_reporting_channel_performance",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798410623652,
+      "tag": "0048_measurements",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798411680972,
+      "tag": "0049_photo_consent",
+      "breakpoints": true
     }
   ]
 }
