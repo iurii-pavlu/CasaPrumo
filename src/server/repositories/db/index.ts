@@ -31,6 +31,7 @@ import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
 import { loadPriceList } from "./pricing";
+import { loadPortfolio } from "@/server/portfolio/load";
 
 export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
   /** Checks the section, then reads it in a transaction that names the reader. */
@@ -52,6 +53,8 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
             payments: scope.role === "owner",
             // «Клиент согласился» and its changes are the owner's and a manager's (B1b).
             agreements: scope.role === "owner" || scope.role === "manager",
+            // So are the clients' answers about job photos (C-03).
+            photoConsents: scope.role === "owner" || scope.role === "manager",
           }),
         ),
       kpi: () => read("orders", (tx) => loadOrdersKpi(tx)),
@@ -87,6 +90,13 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     // No tables before Phase C (ads, GA4) and D5 (social): the demo set until then,
     // cut to the reader's own posts for a contractor.
     marketing: { load: () => read("marketing", async () => demoMarketingData) },
+    // After-photos of orders whose client agreed (C-03): the owner's and a manager's alone.
+    portfolio: {
+      load: () =>
+        scope.role === "owner" || scope.role === "manager"
+          ? read("portfolio", (tx) => loadPortfolio(tx))
+          : Promise.reject(new AccessDenied(403)),
+    },
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
     reports: {
       load: () => read("reports", (tx) => loadReportsData(tx)),

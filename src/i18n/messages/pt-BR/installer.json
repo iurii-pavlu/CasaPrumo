@@ -49,6 +49,16 @@
     },
     "photosAfter": "Fotos depois: {count} de {min}",
     "addPhoto": "Adicionar foto (demo)",
+    "photoConsent": {
+      "title": "Podemos mostrar as fotos deste trabalho?",
+      "ask": "Podemos mostrar as fotos deste trabalho no nosso portfólio e nas redes sociais, sem seu nome e endereço?",
+      "answers": {
+        "no": "Não",
+        "anonymous": "Sim, sem nome e endereço"
+      },
+      "notAsked": "Pergunte ao cliente e marque a resposta. Sem resposta, as fotos não são mostradas a ninguém.",
+      "saved": "Resposta do cliente registrada"
+    },
     "finish": "Finalizar serviço",
     "finishNeedsPhotos": "Precisa de pelo menos {min} fotos depois do serviço",
     "pixTo": "Pix para Casa Prumo",

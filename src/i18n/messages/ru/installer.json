@@ -49,6 +49,16 @@
     },
     "photosAfter": "Фото после: {count} из {min}",
     "addPhoto": "Добавить фото (демо)",
+    "photoConsent": {
+      "title": "Можно показать фото этой работы?",
+      "ask": "Podemos mostrar as fotos deste trabalho no nosso portfólio e nas redes sociais, sem seu nome e endereço?",
+      "answers": {
+        "no": "Нет",
+        "anonymous": "Да, без имени и адреса"
+      },
+      "notAsked": "Спросите клиента и отметьте его ответ. Без ответа фото никому не покажем.",
+      "saved": "Ответ клиента записан"
+    },
     "finish": "Завершить работу",
     "finishNeedsPhotos": "Нужно минимум {min} фото после работы",
     "pixTo": "Pix для Casa Prumo",

@@ -6,6 +6,7 @@ import {
   canOpenPage,
   canManageUsers,
   canApprovePlannerDrafts,
+  canDownloadPortfolio,
   canSeeFridayReview,
   moduleAccess,
   pagesFor,
@@ -61,6 +62,10 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("shows the journal and backups to the owner only; the accountant opens Reports for exports", () => {
     for (const role of roles) expect(canSeeJournal(role), role).toBe(role === "owner");
     expect(canAccess("accountant", "reports")).toBe(true);
+  });
+
+  it("lets only the owner take a client's photo out of the panel (C-03)", () => {
+    for (const role of roles) expect(canDownloadPortfolio(role), role).toBe(role === "owner");
   });
 
   it("gives the contractor no client, finance or company-wide marketing sections", () => {

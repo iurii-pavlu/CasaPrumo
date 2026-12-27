@@ -682,6 +682,11 @@ export function OrdersScreen({
               }
             : undefined
         }
+        photoConsent={
+          data.photoConsents && (role === "owner" || role === "manager")
+            ? { consent: data.photoConsents[selectedOrder.number] ?? null, readOnly: !canEdit }
+            : undefined
+        }
         onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         agreement={data.agreements?.[selectedOrder.number]}
         onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}

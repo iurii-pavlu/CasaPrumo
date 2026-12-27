@@ -51,6 +51,7 @@ import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/order
 import { clientPartner, partners } from "@/demo/partners";
 import { demoCommissions } from "@/features/partners/commissions";
 import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
+import { demoPhotoConsents, demoPortfolio } from "@/demo/portfolio";
 import { quotes, travelByCity } from "@/demo/quotes";
 import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
@@ -93,6 +94,7 @@ const ordersData: OrdersData = {
   people,
   onServer: false,
   payments: {},
+  photoConsents: demoPhotoConsents,
 };
 
 const jobsData: JobsData = {
@@ -264,6 +266,7 @@ export const demoRepositories: Repositories = {
   mailing: { load: async () => mailingData },
   metrics: { load: async () => demoMetricsData },
   marketing: { load: async () => demoMarketingData },
+  portfolio: { load: async () => demoPortfolio },
   social: { load: async () => demoSocialData },
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
   settings: {

@@ -10,6 +10,7 @@ import type { FollowUp } from "@/demo/leads";
 import type { CardLine, ClientProfile, RefusalReason } from "@/demo/orders-board";
 import type { PriceStepId } from "@/demo/pricing";
 import type { Client, Order, Person } from "@/demo/types";
+import type { PhotoConsent } from "@/features/photo-consent/consent";
 
 /**
  * Money an order may still take (B-27c): an accepted order not yet paid in
@@ -85,6 +86,11 @@ export interface OrdersData {
   travel?: OrdersTravel;
   /** Agreements by order number (B1b); empty in the demo and for roles that cannot edit orders. */
   agreements?: Readonly<Record<string, OrderAgreement>>;
+  /**
+   * The client's answer about job photos in marketing (C-03) by order number, for
+   * the owner and a manager; an order that is absent was not asked, which is «no».
+   */
+  photoConsents?: Readonly<Record<string, PhotoConsent>>;
   /** Who can take a visit (B1b); empty in the demo. */
   visitPeople?: readonly VisitPerson[];
 }

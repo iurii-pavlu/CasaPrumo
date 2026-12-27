@@ -18,6 +18,7 @@ import {
   type WorkdayAction,
 } from "./job-flow";
 import { JobPhotos } from "./job-photos";
+import { PhotoConsentQuestion } from "./photo-consent-question";
 import { PixChargePanel } from "./pix-charge";
 import { PixQrPlaceholder } from "./pix-qr-placeholder";
 import type { PhotoUpload } from "./workday-context";
@@ -183,6 +184,11 @@ export function CurrentJobCard({
               />
             </>
           )}
+          <PhotoConsentQuestion
+            answer={progress.photoConsent ?? null}
+            disabled={busy}
+            onAnswer={(answer) => dispatch({ type: "photoConsent", answer })}
+          />
           <Button
             size="touch"
             variant="success"

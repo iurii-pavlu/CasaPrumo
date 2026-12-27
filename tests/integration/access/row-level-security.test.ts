@@ -32,6 +32,7 @@ const RLS_TABLES = [
   "notification_rules",
   "order_installers",
   "order_margins",
+  "order_photo_consents",
   "orders",
   "partner_commissions",
   "partners",

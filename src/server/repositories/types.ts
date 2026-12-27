@@ -14,6 +14,7 @@ import type { MarketingData } from "@/features/marketing/data";
 import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
+import type { PortfolioData } from "@/features/portfolio/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
@@ -87,6 +88,11 @@ export interface MarketingRepository {
   load(): Promise<MarketingData>;
 }
 
+export interface PortfolioRepository {
+  /** Finished works whose client agreed to show the photos (S-16, C-03): owner and manager. */
+  load(): Promise<PortfolioData>;
+}
+
 export interface SocialRepository {
   /** Posts, media, accounts and followers (S-18). */
   load(): Promise<SocialData>;
@@ -138,6 +144,7 @@ export interface Repositories {
   mailing: MailingRepository;
   metrics: MetricsRepository;
   marketing: MarketingRepository;
+  portfolio: PortfolioRepository;
   social: SocialRepository;
   reports: ReportsRepository;
   settings: SettingsRepository;

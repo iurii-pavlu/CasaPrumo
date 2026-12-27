@@ -38,6 +38,14 @@ describe("installer workday flow", () => {
     expect(day.jobs.a.status).toBe("ready");
   });
 
+  it("keeps the client's answer about the photos only while the job runs (C-03)", () => {
+    const yes = { type: "photoConsent", answer: "anonymous" } as const;
+    expect(run(createWorkday(jobs("a"), 0, ALL), yes).jobs.a.photoConsent).toBeUndefined();
+    const day = run(createWorkday(jobs("a"), 0, ALL), { type: "start", at: T0 }, yes);
+    expect(day.jobs.a.photoConsent).toBe("anonymous");
+    expect(run(day, { type: "photoConsent", answer: "no" }).jobs.a.photoConsent).toBe("no");
+  });
+
   it("records the start time", () => {
     const day = run(createWorkday(jobs("a"), 0, ALL), { type: "start", at: T0 });
     expect(day.jobs.a).toMatchObject({ status: "running", startedAt: T0 });

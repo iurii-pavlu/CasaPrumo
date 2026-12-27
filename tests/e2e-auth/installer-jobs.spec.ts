@@ -11,7 +11,9 @@ import { passSecondFactor } from "./two-factor";
  * playwright.auth.config.ts, `CP_DATA_SOURCE=db`). An installer sees only
  * their own jobs (B-11, checked here on screen), then runs one from Start to
  * Finish at 390 px; the server stores every step and the order then waits
- * for its amount.
+ * for its amount. C-03: the client's yes to the photos, asked before Finish,
+ * puts the work into the owner's portfolio; the owner downloads a photo, then
+ * records that the client took the yes back, and the work is gone from there.
  */
 
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
@@ -42,6 +44,7 @@ async function prepareJobs(): Promise<{ orderId: string }> {
     await db.query(
       `delete from files where entity_type = 'job' and entity_id in (select id from jobs where order_id in (${marked}))`,
     );
+    await db.query(`delete from order_photo_consents where order_id in (${marked})`);
     await db.query(`delete from jobs where order_id in (${marked})`);
     await db.query(`delete from order_installers where order_id in (${marked})`);
     await db.query(`delete from orders where title like '${MARK}%'`);
@@ -109,6 +112,33 @@ async function jobOf(orderId: string): Promise<string> {
   await db.connect();
   try {
     return (await db.query<{ id: string }>("select id from jobs where order_id = $1", [orderId])).rows[0].id;
+  } finally {
+    await db.end();
+  }
+}
+
+async function orderNumberOf(orderId: string): Promise<string> {
+  const db = ownerDb();
+  await db.connect();
+  try {
+    const { rows } = await db.query<{ number: number }>("select number from orders where id = $1", [orderId]);
+    return `#${String(rows[0].number).padStart(4, "0")}`;
+  } finally {
+    await db.end();
+  }
+}
+
+/** Journalled downloads of this order's photos (C-03). */
+async function exportsOf(number: string): Promise<number> {
+  const db = ownerDb();
+  await db.connect();
+  try {
+    const { rows } = await db.query<{ n: number }>(
+      `select count(*)::int as n from audit_events
+       where action = 'export' and entity_type = 'portfolio_photo' and diff -> 'after' ->> 'orderNumber' = $1`,
+      [number],
+    );
+    return rows[0].n;
   } finally {
     await db.end();
   }
@@ -226,6 +256,16 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(job.getByTestId("photos-after")).toContainText("2 из 2");
   await shoot(page, "running");
 
+  // C-03: nobody was asked about the photos yet; the client agrees before Finish.
+  const consent = job.getByTestId("photo-consent");
+  await expect(consent).toHaveAttribute("data-answer", "none");
+  await expect(consent).toContainText("Podemos mostrar as fotos deste trabalho");
+  await consent.getByLabel("Да, без имени и адреса").click();
+  await expect(consent).toHaveAttribute("data-answer", "anonymous");
+  await expect(consent).toContainText("Ответ клиента записан");
+  await consent.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/screens/c03-finish-question-390.png", fullPage: true });
+
   // The stored photo opens for its installer: WebP, no EXIF, no GPS.
   const thumb = await job.getByTestId("job-photo-thumb").first().getAttribute("src");
   const full = await page.request.get(thumb!.replace("?size=thumb", ""));
@@ -284,6 +324,48 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(page.getByTestId("job-photo-after")).toHaveCount(2);
   await expect(page.getByTestId("job-photo-after").first().locator("img")).toHaveJSProperty("complete", true);
   await shoot(page, "office-job");
+  expect(errors).toEqual([]);
+
+  // C-03: the work is in the portfolio with its two after-photos, and one goes out as a JPEG.
+  const number = await orderNumberOf(orderId);
+  await page.goto("/marketing");
+  await page.getByTestId("open-portfolio").click();
+  await expect(page).toHaveURL(/\/marketing\/portfolio$/);
+  const work = page.locator(`[data-testid="portfolio-work"][data-order="${number}"]`);
+  await expect(work.getByTestId("portfolio-photo")).toHaveCount(2);
+  await expect(work.locator("img").first()).toHaveJSProperty("complete", true);
+  await page.screenshot({ path: "test-results/screens/c03-portfolio-db-1440.png", fullPage: true });
+  const shown = new URL((await work.locator("img").first().getAttribute("src"))!, page.url());
+  const downloading = page.waitForEvent("download");
+  await work.getByRole("button", { name: `Скачать фото 1, заказ ${number}` }).click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toBe(`casa-prumo-obra-${number.slice(1)}-1.jpg`);
+  const picture = await sharp(await file.path()).metadata();
+  expect(picture.format).toBe("jpeg");
+  expect(picture.exif).toBeUndefined();
+  expect(await exportsOf(number)).toBe(1);
+
+  // The client takes the yes back: the owner records it in the order, and the work leaves the portfolio.
+  await page.goto(`/orders?order=${number.slice(1)}`);
+  const field = page.getByTestId("order-photo-consent");
+  await expect(field).toContainText("Да, без имени и адреса");
+  await expect(field).toContainText("у клиента, с телефона мастера");
+  await field.getByRole("button", { name: "Изменить" }).click();
+  await field.getByLabel("Нет", { exact: true }).click();
+  await field.getByLabel("Как ответил").selectOption("whatsapp");
+  await expect(field).toContainText("Фото сразу уйдут из портфолио");
+  await page.screenshot({ path: "test-results/screens/c03-order-answer-1440.png", fullPage: true });
+  await field.getByRole("button", { name: "Сохранить" }).click();
+  await expect(field).toHaveAttribute("data-answer", "no");
+  await expect(field).toContainText("в WhatsApp");
+  // The same photo, asked for straight at the server, does not leave any more.
+  const fileId = shown.pathname.split("/").at(-1)!;
+  const refused = await page.request.get(`/api/exports/portfolio-photo?file=${fileId}`);
+  expect(refused.status()).toBe(404);
+  await page.goto("/marketing/portfolio");
+  await expect(page.getByTestId("portfolio-kr")).toBeVisible();
+  await expect(work).toHaveCount(0);
+  expect(await exportsOf(number)).toBe(1);
   expect(errors).toEqual([]);
   await page.getByTestId("sign-out").filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/login$/);

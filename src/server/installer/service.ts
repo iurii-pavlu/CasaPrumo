@@ -1,6 +1,7 @@
 /**
  * The installer's job actions on the phone (B-21a, docs/BACKEND.md §4.4):
- * Start, the checklist and Finish; the photos are uploaded by `addJobPhoto`
+ * Start, the checklist, the client's answer about the photos (C-03) and
+ * Finish; the photos are uploaded by `addJobPhoto`
  * (B-21b, ./photos.ts) through the same person check and job lock. ADR 0011: an
  * installer writes no table directly; these services check the person (active,
  * installer or owner, the job's own installer), take the times from the server
@@ -21,6 +22,7 @@ import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { ChecklistItemId } from "@/demo/types";
 import { JOB_CHECKLIST, type JobProgress, type PixView } from "@/features/installer/job-flow";
+import { photoConsentAnswers, type PhotoConsentAnswer } from "@/features/photo-consent/consent";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
@@ -30,13 +32,19 @@ import { PixError } from "@/server/payments/errors";
 import { onOrderPaid } from "@/server/payments/order-paid";
 import { receivedOf } from "@/server/payments/received";
 import type { PixProvider } from "@/server/payments/types";
+import { PhotoConsentError } from "@/server/photo-consent/errors";
+import { photoConsentAnswersOf, writeConsent } from "@/server/photo-consent/service";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
 import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 
 export type JobCommand =
-  { type: "start" } | { type: "finish" } | { type: "check"; item: ChecklistItemId; checked: boolean };
+  | { type: "start" }
+  | { type: "finish" }
+  | { type: "check"; item: ChecklistItemId; checked: boolean }
+  /** What the client answered about the photos of this order in marketing (C-03). */
+  | { type: "photoConsent"; answer: PhotoConsentAnswer };
 
 /** What Finish did to the order: it now waits for this amount (B-23 charges it). */
 export interface Billing {
@@ -83,6 +91,7 @@ export const jobCommandInput = z.discriminatedUnion("type", [
       checked: z.boolean(),
     })
     .strict(),
+  z.object({ type: z.literal("photoConsent"), answer: z.enum(photoConsentAnswers) }).strict(),
 ]);
 
 type JobRow = typeof schema.jobs.$inferSelect;
@@ -234,6 +243,43 @@ async function check(
   return updated;
 }
 
+/**
+ * The client's answer about the photos, asked on site before Finish (C-03). It
+ * belongs to the order, so the next visit shows it too; the owner or a manager
+ * can change it later in the order.
+ */
+async function answerPhotoConsent(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  { job, order }: Locked,
+  answer: PhotoConsentAnswer,
+  now: Date,
+) {
+  if (!job.startedAt) throw new JobFlowError("NOT_STARTED", "The client is asked once the job has started");
+  if (job.finishedAt) throw new JobFlowError("ALREADY_FINISHED", "The job is finished");
+  assertWorkable(order);
+  try {
+    await writeConsent(tx, audit, order, { answer, via: "on_site", recordedBy: job.installerId }, now);
+  } catch (error) {
+    if (error instanceof PhotoConsentError && error.code === "UNCHANGED")
+      throw new JobFlowError("UNCHANGED", "That answer is recorded already");
+    throw error;
+  }
+  return job;
+}
+
+/** What the phone shows of a job next to its progress: its photos and the client's answer about them. */
+export async function photosAndConsent(
+  tx: DbExecutor,
+  jobId: string,
+  orderId: string,
+): Promise<Pick<JobProgress, "photos" | "photoConsent">> {
+  return {
+    photos: (await jobPhotosOf(tx, [jobId])).get(jobId) ?? [],
+    photoConsent: (await photoConsentAnswersOf(tx, [orderId])).get(orderId) ?? null,
+  };
+}
+
 async function finish(
   tx: DbExecutor,
   audit: AuditRecorder,
@@ -343,6 +389,7 @@ const REPEATS: Record<JobCommand["type"], string> = {
   start: "ALREADY_STARTED",
   finish: "ALREADY_FINISHED",
   check: "UNCHANGED",
+  photoConsent: "UNCHANGED",
 };
 
 /** The job as its installer sees it now, read with their own rows only (RLS). */
@@ -366,8 +413,10 @@ export async function readJobProgress(
         ),
       );
     if (!row) return null;
-    const photos = (await jobPhotosOf(tx, [row.job.id])).get(row.job.id) ?? [];
-    const progress = { ...progressOf(row.job, row.order), photos };
+    const progress = {
+      ...progressOf(row.job, row.order),
+      ...(await photosAndConsent(tx, row.job.id, row.order.id)),
+    };
     if (progress.status !== "awaitingPayment" || !row.job.finishedAt) return progress;
     const pix = (await orderPixViews(tx, [row.order], now)).get(row.order.id);
     return pix ? { ...progress, pix } : progress;
@@ -458,12 +507,23 @@ export async function runJobCommand(
             billing: null,
           };
           break;
+        case "photoConsent":
+          done = {
+            job: await answerPhotoConsent(tx, audit, locked, command.answer, now),
+            order: locked.order,
+            billing: null,
+          };
+          break;
         case "finish":
           done = await finish(tx, audit, locked, now);
           break;
       }
-      const photos = (await jobPhotosOf(tx, [jobId])).get(jobId) ?? [];
-      return { job: { ...progressOf(done.job, done.order), photos }, billing: done.billing, repeated: false };
+      const shown = await photosAndConsent(tx, jobId, done.order.id);
+      return {
+        job: { ...progressOf(done.job, done.order), ...shown },
+        billing: done.billing,
+        repeated: false,
+      };
     });
   } catch (error) {
     if (!(error instanceof JobFlowError && error.code === REPEATS[command.type])) throw error;

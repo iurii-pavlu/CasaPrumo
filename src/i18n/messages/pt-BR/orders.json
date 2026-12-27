@@ -81,6 +81,35 @@
       "changeAmount": "Alterar valor",
       "agreed": "Combinado: {amount}",
       "notAgreed": "Valor ainda não combinado",
+      "photoConsent": {
+        "title": "Fotos no portfólio e nas redes",
+        "question": "O que o cliente respondeu?",
+        "answers": {
+          "no": "Não",
+          "anonymous": "Sim, sem nome e endereço"
+        },
+        "notAsked": "O cliente ainda não foi consultado",
+        "record": "{date}, {via}. Registrado por: {name}",
+        "via": {
+          "on_site": "no local, pelo celular do instalador",
+          "whatsapp": "pelo WhatsApp",
+          "phone": "por telefone",
+          "in_person": "pessoalmente"
+        },
+        "how": "Como respondeu",
+        "choose": "Escolha",
+        "change": "Alterar",
+        "cancel": "Cancelar",
+        "save": "Salvar",
+        "withdrawn": "As fotos saem do portfólio na hora. Apague você mesmo os posts já publicados.",
+        "result": {
+          "ok": "Resposta do cliente salva",
+          "unchanged": "Esta resposta já está registrada",
+          "demo": "No protótipo a resposta não é salva"
+        },
+        "forbidden": "Sem permissão para alterar este pedido. Entre novamente ou fale com o proprietário.",
+        "failed": "Não foi possível salvar. Atualize a página e tente de novo."
+      },
       "travel": {
         "title": "Deslocamento",
         "label": "Distância só de ida, km",
