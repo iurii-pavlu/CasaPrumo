@@ -274,6 +274,20 @@
       "when": 1798385610241,
       "tag": "0038_reporting_payment_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798388028013,
+      "tag": "0039_washing_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798388029219,
+      "tag": "0040_reporting_quote_minimum",
+      "breakpoints": true
     }
   ]
 }

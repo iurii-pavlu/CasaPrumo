@@ -53,7 +53,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_quotes",
-    row: "quote and its items: order number, city, price step, subtotal, modifiers, travel fee, total, target ok, sent, valid until, response, refusal reason",
+    row: "quote and its items: order number, city, price step, subtotal, modifiers, travel fee, total, minimum top-up, target ok, sent, valid until, response, refusal reason",
     roles: ["owner", "manager"],
     period: "created_at",
     task: "B-41a",

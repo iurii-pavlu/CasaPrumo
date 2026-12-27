@@ -9,6 +9,7 @@ export {
   loadTravelFeeCents,
   QUOTE_RULES_KEY,
   TRAVEL_KEY,
+  WASHING_KEY,
   type QuoteSettings,
   type TravelByCity,
 } from "./rules";
