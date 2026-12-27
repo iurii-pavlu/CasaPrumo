@@ -27,6 +27,8 @@ import {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Open as the page arrives (`/orders/new`), see `Drawer`. */
+  openOnArrival?: boolean;
   /** Every client known on the board, for the phone dedupe hint. */
   clients: readonly Client[];
   /** City preselected from the city tabs; Blumenau when "all". */
@@ -61,7 +63,7 @@ const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-
  * the card in "Новая заявка". In the demo everything stays on this screen;
  * with the database the screen's `onSave` saves it on the server (B-13b).
  */
-export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSave }: Props) {
+export function NewLeadSheet({ open, onOpenChange, openOnArrival, clients, defaultCityId, onSave }: Props) {
   const t = useTranslations("orders.leadForm");
   const tCities = useTranslations("cities");
   const locale = useLocale() as Locale;
@@ -133,7 +135,13 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
     errors.includes(k) ? { "aria-invalid": true, "aria-describedby": `lead-${k}-error` } : {};
 
   return (
-    <Drawer open={open} onOpenChange={close} title={t("title")} description={t("description")}>
+    <Drawer
+      open={open}
+      onOpenChange={close}
+      title={t("title")}
+      description={t("description")}
+      openOnArrival={openOnArrival}
+    >
       <form
         className="flex flex-col gap-3 text-[13px]"
         onSubmit={submit}
