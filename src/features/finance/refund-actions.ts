@@ -18,7 +18,13 @@ import { appPixProvider } from "@/server/payments/app-provider";
 import { cancelRefund, recordRefund, RefundError } from "@/server/payments/refunds";
 import { ReversalError, reversePayment } from "@/server/payments/reverse";
 import { appDb, dataSource } from "@/server/repositories";
-import { parseReason, parseRefund, type RefundDraft, type RefundErrors } from "./refund-form";
+import {
+  parseReason,
+  parseRefund,
+  type RefundDraft,
+  type RefundErrors,
+  type RefundTarget,
+} from "./refund-form";
 
 export type MoneyActionStatus =
   | "forbidden"
@@ -27,8 +33,10 @@ export type MoneyActionStatus =
   | "too_much"
   | "not_refundable"
   | "action"
-  | "not_yet"
   | "override_order"
+  | "job_in_progress"
+  | "partner_below_zero"
+  | "team_row_missing"
   | "not_cancellable"
   | "not_matched"
   | "bank_pix"
@@ -55,6 +63,7 @@ const draftInput = z
     date: z.string().max(20),
     reason: text,
     action: z.string().max(20),
+    lostReason: z.string().max(40),
   })
   .strict();
 const targetInput = z
@@ -63,6 +72,8 @@ const targetInput = z
     paidOn: z.string().max(20),
     onOrder: z.boolean(),
     surplusCents: cents.nullable(),
+    orderReceivedCents: cents.nullable(),
+    orderFinalCents: cents.nullable(),
   })
   .strict();
 
@@ -73,8 +84,12 @@ const statusOf: Record<string, MoneyActionStatus> = {
   TOO_MUCH: "too_much",
   NOT_REFUNDABLE: "not_refundable",
   ACTION: "action",
-  NOT_YET: "not_yet",
   OVERRIDE_ORDER: "override_order",
+  JOB_IN_PROGRESS: "job_in_progress",
+  PARTNER_BELOW_ZERO: "partner_below_zero",
+  // Paid-out shares no longer stop a refund (S1c-4): only an installer with pay on the order and
+  // no row in its team is refused with this code now.
+  PAID_SHARES: "team_row_missing",
   NOT_CANCELLABLE: "not_cancellable",
   NOT_MATCHED: "not_matched",
   BANK_PIX: "bank_pix",
@@ -127,7 +142,7 @@ async function run(work: Work | null): Promise<MoneyActionResult> {
  */
 export async function recordRefundAction(
   paymentId: string,
-  target: { refundableCents: number; paidOn: string; onOrder: boolean; surplusCents: number | null },
+  target: RefundTarget,
   draft: RefundDraft,
   today: string,
 ): Promise<MoneyActionResult> {
@@ -147,6 +162,7 @@ export async function recordRefundAction(
       refundedOn: value.date,
       reason: value.reason,
       orderAction: value.action,
+      ...(value.lostReason ? { lostReason: value.lostReason } : {}),
       expectedRefundableCents: input.data.target.refundableCents,
     });
     return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };

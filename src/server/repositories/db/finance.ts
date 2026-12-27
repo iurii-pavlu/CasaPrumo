@@ -148,6 +148,8 @@ async function addMoneyActions(
           onOrder && p.final_amount_cents !== null
             ? Math.max(0, Number(p.received) - Number(p.final_amount_cents))
             : null,
+        orderReceivedCents: onOrder && p.received !== null ? Number(p.received) : null,
+        orderFinalCents: onOrder && p.final_amount_cents !== null ? Number(p.final_amount_cents) : null,
         // A Pix from its own QR is the bank's record; a Pix still in the inbox has no order.
         reversible: onOrder && refunded === 0 && (p.method !== "pix" || p.pix_charge_id === null),
       });

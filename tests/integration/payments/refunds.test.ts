@@ -701,11 +701,15 @@ describe("money given back to a client (S1b-2)", () => {
         paidOn: localDate(new Date()),
         onOrder: true,
         surplusCents: 0,
+        orderReceivedCents: 10_000,
+        orderFinalCents: 45_000,
         reversible: true,
       });
       expect(incomeOf(ledger, stray.paymentId)?.payment).toMatchObject({
         onOrder: false,
         surplusCents: null,
+        orderReceivedCents: null,
+        orderFinalCents: null,
         reversible: false,
       });
 

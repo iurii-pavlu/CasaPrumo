@@ -10,15 +10,18 @@
  *   holds (its amount less its live refunds).
  * - The day: a real São Paulo day, not before the payment's day, not after today.
  * - A reason of 5–300 characters (spaces folded), kept in the journal.
- * - The order's action: «ждать доплату» (the order waits for the money again)
- *   or «ничего» (the order still holds its amount after the refund, or the Pix
- *   has no order). Reducing the amount and closing the order come with S1b-2b.
+ * - The order's action (`allowedActions`): «ничего» only where the order still
+ *   holds its amount after the refund (or the Pix has no order); otherwise
+ *   «ждать доплату», «уменьшить сумму» while the new amount stays above zero,
+ *   and «закрыть заказ» once all of its money is back, with the reason it is
+ *   lost (S1e-2).
  */
+import { refusalReasons, type RefusalReason } from "@/demo/orders-board";
 import { isCalendarDay, parseOpeningCashAmount } from "./opening-cash";
 
 export const refundMethods = ["cash", "card", "transfer", "pix"] as const;
 export type RefundMethod = (typeof refundMethods)[number];
-export const refundActions = ["await_payment", "none"] as const;
+export const refundActions = ["await_payment", "reduce_amount", "close_order", "none"] as const;
 export type RefundFormAction = (typeof refundActions)[number];
 
 export const REASON_MIN = 5;
@@ -31,6 +34,8 @@ export interface RefundDraft {
   date: string;
   reason: string;
   action: string;
+  /** With «закрыть заказ»: why the order is lost, as on the board; "" otherwise. */
+  lostReason: string;
 }
 
 export interface RefundValue {
@@ -39,13 +44,14 @@ export interface RefundValue {
   date: string;
   reason: string;
   action: RefundFormAction;
+  lostReason: RefusalReason | null;
 }
 
-export type RefundField = "amount" | "method" | "date" | "reason" | "action";
+export type RefundField = "amount" | "method" | "date" | "reason" | "action" | "lostReason";
 export type RefundErrors = Partial<
   Record<
     RefundField,
-    "amount" | "tooMuch" | "method" | "date" | "beforePayment" | "future" | "reason" | "action"
+    "amount" | "tooMuch" | "method" | "date" | "beforePayment" | "future" | "reason" | "action" | "lostReason"
   >
 >;
 
@@ -59,6 +65,10 @@ export interface RefundTarget {
   onOrder: boolean;
   /** The order's received money above its amount (0 or more); null with no order. */
   surplusCents: number | null;
+  /** The money the order holds now, this payment included; null with no order. */
+  orderReceivedCents: number | null;
+  /** The order's amount; null with no order. */
+  orderFinalCents: number | null;
 }
 
 /** A reason with its spaces folded, or null when it is too short or too long. */
@@ -71,6 +81,30 @@ export function parseReason(input: string): string | null {
 export function defaultAction(target: RefundTarget, cents: number | null): RefundFormAction {
   if (!target.onOrder) return "none";
   return cents !== null && cents <= (target.surplusCents ?? 0) ? "none" : "await_payment";
+}
+
+/** The order's amount after «уменьшить сумму», as the server works it out (never below what it keeps). */
+export function reducedAmount(target: RefundTarget, cents: number): number | null {
+  if (target.orderReceivedCents === null || target.orderFinalCents === null) return null;
+  return Math.max(target.orderFinalCents - cents, target.orderReceivedCents - cents);
+}
+
+/** The choices the server takes for this amount (`recordRefund`), in the order the form shows them. */
+export function allowedActions(target: RefundTarget, cents: number | null): RefundFormAction[] {
+  if (defaultAction(target, cents) === "none") return ["none"];
+  const actions: RefundFormAction[] = ["await_payment"];
+  if (cents === null || cents <= 0) return actions;
+  const lower = reducedAmount(target, cents);
+  if (lower !== null && lower > 0) actions.push("reduce_amount");
+  if (target.orderReceivedCents !== null && target.orderReceivedCents - cents === 0)
+    actions.push("close_order");
+  return actions;
+}
+
+/** The choice to keep when the amount changes: the same one while it still fits, else the first. */
+export function fittingAction(target: RefundTarget, cents: number | null, current: string): RefundFormAction {
+  const allowed = allowedActions(target, cents);
+  return (allowed as string[]).includes(current) ? (current as RefundFormAction) : allowed[0]!;
 }
 
 /** Checks the form against `today` (São Paulo) and the payment it is for. */
@@ -96,13 +130,19 @@ export function parseRefund(draft: RefundDraft, today: string, target: RefundTar
     cents !== null &&
     cents > 0 &&
     errors.amount === undefined &&
-    action !== defaultAction(target, cents)
+    !allowedActions(target, cents).includes(action)
   )
     errors.action = "action";
+
+  const lostReason =
+    action === "close_order" && (refusalReasons as readonly string[]).includes(draft.lostReason)
+      ? (draft.lostReason as RefusalReason)
+      : null;
+  if (action === "close_order" && lostReason === null) errors.lostReason = "lostReason";
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
-    value: { cents: cents!, method: draft.method as RefundMethod, date, reason: reason!, action },
+    value: { cents: cents!, method: draft.method as RefundMethod, date, reason: reason!, action, lostReason },
   };
 }
