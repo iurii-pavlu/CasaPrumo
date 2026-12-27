@@ -42,6 +42,11 @@ export function pixReceivedText(item: BookedPix, locale: BotLocale): string | nu
   const amount = formatMoney(item.pix.amountCents);
   const { outcome } = item;
   if (outcome.kind === "duplicate") return null;
+  // S1d-4: a Pix on no order that the bank had already given back in full: its inbox row is closed.
+  if (outcome.kind === "unmatched" && (outcome.refundsBooked?.cents ?? 0) >= item.pix.amountCents)
+    return ru
+      ? `Casa Prumo: получен Pix ${amount} без заказа, но банк уже вернул его клиенту целиком. Ничего делать не нужно.`
+      : `Casa Prumo: Pix de ${amount} recebido sem pedido, mas o banco já o devolveu inteiro ao cliente. Nada a fazer.`;
   if (outcome.kind === "unmatched") {
     const order = outcome.orderNumber
       ? ru

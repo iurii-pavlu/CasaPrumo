@@ -354,7 +354,10 @@ export async function settleInbox(
   });
 }
 
-/** A stray Pix whose refund was cancelled holds money again: its inbox row opens again. */
+/**
+ * A stray Pix whose refund was cancelled holds money again: its inbox row opens again, also when
+ * the server had closed it for the bank's refunds (S1d-4: `resolved_refund_id` is cleared too).
+ */
 async function reopenInbox(
   tx: DbExecutor,
   audit: AuditRecorder,
@@ -369,7 +372,13 @@ async function reopenInbox(
   if (!before?.resolvedAt) return;
   await tx
     .update(schema.unmatchedPayments)
-    .set({ resolvedBy: null, resolvedAt: null, resolutionNote: null, updatedAt: new Date() })
+    .set({
+      resolvedBy: null,
+      resolvedAt: null,
+      resolvedRefundId: null,
+      resolutionNote: null,
+      updatedAt: new Date(),
+    })
     .where(eq(schema.unmatchedPayments.id, before.id));
   audit.record({
     section: "finance",
@@ -380,6 +389,7 @@ async function reopenInbox(
     diff: {
       before: {
         resolvedBy: before.resolvedBy,
+        resolvedRefundId: before.resolvedRefundId,
         resolvedAt: before.resolvedAt.toISOString(),
         resolutionNote: before.resolutionNote,
       },

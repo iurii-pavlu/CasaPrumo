@@ -316,6 +316,13 @@
       "when": 1798403220795,
       "tag": "0044_payment_refund_clashes",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798407421484,
+      "tag": "0045_inbox_closed_by_bank_refund",
+      "breakpoints": true
     }
   ]
 }
