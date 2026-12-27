@@ -182,6 +182,7 @@
       "stale": "O valor mudou enquanto a janela estava aberta. Atualize a página.",
       "not_accrued": "A comissão já foi paga ou cancelada. Atualize a página.",
       "nothing_to_pay": "Nada a pagar: o total é 0.",
+      "overpayment_line": "Esta linha é uma decisão sobre pagamento a mais e não pode ser cancelada sozinha.",
       "signed_out": "Sua sessão terminou. Entre novamente.",
       "forbidden": "Só o proprietário pode fazer isso.",
       "error": "Não foi possível salvar. Tente de novo.",

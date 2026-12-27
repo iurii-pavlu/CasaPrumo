@@ -18,6 +18,7 @@ import { krScoreBp, FULL_SCORE_BP } from "@/features/goals/scoring";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
+import { boundMetricValues, isBoundMetric } from "@/server/goals/metric-values";
 import type { BotLocale } from "@/server/telegram";
 
 export interface DigestJob {
@@ -121,20 +122,29 @@ export async function loadMorningDigest(db: DbExecutor, at: Date = new Date()): 
     const risks: DigestRisk[] = [];
     // Key results of the sprint running today, behind a straight-line pace through the sprint.
     const krRows = await rows(sql`
-      select k.label_ru, k.label_pt, k.unit, k.current_value, k.target_value, s.starts_on, s.ends_on
+      select k.label_ru, k.label_pt, k.unit, k.current_value, k.target_value, k.metric_binding,
+             s.starts_on::text as starts_on, s.ends_on::text as ends_on
       from key_results k
       join objectives ob on ob.id = k.objective_id
       join sprints s on s.id = ob.sprint_id
-      where k.deleted_at is null and ob.deleted_at is null
+      where k.deleted_at is null and ob.deleted_at is null and not k.is_later
         and s.starts_on <= ${day}::date and s.ends_on >= ${day}::date
       order by ob.position, k.position`);
+    // A KR bound to a metric is counted from the data, as on Goals; the others are at their last check-in.
+    const counted = krRows.some((r) => isBoundMetric(r.metric_binding as string | null))
+      ? await boundMetricValues(
+          tx,
+          { startsOn: String(krRows[0]!.starts_on), endsOn: String(krRows[0]!.ends_on) },
+          at,
+        )
+      : new Map<string, number>();
     for (const r of krRows) {
-      const starts = startOf(String(r.starts_on).slice(0, 10)).getTime();
-      const ends = startOf(String(r.ends_on).slice(0, 10)).getTime() + DAY_MS;
+      const starts = startOf(String(r.starts_on)).getTime();
+      const ends = startOf(String(r.ends_on)).getTime() + DAY_MS;
       const expectedBp = Math.round(((from.getTime() - starts) / (ends - starts)) * FULL_SCORE_BP);
       const scoreBp = krScoreBp(
         r.unit as Parameters<typeof krScoreBp>[0],
-        num(r.current_value),
+        counted.get(String(r.metric_binding)) ?? num(r.current_value),
         num(r.target_value),
       );
       if (scoreBp < expectedBp)

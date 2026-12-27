@@ -56,6 +56,7 @@ flowchart LR
   subgraph Shell[Desktop / mobile shell]
     G[Goals /goals] --> G2[Weekly review /goals/review]
     G --> G3[Plan draft /goals/plan]
+    G --> G4[First steps /goals/first-steps]
     O[Orders /orders] --> O1[Pipeline]
     O --> O2[Clients]
     O --> O3[Cases]
@@ -113,6 +114,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 | S-01 | `/goals` | Goals — OKRs and weekly tasks (owner home) | MOCKUP: Main |
 | S-02 | `/goals/plan` | Planner weekly plan draft (approve tasks) | GUESS |
 | S-03 | `/goals/review` | Friday review | GUESS |
+| S-03a | `/goals/first-steps` | First steps: the launch plan as OKRs | GUESS (owner, 23/12/2026) |
 | S-04 | `/orders` | Orders — KPI strip, pipeline, client drawer | MOCKUP: Market |
 | S-05 | `/orders?tab=clients` | Clients table + segments builder | GUESS |
 | S-06 | `/orders?tab=cases` | Cases (complaints, warranty) | GUESS |
@@ -203,7 +205,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 **Actions:** click KR → check-in sheet (value, confidence 1–10, comment) `GUESS`; click task → toggle status / edit; "+ задача" per person `GUESS`; Planner button → S-02; "Карта городов" → launch-rules sheet (stages, thresholds, editable by owner) `GUESS`; "Discuss" on any KR.
 **Mobile order:** Sprint card → objectives → tasks → finance week.
-**Empty:** no active sprint → "Спринт не настроен · Создать спринт" (owner). **Error:** per card.
+**Empty:** no sprint → "Спринт не настроен · Создать спринт" (owner; opens S-03a), the tasks stay. **Error:** per card.
 **Roles:** owner full; manager sees objectives and own tasks, no finance card; installer/contractor/accountant: no access.
 
 ### S-02 Planner plan draft · GUESS · PHASE A (static)
@@ -214,12 +216,17 @@ Built in A-33: rows also show city and effort (PLANNER_AGENT §8); ✎ edits tit
 KR deltas for the week, 3 insights, one proposed experiment (links to S-17 Experiments), check-in form per KR in one list. Owner only.
 Built in A-33: deltas show start → end of the reviewed week and the target; paid orders and average ticket are counted from orders, other KRs end at their Goals values. Insights follow PLANNER_AGENT §4.2 (fact → cause → action → KR). The experiment is the Metrics "experiment of the week" record. Check-ins: value and confidence 1–10 per KR plus one comment for the week (Phase B: `create_okr_checkin_draft`). Phase A keeps no check-in values, so the Goals bars do not move (the S-01 check-in sheet does not save either); Phase B writes `checkins` rows with their audit events and recomputes KR progress.
 
+### S-03a First steps · GUESS · PHASE B (B-51c)
+The launch plan (`docs/OKR.md`) as the owner asked for it: global objectives and key results only, no tasks. One section per sprint, the one under way first, then what is ahead, then the finished ones: name, state (идёт / впереди / завершён), dates, "Выполнено 3 из 7" and the progress in percent (the average of its objectives, the OKR score of S-01). Under it one card per objective: title, percent, and its key results with a done mark, value / target and a bar. A key result that waits for a third party reads "позже", takes no mark and counts nowhere; an objective made only of such ones stands last.
+**Actions (owner):** tap a key result → the S-01 check-in sheet; "Изменить" shows the pencils and the "+" buttons (sprint, objective, key result: text in RU and PT-BR, who counts it, unit, target, "позже"); removing asks once more. **Empty:** the owner loads the ready plan from the first day of the sprint (10/01/2027 suggested) or creates a sprint of their own; a manager reads "Плана ещё нет". **Mobile:** one column.
+**Roles:** owner full; manager reads; nobody else (a contractor's Goals keeps the current sprint only).
+
 ### S-04 Orders — pipeline and client drawer · MOCKUP: Market · PHASE A
 
 **KPI strip:** ЛИДЫ ЗА НЕДЕЛЮ 14 (+3 к прошлой) · КОНВЕРСИЯ В СМЕТУ 36% (цель 25%) · СРЕДНИЙ ЧЕК · СПРИНТ R$ 812 (цель R$ 750) · ОПЛАЧЕНО ЗА СПРИНТ 7 из 25.
 **Tabs:** Воронка · Клиенты · Кейсы · 1 · Тест цен · (`ASSUMPTION`) К дожиму сегодня (follow-ups) — the brief requires a "To follow up today" queue but the mockup has no tab; add it as the 5th tab with a count badge.
 **Pipeline:** 6 columns — Новая заявка (3) · Смета отправлена (2) · Выезд назначен (1) · Монтаж в графике (2) · Сдано и оплачено (7, collapsed "ещё 6 заказов") · Потерян (2). Cards as in the mockup (Marcos, Patrícia, Studio Linha, Ana Ribeiro, Carlos, Helena, Juliana, Roberto, Fernanda, Lucas). New-lead card shows "Составить смету →". Button **+ Новая заявка** → S-09.
-**Client drawer (Ana Ribeiro):** city · district; buttons WhatsApp · Смета · Pix-счёт; ЖК/адрес, пропуск в ЖК (status), стены/потолок, высота потолка, источник with campaign code, согласие на рассылки with date; order history (current order card with status, R$, "Новый клиент · первый заказ"); owner-only margin estimate `R$ 517 · 44%`; follow-up line "Напоминание клиенту: 08/12 в 10:00, если не ответит"; note.
+**Client drawer (Ana Ribeiro):** city · district; buttons WhatsApp · Смета · Pix-счёт; ЖК/адрес, пропуск в ЖК (status), стены/потолок, высота потолка, источник with campaign code, согласие на рассылки with date; order history (current order card with status, R$, "Новый клиент · первый заказ"); owner-only margin estimate `R$ 517 · 44%`; follow-up line "Напоминание клиенту: 08/12 в 10:00, если не ответит"; note. «Фото в портфолио и соцсетях» (C-03): the client's answer with the day, how it was given and who recorded it; «Изменить» for owner and manager asks what the client answered and how (WhatsApp, by phone, in person).
 
 **Actions:** drag a card between columns (desktop) / "Переместить в…" menu (mobile, `ASSUMPTION`: no drag on touch); moving to *Потерян* asks the refusal reason (enum from Appendix A); moving to *Сдано и оплачено* without a payment shows the owner-override confirm (invariant 2), with a reason field (3–300 characters, B-14); when confirmed payments cover the order it is a plain confirm. With the database every move is saved on the server and refused moves show why in a toast (BACKEND §4.12). WhatsApp → opens `wa.me` link (Phase A: shows the link in a toast, does not navigate). Смета → S-10. Pix-счёт → sheet with a fake QR and copy-paste code. «Оплата получена» (owner only, B-27c-b; an order in «Монтаж в графике» with an amount, or with the database one that waits for its money) → sheet: «Осталось получить R$ … : оплачено … из …», method Наличные / Карта / Перевод, amount (prefilled with what is due, never more), date (today, not in the future), note; when the order has an open Pix QR, a line says it will be cancelled at the bank. After saving, the drawer shows «Получено R$ … из R$ …»; an order paid in full moves to «Сдано и оплачено». In the demo the payment stays on the page.
 **Mobile:** KPI strip as a 2×2 grid; pipeline becomes a column selector (segmented control with counts) + vertical card list; drawer = full-screen sheet.
@@ -280,11 +287,15 @@ Period chip "Прошлая неделя · 30/11–06/12".
 - *Centre — События:* the five events (new lead Marcos IG03; Pix R$ 980 Beatriz; risk KR reviews 4/15; 5★ Fernanda; complaint Rafael) each with one action.
 - *Right — tabs Каналы · Кампании · Соцсети:* channel table (spend, leads, в смету, orders, revenue, CAC, ROAS) with total row for Blumenau; footnote with the CAC formula and attribution rule.
 Actions: event button opens the related record; channel row → campaign drill-down; period selector (week / sprint / 30 days).
-Roles: owner, manager (no spend? `ASSUMPTION`: manager sees spend); contractor → S-25 instead.
+Built in C-01: tab «Кампании» with real campaigns (with the database): "+ Кампания" (name, channel, suggested code, city, contractor), and a sheet per campaign with the ready WhatsApp link, a UTM link for a page of the site, "Закрыть кампанию" / "Открыть снова" (docs/UTM.md). The lead count is of all time there.
+Built in C-04: on the same tab "Внести расход" (campaign, day, amount, optional views, clicks and conversations; goes on to the next running campaign) and "Загрузить CSV" (Meta Ads Manager or Google Ads: columns, campaigns, check, then load); columns "Расход, всего" and "Цена лида"; a freshness line per channel; the last 14 days of spend in the campaign's sheet, each open to correction.
+Roles: owner, manager (both create and close campaigns, C-01, and enter spend, C-04); contractor → S-25 instead.
+**«Портфолио» (`/marketing/portfolio`, C-03):** link at the top of Marketing. Finished works whose client answered «да, без имени и адреса», after-photos only, newest first, filtered by the city tabs: job title, city, day, order number; never the client's name, district or address. Two counts for the whole company: works with photos before and after (the figure for KR P1.2, docs/OKR.md) and finished works without consent. «Скачать» on each photo for the owner only (a JPEG, journalled); the manager sees the portfolio. *Empty:* why there is nothing yet and when a work appears.
 
 ### S-17 Metrics — Lean Metrics · MOCKUP: Metrics · PHASE A
 **Tabs:** Воронка и главная метрика · Каналы · Юнит-экономика · Тревоги и пороги · Эксперименты. **Period:** Сегодня · 7 дней · Спринт · 30 дней · Период….
 Main tab blocks, all from the mockup: OMTM hero (Заявка → согласованная смета 36%, +7 п.п., `5 из 14`, target 25%, alert below 20%, split by channel, trend chart with target and alert lines); open alerts (3: CAC Meta threshold, Meta dialog cost anomaly, Direct bot anomaly) with Открыть / Обсудить / Создать эксперимент; funnel for 7 days (31 → 14 → 11 → 5 → 4 → 3) with the "biggest loss" sentence; leading indicators (6 tiles); channels table; AI visibility card (0 из 56, per assistant, competitors, readiness checklist, "План канала", "Ответы ассистентов"); experiment of the week (hypothesis, metric, guardrail, dates, Запустить / Изменить); unit economics; data-source freshness strip.
+Built in C-07: «Каналы» and «Юнит-экономика» on real data: ad spend and CAC per channel and blended, the sprint's average margin and margin ÷ CAC, each with the orders behind it; grey with «мало данных» below 10 (BACKEND §20.1). The manager sees no margin.
 **Note:** the mockup checks ChatGPT, Gemini, Perplexity, Claude; the brief (5.7) lists ChatGPT, Gemini, Perplexity, Copilot. Phase A follows the mockup; the engine list is a setting.
 **Mobile:** OMTM → alerts → funnel → leading → the rest; tables scroll horizontally with the first column sticky.
 **Roles:** owner, manager; contractor sees only their channels (S-25).
@@ -317,7 +328,7 @@ Built in A-25b from the same rows as the Settings AI spend (`src/demo/ai-usage.t
 Opened from the gear. Tabs: Компания · Пользователи и права · ИИ и уведомления · Интеграции · Сервер и обновления · Резервные копии. Banner "Изменять может только владелец".
 - **ИИ и уведомления** (MOCKUP: Settings): AI connections table (DeepSeek Flash, DeepSeek Pro, Claude (отчёты)) + edit form (type, endpoint, write-only key, model, daily cap, Проверить подключение, Сохранить); routing table (use case → model → fallback); AI spend line; Telegram bot (token, recipients with link status, Отправить тест); notification rules table (14 events × recipients × frequency × time, urgent flags), timezone + quiet hours line.
 - **Сервер и обновления** (MOCKUP: Server): reboot-required banner; version card (v0.3.2 installed, v0.4.0 available, release notes, Проверить / Установить / Вернуть прошлую версию; password re-entry note); last update steps; health tiles (CPU, RAM, disk, latency); services table; update history; alerts footnote. Built in A-27. Tile colours follow the alert limits of BACKEND §19; the latency tile has no limit there, so `ASSUMPTION`: amber from 500 ms p95 or 1% errors, red from 1 s or 5% errors.
-- **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours, target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models.
+- **Компания** `GUESS`: legal data, CNPJ, logo, cities and stages with launch rule, working hours and holidays (C-02), target average ticket (R$ 750), price list & price steps, modifiers, travel fees by city/weekday, pipeline statuses, tax regime, pay models. «Шаблоны замеров» (C-06, owner, with the database): the fields an installer measures for curtains and blinds, a TV mount and furniture assembly: names in Russian and Portuguese, unit (mm, cm, m), order, add and remove; the phone's form reads them from C-08.
 - **Пользователи и права** `GUESS`: users table (name, role, position, status, 2FA, last login), invite, deactivate (never delete); permission matrix role × module × view/edit/export; devices list. Built in A-28b; the matrix is read from `src/lib/permissions.ts` (`moduleAccess`, `accessScope`) and is read-only until Phase B. The manager changes Goals (own tasks), Orders, Jobs and Mailing (PLANNER_DEV §4: clients, orders, schedule, client messaging) and Partners without contract terms (A-30), and only reads Marketing, Metrics and Social (A-28b review; B-12c lets the owner narrow these rights, not widen them); `ASSUMPTION`: the contractor ticks off own tasks; exports exist for Finance, Reports and a client's LGPD data (Orders); the owner role cannot be invited and the owner cannot deactivate themselves. B-12a: with the real sign-in the users table comes from the database (real 2FA state); an invite shows a copyable one-time link (7 days, also mailed) that opens `/invite` to set the password, «Новая ссылка» for an invited person, a contractor's work (ads / content) in the invite; B-12b: «Сбросить 2FA» (with a confirmation) and «Выйти везде» on a staff member's row, never on an owner's; the devices card lists staff devices (browser, address, last activity) with «Выйти на устройстве»; owners' own devices stay on «Безопасность». B-12c: «Изменить роль» on a staff member's row (role, position, a contractor's work; an installer with an unfinished visit keeps the role until it is finished); the matrix cells the owner may change are buttons (a cell can be switched off and back on up to the defaults, never above them), a changed cell is marked «изменено», and «Вернуть по умолчанию» (with a confirmation) restores every cell; the owner's column and Settings are fixed; the dock follows the saved matrix. In the demo the matrix stays read-only.
 - **Интеграции** `GUESS`: one row per adapter (Banco Inter, Meta, Google Ads, GA4, Google Business, ManyChat, TikTok, YouTube, SMTP) with status "Мок · ждёт ключи" and the env variable name to set — never a secret field in Phase A. Built in A-28b; variable names in `.env.example` (`ASSUMPTION`: names chosen here, Phase B adapters keep them).
 - **Резервные копии** `GUESS`: same cards as S-21 + schedule, retention, "Проверить восстановление сейчас". Built in A-27 with a table of the latest runs; retention can only be raised above BACKEND §9 (7/4/12); the full backup can be moved between 00:00 and 03:00 only, so it and its alert finish before the night reboot (04:15) and the update check (04:30); runs are append-only, and the panel has no delete and no restore of the live database (that follows `RUNBOOK_RESTORE.md`).
@@ -344,9 +355,10 @@ Login (email, password), 2FA code from Google Authenticator (every user, owner d
 - **Current job card** `09:00 · SERVIÇO 1 DE 3`: Beatriz · Ed. Mar Azul, apto 1204, Centro, Balneário Camboriú; access chip "Portaria liberada"; Serviço / Teto / Fixação lines; checklist (Aspirador ligado ao furar, Proteção no piso e propés, Fotos antes e depois).
 - **Flow (one big button at a time, ≥ 48 px):**
   1. **Iniciar serviço** — "Registra o horário de início no seu cartão" → state "Em andamento · início 09:02"; before-photos prompt.
-  2. **Finalizar serviço** — requires ≥ 2 after photos (setting) and the checklist; consumables used (optional quick picker).
-  3. **Pix para Casa Prumo R$ 980,00** — QR + copy code, "Aguardando pagamento…". Phase A: button "Simular pagamento (protótipo)".
-  4. **Pago via Pix · R$ 980,00** — "Serviço concluído em 2 h 10 min · tempo registrado"; button **Pedir avaliação no WhatsApp** ("Mensagem pronta com o link da avaliação no Google"); "Próximo serviço".
+  2. **«Можно показать фото этой работы?»** (C-03), above the finish button: the phrase to say to the client, always in PT-BR, and the answers «Нет» / «Да, без имени и адреса». Nothing is preselected and it never blocks Finish; without an answer the photos stay private. If the client declined at the office, the card says so instead of asking, and only the owner or a manager can change it.
+  3. **Finalizar serviço** — requires ≥ 2 after photos (setting) and the checklist; consumables used (optional quick picker).
+  4. **Pix para Casa Prumo R$ 980,00** — QR + copy code, "Aguardando pagamento…". Phase A: button "Simular pagamento (protótipo)".
+  5. **Pago via Pix · R$ 980,00** — "Serviço concluído em 2 h 10 min · tempo registrado"; button **Pedir avaliação no WhatsApp** ("Mensagem pronta com o link da avaliação no Google"); "Próximo serviço".
 - **DEPOIS:** next jobs (14:00 Cláudia, persianas 3 janelas, Pioneiros, "Portaria pendente"; 16:30 Thiago, TV 55", Ariribá).
 - **Monthly target strip:** "Meta do mês · Pleno" + `11 / 30 serviços` (the mockup's `{{xpText}}` binding = this text; no XP wording).
 - States: *empty* "Sem serviços hoje. Veja a Agenda"; *error* "Sem conexão. Mostrando dados das 07:00" with retry; *Pix error* "Não foi possível gerar o Pix · Tentar de novo · Receber em dinheiro/cartão (avisar o dono)".
@@ -366,6 +378,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 | Screen | Owner | Manager | Installer | Contractor | Accountant |
 |---|---|---|---|---|---|
 | Goals S-01–03 | ✓ | own tasks | — | own tasks | — |
+| First steps S-03a | ✓ | view | — | — | — |
 | Orders S-04–09 | ✓ | ✓ (no margin) | — | — | — |
 | Quote S-10 | ✓ | ✓ (no margin) | — | — | — |
 | Jobs S-11–13 | ✓ | ✓ | own via /m | — | — |

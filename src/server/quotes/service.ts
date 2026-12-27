@@ -112,6 +112,7 @@ export interface PricedQuote {
   porcelainCents: number;
   urgentCents: number;
   modifiersCents: number;
+  minimumTopUpCents: number;
   travelFeeCents: number;
   totalCents: number;
   targetOk: boolean;
@@ -128,7 +129,7 @@ export interface SavedQuote extends PricedQuote {
 }
 
 type ServiceRow = typeof services.$inferSelect;
-type PriceListItem = ServiceRow & { id: string };
+type PriceListItem = ServiceRow & { id: string; washing: boolean };
 
 function parseInput(input: unknown) {
   const result = quoteInputSchema.safeParse(input);
@@ -230,7 +231,7 @@ async function loadPriceList(db: QuoteDb, wanted: readonly string[]): Promise<Pr
       throw new QuoteError("SERVICE_INACTIVE", "Service is no longer offered", { serviceId: id });
   }
   // Inactive services stay out of the upsells; the requested ones are all active by now.
-  return rows.filter((r) => r.active);
+  return rows.filter((r) => r.active).map((r) => ({ ...r, washing: r.work === "washing" }));
 }
 
 function engineError(error: unknown): never {
@@ -298,6 +299,7 @@ async function prepare(
     porcelainCents: result.porcelainCents,
     urgentCents: result.urgentCents,
     modifiersCents: result.modifiersCents,
+    minimumTopUpCents: result.minimumTopUpCents,
     travelFeeCents: result.travelFeeCents,
     totalCents: result.totalCents,
     targetOk: result.targetOk,
@@ -352,6 +354,7 @@ interface QuoteSnapshot {
   modifiers: unknown;
   subtotalCents: number;
   modifiersCents: number;
+  minimumTopUpCents: number;
   travelFeeCents: number;
   totalCents: number;
   targetOk: boolean;
@@ -414,6 +417,7 @@ export async function saveQuoteDraft(
     modifiers,
     subtotalCents: result.itemsSubtotalCents,
     modifiersCents: result.modifiersCents,
+    minimumTopUpCents: result.minimumTopUpCents,
     travelFeeCents: result.travelFeeCents,
     totalCents: result.totalCents,
     targetOk: result.targetOk,
@@ -458,6 +462,7 @@ export async function saveQuoteDraft(
       modifiersKey(stored.modifiers) === modifiersKey(modifiers) &&
       stored.subtotalCents === values.subtotalCents &&
       stored.modifiersCents === values.modifiersCents &&
+      stored.minimumTopUpCents === values.minimumTopUpCents &&
       stored.travelFeeCents === values.travelFeeCents &&
       stored.totalCents === values.totalCents &&
       stored.targetOk === values.targetOk &&
@@ -483,6 +488,7 @@ export async function saveQuoteDraft(
       modifiers: before.modifiers,
       subtotalCents: before.subtotalCents,
       modifiersCents: before.modifiersCents,
+      minimumTopUpCents: before.minimumTopUpCents,
       travelFeeCents: before.travelFeeCents,
       totalCents: before.totalCents,
       targetOk: before.targetOk,
@@ -528,6 +534,7 @@ export async function saveQuoteDraft(
     modifiers,
     subtotalCents: result.itemsSubtotalCents,
     modifiersCents: result.modifiersCents,
+    minimumTopUpCents: result.minimumTopUpCents,
     travelFeeCents: result.travelFeeCents,
     totalCents: result.totalCents,
     targetOk: result.targetOk,
@@ -726,6 +733,7 @@ export async function assertDraftCurrent(tx: QuoteDb, quoteId: string, at: Date 
     !sameLines ||
     fresh.itemsSubtotalCents !== stored.subtotalCents ||
     fresh.modifiersCents !== stored.modifiersCents ||
+    fresh.minimumTopUpCents !== stored.minimumTopUpCents ||
     fresh.travelFeeCents !== stored.travelFeeCents ||
     fresh.totalCents !== stored.totalCents
   )

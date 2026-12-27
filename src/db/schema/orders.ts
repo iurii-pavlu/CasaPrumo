@@ -16,6 +16,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -163,6 +164,8 @@ export const jobs = pgTable(
       columns: [t.orderId, t.installerId],
       foreignColumns: [orderInstallers.orderId, orderInstallers.userId],
     }).onDelete("restrict"),
+    // For measurement_sets (C-06): a set's job is a job of the set's order.
+    unique("jobs_id_order_key").on(t.id, t.orderId),
     index("jobs_order_idx").on(t.orderId),
     index("jobs_installer_scheduled_idx").on(t.installerId, t.scheduledAt),
     check("jobs_planned_minutes", sql`${t.plannedMinutes} is null or ${t.plannedMinutes} > 0`),

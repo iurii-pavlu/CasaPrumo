@@ -24,6 +24,7 @@ const ownerScreens: Record<string, readonly string[]> = {
     "/goals",
     "/goals/plan",
     "/goals/review",
+    "/goals/first-steps",
     "/orders",
     "/orders/new",
     "/orders?tab=clients",

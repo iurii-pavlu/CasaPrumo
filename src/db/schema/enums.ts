@@ -93,6 +93,12 @@ export const leadSource = pgEnum("lead_source", [
   "other",
 ]);
 
+/** `campaigns.channel` (`campaignChannels` in src/features/marketing/campaign-logic.ts; docs/UTM.md). */
+export const campaignChannel = pgEnum("campaign_channel", ["meta", "google_ads", "google_maps", "other"]);
+
+/** How a day of `ad_spend_daily` was entered (C-04); the APIs of C-20 and C-23 add theirs. */
+export const adSpendSource = pgEnum("ad_spend_source", ["manual", "csv"]);
+
 /** How the client agreed to mailings (`ConsentSource`, invariant 5). */
 export const consentSource = pgEnum("consent_source", ["whatsapp", "leadForm", "afterJob"]);
 
@@ -112,7 +118,10 @@ export const partnerType = pgEnum("partner_type", [
 export const partnerStatus = pgEnum("partner_status", ["active", "prospect", "paused"]);
 
 /** What one `qty` of a service is. */
-export const serviceUnit = pgEnum("service_unit", ["piece", "meter", "point", "job"]);
+export const serviceUnit = pgEnum("service_unit", ["piece", "meter", "point", "job", "square_meter"]);
+
+/** What is done: decides the verb of the PT-BR client message and the payment line of the PDF (B-50). */
+export const serviceWork = pgEnum("service_work", ["installation", "washing"]);
 
 /** The price test steps (`priceTestSteps` in src/demo/price-test.ts). */
 export const priceStepCode = pgEnum("price_step_code", ["base", "plus20", "plus40", "plus60", "b2b"]);
@@ -145,6 +154,16 @@ export const orderStatus = pgEnum("order_status", [
   "paid",
   "lost",
 ]);
+
+/** What a measurement set is taken for (C-06; `measurementJobTypes` in src/lib/measurements.ts). */
+export const measurementJobType = pgEnum("measurement_job_type", [
+  "curtains_blinds",
+  "tv_mount",
+  "furniture_assembly",
+]);
+
+/** The unit a value was typed in (C-06); the value itself is always whole millimetres. */
+export const measurementUnit = pgEnum("measurement_unit", ["mm", "cm", "m"]);
 
 export const paymentMethod = pgEnum("payment_method", ["pix", "cash", "card", "transfer"]);
 
@@ -226,6 +245,14 @@ export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", 
  */
 export const commissionKind = pgEnum("commission_kind", ["accrual", "correction", "top_up"]);
 
+/**
+ * S1c (docs/plans/s1-refunds.md § "Overpayments"): an installer's pay or a partner's commission
+ * already paid out for an order that is no longer paid (or no longer owes that much).
+ */
+export const overpaymentKind = pgEnum("overpayment_kind", ["installer", "partner"]);
+/** `open` waits for the owner; `withheld` / `waived` are the owner's decision (S1c-2); `closed`: owed again. */
+export const overpaymentStatus = pgEnum("overpayment_status", ["open", "withheld", "waived", "closed"]);
+
 // ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
 // Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.
 
@@ -299,3 +326,9 @@ export const botConversationStatus = pgEnum("bot_conversation_status", [
 
 /** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
 export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);
+
+/** The client's answer about job photos in marketing (`photoConsentAnswers`, C-03). No row means «no». */
+export const photoConsentAnswer = pgEnum("photo_consent_answer", ["no", "anonymous"]);
+
+/** How the client answered (`photoConsentVias`, C-03): `on_site` is the installer's phone before Finish. */
+export const photoConsentVia = pgEnum("photo_consent_via", ["on_site", "whatsapp", "phone", "in_person"]);

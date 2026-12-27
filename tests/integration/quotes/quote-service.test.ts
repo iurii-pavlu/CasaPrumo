@@ -11,6 +11,7 @@ import {
   QUOTE_RULES_KEY,
   saveQuoteDraft,
   TRAVEL_KEY,
+  WASHING_KEY,
   type QuoteAuditEvent,
   type QuoteInput,
 } from "@/server/quotes";
@@ -531,6 +532,99 @@ describe("quote engine on the server (B-15)", () => {
         [QUOTE_RULES_KEY, JSON.stringify({ targetTicketCents: 40_000 }), new Date(AT.getTime() - 500)],
       );
       expect(await codeOf(priceQuote(f.db, f.owner, input, AT))).toBe("SETTINGS_INVALID");
+    }));
+
+  it("washing: minimum order stored apart, no ceiling or porcelain, a new minimum outdates the draft (B-50)", () =>
+    rolledBack(pool, async (client) => {
+      const f = await fixture(client);
+      const { rows } = await client.query(
+        `insert into services (code, name_ru, name_pt, unit, work, base_price_cents, b2b_price_cents)
+         values ('wall-test', 'wall-test', 'wall-test', 'square_meter', 'washing', 600, 500) returning id`,
+      );
+      const wall = rows[0].id as string;
+      await client.query("set local role casaprumo_app");
+      const audit = recorder();
+      const input: QuoteInput = {
+        orderId: f.orderB2C,
+        priceStep: "base",
+        items: [{ serviceId: wall, qty: 30 }],
+        modifiers: { highCeiling: true, porcelainPoints: 3, urgent: true },
+      };
+      const stored = async (quoteId: string) =>
+        (
+          await client.query(
+            `select subtotal_cents::int as subtotal, modifiers_cents::int as modifiers,
+                    minimum_top_up_cents::int as top_up, travel_fee_cents::int as travel, total_cents::int as total
+               from quotes where id = $1`,
+            [quoteId],
+          )
+        ).rows[0];
+
+      // 30 m² × R$ 6 = R$ 180, urgent 25 % = R$ 45: R$ 25 short of R$ 250; travel R$ 50 on top.
+      const saved = await saveQuoteDraft(f.db, audit, f.owner, input, AT);
+      expect(saved).toMatchObject({ highCeilingCents: 0, porcelainCents: 0, minimumTopUpCents: 2_500 });
+      expect(await stored(saved.quoteId)).toEqual({
+        subtotal: 18_000,
+        modifiers: 4_500,
+        top_up: 2_500,
+        travel: 5_000,
+        total: 30_000,
+      });
+      expect(audit.events[0].diff).toMatchObject({ after: { minimumTopUpCents: 2_500, totalCents: 30_000 } });
+      // The same save again changes nothing, and the draft may go to the client.
+      const again = { ...input, quoteId: saved.quoteId };
+      expect((await saveQuoteDraft(f.db, audit, f.owner, again, AT)).changed).toBe(false);
+      await assertDraftCurrent(f.db, saved.quoteId, AT);
+
+      // An installation line of R$ 150 counts towards the minimum and takes the ceiling and porcelain.
+      const mixed = await saveQuoteDraft(
+        f.db,
+        audit,
+        f.owner,
+        { ...again, items: [...input.items, { serviceId: f.blind, qty: 1 }] },
+        AT,
+      );
+      expect(mixed).toMatchObject({
+        highCeilingCents: 4_500,
+        porcelainCents: 24_000,
+        urgentCents: 8_250,
+        minimumTopUpCents: 0,
+      });
+      expect((await stored(saved.quoteId)).top_up).toBe(0);
+
+      // B2B: 30 × R$ 5 = R$ 150.
+      const b2b = await priceQuote(
+        f.db,
+        f.owner,
+        { orderId: f.orderB2B, items: input.items, modifiers: none },
+        AT,
+      );
+      expect(b2b).toMatchObject({
+        itemsSubtotalCents: 15_000,
+        minimumTopUpCents: 10_000,
+        totalCents: 30_000,
+      });
+
+      // The owner raises the minimum: the unsent draft must be saved again before it goes out.
+      await saveQuoteDraft(f.db, audit, f.owner, again, AT);
+      await client.query("reset role");
+      await client.query("insert into settings (key, value, effective_from) values ($1, $2, $3)", [
+        WASHING_KEY,
+        JSON.stringify({ minimumCents: 30_000 }),
+        new Date(AT.getTime() + 1_000),
+      ]);
+      const later = new Date(AT.getTime() + 2_000);
+      expect(await codeOf(assertDraftCurrent(f.db, saved.quoteId, later))).toBe("QUOTE_OUTDATED");
+      expect((await stored(saved.quoteId)).total).toBe(30_000);
+      expect((await priceQuote(f.db, f.owner, input, later)).minimumTopUpCents).toBe(7_500);
+
+      await client.query(
+        "insert into settings (key, value, version, effective_from) values ($1, $2, 2, $3)",
+        [WASHING_KEY, JSON.stringify({ minimumCents: "250" }), new Date(AT.getTime() + 3_000)],
+      );
+      expect(await codeOf(priceQuote(f.db, f.owner, input, new Date(AT.getTime() + 4_000)))).toBe(
+        "SETTINGS_INVALID",
+      );
     }));
 
   it("works as the app's database role", () =>

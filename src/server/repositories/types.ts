@@ -4,6 +4,7 @@
  */
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
+import type { FirstStepsData } from "@/features/goals/first-steps-data";
 import type { FridayReviewData } from "@/features/goals/friday-review-data";
 import type { ServerHealthLive } from "@/features/settings/server-health-data";
 import type { ServerUpdatesLive } from "@/features/settings/server-updates-data";
@@ -14,6 +15,7 @@ import type { MarketingData } from "@/features/marketing/data";
 import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
+import type { PortfolioData } from "@/features/portfolio/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { PriceList } from "@/features/quote/price-list";
 import type { ReportsData } from "@/features/reports/data";
@@ -21,6 +23,8 @@ import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import type { CompanyLegal } from "@/features/settings/legal-logic";
 import type { FuelSettingsData } from "@/features/settings/fuel-logic";
+import type { WorkCalendarData } from "@/features/settings/work-calendar-logic";
+import type { StoredMeasurementTemplates } from "@/lib/measurements";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -60,6 +64,8 @@ export interface GoalsRepository {
   load(): Promise<GoalsData>;
   /** The Friday review of this week (S-03): KR changes and the week's tasks; owner's page. */
   review(): Promise<FridayReviewData>;
+  /** Every sprint with its objectives and key results («Первые шаги», B-51c); the owner and a manager. */
+  steps(): Promise<FirstStepsData>;
 }
 
 export interface TeamRepository {
@@ -85,6 +91,11 @@ export interface MetricsRepository {
 export interface MarketingRepository {
   /** Channels, campaigns, site and social week, events feed (S-16). */
   load(): Promise<MarketingData>;
+}
+
+export interface PortfolioRepository {
+  /** Finished works whose client agreed to show the photos (S-16, C-03): owner and manager. */
+  load(): Promise<PortfolioData>;
 }
 
 export interface SocialRepository {
@@ -114,6 +125,10 @@ export interface SettingsRepository {
   serverUpdates(): Promise<ServerUpdatesLive | null>;
   /** Settings → Компания → fuel and cars (`travel.fuel`, B-49b). Null in the demo. */
   fuel(): Promise<FuelSettingsData | null>;
+  /** Settings → Компания → working hours and holidays (C-02). Null in the demo. */
+  workCalendar(): Promise<WorkCalendarData | null>;
+  /** Settings → Компания → measurement templates (C-06). Null in the demo. */
+  measurementTemplates(): Promise<StoredMeasurementTemplates | null>;
 }
 
 export interface ReportsRepository {
@@ -138,6 +153,7 @@ export interface Repositories {
   mailing: MailingRepository;
   metrics: MetricsRepository;
   marketing: MarketingRepository;
+  portfolio: PortfolioRepository;
   social: SocialRepository;
   reports: ReportsRepository;
   settings: SettingsRepository;

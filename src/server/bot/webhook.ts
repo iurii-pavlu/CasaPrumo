@@ -146,7 +146,7 @@ async function takeStep(tx: DbExecutor, d: BotDelivery, now: Date): Promise<bool
     await queueHumanRequested(
       tx,
       after.id,
-      { at: d.at, cityName: cities.find((c) => c.id === after.cityId)?.name ?? null },
+      { at: d.at, city: cities.find((c) => c.id === after.cityId) ?? null },
       now,
     );
 

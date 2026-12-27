@@ -227,6 +227,19 @@ describe("Instagram bot webhook (C-09)", () => {
     });
   });
 
+  it("on a day closed in the person's city the alert is not urgent, in another city it is (C-02)", async () => {
+    // Thursday 02/09/2027, 10:00: a municipal holiday of Blumenau only.
+    const holiday = new Date("2027-09-02T13:00:00Z");
+    for (const [city, urgent] of [
+      ["Blumenau", false],
+      ["Balneário Camboriú", true],
+    ] as const)
+      await inWorld(async (tx) => {
+        await send(tx, payload("human-requested", { city, timestamp: "" }), holiday);
+        expect([city, (await alerts(tx))[0]!.urgent]).toEqual([city, urgent]);
+      });
+  });
+
   it("a city we do not serve is out of area and not qualified until the person picks one we serve", async () => {
     await inWorld(async (tx) => {
       await send(tx, payload("out-of-area", { service: "Cortinas e persianas" }));

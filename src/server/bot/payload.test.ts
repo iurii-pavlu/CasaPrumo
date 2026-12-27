@@ -135,10 +135,10 @@ describe("the bot's secret and alert (C-09)", () => {
 
   it("says when and where, in both languages", () => {
     const at = new Date("2026-12-22T01:40:00Z");
-    expect(humanRequestedText({ at, cityName: "Blumenau" }, "ru")).toBe(
+    expect(humanRequestedText({ at, city: { slug: "blumenau", name: "Blumenau" } }, "ru")).toBe(
       "Casa Prumo: в Instagram Direct клиент просит человека (21/12 22:40, Blumenau). Ответьте ему в Instagram.",
     );
-    expect(humanRequestedText({ at, cityName: null }, "pt-BR")).toBe(
+    expect(humanRequestedText({ at, city: null }, "pt-BR")).toBe(
       "Casa Prumo: no Instagram Direct um cliente pede atendimento humano (21/12 22:40). Responda no Instagram.",
     );
   });

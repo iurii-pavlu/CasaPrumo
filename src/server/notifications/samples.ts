@@ -217,7 +217,10 @@ export function notificationSamples(): NotificationSample[] {
       event: "humanRequested",
       label: "в боте Instagram просят человека (срочно в рабочее время)",
       text: both((l) =>
-        humanRequestedText({ at: new Date("2026-12-21T17:40:00Z"), cityName: "Blumenau" }, l),
+        humanRequestedText(
+          { at: new Date("2026-12-21T17:40:00Z"), city: { slug: "blumenau", name: "Blumenau" } },
+          l,
+        ),
       ),
     },
   ];
