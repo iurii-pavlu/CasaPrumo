@@ -24,6 +24,7 @@ import { previewRefund } from "@/server/payments/refund-preview";
 import { decideRefund, recordRefund } from "@/server/payments/refunds";
 import { checkBooks } from "@/server/finance/books-check";
 import { loadFinanceData } from "@/server/repositories/db/finance";
+import { loadPartnersData } from "@/server/repositories/db/partners";
 
 async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
   return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
@@ -862,6 +863,21 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
       });
       // Without the owner's flag (the accountant's view) the overpayments are not loaded.
       expect((await asOwner(tx, () => loadFinanceData(tx, new Date()))).overpayments).toBeUndefined();
+    });
+  });
+
+  it("the partner card gets the partner's overpayments, the owner's alone (S1e-2g)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const { paid } = await paidOut(tx, w, owner, bank());
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      const card = await asOwner(tx, () => loadPartnersData(tx, new Date(), { rates: true }));
+      expect(card.overpayments).toEqual([
+        expect.objectContaining({ id: ids.partner, kind: "partner", amountCents: 4_500, status: "open" }),
+      ]);
+      // Without the owner's flag (anyone else's page) none are loaded.
+      expect((await asOwner(tx, () => loadPartnersData(tx, new Date()))).overpayments).toBeUndefined();
     });
   });
 

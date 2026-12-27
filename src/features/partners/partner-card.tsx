@@ -28,6 +28,7 @@ import {
   setPartnerTermsAction,
   undoPayoutAction,
 } from "./actions";
+import { OverpaymentsCard } from "@/features/finance/overpayments-card";
 import { CommissionCard, type PayRequest } from "./commission-card";
 import {
   cancelLocally,
@@ -413,6 +414,9 @@ export function PartnerCard({ id, data }: { id: string; data: PartnersData }) {
                 onUndo={undo}
                 onCorrect={correct}
               />
+            )}
+            {isOwner && data.onServer && data.overpayments && (
+              <OverpaymentsCard rows={data.overpayments} partnerId={partner.id} />
             )}
             {isOwner && (
               <PartnerClientsCard

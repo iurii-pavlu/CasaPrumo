@@ -12,7 +12,7 @@ import type { CommissionMethod, PartnerCommission } from "@/features/partners/co
 import type { PartnersData } from "@/features/partners/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { ACTIVE_PARTNERS_METRIC } from "@/server/goals/metric-keys";
-import { loadFinanceData } from "./finance";
+import { loadFinanceData, loadOverpayments } from "./finance";
 import { loadSprintObjectives } from "./goals";
 import { citySlugs, displayPhone, localDate, orderNumber, typed } from "./shared";
 
@@ -126,6 +126,10 @@ export async function loadPartnersData(
     ledger: finance.ledger,
     partnersTarget: target ?? null,
     commissions,
+    // S1e-2g: the partners' overpayments, for the owner to withhold or waive on the partner card.
+    ...(options.rates === true && {
+      overpayments: (await loadOverpayments(db, now)).filter((o) => o.kind === "partner"),
+    }),
     onServer: true,
     today: localDate(now),
   };
