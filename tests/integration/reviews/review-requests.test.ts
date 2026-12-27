@@ -242,6 +242,8 @@ describe("review request after payment (B-26)", () => {
         "send_prepared",
         "send_prepared",
         "send_prepared",
+        // Opened again after the phone changed (C-29).
+        "send_prepared",
         "update",
       ]);
       expect(journal[0]!.summary_ru).toMatch(
