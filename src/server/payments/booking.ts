@@ -39,6 +39,7 @@ import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { isValidE2eId, isValidTxid, MAX_CHARGE_CENTS } from "./format";
 import { queueNotification } from "@/server/notifications/outbox";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { applyBankRefunds, bookBankRefunds, type BankRefundsBooked } from "./bank-refunds";
 import { countsAsRefunded, pixRefundText } from "./pix-alert";
 import { receivedOf } from "./received";
 import type { PixRefund, ReceivedPix } from "./types";
@@ -57,13 +58,32 @@ export interface RefundsReported {
   cents: number;
 }
 
+/** `DEVOLVIDO` refunds booked as money that went back (S1d), and those kept waiting as clashes. */
+export interface RefundsBooked {
+  count: number;
+  cents: number;
+  /** Booked refunds that wait for the owner's decision on the order. */
+  undecided: number;
+  clashes: number;
+}
+
+const bookedOf = (b: BankRefundsBooked): RefundsBooked => ({
+  count: b.booked.length,
+  cents: b.booked.reduce((sum, r) => sum + r.amountCents, 0),
+  undecided: b.booked.filter((r) => r.orderAction === null).length,
+  clashes: b.clashes,
+});
+
+const anyBooked = (b: RefundsBooked) => b.count > 0 || b.clashes > 0;
+
 export type BookingOutcome =
   | {
       kind: "booked";
       paymentId: string;
       orderId: string;
       orderNumber: string;
-      orderStatus: "paid" | "partially_paid";
+      /** `awaiting_payment` only when the bank had already given the whole Pix back (rule 5). */
+      orderStatus: "paid" | "partially_paid" | "awaiting_payment";
       /** Confirmed payments of the order, this one included. */
       confirmedCents: number;
       finalAmountCents: number;
@@ -71,6 +91,8 @@ export type BookingOutcome =
       paid: OrderPaidResult | null;
       /** Refunds the bank already reported on its first record, if any. */
       refunds?: RefundsReported;
+      /** Its `DEVOLVIDO` refunds, booked (S1d), if any. */
+      refundsBooked?: RefundsBooked;
     }
   | {
       kind: "unmatched";
@@ -78,8 +100,18 @@ export type BookingOutcome =
       reason: UnmatchedReason;
       orderNumber: string | null;
       refunds?: RefundsReported;
+      refundsBooked?: RefundsBooked;
     }
-  | { kind: "duplicate"; paymentId: string; refundsReported: number; refundCentsReported: number };
+  | {
+      kind: "duplicate";
+      paymentId: string;
+      refundsReported: number;
+      refundCentsReported: number;
+      /** `DEVOLVIDO` refunds booked now (S1d): new ones, or ones reported before S1d booked any. */
+      refundsBooked?: RefundsBooked;
+      /** The order's state after them, when it changed. */
+      orderStatus?: string;
+    };
 
 export type BookingErrorCode = "INVALID_PIX";
 
@@ -218,19 +250,49 @@ async function reportRefunds(
   return { count: fresh.length, cents: total };
 }
 
-/** A known Pix again: books nothing; new refunds are journalled once. */
+/**
+ * A known Pix again: the payment is not booked twice; new refunds are journalled once, and its
+ * `DEVOLVIDO` refunds that have no row yet are booked (S1d), with the order's state after them.
+ */
 async function repeat(
   tx: DbExecutor,
   audit: AuditRecorder,
   pix: ReceivedPix,
-  payment: { id: string; amountCents: number; orderId: string | null },
+  payment: { id: string; amountCents: number; orderId: string | null; paidAt: Date },
+  now: Date,
 ): Promise<BookingOutcome> {
   const reported = await reportRefunds(tx, audit, pix, payment);
-  return {
+  const outcome: BookingOutcome = {
     kind: "duplicate",
     paymentId: payment.id,
     refundsReported: reported.count,
     refundCentsReported: reported.cents,
+  };
+  if (!pix.refunds.some((r) => r.status === "DEVOLVIDO")) return outcome;
+  // The booking's lock order: the EndToEndId (held), the order, then the payment.
+  const [order] = payment.orderId
+    ? await tx
+        .select({
+          id: schema.orders.id,
+          number: schema.orders.number,
+          cityId: schema.orders.cityId,
+          status: schema.orders.status,
+          finalAmountCents: schema.orders.finalAmountCents,
+          paidAt: schema.orders.paidAt,
+          paidOverrideBy: schema.orders.paidOverrideBy,
+        })
+        .from(schema.orders)
+        .where(eq(schema.orders.id, payment.orderId))
+        .for("update")
+    : [];
+  const booked = await bookBankRefunds(tx, audit, pix, payment, order ?? null, now);
+  const refundsBooked = bookedOf(booked);
+  if (!anyBooked(refundsBooked)) return outcome;
+  const after = order ? await applyBankRefunds(tx, audit, order, payment.id, booked.booked, now) : null;
+  return {
+    ...outcome,
+    refundsBooked,
+    ...(after && after.orderStatus !== order!.status && { orderStatus: after.orderStatus }),
   };
 }
 
@@ -313,10 +375,11 @@ export async function bookReceivedPix(
       id: schema.payments.id,
       amountCents: schema.payments.amountCents,
       orderId: schema.payments.orderId,
+      paidAt: schema.payments.paidAt,
     })
     .from(schema.payments)
     .where(eq(schema.payments.e2eId, pix.e2eId));
-  if (known) return repeat(tx, audit, pix, known);
+  if (known) return repeat(tx, audit, pix, known, now);
 
   const txid = pix.txid !== null && isValidTxid(pix.txid) ? pix.txid : null;
   const [charge] = txid
@@ -402,12 +465,24 @@ export async function bookReceivedPix(
       amountCents: pix.amountCents,
       orderId: null,
     });
+    // Rule 5: a Pix the bank already gave back is booked with its refund (here on no order: `none`).
+    const refundsBooked = bookedOf(
+      await bookBankRefunds(
+        tx,
+        audit,
+        pix,
+        { id: paymentId, amountCents: pix.amountCents, paidAt: pix.paidAt, orderId: null },
+        null,
+        now,
+      ),
+    );
     return {
       kind: "unmatched",
       paymentId,
       reason,
       orderNumber: label,
       ...(refunds.count > 0 && { refunds }),
+      ...(anyBooked(refundsBooked) && { refundsBooked }),
     };
   }
 
@@ -424,36 +499,20 @@ export async function bookReceivedPix(
     .update(schema.pixCharges)
     .set({ status: "paid", paidAt: pix.paidAt, updatedAt: now })
     .where(eq(schema.pixCharges.id, matchedCharge.id));
-
-  // Received money (confirmed payments less their refunds, invariant 2).
-  const received = await receivedOf(tx, matchedOrder.id);
-  const sums = { lastAt: received.lastPaidAt };
-  const confirmedCents = received.receivedCents;
   const finalAmountCents = matchedOrder.finalAmountCents!;
-  const orderStatus = confirmedCents >= finalAmountCents ? ("paid" as const) : ("partially_paid" as const);
-  const orderPaidAt = orderStatus === "paid" ? (sums.lastAt ?? pix.paidAt) : null;
-  await tx
-    .update(schema.orders)
-    .set({ status: orderStatus, paidAt: orderPaidAt, updatedAt: now })
-    .where(
-      and(
-        eq(schema.orders.id, matchedOrder.id),
-        inArray(schema.orders.status, ["awaiting_payment", "partially_paid"]),
-      ),
-    );
-
-  const notes: string[] = [];
+  // What this Pix brought, before any refund the bank already reports on it.
+  const brought = (await receivedOf(tx, matchedOrder.id)).receivedCents;
+  const paymentNotes: string[] = [];
   if (pix.amountCents !== matchedCharge.amountCents)
-    notes.push(`сумма не совпала со счётом ${formatMoney(matchedCharge.amountCents)}`);
-  if (confirmedCents > finalAmountCents)
-    notes.push(`переплата ${formatMoney(confirmedCents - finalAmountCents)}`);
+    paymentNotes.push(`сумма не совпала со счётом ${formatMoney(matchedCharge.amountCents)}`);
+  if (brought > finalAmountCents) paymentNotes.push(`переплата ${formatMoney(brought - finalAmountCents)}`);
   audit.record({
     section: "finance",
     action: "payment_received",
     entityType: "payment",
     entityId: paymentId,
     summaryRu: `Получен Pix ${formatMoney(pix.amountCents)}${payerRu} по заказу ${label}${
-      notes.length > 0 ? ` (${notes.join(", ")})` : ""
+      paymentNotes.length > 0 ? ` (${paymentNotes.join(", ")})` : ""
     }`,
     diff: {
       after: {
@@ -470,15 +529,63 @@ export async function bookReceivedPix(
       },
     },
   });
+  await insertIncome(tx, audit, pix, paymentId, matchedOrder);
+  // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
+  const refunds = await reportRefunds(tx, audit, pix, {
+    id: paymentId,
+    amountCents: pix.amountCents,
+    orderId: matchedOrder.id,
+  });
+  // Rule 5: a Pix the bank already gave back is booked with its refund in this transaction, before
+  // the order's state is read, so money that went back never makes the order paid.
+  const refundsBooked = bookedOf(
+    await bookBankRefunds(
+      tx,
+      audit,
+      pix,
+      { id: paymentId, amountCents: pix.amountCents, paidAt: pix.paidAt, orderId: matchedOrder.id },
+      matchedOrder,
+      now,
+    ),
+  );
+
+  // Received money (confirmed payments less their refunds, invariant 2).
+  const received = await receivedOf(tx, matchedOrder.id);
+  const confirmedCents = received.receivedCents;
+  // Received money that a refund already took back to 0 leaves the order waiting (rule 5).
+  const orderStatus =
+    confirmedCents >= finalAmountCents
+      ? ("paid" as const)
+      : confirmedCents > 0
+        ? ("partially_paid" as const)
+        : ("awaiting_payment" as const);
+  const orderPaidAt = orderStatus === "paid" ? (received.lastPaidAt ?? pix.paidAt) : null;
+  await tx
+    .update(schema.orders)
+    .set({ status: orderStatus, paidAt: orderPaidAt, updatedAt: now })
+    .where(
+      and(
+        eq(schema.orders.id, matchedOrder.id),
+        inArray(schema.orders.status, ["awaiting_payment", "partially_paid"]),
+      ),
+    );
+  const notes: string[] = [];
+  if (refundsBooked.count > 0)
+    notes.push(
+      `банк уже вернул клиенту ${formatMoney(refundsBooked.cents)}, решение по заказу ждёт владельца`,
+    );
+  const stateRu =
+    orderStatus === "paid"
+      ? `Заказ ${label} оплачен: подтверждено ${formatMoney(confirmedCents)} из ${formatMoney(finalAmountCents)}`
+      : orderStatus === "partially_paid"
+        ? `Заказ ${label} оплачен частично: ${formatMoney(confirmedCents)} из ${formatMoney(finalAmountCents)}`
+        : `Заказ ${label} ждёт оплату: получено ${formatMoney(confirmedCents)} из ${formatMoney(finalAmountCents)}`;
   audit.record({
     section: "orders",
     action: "update",
     entityType: "order",
     entityId: matchedOrder.id,
-    summaryRu:
-      orderStatus === "paid"
-        ? `Заказ ${label} оплачен: подтверждено ${formatMoney(confirmedCents)} из ${formatMoney(finalAmountCents)}`
-        : `Заказ ${label} оплачен частично: ${formatMoney(confirmedCents)} из ${formatMoney(finalAmountCents)}`,
+    summaryRu: `${stateRu}${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`,
     diff: {
       before: { status: matchedOrder.status },
       after: {
@@ -489,13 +596,6 @@ export async function bookReceivedPix(
         chargeStatus: "paid",
       },
     },
-  });
-  await insertIncome(tx, audit, pix, paymentId, matchedOrder);
-  // The bank may already report refunds the first time we see the Pix (e.g. the reconcile job).
-  const refunds = await reportRefunds(tx, audit, pix, {
-    id: paymentId,
-    amountCents: pix.amountCents,
-    orderId: matchedOrder.id,
   });
 
   const paid = orderStatus === "paid" ? await onOrderPaid(tx, audit, matchedOrder.id, now) : null;
@@ -509,6 +609,7 @@ export async function bookReceivedPix(
     finalAmountCents,
     paid,
     ...(refunds.count > 0 && { refunds }),
+    ...(anyBooked(refundsBooked) && { refundsBooked }),
   };
 }
 
@@ -539,7 +640,8 @@ export async function bookPix(
     return await withAudit(db, context, async (tx, audit) => {
       await setRowScope(tx, systemScope);
       const outcome = await bookReceivedPix(tx, audit, pix, meta, now);
-      if (outcome.kind === "duplicate" && outcome.refundsReported === 0) throw new NothingWritten(outcome);
+      if (outcome.kind === "duplicate" && outcome.refundsReported === 0 && !outcome.refundsBooked)
+        throw new NothingWritten(outcome);
       return outcome;
     });
   } catch (error) {
