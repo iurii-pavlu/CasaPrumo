@@ -46,7 +46,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_orders",
-    row: "order: number, city, status, services of its latest quote, scheduled, amount, confirmed money, payment status, paid, review status, lost reason, installers",
+    row: "order: number, city, status, services of its latest quote, scheduled, amount, money received (confirmed payments less refunds), payment status, paid, review status, lost reason, installers",
     roles: ["owner", "manager", "installer"],
     period: "created_at",
     task: "B-41a",

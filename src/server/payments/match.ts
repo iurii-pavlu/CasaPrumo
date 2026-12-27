@@ -36,7 +36,7 @@
  * still owes is refused (`TOO_MUCH`): an overpayment is the owner's decision,
  * not a click.
  */
-import { and, eq, isNull, max, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
@@ -46,6 +46,7 @@ import { orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { afterLateMoney, takesLateMoney, type LateMoneyResult } from "./late-money";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,15 +146,10 @@ export async function matchUnmatchedPix(
     .for("update");
   if (!order || order.deletedAt) throw new PixMatchError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
+  // Received money (confirmed payments less their refunds, invariant 2).
   const confirmedOf = async () => {
-    const [sums] = await tx
-      .select({
-        confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-        lastAt: max(schema.payments.paidAt),
-      })
-      .from(schema.payments)
-      .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-    return { confirmed: Number(sums.confirmed), lastAt: sums.lastAt };
+    const money = await receivedOf(tx, order.id);
+    return { confirmed: money.receivedCents, lastAt: money.lastPaidAt };
   };
   // A paid order takes money only when the owner marked it paid by hand with money missing (B-42e).
   const late = takesLateMoney(order, (await confirmedOf()).confirmed);
