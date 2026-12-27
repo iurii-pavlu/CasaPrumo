@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { channelsOf, omtmOf, TREND_DAYS } from "./metrics";
+import type { SourcePerformance } from "@/server/metrics/channels";
+import { channelsOf, omtmOf, TREND_DAYS, unitEconomicsOf } from "./metrics";
 
 describe("OMTM from daily counts (B-34b)", () => {
   it("counts today and the 6 days before, compares with the week before and rolls the trend", () => {
@@ -30,18 +31,38 @@ describe("OMTM from daily counts (B-34b)", () => {
   });
 });
 
-describe("channels from event counts (B-34b)", () => {
-  it("every channel in the screen's order; sources without a channel are left out; no spend", () => {
-    const channels = channelsOf([
-      { channel: "ig_ads", stage: "dialog_started", n: 3, valueCents: 0 },
-      { channel: "ig_ads", stage: "lead_qualified", n: 3, valueCents: 0 },
-      { channel: "ig_ads", stage: "quote_accepted", n: 1, valueCents: 45_000 },
-      { channel: "ig_ads", stage: "paid", n: 1, valueCents: 45_000 },
-      { channel: "ig_ads", stage: "quote_sent", n: 2, valueCents: 90_000 },
-      { channel: "referral", stage: "referral_lead", n: 1, valueCents: 0 },
-      { channel: "site", stage: "dialog_started", n: 5, valueCents: 0 },
-      { channel: null, stage: "paid", n: 1, valueCents: 10_000 },
-    ]);
+const TODAY = "2027-01-16";
+const source = (
+  name: SourcePerformance["source"],
+  figures: Partial<SourcePerformance>,
+): SourcePerformance => ({
+  source: name,
+  spendCents: null,
+  spendThrough: null,
+  dialogs: 0,
+  leads: 0,
+  agreed: 0,
+  paid: 0,
+  revenueCents: 0,
+  ...figures,
+});
+
+describe("channels from the lead sources (B-34b, C-07)", () => {
+  const rows = [
+    source("ig_ads", {
+      spendCents: 42_000,
+      spendThrough: "2027-01-15",
+      dialogs: 5,
+      leads: 4,
+      agreed: 2,
+      paid: 2,
+      revenueCents: 90_000,
+    }),
+    source("referral", { dialogs: 1, leads: 1, agreed: 1, paid: 1, revenueCents: 70_000 }),
+  ];
+
+  it("lists every channel in the screen's order, spend unknown where none was entered", () => {
+    const channels = channelsOf(rows, TODAY);
     expect(channels.map((c) => c.channel)).toEqual([
       "metaWhatsapp",
       "instagramBot",
@@ -53,13 +74,56 @@ describe("channels from event counts (B-34b)", () => {
     ]);
     expect(channels[0]).toEqual({
       channel: "metaWhatsapp",
-      spendCents: null,
-      dialogs: 3,
-      leads: 3,
-      agreed: 1,
-      paid: 1,
-      revenueCents: 45_000,
+      spendCents: 42_000,
+      spendLate: null,
+      dialogs: 5,
+      leads: 4,
+      agreed: 2,
+      paid: 2,
+      revenueCents: 90_000,
     });
-    expect(channels.slice(1).every((c) => c.dialogs + c.leads + c.agreed + c.paid === 0)).toBe(true);
+    expect(channels.slice(1).every((c) => c.spendCents === null)).toBe(true);
+  });
+
+  it("the site, other campaigns and orders of no source share one last row, so nothing is lost from the total", () => {
+    const channels = channelsOf(
+      [
+        ...rows,
+        source("site", { dialogs: 5, leads: 3 }),
+        source("other", { spendCents: 1_000, spendThrough: "2027-01-10", paid: 1, revenueCents: 30_000 }),
+        source(null, { paid: 1, revenueCents: 10_000 }),
+      ],
+      TODAY,
+    );
+    expect(channels.at(-1)).toEqual({
+      channel: "other",
+      spendCents: 1_000,
+      spendLate: "2027-01-10",
+      dialogs: 5,
+      leads: 3,
+      agreed: 0,
+      paid: 2,
+      revenueCents: 40_000,
+    });
+    // 43 000 ÷ 5 orders, whatever their channel; the average ticket over the same 5.
+    const unit = unitEconomicsOf(channels, null);
+    expect(unit).toMatchObject({
+      paidOrders: 5,
+      avgTicketCents: 40_000,
+      margin: null,
+      blended: { spendCents: 43_000, paid: 5, spendLate: "2027-01-10" },
+    });
+    expect(unit.channels.map((c) => c.channel)).toEqual(["metaWhatsapp", "other"]);
+  });
+
+  it("knows no CAC and no ticket without spend and orders", () => {
+    expect(unitEconomicsOf(channelsOf([], TODAY), "hidden")).toEqual({
+      paidOrders: 0,
+      avgTicketCents: null,
+      margin: "hidden",
+      blended: { spendCents: null, paid: 0, spendLate: null },
+      channels: [],
+      marginToCacNorm: 3,
+    });
   });
 });

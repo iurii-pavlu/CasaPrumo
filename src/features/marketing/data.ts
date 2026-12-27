@@ -1,10 +1,12 @@
 /**
  * What Marketing reads (B-06c), loaded on the server from a repository and
- * handed to the screen. The campaigns are real with the database (C-01). Ad
- * spend (C-04), the channels, events and site visits (C-12, C-24) and social
- * reach (D5) have no tables yet, so both sources serve the demo set for them.
+ * handed to the screen. The campaigns and their spend are real with the
+ * database (C-01, C-04). The channels, events and site visits (C-12, C-24) and
+ * social reach (D5) are not yet, so both sources serve the demo set for them.
  */
 import type { ChannelWeek, MarketingEvent, marketingPeriod, siteWeeks, socialWeek } from "@/demo/marketing";
+import type { CsvColumns } from "./ad-csv";
+import type { CsvChannel, SpendDay } from "./ad-spend";
 import type { CampaignContractor, CampaignRow } from "./campaign-logic";
 
 export interface MarketingData {
@@ -14,6 +16,10 @@ export interface MarketingData {
   siteWeeks: typeof siteWeeks;
   events: readonly MarketingEvent[];
   campaigns: readonly CampaignRow[];
+  /** The latest days of spend of each campaign, newest first (C-04). */
+  spendDays: readonly SpendDay[];
+  /** The columns of the last CSV of each platform, matched once and remembered. */
+  csvColumns: Partial<Record<CsvChannel, CsvColumns>>;
   /** Ads contractors a campaign may name. */
   contractors: readonly CampaignContractor[];
   /** The company's number for the wa.me links (digits with the country code); null while not set. */
