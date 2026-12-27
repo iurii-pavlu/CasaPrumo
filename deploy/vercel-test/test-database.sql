@@ -192,6 +192,18 @@ CREATE TYPE "public"."backup_kind" AS ENUM (
 
 
 --
+-- Name: campaign_channel; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."campaign_channel" AS ENUM (
+    'meta',
+    'google_ads',
+    'google_maps',
+    'other'
+);
+
+
+--
 -- Name: case_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1905,6 +1917,28 @@ CREATE TABLE "public"."backup_runs" (
     "error" "text",
     CONSTRAINT "backup_runs_finished" CHECK ((("status" = 'running'::"public"."run_status") = ("finished_at" IS NULL))),
     CONSTRAINT "backup_runs_size" CHECK ((("size_bytes" IS NULL) OR ("size_bytes" >= 0)))
+);
+
+
+--
+-- Name: campaigns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."campaigns" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "code" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "channel" "public"."campaign_channel" NOT NULL,
+    "city_id" "uuid",
+    "contractor_id" "uuid",
+    "active" boolean DEFAULT true NOT NULL,
+    "closed_at" timestamp with time zone,
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "campaigns_closed" CHECK (("active" = ("closed_at" IS NULL))),
+    CONSTRAINT "campaigns_code_format" CHECK (("code" ~ '^[A-Z]{2,5}[0-9]{0,3}$'::"text")),
+    CONSTRAINT "campaigns_name_length" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 80)))
 );
 
 
@@ -3963,7 +3997,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727),
 	(43, '52d338bad031fbe2be5eac5087be4c9eebde92b8efc7a95e9ea49af932c138e2', 1798391496460),
 	(44, 'a3b667055e95bd97a05da4e78538cb530f7fc1086c9857278bda62ad227c2524', 1798392698021),
-	(45, '09fba4c7267d3e5998bbbca19bea6098eeb98193a152b9fa419d895e29f6a2e6', 1798403220795);
+	(45, '09fba4c7267d3e5998bbbca19bea6098eeb98193a152b9fa419d895e29f6a2e6', 1798403220795),
+	(46, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798407435098);
 
 
 --
@@ -4086,6 +4121,18 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 -- Data for Name: backup_runs; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+
+
+--
+-- Data for Name: campaigns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO "public"."campaigns" ("id", "code", "name", "channel", "city_id", "contractor_id", "active", "closed_at", "created_by", "created_at", "updated_at") VALUES
+	('01a2b96f-b973-75e6-90c7-67b85867ddf0', 'IG03', 'Cortineiro embutido · Reels', 'meta', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-766b-aa32-9756067f2255', 'IG02', 'Cortinas sob medida · carrossel', 'meta', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-71af-a466-f6807f07470c', 'GA01', 'Pesquisa: instalação de cortina Blumenau', 'google_ads', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-7284-8f00-37fe79cde4af', 'IG04', 'Persianas · BC · Reels', 'meta', '01a2b934-3631-7217-a804-410e7670e816', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-7b85-9b49-a3cb154a6fb0', 'GA02', 'Pesquisa: suporte de TV BC', 'google_ads', '01a2b934-3631-7217-a804-410e7670e816', '01a2b934-3636-7eeb-a836-6dd8afd81967', false, '2026-12-06 21:00:00+00', '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00');
 
 
 --
@@ -4695,7 +4742,6 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('manager', 'jobs', true, true, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'finance', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'team', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('manager', 'marketing', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'metrics', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'social', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'partners', true, true, false, '2026-12-27 20:32:15.189307+00'),
@@ -4726,9 +4772,9 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('contractor', 'social', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'partners', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'mailing', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('contractor', 'reports', false, false, false, '2026-12-27 20:32:15.189307+00');
+	('contractor', 'reports', false, false, false, '2026-12-27 20:32:15.189307+00'),
+	('contractor', 'partner-panel', true, false, true, '2026-12-27 20:32:15.189307+00');
 INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit", "can_export", "updated_at") VALUES
-	('contractor', 'partner-panel', true, false, true, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'goals', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'orders', false, false, false, '2026-12-27 20:32:15.189307+00'),
@@ -4742,7 +4788,8 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('accountant', 'mailing', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'reports', true, false, true, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'partner-panel', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('accountant', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00');
+	('accountant', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00'),
+	('manager', 'marketing', true, true, false, '2026-12-27 20:32:15.189307+00');
 
 
 --
@@ -4916,7 +4963,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 45, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 46, true);
 
 
 --
@@ -5123,6 +5170,14 @@ ALTER TABLE ONLY "public"."auth_verifications"
 
 ALTER TABLE ONLY "public"."backup_runs"
     ADD CONSTRAINT "backup_runs_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: campaigns campaigns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5854,6 +5909,20 @@ CREATE INDEX "auth_verifications_identifier_idx" ON "public"."auth_verifications
 --
 
 CREATE INDEX "backup_runs_kind_started_idx" ON "public"."backup_runs" USING "btree" ("kind", "started_at");
+
+
+--
+-- Name: campaigns_code_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "campaigns_code_key" ON "public"."campaigns" USING "btree" ("code");
+
+
+--
+-- Name: campaigns_contractor_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "campaigns_contractor_idx" ON "public"."campaigns" USING "btree" ("contractor_id");
 
 
 --
@@ -6816,6 +6885,30 @@ ALTER TABLE ONLY "public"."auth_two_factor"
 
 
 --
+-- Name: campaigns campaigns_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: campaigns campaigns_contractor_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_contractor_id_users_id_fk" FOREIGN KEY ("contractor_id") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: campaigns campaigns_created_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: cases cases_created_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7717,6 +7810,26 @@ ALTER TABLE ONLY "public"."update_runs"
 
 ALTER TABLE ONLY "public"."updater_requests"
     ADD CONSTRAINT "updater_requests_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id");
+
+
+--
+-- Name: campaigns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."campaigns" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: campaigns campaigns_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "campaigns_read" ON "public"."campaigns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: campaigns campaigns_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "campaigns_write" ON "public"."campaigns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
 
 
 --
@@ -8716,6 +8829,55 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."auth_verifications" TO "cas
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."backup_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "campaigns"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."name"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("name") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."city_id"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("city_id") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."contractor_id"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("contractor_id") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."active"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("active") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."closed_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("closed_at") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."updated_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_at") ON TABLE "public"."campaigns" TO "casaprumo_app";
 
 
 --

@@ -957,6 +957,7 @@ export function OrdersScreen({
           open={leadOpen}
           onOpenChange={onLeadOpenChange}
           clients={clientList}
+          campaigns={data.campaigns}
           defaultCityId={city === "all" ? "blumenau" : city}
           onSave={saveLead}
         />
