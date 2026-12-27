@@ -1569,7 +1569,7 @@ export interface OtherMoneyBooked {
 /**
  * The owner says that a bank refund kept as a clash is not a refund they typed: the Pix is read from
  * the bank by its EndToEndId in this request and the devolução booked as any bank refund
- * (`bookBankRefunds` with it as other money, so a typed refund of the same amount does not hold it),
+ * (`bookBankRefunds` with it as other money, so no typed refund holds it),
  * the order's state following (`applyBankRefunds`). If it still does not fit beside the payment's
  * live refunds it stays waiting; if the bank does not answer, nothing changes (`PIX_UNAVAILABLE`).
  * Only the active owner, inside the caller's `withAudit`; the writes are the server's.

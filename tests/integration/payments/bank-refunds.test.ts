@@ -849,6 +849,53 @@ describe("bank refunds (S1d, rule 5)", () => {
         });
       });
 
+      it("names the typed refund whose unmatched part is exactly the devolução, before an older bigger one (review G4)", async () => {
+        await inWorld(async (tx, w) => {
+          const store = createMemoryPixStore();
+          const ownerId = await owner(tx);
+          const { pix, txid } = await finishB(tx, w, store);
+          const { pix: paid } = pix.simulatePayment({ txid, payerName: "Joana Silva" });
+          const first = await bookPix(tx, ctx, paid, webhook);
+          const typeBack = (cents: number, refundable: number, reason: string) =>
+            withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+              recordRefund(inner, audit, pix, ownerId, {
+                paymentId: first.paymentId,
+                amountCents: cents,
+                expectedRefundableCents: refundable,
+                method: "pix",
+                refundedOn: localDate(new Date()),
+                reason,
+                orderAction: "await_payment",
+              }),
+            );
+          const big = await typeBack(20_000, 45_000, "Parte do serviço cancelada");
+          const small = await typeBack(5_000, 25_000, "Desconto pelo atraso");
+          const refunded = { ...store.getPix(paid.e2eId)!, refunds: [devolvido("D60", 5_000)] };
+          store.putPix(refunded);
+          expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsBooked: { clashes: 1 } });
+          const [journal] = await rows<{
+            diff: { after: { sameAmountAsRefundId: string; otherTypedRefunds: number } };
+          }>(
+            tx,
+            sql`select diff from audit_events where action = 'refund_reported' and entity_id = ${first.paymentId}
+                and diff->'after'->>'clash' = 'true'`,
+          );
+          expect(journal!.diff.after).toMatchObject({
+            sameAmountAsRefundId: small.refundId,
+            otherTypedRefunds: 1,
+          });
+          expect(journal!.diff.after.sameAmountAsRefundId).not.toBe(big.refundId);
+          const [note] = await rows<{ text: string }>(
+            tx,
+            sql`select texts ->> 'ru' as text from notification_outbox
+                where event_type = 'pixAttention' and entity_id like ${`${first.paymentId}:clash:%`}`,
+          );
+          expect(note!.text).toContain("записали вручную возврат на R$ 50,00");
+          expect(note!.text).toContain("или другой ваш возврат по этому платежу");
+          await tx.execute(sql`set constraints all immediate`);
+        });
+      });
+
       it("is booked when the owner says it is other money", async () => {
         await inWorld(async (tx, w) => {
           const { refunded, ownerId, paymentId } = await reduced(tx, w);
