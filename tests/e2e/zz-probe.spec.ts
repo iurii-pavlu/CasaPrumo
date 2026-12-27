@@ -1,4 +1,5 @@
 // TEMPORARY probe for the stall of /orders?order=… at phone width (C-29). Removed before review.
+import { execSync } from "node:child_process";
 import { test, type CDPSession, type Page } from "@playwright/test";
 
 const say = (text: string) => process.stdout.write(`PROBE ${text}\n`);
@@ -73,8 +74,8 @@ const why = (page: Page) =>
 for (let part = 1; part <= 8; part++)
   test.only(`probe ${part}`, async ({ browser, baseURL }, info) => {
     test.skip(info.project.name !== "mobile-390");
-    test.setTimeout(170_000);
-    const until = Date.now() + 85_000;
+    test.setTimeout(240_000);
+    const until = Date.now() + 115_000;
     let loads = 0;
     let stalls = 0;
     const one = async (lane: number) => {
@@ -85,6 +86,9 @@ for (let part = 1; part <= 8; part++)
           baseURL,
         });
         const page = await context.newPage();
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Debugger.enable");
+        await cdp.send("Performance.enable");
         const log: string[] = [];
         page.on("console", (m) => log.push(`${m.type()}: ${m.text().slice(0, 300)}`));
         page.on("pageerror", (e) => log.push(`pageerror: ${e.message.slice(0, 300)}`));
@@ -93,7 +97,7 @@ for (let part = 1; part <= 8; part++)
         const id = `${part}.${lane}.${loads++}`;
         try {
           // Half of the rounds as the failing test, half as the sign-in one (the link alone).
-          if (lane % 2) {
+          if (lane > 0) {
             await page.goto("/orders");
             await page.locator("html[data-hydrated]").waitFor({ state: "attached", timeout: 15_000 });
             await lazyReady(page, 15_000);
@@ -105,10 +109,13 @@ for (let part = 1; part <= 8; part++)
         } catch (error) {
           stalls++;
           say(`${id} ${(error as Error).message.split("\n")[0]} why=${JSON.stringify(await why(page))}`);
-          const cdp = await context.newCDPSession(page);
-          await race(cdp.send("Performance.enable"), 1000);
-          await race(cdp.send("Debugger.enable"), 3000);
+          const top = execSync(
+            "ps -eo pcpu,time,args --sort=-pcpu | grep type=renderer | grep -v grep | cut -c1-60 | head -4",
+          ).toString();
+          say(`${id} busiest renderers: ${top.replace(/\s+/g, " ")}`);
           await diagnose(page, cdp, log, id);
+          // Ends a script that runs for ever; layout or style work does not stop for it.
+          say(`${id} terminate: ${JSON.stringify(await race(cdp.send("Runtime.terminateExecution"), 3000))}`);
           say(
             `${id} the same wait again: ${await race(
               lazyReady(page, 4000).then(() => "passes"),
