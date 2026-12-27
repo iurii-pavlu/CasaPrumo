@@ -83,7 +83,7 @@ export async function loadSprintObjectives(db: DbExecutor, now: Date = new Date(
         .where(and(isNull(schema.objectives.deletedAt), inArray(schema.objectives.sprintId, [sprint.id])))
         .orderBy(asc(schema.objectives.position))
     : [];
-  const krRows =
+  const allKrRows =
     objectiveRows.length > 0
       ? await db
           .select()
@@ -100,15 +100,22 @@ export async function loadSprintObjectives(db: DbExecutor, now: Date = new Date(
           .orderBy(asc(schema.keyResults.position))
       : [];
 
+  // «Позже» key results wait outside the sprint's scores (B-51b), and so does an objective made only of them.
+  const krRows = allKrRows.filter((kr) => !kr.isLater);
+  const shown = objectiveRows.filter((o) => {
+    const own = allKrRows.filter((kr) => kr.objectiveId === o.id);
+    return own.length === 0 || own.some((kr) => !kr.isLater);
+  });
+
   // B-28: a KR bound to a metric shows the value counted from the data; the others their last check-in.
   const metrics =
     sprint && krRows.some((kr) => isBoundMetric(kr.metricBinding))
-      ? await boundMetricValues(db, sprint.startsOn, now)
+      ? await boundMetricValues(db, sprint, now)
       : new Map<string, number>();
   const currentOf = (kr: (typeof krRows)[number]) =>
     isBoundMetric(kr.metricBinding) ? (metrics.get(kr.metricBinding) ?? kr.currentValue) : kr.currentValue;
 
-  const objectives: Objective[] = objectiveRows.map((o) => {
+  const objectives: Objective[] = shown.map((o) => {
     const own = krRows.filter((kr) => kr.objectiveId === o.id);
     const score = objectiveScoreBp(own.map((kr) => krScoreBp(kr.unit, currentOf(kr), kr.targetValue)));
     return {
