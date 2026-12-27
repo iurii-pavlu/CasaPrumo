@@ -377,6 +377,104 @@ describe("bank refunds (S1d, rule 5)", () => {
     });
   });
 
+  describe("an inbox Pix the bank gave back in full (S1d-4)", () => {
+    const inboxOf = (tx: DbExecutor, paymentId: string) =>
+      rows<{
+        id: string;
+        resolved_at: Date | null;
+        resolved_by: string | null;
+        resolved_refund_id: string | null;
+        resolution_note: string | null;
+      }>(
+        tx,
+        sql`select id, resolved_at, resolved_by, resolved_refund_id, resolution_note from unmatched_payments
+            where payment_id = ${paymentId}`,
+      ).then((r) => r[0]!);
+
+    it("is closed by the system with the bank's refund named, and a partly refunded one stays open", async () => {
+      await inWorld(async (tx) => {
+        const pix = strayPix();
+        const first = await bookPix(tx, ctx, pix, webhook);
+        await bookPix(tx, ctx, { ...pix, refunds: [devolvido("DI1", 2_345)] }, webhook);
+        expect(await inboxOf(tx, first.paymentId)).toMatchObject({
+          resolved_at: null,
+          resolved_refund_id: null,
+        });
+        await bookPix(
+          tx,
+          ctx,
+          { ...pix, refunds: [devolvido("DI1", 2_345), devolvido("DI2", 10_000)] },
+          webhook,
+        );
+        const inbox = await inboxOf(tx, first.paymentId);
+        const last = (await refundsOf(tx, first.paymentId)).find((r) => r.bank_refund_id === "DI2")!;
+        expect(inbox).toMatchObject({ resolved_by: null, resolved_refund_id: last.id });
+        expect(inbox.resolved_at).not.toBeNull();
+        expect(inbox.resolution_note).toContain("банк вернул клиенту целиком");
+        const journal = await rows<{ actor_type: string; actor_id: string | null; summary_ru: string }>(
+          tx,
+          sql`select actor_type, actor_id, summary_ru from audit_events
+              where entity_type = 'unmatched_payment' and entity_id = ${inbox.id}`,
+        );
+        expect(journal).toEqual([
+          { actor_type: "webhook", actor_id: null, summary_ru: expect.stringContaining("закрыт системой") },
+        ]);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("is closed when the first record of the Pix already carries the whole refund", async () => {
+      await inWorld(async (tx) => {
+        const pix = strayPix({ refunds: [devolvido("DI3", 12_345)] });
+        const first = await bookPix(tx, ctx, pix, reconcile);
+        expect(first).toMatchObject({ kind: "unmatched", refundsBooked: { count: 1 } });
+        expect((await inboxOf(tx, first.paymentId)).resolved_refund_id).not.toBeNull();
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("the database lets a row close without a person only for a live bank refund of its own Pix", async () => {
+      await inWorld(async (tx) => {
+        const one = await bookPix(tx, ctx, strayPix(), webhook);
+        const two = await bookPix(tx, ctx, strayPix({ refunds: [devolvido("DI4", 1_000)] }), webhook);
+        const [otherRefund] = await refundsOf(tx, two.paymentId);
+        const owner = (
+          await rows<{ id: string }>(tx, sql`select id from users where role = 'owner' limit 1`)
+        )[0]!.id;
+        const attempt = (set: ReturnType<typeof sql>) =>
+          asOwner(tx, async () => {
+            await tx.execute(sql`savepoint s`);
+            try {
+              await tx.execute(sql`update unmatched_payments set ${set} where payment_id = ${one.paymentId}`);
+              await tx.execute(sql`set constraints unmatched_payments_refund immediate`);
+              await tx.execute(sql`release savepoint s`);
+              return "ok";
+            } catch (error) {
+              await tx.execute(sql`rollback to savepoint s`);
+              return (error as { cause?: { code?: string }; code?: string }).cause?.code ?? "error";
+            } finally {
+              await tx.execute(sql`set constraints unmatched_payments_refund deferred`);
+            }
+          });
+        // Neither a person nor a refund, or both: refused by the check.
+        expect(await attempt(sql`resolved_at = now()`)).toBe("23514");
+        expect(
+          await attempt(
+            sql`resolved_at = now(), resolved_by = ${owner}, resolved_refund_id = ${otherRefund!.id}`,
+          ),
+        ).toBe("23514");
+        // The bank refund of another Pix: refused by the trigger.
+        expect(await attempt(sql`resolved_at = now(), resolved_refund_id = ${otherRefund!.id}`)).toBe(
+          "23514",
+        );
+        // A person still closes it as before.
+        expect(await attempt(sql`resolved_at = now(), resolved_by = ${owner}, resolution_note = 'ok'`)).toBe(
+          "ok",
+        );
+      });
+    });
+  });
+
   describe("a clash read again (S1d-2)", () => {
     const owner = async (tx: DbExecutor) =>
       (await rows<{ id: string }>(tx, sql`select id from users where role = 'owner' limit 1`))[0]!.id;

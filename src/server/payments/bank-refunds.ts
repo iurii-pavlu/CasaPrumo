@@ -39,6 +39,10 @@
  * call, a payment of it is booked as usual, and the owner's decision (or the
  * next Finish) makes the new one.
  *
+ * A Pix on no order that the bank gives back in full also leaves the unmatched
+ * inbox: the server closes its row with no person, naming the bank's refund
+ * (S1d-4, migration `0037`).
+ *
  * Called by the booking, inside its transaction, with the Pix's EndToEndId
  * lock held and the `system` row scope; the order row is locked `FOR UPDATE`
  * before the payment, as everywhere.
@@ -291,7 +295,56 @@ export async function bookBankRefunds(
       orderAction,
     });
   }
+  // A Pix on no order that the bank gave back in full has nothing left to match (S1d-4).
+  const last = result.booked.at(-1);
+  if (!order && last && live === payment.amountCents) await closeInbox(tx, audit, payment, last, now);
   return result;
+}
+
+/**
+ * Closes the inbox row of a Pix on no order that the bank gave back in full, as the server: no
+ * person, the bank's refund that completed it named (`resolved_refund_id`; a database trigger
+ * accepts only a live bank refund of this same Pix). The journal entry is the booking's, whose
+ * context is the webhook's or the job's, so it reads as done by the system.
+ */
+async function closeInbox(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  payment: PaymentForRefunds,
+  refund: BookedBankRefund,
+  now: Date,
+): Promise<void> {
+  const note = `банк вернул клиенту целиком (${formatMoney(payment.amountCents)})`;
+  const [row] = await tx
+    .update(schema.unmatchedPayments)
+    .set({
+      resolvedAt: now,
+      resolvedBy: null,
+      resolvedRefundId: refund.refundId,
+      resolutionNote: note,
+      updatedAt: now,
+    })
+    .where(
+      and(eq(schema.unmatchedPayments.paymentId, payment.id), isNull(schema.unmatchedPayments.resolvedAt)),
+    )
+    .returning({ id: schema.unmatchedPayments.id });
+  if (!row) return;
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "unmatched_payment",
+    entityId: row.id,
+    summaryRu: `Pix без заказа закрыт системой: ${note}`,
+    diff: {
+      before: { resolvedAt: null },
+      after: {
+        resolvedAt: now.toISOString(),
+        resolvedBy: null,
+        resolvedRefundId: refund.refundId,
+        resolutionNote: note,
+      },
+    },
+  });
 }
 
 /** A devolução that does not fit: a waiting row, the journal's reason and the owner's urgent message. */

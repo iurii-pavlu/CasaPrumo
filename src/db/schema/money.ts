@@ -313,6 +313,13 @@ export const unmatchedPayments = pgTable(
     resolvedAt: instant("resolved_at"),
     /** What the owner did, e.g. «оплата #0139, клиент платил с карты мужа». */
     resolutionNote: text("resolution_note"),
+    /**
+     * S1d-4: the bank's refund that gave this Pix back to the client in full, when the server closed
+     * the row (no person then); a database trigger keeps it a live bank refund of this same Pix.
+     */
+    resolvedRefundId: uuid("resolved_refund_id").references(() => paymentRefunds.id, {
+      onDelete: "restrict",
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -321,7 +328,13 @@ export const unmatchedPayments = pgTable(
     index("unmatched_payments_open_idx")
       .on(t.createdAt)
       .where(sql`${t.resolvedAt} is null`),
-    check("unmatched_payments_resolved", sql`(${t.resolvedBy} is null) = (${t.resolvedAt} is null)`),
+    // Open: no person, no refund. Closed: by a person, or by the server for the bank's refund of this
+    // Pix (S1d-4), never both and never neither.
+    check(
+      "unmatched_payments_resolved",
+      sql`case when ${t.resolvedAt} is null then ${t.resolvedBy} is null and ${t.resolvedRefundId} is null
+               else (${t.resolvedBy} is null) <> (${t.resolvedRefundId} is null) end`,
+    ),
   ],
 );
 
