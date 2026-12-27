@@ -1,6 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { metricRegistry } from "@/features/metrics/definitions";
 import { rowScopeOf, setRowScope, withRowScope } from "@/server/access/rows";
 import { definitionRow, loadMetricDefinitions } from "@/server/metrics/definitions";
@@ -10,8 +13,23 @@ import { asOwner, inWorld } from "../installer/world";
 
 // C-11 on a real PostgreSQL: the registry the migration wrote, and who may read it.
 
-const pool = new pg.Pool({ connectionString: databaseUrl(), max: 1 });
-afterAll(() => pool.end());
+// The rows are read in a scratch database that has only been migrated: another test or the demo seed
+// may have written the shared one.
+const name = `casaprumo_c11_${randomBytes(4).toString("hex")}`;
+const scratchUrl = new URL(databaseUrl());
+scratchUrl.pathname = `/${name}`;
+const admin = new pg.Pool({ connectionString: databaseUrl(), max: 1 });
+let migrated: pg.Pool | undefined;
+beforeAll(async () => {
+  await admin.query(`create database ${name}`);
+  migrated = new pg.Pool({ connectionString: scratchUrl.toString(), max: 1 });
+  await migrate(drizzle({ client: migrated }), { migrationsFolder: "drizzle" });
+}, 60_000);
+afterAll(async () => {
+  await migrated?.end();
+  await admin.query(`drop database if exists ${name} with (force)`);
+  await admin.end();
+});
 
 const byKey = <T extends { key: string }>(rows: readonly T[]) =>
   [...rows].sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -22,8 +40,7 @@ const EVERYONE = metricRegistry.filter((m) => !m.ownerOnly);
 
 describe("metric_definitions (C-11)", () => {
   it("migration 0039 holds exactly the registry of src/features/metrics/definitions.ts", async () => {
-    // Read outside `inWorld`, which empties the tables: what the migrations left.
-    const { rows } = await pool.query<{ key: string }>(
+    const { rows } = await migrated!.query<{ key: string }>(
       `select key, name_ru as "nameRu", name_pt as "namePt", formula_view as "formulaView", unit,
               good_direction as "goodDirection", aarrr_stage as "aarrrStage", "leading",
               target::float8 as target, min_n as "minN", owner_only as "ownerOnly"

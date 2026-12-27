@@ -103,7 +103,7 @@ export const metricRegistry = [
   define("quotes_refused", "Отказы от сметы по причинам", "Orçamentos recusados por motivo", null, "count", "down", "conversion"),
   // Revenue
   define("orders_paid", "Оплаченные заказы", "Pedidos pagos", "v_orders", "count", "up", "revenue"),
-  define("revenue", "Выручка", "Faturamento", "v_orders", "cents", "up", "revenue"),
+  define("revenue", "Выручка", "Receita", "v_orders", "cents", "up", "revenue"),
   define("avg_ticket", "Средний чек", "Ticket médio", "v_orders", "cents", "up", "revenue", { ...few, target: 75_000 }),
   define("order_margin", "Маржа заказа", "Margem do pedido", "order_margins", "cents", "up", "revenue", { ...few, ...owner }),
   define("order_margin_rate", "Маржа заказа, %", "Margem do pedido, %", "order_margins", "percent", "up", "revenue", { ...few, ...owner }),
@@ -118,15 +118,15 @@ export const metricRegistry = [
   define("active_partners", "Активные партнёры", "Parceiros ativos", "v_partners", "count", "up", "referral"),
   // Unit economics
   define("cac", "CAC, цена клиента", "CAC, custo por cliente", "v_channel_performance", "cents", "down", "unit_economics", few),
-  define("roas", "ROAS, выручка на R$ 1 рекламы", "ROAS, faturamento por R$ 1 de anúncio", "v_channel_performance", "ratio", "up", "unit_economics", few),
+  define("roas", "ROAS, выручка на R$ 1 рекламы", "ROAS, receita por R$ 1 de anúncio", "v_channel_performance", "ratio", "up", "unit_economics", few),
   define("margin_to_cac", "Маржа одного заказа ÷ CAC", "Margem de um pedido ÷ CAC", "order_margins", "ratio", "up", "unit_economics", { ...few, ...owner, target: 3 }),
   define("payback_orders", "Окупаемость клиента в заказах", "Retorno do cliente em pedidos", null, "ratio", "down", "unit_economics", { ...few, ...owner }),
   define("ltv", "LTV, маржа клиента за всё время", "LTV, margem do cliente no total", null, "cents", "up", "unit_economics", { ...few, ...owner }),
   // Operations
   define("first_reply_minutes", "Первый ответ клиенту, медиана", "Primeira resposta ao cliente, mediana", null, "minutes", "down", "operations", { ...few, leading: true }),
-  define("installer_load_rate", "Загрузка мастеров", "Ocupação dos instaladores", null, "percent", null, "operations", { ...few, leading: true }),
+  define("installer_load_rate", "Загрузка мастеров", "Agenda dos montadores", null, "percent", null, "operations", { ...few, leading: true }),
   define("jobs_on_time_rate", "Пунктуальность", "Pontualidade", "v_schedule", "percent", "up", "operations", { ...few, leading: true }),
-  define("rework_rate", "Переделки по гарантии", "Retrabalho em garantia", "v_cases", "percent", "down", "operations", { ...few, leading: true }),
+  define("rework_rate", "Переделки по гарантии", "Retrabalhos na garantia", "v_cases", "percent", "down", "operations", { ...few, leading: true }),
   define("open_cases", "Открытые кейсы", "Casos abertos", "v_cases", "count", "down", "operations"),
   define("task_completion_rate", "Выполненные задачи", "Tarefas concluídas", "v_tasks", "percent", "up", "operations", few),
 ] as const satisfies readonly MetricDefinition[];

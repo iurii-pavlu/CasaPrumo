@@ -3919,7 +3919,7 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(37, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798381854844),
 	(38, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798387422524),
 	(39, 'a2379b79897d41c63d7929e98ea5f92330a244ead4909e93eb0ca362313f7b83', 1798390379486),
-	(40, 'cad2f5a137d260b903da272ff076a93e0e782327dbe7c9a6da037ba21c0eafe2', 1798396296603);
+	(40, 'f27099644e24b10a3de567360968071cd0111b083276864287f872e7122a1b81', 1798396296603);
 
 
 --
@@ -4351,7 +4351,7 @@ INSERT INTO "public"."metric_definitions" ("key", "name_ru", "name_pt", "formula
 	('agreed_to_paid_rate', 'Согласовано → оплачено', 'Aprovado → pago', 'metric_events', 'percent', 'up', 'conversion', false, NULL, 10, false),
 	('quotes_refused', 'Отказы от сметы по причинам', 'Orçamentos recusados por motivo', NULL, 'count', 'down', 'conversion', false, NULL, NULL, false),
 	('orders_paid', 'Оплаченные заказы', 'Pedidos pagos', 'v_orders', 'count', 'up', 'revenue', false, NULL, NULL, false),
-	('revenue', 'Выручка', 'Faturamento', 'v_orders', 'cents', 'up', 'revenue', false, NULL, NULL, false),
+	('revenue', 'Выручка', 'Receita', 'v_orders', 'cents', 'up', 'revenue', false, NULL, NULL, false),
 	('avg_ticket', 'Средний чек', 'Ticket médio', 'v_orders', 'cents', 'up', 'revenue', false, 75000.00, 10, false),
 	('order_margin', 'Маржа заказа', 'Margem do pedido', 'order_margins', 'cents', 'up', 'revenue', false, NULL, 10, true),
 	('order_margin_rate', 'Маржа заказа, %', 'Margem do pedido, %', 'order_margins', 'percent', 'up', 'revenue', false, NULL, 10, true),
@@ -4364,14 +4364,14 @@ INSERT INTO "public"."metric_definitions" ("key", "name_ru", "name_pt", "formula
 	('partner_orders', 'Заказы от партнёров (B2B)', 'Pedidos de parceiros (B2B)', NULL, 'count', 'up', 'referral', false, NULL, NULL, false),
 	('active_partners', 'Активные партнёры', 'Parceiros ativos', 'v_partners', 'count', 'up', 'referral', false, NULL, NULL, false),
 	('cac', 'CAC, цена клиента', 'CAC, custo por cliente', 'v_channel_performance', 'cents', 'down', 'unit_economics', false, NULL, 10, false),
-	('roas', 'ROAS, выручка на R$ 1 рекламы', 'ROAS, faturamento por R$ 1 de anúncio', 'v_channel_performance', 'ratio', 'up', 'unit_economics', false, NULL, 10, false),
+	('roas', 'ROAS, выручка на R$ 1 рекламы', 'ROAS, receita por R$ 1 de anúncio', 'v_channel_performance', 'ratio', 'up', 'unit_economics', false, NULL, 10, false),
 	('margin_to_cac', 'Маржа одного заказа ÷ CAC', 'Margem de um pedido ÷ CAC', 'order_margins', 'ratio', 'up', 'unit_economics', false, 3.00, 10, true),
 	('payback_orders', 'Окупаемость клиента в заказах', 'Retorno do cliente em pedidos', NULL, 'ratio', 'down', 'unit_economics', false, NULL, 10, true),
 	('ltv', 'LTV, маржа клиента за всё время', 'LTV, margem do cliente no total', NULL, 'cents', 'up', 'unit_economics', false, NULL, 10, true),
 	('first_reply_minutes', 'Первый ответ клиенту, медиана', 'Primeira resposta ao cliente, mediana', NULL, 'minutes', 'down', 'operations', true, NULL, 10, false),
-	('installer_load_rate', 'Загрузка мастеров', 'Ocupação dos instaladores', NULL, 'percent', NULL, 'operations', true, NULL, 10, false),
+	('installer_load_rate', 'Загрузка мастеров', 'Agenda dos montadores', NULL, 'percent', NULL, 'operations', true, NULL, 10, false),
 	('jobs_on_time_rate', 'Пунктуальность', 'Pontualidade', 'v_schedule', 'percent', 'up', 'operations', true, NULL, 10, false),
-	('rework_rate', 'Переделки по гарантии', 'Retrabalho em garantia', 'v_cases', 'percent', 'down', 'operations', true, NULL, 10, false),
+	('rework_rate', 'Переделки по гарантии', 'Retrabalhos na garantia', 'v_cases', 'percent', 'down', 'operations', true, NULL, 10, false),
 	('open_cases', 'Открытые кейсы', 'Casos abertos', 'v_cases', 'count', 'down', 'operations', false, NULL, NULL, false),
 	('task_completion_rate', 'Выполненные задачи', 'Tarefas concluídas', 'v_tasks', 'percent', 'up', 'operations', false, NULL, 10, false);
 
