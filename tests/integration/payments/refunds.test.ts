@@ -771,6 +771,7 @@ describe("money given back to a client (S1b-2)", () => {
       expect(line?.refund?.decision).toEqual({
         current: "await_payment",
         paidAgain: false,
+        orderStatus: "job_scheduled",
         orderNumber: expect.any(String),
         orderReceivedCents: 7_000,
         orderFinalCents: 45_000,

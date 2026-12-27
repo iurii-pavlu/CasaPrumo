@@ -116,6 +116,8 @@ export interface LedgerRefund {
     current: "await_payment" | null;
     /** A bank refund not decided yet on an order the client has paid again: only «ждать доплату». */
     paidAgain: boolean;
+    /** The order's status now: what «уменьшить сумму» turns it into depends on it. */
+    orderStatus: "job_scheduled" | "awaiting_payment" | "partially_paid" | "paid";
     orderNumber: string;
     orderReceivedCents: number;
     orderFinalCents: number;

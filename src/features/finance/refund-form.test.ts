@@ -4,7 +4,9 @@ import {
   allowedActions,
   allowedDecisions,
   decidedAmount,
+  decidedOutcome,
   parseDecision,
+  startingDecision,
   defaultAction,
   fittingAction,
   parseReason,
@@ -150,6 +152,7 @@ describe("«Изменить решение» (S1e-2e)", () => {
   const waiting = {
     current: "await_payment" as const,
     paidAgain: false,
+    orderStatus: "partially_paid" as const,
     orderReceivedCents: 20_000,
     orderFinalCents: 45_000,
   };
@@ -167,7 +170,13 @@ describe("«Изменить решение» (S1e-2e)", () => {
     // On an order paid again it only records «ждать доплату».
     expect(
       allowedDecisions(
-        { current: null, paidAgain: true, orderReceivedCents: 45_000, orderFinalCents: 45_000 },
+        {
+          current: null,
+          paidAgain: true,
+          orderStatus: "paid",
+          orderReceivedCents: 45_000,
+          orderFinalCents: 45_000,
+        },
         5_000,
       ),
     ).toEqual(["await_payment"]);
@@ -196,5 +205,18 @@ describe("«Изменить решение» (S1e-2e)", () => {
     expect(
       parseDecision({ action: "await_payment", lostReason: "", reason: "Esperar" }, waiting, 5_000),
     ).toMatchObject({ errors: { action: "action" } });
+  });
+
+  it("says what a lower amount does to the order, and never starts on a final choice", () => {
+    // 450 paid, 50 back, waiting: lowered to 400 the order holds it, turns paid and accrues.
+    const held = { ...waiting, orderReceivedCents: 40_000 };
+    expect(decidedOutcome(held, 5_000)).toEqual({ kind: "paid", amountCents: 40_000, dueCents: 0 });
+    expect(decidedOutcome(waiting, 5_000)).toEqual({ kind: "waits", amountCents: 40_000, dueCents: 20_000 });
+    expect(decidedOutcome({ ...waiting, orderStatus: "job_scheduled" }, 5_000)).toMatchObject({
+      kind: "advance",
+      dueCents: 20_000,
+    });
+    expect(startingDecision(waiting, 5_000)).toBe("");
+    expect(startingDecision({ ...waiting, current: null }, 5_000)).toBe("await_payment");
   });
 });

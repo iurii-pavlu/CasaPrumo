@@ -211,6 +211,8 @@ async function addMoneyActions(
             ? {
                 current: r.order_action === "await_payment" ? ("await_payment" as const) : null,
                 paidAgain: r.order_status === "paid",
+                orderStatus: r.order_status as
+                  "job_scheduled" | "awaiting_payment" | "partially_paid" | "paid",
                 orderNumber: orderNumber(r.order_number),
                 orderReceivedCents: Number(r.received),
                 orderFinalCents: Number(r.final_amount_cents),
