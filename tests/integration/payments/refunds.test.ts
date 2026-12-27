@@ -767,6 +767,19 @@ describe("money given back to a client (S1b-2)", () => {
         amountCents: -3_000,
         refund: { amountCents: 3_000, cancellable: true, onOrder: true },
       });
+      // A discount cannot be cancelled, so neither can the payment it came off (S1e-2d review V1).
+      const cash = await pay(tx, owner, w.orderA, "100,00", 45_000);
+      await refund(tx, owner, {
+        paymentId: cash.paymentId,
+        amountCents: 5_000,
+        expectedRefundableCents: 10_000,
+        orderAction: "reduce_amount",
+      });
+      expect(incomeOf(await rowsOf(), cash.paymentId)?.payment).toMatchObject({
+        refundableCents: 5_000,
+        reversible: false,
+        reverseBlockedBy: "refund_final",
+      });
       // Without the owner's flag (the accountant's view) no row carries them.
       const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
       expect(plain.some((e) => e.payment || e.refund)).toBe(false);

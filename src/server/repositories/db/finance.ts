@@ -128,11 +128,17 @@ async function addMoneyActions(
       final_amount_cents: string | null;
       received: string | null;
       bank_refunded: string;
+      final_refunds: string;
     }>(sql`select pay.id, pay.amount_cents, pay.paid_at, pay.order_id, pay.method, pay.pix_charge_id,
                   (select coalesce(sum(r.amount_cents), 0) from payment_refunds r
                     where r.payment_id = pay.id and r.reversed_at is null) as refunded,
                   (select coalesce(sum(r.amount_cents), 0) from payment_refunds r
                     where r.payment_id = pay.id and r.reversed_at is null and r.source = 'bank') as bank_refunded,
+                  -- A refund the owner cannot cancel (the bank's, or a discount or a close): the same
+                  -- rule as the refund line's «Отменить возврат».
+                  (select count(*) from payment_refunds r
+                    where r.payment_id = pay.id and r.reversed_at is null
+                      and not (r.source = 'owner' and r.order_action in ('await_payment', 'none'))) as final_refunds,
                   o.final_amount_cents,
                   case when pay.order_id is null then null else ${receivedSql(sql`pay.order_id`)} end as received
              from payments pay left join orders o on o.id = pay.order_id
@@ -160,7 +166,9 @@ async function addMoneyActions(
           : p.method === "pix" && p.pix_charge_id !== null
             ? "bank_pix"
             : refunded > 0
-              ? "has_refunds"
+              ? Number(p.final_refunds) > 0
+                ? "refund_final"
+                : "has_refunds"
               : null,
         bankRefundedCents: Number(p.bank_refunded),
       });

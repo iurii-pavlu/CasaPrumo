@@ -500,7 +500,8 @@
       "reverseNotAllowed": {
         "bank_pix": "Pix pelo próprio QR é registro do banco e não se cancela. O dinheiro devolvido ao cliente registre como devolução.",
         "has_refunds": "Este pagamento tem uma devolução: cancele antes a devolução e depois o registro.",
-        "no_order": "Este Pix ainda está em «Pix sem pedido»: não há o que cancelar, associe-o a um pedido ou devolva ao cliente."
+        "no_order": "Este Pix ainda está em «Pix sem pedido»: não há o que cancelar, associe-o a um pedido ou devolva ao cliente.",
+        "refund_final": "Este pagamento tem um estorno que não pode ser cancelado (estorno do banco ou desconto/fechamento do pedido), por isso o registro também não pode ser cancelado."
       },
       "cancelDescription": "A devolução foi lançada por engano. Ela é cancelada, sua linha sai das contas e o pedido volta a ter esse dinheiro.",
       "amount": "Valor",
@@ -509,7 +510,7 @@
         "cash": "Dinheiro",
         "card": "Cartão",
         "transfer": "Transferência",
-        "pix": "Pix comum ao cliente (não «Devolver»)"
+        "pix": "Pix"
       },
       "date": "Dia da devolução",
       "reason": "Motivo",
@@ -598,7 +599,8 @@
       "cancelDescriptionInbox": "A devolução foi digitada por engano. Ela é cancelada, sua linha sai dos livros, e o Pix volta para «Pix sem pedido».",
       "clashBooked": "O banco já devolveu {amount} deste Pix: essa devolução do banco foi registrada",
       "clashWaits": "Uma devolução do banco deste Pix aguarda a sua decisão no topo de «Operações»",
-      "clashNoAnswer": "O banco não respondeu sobre as devoluções deste Pix: o painel vai perguntar de novo"
+      "clashNoAnswer": "O banco não respondeu sobre as devoluções deste Pix: o painel vai perguntar de novo",
+      "methodPixOption": "Pix comum ao cliente (não «Devolver»)"
     }
   }
 }
