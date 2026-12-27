@@ -254,6 +254,8 @@ The owner asked for a page, and the same plan in the project files, with the fir
 
 ## 5. Phase C — Marketing and metrics (epics; tasks detailed before the phase starts)
 
+Detailed plan: `docs/plans/phase-c.md` (draft, waits for the owner's approval).
+
 | Epic | Scope | Notes |
 |---|---|---|
 | C1 Ad spend | Meta Marketing API + Google Ads API adapters (mock first), `ad_spend_daily`, campaigns and codes | ⏸ developer access / tokens; verify current API limits |
