@@ -1,3 +1,4 @@
+import type { UnitEconomics } from "@/features/metrics/data";
 import type { LocalizedText } from "./types";
 
 /**
@@ -31,11 +32,22 @@ export const omtmTrend: readonly { date: string; percent: number }[] = [
 ];
 
 export type MetricsChannelId =
-  "metaWhatsapp" | "instagramBot" | "googleAds" | "googleMaps" | "referrals" | "aiAssistants" | "partnersB2b";
+  | "metaWhatsapp"
+  | "instagramBot"
+  | "googleAds"
+  | "googleMaps"
+  | "referrals"
+  | "aiAssistants"
+  | "partnersB2b"
+  /** The site, campaigns of no listed channel and orders with no known source (C-07). */
+  | "other";
 
 export interface MetricsChannel {
   channel: MetricsChannelId;
+  /** Null: none was entered (or the channel has no ads). */
   spendCents: number | null;
+  /** The last day with spend entered, when that is before yesterday (C-07). */
+  spendLate?: string | null;
   dialogs: number;
   leads: number;
   agreed: number;
@@ -226,16 +238,29 @@ export const pastExperiments: readonly Experiment[] = [
   },
 ];
 
-/** Sprint unit economics of one order (S-17). Margin = ticket − installer − consumables − travel − tax. */
-export const unitEconomics = {
+/**
+ * Sprint unit economics of one order (S-17). Margin = ticket − installer −
+ * consumables − travel − tax. The 7 paid orders are the sprint's
+ * (`src/demo/orders.ts`); the spend behind the mockup's CACs (R$ 210 Meta,
+ * R$ 128 blended) is invented.
+ */
+export const unitEconomics: UnitEconomics = {
+  paidOrders: 7,
   avgTicketCents: 81_200,
-  installerCents: 32_500,
-  consumablesCents: 6_000,
-  travelCents: 5_800,
-  taxCents: 1_200,
-  blendedCacCents: 12_750,
-  metaCacCents: 21_000,
-  metaCacLimitCents: 15_000,
+  margin: {
+    orders: 7,
+    revenueCents: 81_200,
+    installerCents: 32_500,
+    consumablesCents: 6_000,
+    travelCents: 5_800,
+    taxCents: 1_200,
+    marginCents: 35_700,
+  },
+  blended: { spendCents: 89_250, paid: 7 },
+  channels: [
+    { channel: "metaWhatsapp", spendCents: 63_000, paid: 3 },
+    { channel: "googleAds", spendCents: 26_250, paid: 0 },
+  ],
   marginToCacNorm: 3,
 };
 

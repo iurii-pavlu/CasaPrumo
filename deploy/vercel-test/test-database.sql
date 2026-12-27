@@ -100,6 +100,16 @@ CREATE TYPE "public"."access_status" AS ENUM (
 
 
 --
+-- Name: ad_spend_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ad_spend_source" AS ENUM (
+    'manual',
+    'csv'
+);
+
+
+--
 -- Name: app_module; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1745,6 +1755,43 @@ CREATE TABLE "pgboss"."warning" (
 
 
 --
+-- Name: ad_csv_columns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_csv_columns" (
+    "channel" "public"."campaign_channel" NOT NULL,
+    "columns" "jsonb" NOT NULL,
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+--
+-- Name: ad_spend_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_spend_daily" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "campaign_id" "uuid" NOT NULL,
+    "date" "date" NOT NULL,
+    "spend_cents" bigint NOT NULL,
+    "impressions" integer,
+    "clicks" integer,
+    "conversations" integer,
+    "source" "public"."ad_spend_source" NOT NULL,
+    "version" integer DEFAULT 1 NOT NULL,
+    "updated_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ad_spend_daily_clicks" CHECK (("clicks" >= 0)),
+    CONSTRAINT "ad_spend_daily_conversations" CHECK (("conversations" >= 0)),
+    CONSTRAINT "ad_spend_daily_impressions" CHECK (("impressions" >= 0)),
+    CONSTRAINT "ad_spend_daily_spend" CHECK ((("spend_cents" >= 0) AND ("spend_cents" <= 10000000))),
+    CONSTRAINT "ad_spend_daily_version" CHECK (("version" > 0))
+);
+
+
+--
 -- Name: audit_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3353,6 +3400,82 @@ CREATE VIEW "reporting"."v_cases" WITH ("security_barrier"='true') AS
 
 
 --
+-- Name: v_channel_performance; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true') AS
+ WITH "steps" AS (
+         SELECT "a"."date" AS "day",
+            NULL::"text" AS "source",
+            "ca_1"."code" AS "campaign_code",
+            "ca_1"."city_id",
+            "a"."spend_cents",
+            NULL::"public"."funnel_stage" AS "stage",
+            0 AS "paid",
+            (0)::bigint AS "revenue_cents"
+           FROM ("public"."ad_spend_daily" "a"
+             JOIN "public"."campaigns" "ca_1" ON (("ca_1"."id" = "a"."campaign_id")))
+        UNION ALL
+         SELECT (("e"."ts" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            ("e"."channel")::"text" AS "channel",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "e"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "e"."city_id",
+            NULL::bigint,
+            "e"."stage",
+            0,
+            0
+           FROM ("public"."metric_events" "e"
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "e"."lead_id")))
+          WHERE ("e"."stage" = ANY (ARRAY['dialog_started'::"public"."funnel_stage", 'lead_qualified'::"public"."funnel_stage", 'quote_sent'::"public"."funnel_stage", 'quote_accepted'::"public"."funnel_stage"]))
+        UNION ALL
+         SELECT (("o"."paid_at" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            (
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."source"
+                    ELSE "l"."source"
+                END)::"text" AS "source",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "o"."city_id",
+            NULL::bigint,
+            NULL::"public"."funnel_stage",
+            1,
+            COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
+           FROM (("public"."orders" "o"
+             JOIN "public"."clients" "c" ON (("c"."id" = "o"."client_id")))
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "o"."lead_id")))
+          WHERE (("o"."status" = 'paid'::"public"."order_status") AND ("o"."deleted_at" IS NULL))
+        )
+ SELECT "s"."day",
+        CASE "ca"."channel"
+            WHEN 'meta'::"public"."campaign_channel" THEN 'ig_ads'::"text"
+            ELSE COALESCE(("ca"."channel")::"text", "s"."source")
+        END AS "channel",
+    "s"."campaign_code",
+    "ci"."slug" AS "city",
+    ("sum"("s"."spend_cents"))::bigint AS "spend_cents",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'dialog_started'::"public"."funnel_stage")))::integer AS "dialogs",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'lead_qualified'::"public"."funnel_stage")))::integer AS "leads",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_sent'::"public"."funnel_stage")))::integer AS "quotes",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_accepted'::"public"."funnel_stage")))::integer AS "agreed",
+    ("sum"("s"."paid"))::integer AS "paid",
+    ("sum"("s"."revenue_cents"))::bigint AS "revenue_cents"
+   FROM (("steps" "s"
+     LEFT JOIN "public"."campaigns" "ca" ON (("ca"."code" = "s"."campaign_code")))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = "s"."city_id")))
+  GROUP BY "s"."day",
+        CASE "ca"."channel"
+            WHEN 'meta'::"public"."campaign_channel" THEN 'ig_ads'::"text"
+            ELSE COALESCE(("ca"."channel")::"text", "s"."source")
+        END, "s"."campaign_code", "ci"."slug";
+
+
+--
 -- Name: v_clients_agg; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -3998,7 +4121,9 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(43, '52d338bad031fbe2be5eac5087be4c9eebde92b8efc7a95e9ea49af932c138e2', 1798391496460),
 	(44, 'a3b667055e95bd97a05da4e78538cb530f7fc1086c9857278bda62ad227c2524', 1798392698021),
 	(45, '09fba4c7267d3e5998bbbca19bea6098eeb98193a152b9fa419d895e29f6a2e6', 1798403220795),
-	(46, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798407435098);
+	(46, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798407435098),
+	(47, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798408610667),
+	(48, 'c98adf2515a93e5c264dadecce1660363799571b65285a2118ee6dc22bf0240d', 1798409576577);
 
 
 --
@@ -4067,6 +4192,54 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 -- Data for Name: warning; Type: TABLE DATA; Schema: pgboss; Owner: -
 --
 
+
+
+--
+-- Data for Name: ad_csv_columns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ad_spend_daily; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents", "impressions", "clicks", "conversations", "source", "version", "updated_by", "created_at", "updated_at") VALUES
+	('01a2b981-a9ad-7632-a2fa-c30e9ec57544', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-11-30', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7a76-8986-a41ea6d00d0c', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-01', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f4a-be76-add509d2b30e', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-02', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7dee-b195-438f212168df', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-03', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-78cf-a3e7-9beb646d5def', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-04', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-77f4-99d2-d010237e0f62', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-05', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-72c7-bbbd-8e1a63e5aa37', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-06', 1716, 858, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74cb-aa29-77db9c2e04fb', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-11-30', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-758d-ad44-b7cd5a4103a6', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-01', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-725c-b88e-8a1026dd6b6f', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-02', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-751f-9832-037551c21201', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-03', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7fc1-9f01-a89db7c3365b', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-04', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-73d4-840f-cdec3a7802d0', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-05', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f7b-bfdd-5365d787d776', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-06', 1290, 645, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-767b-be18-ce6dc9199dfc', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-11-30', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7afe-b080-7557cf735832', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-01', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7945-8518-d874132d3c16', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-02', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-71f3-9320-fb6bb8fb9c56', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-03', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74b9-a295-dc2596c1adbf', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-04', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7ba3-b8d7-7bc813816467', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-05', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f1a-ba96-9443978d18b2', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-06', 1290, 645, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7825-ba78-6aa3a4eaa6df', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-11-30', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74e9-bdbd-826ce4b8a102', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-01', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f21-8c31-b611e9244345', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-02', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7c34-8b7a-e6ce52cadcbd', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-03', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-71b9-ae44-5b0c485df0e3', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-04', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7e1b-97e7-ccfeb89663f7', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-05', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7497-99c8-c0590cbbb079', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-06', 3432, 1716, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7b37-a622-e3f3bf06e59f', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-11-30', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-70c8-861d-2149e7d2d83a', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-01', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f2e-b69f-f3412fb76600', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-02', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-78fd-8aa5-78c8a2a85956', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-03', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f89-a327-3df0023b9a10', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-04', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-766b-ab27-36ba75d25f6a', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-05', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-79b3-ac6d-afab40aa4998', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-06', 858, 429, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00');
 
 
 --
@@ -4963,7 +5136,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 46, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 48, true);
 
 
 --
@@ -5090,6 +5263,22 @@ ALTER TABLE ONLY "pgboss"."version"
 
 ALTER TABLE ONLY "pgboss"."warning"
     ADD CONSTRAINT "warning_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ad_csv_columns ad_csv_columns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_csv_columns"
+    ADD CONSTRAINT "ad_csv_columns_pkey" PRIMARY KEY ("channel");
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5804,6 +5993,13 @@ CREATE INDEX "queue_stats_20261228_name_captured_on_deferred_count_queued_idx" O
 --
 
 CREATE INDEX "warning_i1" ON "pgboss"."warning" USING "btree" ("created_on" DESC);
+
+
+--
+-- Name: ad_spend_daily_campaign_date_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ad_spend_daily_campaign_date_key" ON "public"."ad_spend_daily" USING "btree" ("campaign_id", "date");
 
 
 --
@@ -6837,6 +7033,30 @@ ALTER TABLE ONLY "pgboss"."subscription"
 
 
 --
+-- Name: ad_csv_columns ad_csv_columns_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_csv_columns"
+    ADD CONSTRAINT "ad_csv_columns_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_campaign_id_campaigns_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: auth_accounts auth_accounts_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7813,6 +8033,46 @@ ALTER TABLE ONLY "public"."updater_requests"
 
 
 --
+-- Name: ad_csv_columns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_csv_columns" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_csv_columns ad_csv_columns_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_csv_columns_read" ON "public"."ad_csv_columns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_csv_columns ad_csv_columns_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_csv_columns_write" ON "public"."ad_csv_columns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_spend_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_spend_daily" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_spend_daily ad_spend_daily_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_spend_daily_read" ON "public"."ad_spend_daily" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_spend_daily_write" ON "public"."ad_spend_daily" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
 -- Name: campaigns; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8762,6 +9022,76 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "pgboss"."warning" TO "casaprumo_app"
 
 
 --
+-- Name: TABLE "ad_csv_columns"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ad_csv_columns" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ad_spend_daily"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."spend_cents"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("spend_cents") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."impressions"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("impressions") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."clicks"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("clicks") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."conversations"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("conversations") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."source"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("source") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."version"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("version") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."updated_by"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_by") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."updated_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_at") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "audit_events"; Type: ACL; Schema: public; Owner: -
 --
 
@@ -9307,6 +9637,14 @@ GRANT SELECT ON TABLE "reporting"."v_broadcasts" TO "casaprumo_agent_manager";
 
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_owner";
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_manager";
+
+
+--
+-- Name: TABLE "v_channel_performance"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_owner";
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_manager";
 
 
 --

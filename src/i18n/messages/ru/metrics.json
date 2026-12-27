@@ -39,7 +39,8 @@
       "googleMaps": "Google Maps",
       "referrals": "Рекомендации",
       "aiAssistants": "ИИ-ассистенты",
-      "partnersB2b": "Партнёры B2B"
+      "partnersB2b": "Партнёры B2B",
+      "other": "Сайт и другое"
     },
     "channelsLong": {
       "metaWhatsapp": "Meta Ads → WhatsApp",
@@ -48,7 +49,8 @@
       "googleMaps": "Google Maps",
       "referrals": "Рекомендации",
       "aiAssistants": "ИИ-ассистенты (ChatGPT, Gemini…)",
-      "partnersB2b": "Партнёры B2B"
+      "partnersB2b": "Партнёры B2B",
+      "other": "Сайт и другие источники"
     },
     "alerts": {
       "title": "Тревоги · {count} открыты",
@@ -124,7 +126,7 @@
     },
     "channels": {
       "title": "Каналы за 7 дней · все города",
-      "formula": "CAC = расход на рекламу ÷ оплаченные заказы канала",
+      "formula": "Как считается: CAC = расход на рекламу ÷ оплаченные заказы канала; выручка = согласованная сумма заказов, оплаченных сейчас",
       "channel": "Канал",
       "spend": "Расход",
       "dialogs": "Диалоги",
@@ -133,7 +135,9 @@
       "share": "Заявка → смета",
       "paid": "Оплачено",
       "revenue": "Выручка",
-      "total": "Итого"
+      "total": "Итого",
+      "spendLate": "внесён по {date}",
+      "fewData": "Серым: мало данных, меньше {min} заявок для доли или меньше {min} оплаченных заказов для CAC. Итоговый CAC: весь расход ÷ все оплаченные заказы."
     },
     "ai": {
       "title": "Видимость в ИИ · проверка пн {date} {time}",
@@ -213,18 +217,35 @@
       "title": "Юнит-экономика · спринт",
       "avgTicket": "Средний чек",
       "target": "цель {value}",
-      "installer": "Мастер, 40%",
+      "installer": "Мастер, {percent}%",
       "consumables": "Расходники",
       "travel": "Дорога",
       "tax": "Налог",
       "margin": "Маржа заказа",
-      "marginSub": "после мастера, расходников, дороги и налога",
+      "marginSub": "после мастера, расходников, дороги и налога, до рекламы",
       "cacBlended": "CAC смешанный, все каналы",
-      "cacMeta": "CAC Meta Ads",
       "limit": "лимит {value}",
-      "marginToCac": "Маржа одного заказа ÷ CAC Meta",
+      "marginToCac": "Маржа одного заказа ÷ CAC {channel}",
       "ratio": "{ratio}×, норма от {norm}×",
-      "ltvNote": "Повторные заказы и рекомендации пока не считаем в LTV: данных меньше 90 дней."
+      "ltvNote": "Повторные заказы и рекомендации пока не считаем в LTV: данных меньше 90 дней.",
+      "cacChannel": "CAC {channel}",
+      "cacOf": "{spend} ÷ {orders}",
+      "noSpend": "расход на рекламу не внесён",
+      "orders": "{count, plural, one {# оплаченный заказ} few {# оплаченных заказа} many {# оплаченных заказов} other {# оплаченного заказа}}",
+      "fewData": "мало данных",
+      "spendLate": "расход внесён по {date}",
+      "marginToCacBlended": "Маржа одного заказа ÷ CAC смешанный",
+      "marginHidden": "Маржу заказа видит только владелец.",
+      "adChannel": {
+        "metaWhatsapp": "Meta Ads",
+        "instagramBot": "Instagram Direct",
+        "googleAds": "Google Ads",
+        "googleMaps": "Google Maps",
+        "referrals": "рекомендаций",
+        "aiAssistants": "ИИ-ассистентов",
+        "partnersB2b": "партнёров B2B",
+        "other": "других кампаний"
+      }
     },
     "sources": {
       "title": "Источники данных",
