@@ -67,7 +67,7 @@ import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
 import { releaseWithholdings } from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
-import { bookBankRefunds } from "./bank-refunds";
+import { applyBankRefunds, bookBankRefunds } from "./bank-refunds";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
 import { receivedOf } from "./received";
@@ -96,7 +96,8 @@ export type RefundErrorCode =
   | "PARTNER_BELOW_ZERO"
   | "NOT_DECIDABLE"
   | "PIX_PAID"
-  | "PIX_UNAVAILABLE";
+  | "PIX_UNAVAILABLE"
+  | "NOT_MATCHABLE";
 
 /** The refund cannot be written as asked; nothing was written. */
 export class RefundError extends Error {
@@ -1000,6 +1001,8 @@ export async function cancelRefund(
   // A stray Pix whose full refund is cancelled waits in the inbox again.
   if (!order) await reopenInbox(tx, audit, payment.id, reason);
 
+  // A clash the owner matched to this refund (S1d-5) waits again: the bank's refund is the money now.
+  await reopenMatchedClashes(tx, audit, refund.id, label, now);
   const clash = await rereadClashes(tx, audit, provider, payment, order ?? null, label, now);
   if (!order || status === null)
     return {
@@ -1350,5 +1353,280 @@ export async function decideRefund(
     dueCents: Math.max(0, newFinal - received),
     closedChargeTxid,
     paid,
+  };
+}
+
+/** Matching a bank refund that did not fit to the refund the owner typed for it (S1d-5). */
+export interface MatchClashRequest {
+  clashId: string;
+  refundId: string;
+  /** The clash's amount as the screen showed it. */
+  expectedAmountCents: number;
+  /**
+   * The owner says the typed refund went back by Pix though it was typed with another method (the
+   * form opens on cash): it becomes a Pix refund, with its books line. Without it, only a refund
+   * typed as Pix can be matched.
+   */
+  wasPix?: boolean;
+}
+
+export interface MatchedClash {
+  clashId: string;
+  refundId: string;
+  paymentId: string;
+  orderNumber: string | null;
+  amountCents: number;
+}
+
+/**
+ * The owner says that a bank refund kept as a clash (S1d-1: it did not fit beside the payment's
+ * live refunds; S1d-5: it was held for a typed refund it may be) is the same money as a refund they
+ * typed, whole or a part of it: the clash closes naming the typed refund and the devolução is never
+ * booked or kept again (`bookBankRefunds` counts a closed clash as done). The money went back once,
+ * as typed: the order and the amounts in the books stay; only a refund typed with another method
+ * becomes Pix, with its books line, when the owner says so (`wasPix`). Only the active owner
+ * (checked here), inside the caller's `withAudit`; the writes are the server's. The typed refund
+ * must be on the same payment, live and from the owner, and the clash's amount must fit in what of
+ * it no clash is matched to yet. A refund decided «закрыть заказ» or «уменьшить сумму» cannot be
+ * cancelled, so this is the only way to clear such a clash; one that can be cancelled may be
+ * matched too. Cancelling the matched refund later opens its clashes again (`cancelRefund`).
+ */
+export async function matchClash(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  request: MatchClashRequest,
+  now: Date = new Date(),
+): Promise<MatchedClash> {
+  await ownerThenServer(tx, actorId);
+  if (!UUID.test(request.clashId)) throw new RefundError("NOT_FOUND", "No such clash");
+  if (!UUID.test(request.refundId)) throw new RefundError("NOT_FOUND", "No such refund");
+  const [found] = await tx
+    .select({ paymentId: schema.paymentRefundClashes.paymentId })
+    .from(schema.paymentRefundClashes)
+    .where(eq(schema.paymentRefundClashes.id, request.clashId));
+  if (!found) throw new RefundError("NOT_FOUND", "No such clash");
+  const { order, payment } = await lockPayment(tx, found.paymentId);
+  const [clash] = await tx
+    .select()
+    .from(schema.paymentRefundClashes)
+    .where(eq(schema.paymentRefundClashes.id, request.clashId))
+    .for("update");
+  const cents = Number(clash.amountCents);
+  if (clash.resolvedAt || cents !== request.expectedAmountCents)
+    throw new RefundError("STALE", `Clash ${clash.id} changed since the page was loaded`);
+  const [refund] = await tx
+    .select()
+    .from(schema.paymentRefunds)
+    .where(eq(schema.paymentRefunds.id, request.refundId))
+    .for("update");
+  if (!refund || refund.paymentId !== payment.id)
+    throw new RefundError("NOT_FOUND", "No such refund of this payment");
+  if (refund.reversedAt) throw new RefundError("STALE", `Refund ${refund.id} was cancelled`);
+  if (refund.source !== "owner")
+    throw new RefundError("NOT_MATCHABLE", "Only a refund the owner typed can be the bank's");
+  if (refund.method !== "pix" && !request.wasPix)
+    throw new RefundError(
+      "NOT_MATCHABLE",
+      `Refund ${refund.id} was typed as ${refund.method}: say that it went back by Pix to match it`,
+    );
+  // One typed refund may be the bank's in parts (two devoluções for one refund typed whole).
+  const [matched] = await tx
+    .select({ cents: sql<string>`coalesce(sum(${schema.paymentRefundClashes.amountCents}), 0)::text` })
+    .from(schema.paymentRefundClashes)
+    .where(eq(schema.paymentRefundClashes.resolvedRefundId, refund.id));
+  const left = Number(refund.amountCents) - Number(matched?.cents ?? 0);
+  if (cents > left)
+    throw new RefundError(
+      "NOT_MATCHABLE",
+      `The bank's ${cents} cents is more than the ${left} cents of refund ${refund.id} not matched yet`,
+    );
+  if (refund.method !== "pix") await retypeAsPix(tx, audit, refund.id, refund.method!);
+
+  await tx
+    .update(schema.paymentRefundClashes)
+    .set({ resolvedAt: now, resolvedRefundId: refund.id, updatedAt: now })
+    .where(eq(schema.paymentRefundClashes.id, clash.id));
+  const label = order ? orderNumber(order.number) : null;
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "payment_refund_clash",
+    entityId: clash.id,
+    summaryRu: `Возврат банка ${formatMoney(cents)} по Pix ${
+      label ? `заказа ${label}` : "без заказа"
+    } — это возврат, записанный вручную ${localDate(refund.refundedAt)}: второй раз не записан`,
+    diff: {
+      before: { resolvedAt: null },
+      after: {
+        resolvedAt: now.toISOString(),
+        refundId: refund.id,
+        matchedBy: actorId,
+        bankRefundId: clash.bankRefundId,
+        paymentId: payment.id,
+      },
+    },
+  });
+  return {
+    clashId: clash.id,
+    refundId: refund.id,
+    paymentId: payment.id,
+    orderNumber: label,
+    amountCents: cents,
+  };
+}
+
+/** Clashes matched to a typed refund that is being cancelled wait again, to be read from the bank. */
+async function reopenMatchedClashes(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  refundId: string,
+  label: string | null,
+  now: Date,
+): Promise<void> {
+  const reopened = await tx
+    .update(schema.paymentRefundClashes)
+    .set({ resolvedAt: null, resolvedRefundId: null, updatedAt: now })
+    .where(eq(schema.paymentRefundClashes.resolvedRefundId, refundId))
+    .returning({ id: schema.paymentRefundClashes.id, amountCents: schema.paymentRefundClashes.amountCents });
+  for (const clash of reopened)
+    audit.record({
+      section: "finance",
+      action: "update",
+      entityType: "payment_refund_clash",
+      entityId: clash.id,
+      summaryRu: `Возврат банка ${formatMoney(Number(clash.amountCents))} по Pix ${
+        label ? `заказа ${label}` : "без заказа"
+      } снова ждёт: записанный вручную возврат, с которым он был сопоставлен, отменён`,
+      diff: { before: { refundId }, after: { resolvedAt: null } },
+    });
+}
+
+/** A typed refund that the owner says went back by Pix: the refund and its books line say so. */
+async function retypeAsPix(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  refundId: string,
+  method: RefundMethod,
+): Promise<void> {
+  await tx.update(schema.paymentRefunds).set({ method: "pix" }).where(eq(schema.paymentRefunds.id, refundId));
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "payment_refund",
+    entityId: refundId,
+    summaryRu: `Возврат записан как «${REFUND_METHOD_RU[method]}», а ушёл по Pix из банка: исправлено`,
+    diff: { before: { method }, after: { method: "pix" } },
+  });
+  const lines = await tx
+    .select({
+      id: schema.ledgerEntries.id,
+      method: schema.ledgerEntries.method,
+      description: schema.ledgerEntries.description,
+    })
+    .from(schema.ledgerEntries)
+    .where(and(eq(schema.ledgerEntries.refundId, refundId), isNull(schema.ledgerEntries.deletedAt)));
+  const was = ` · ${REFUND_METHOD_RU[method]}`;
+  for (const line of lines) {
+    const description = line.description.endsWith(was)
+      ? `${line.description.slice(0, -was.length)} · ${REFUND_METHOD_RU.pix}`
+      : line.description;
+    await tx
+      .update(schema.ledgerEntries)
+      .set({ method: "pix", description, updatedAt: new Date() })
+      .where(eq(schema.ledgerEntries.id, line.id));
+    audit.record({
+      section: "finance",
+      action: "update",
+      entityType: "ledger_entry",
+      entityId: line.id,
+      summaryRu: `Возврат: способ «${REFUND_METHOD_RU[method]}» → «${REFUND_METHOD_RU.pix}»`,
+      diff: {
+        before: { method: line.method, description: line.description },
+        after: { method: "pix", description },
+      },
+    });
+  }
+}
+
+/** The owner's word that a held or waiting bank refund is other money than what they typed (S1d-5). */
+export interface OtherMoneyRequest {
+  clashId: string;
+  expectedAmountCents: number;
+}
+
+export interface OtherMoneyBooked {
+  clashId: string;
+  /** The bank answered with the Pix. */
+  bankAnswered: boolean;
+  /** The devolução was booked now; false when it still does not fit beside the payment's refunds. */
+  booked: boolean;
+  refundId: string | null;
+  orderStatus: string | null;
+  receivedCents: number | null;
+}
+
+/**
+ * The owner says that a bank refund kept as a clash is not a refund they typed: the Pix is read from
+ * the bank by its EndToEndId in this request and the devolução booked as any bank refund
+ * (`bookBankRefunds` with it as other money, so no typed refund holds it),
+ * the order's state following (`applyBankRefunds`). If it still does not fit beside the payment's
+ * live refunds it stays waiting; if the bank does not answer, nothing changes (`PIX_UNAVAILABLE`).
+ * Only the active owner, inside the caller's `withAudit`; the writes are the server's.
+ */
+export async function bookClashAsOther(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  provider: PixProvider,
+  actorId: string,
+  request: OtherMoneyRequest,
+  now: Date = new Date(),
+): Promise<OtherMoneyBooked> {
+  await ownerThenServer(tx, actorId);
+  if (!UUID.test(request.clashId)) throw new RefundError("NOT_FOUND", "No such clash");
+  const [found] = await tx
+    .select({ paymentId: schema.paymentRefundClashes.paymentId })
+    .from(schema.paymentRefundClashes)
+    .where(eq(schema.paymentRefundClashes.id, request.clashId));
+  if (!found) throw new RefundError("NOT_FOUND", "No such clash");
+  const { order, payment } = await lockPayment(tx, found.paymentId);
+  const [clash] = await tx
+    .select()
+    .from(schema.paymentRefundClashes)
+    .where(eq(schema.paymentRefundClashes.id, request.clashId))
+    .for("update");
+  if (clash.resolvedAt || Number(clash.amountCents) !== request.expectedAmountCents)
+    throw new RefundError("STALE", `Clash ${clash.id} changed since the page was loaded`);
+  let pix = null;
+  try {
+    pix = payment.e2eId ? await provider.getReceivedPix(payment.e2eId) : null;
+  } catch (error) {
+    console.error("[pix] other money: the bank did not answer:", (error as Error).name);
+  }
+  if (!pix || pix.e2eId !== payment.e2eId)
+    throw new RefundError("PIX_UNAVAILABLE", "The bank did not answer; nothing was written");
+  const result = await bookBankRefunds(
+    tx,
+    audit,
+    pix,
+    {
+      id: payment.id,
+      amountCents: Number(payment.amountCents),
+      paidAt: payment.paidAt,
+      orderId: payment.orderId,
+    },
+    order,
+    now,
+    new Set([clash.bankRefundId]),
+  );
+  const mine = result.booked.find((b) => b.bankRefundId === clash.bankRefundId) ?? null;
+  const after = order ? await applyBankRefunds(tx, audit, order, payment.id, result.booked, now) : null;
+  return {
+    clashId: clash.id,
+    bankAnswered: true,
+    booked: mine !== null,
+    refundId: mine?.refundId ?? null,
+    orderStatus: after?.orderStatus ?? null,
+    receivedCents: after?.receivedCents ?? null,
   };
 }
