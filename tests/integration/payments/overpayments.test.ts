@@ -12,9 +12,10 @@ import {
   CommissionError,
   correctPartnerCommission,
   payPartnerCommissions,
+  undoPartnerPayout,
 } from "@/server/partners/commissions";
 import { dropOrderPay, loadPayoutRules, openPayout } from "@/server/payouts/accrual";
-import { payInstallerPayout } from "@/server/payouts/payouts";
+import { payInstallerPayout, undoInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 import { onOrderPaid } from "@/server/payments/order-paid";
@@ -796,6 +797,101 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
         { kind: "installer", status: "waived", reason: "Combinado com o montador" },
         { kind: "partner", status: "open" },
       ]);
+    });
+  });
+
+  // S1c-3: a payout undone while it holds an unpaid order's shares or a withholding.
+  const undoPayouts = async (tx: DbExecutor, owner: string, orderId: string) => {
+    const [installer] = await rows<{ id: string }>(
+      tx,
+      sql`select p.id from payouts p join payout_accruals a on a.payout_id = p.id
+           where a.order_id = ${orderId} and p.status = 'paid'`,
+    );
+    const [partner] = await rows<{ id: string }>(
+      tx,
+      sql`select distinct ledger_entry_id as id from partner_commissions
+           where order_id = ${orderId} and ledger_entry_id is not null`,
+    );
+    const reason = "Pagamento registrado por engano";
+    await withAudit(tx, ctxOf(owner), (inner, audit) =>
+      undoInstallerPayout(inner, audit, owner, { payoutId: installer!.id, reason }),
+    );
+    await withAudit(tx, ctxOf(owner), (inner, audit) =>
+      undoPartnerPayout(inner, audit, owner, { ledgerEntryId: partner!.id, reason }),
+    );
+    return installer!.id;
+  };
+
+  it("a payout undone for an order no longer paid: its shares do not come back, the overpayments close", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const books = await booksDiff(tx);
+      const [before] = await rows<{ a: string }>(
+        tx,
+        sql`select p.amount_cents::text as a from payouts p join payout_accruals x on x.payout_id = p.id
+             where x.order_id = ${w.orderA}`,
+      );
+      const payoutId = await undoPayouts(tx, owner, w.orderA);
+      // Nothing paid is left, so nothing is overpaid; no pay or commission is payable either.
+      expect(await live(tx, w.orderA)).toEqual([]);
+      const [left] = await rows<{ pay: string; commission: string }>(
+        tx,
+        sql`select (select amount_cents::text from payouts where id = ${payoutId}) as pay,
+                   (select coalesce(sum(amount_cents), 0)::text from partner_commissions
+                     where order_id = ${w.orderA} and status <> 'cancelled') as commission`,
+      );
+      // The payout is due again without A's R$ 180,00 for this order.
+      expect(left).toEqual({ pay: String(Number(before!.a) - 18_000), commission: "0" });
+      expect(await booksDiff(tx)).toEqual(books);
+      // Paid again: both shares accrue afresh, once.
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const [again] = await rows<{ n: string }>(
+        tx,
+        sql`select count(*)::text as n from payout_accruals where order_id = ${w.orderA} and amount_cents = 18000`,
+      );
+      expect(again!.n).toBe("1");
+      expect(await commissionsOf(tx, w.orderA)).toContainEqual(
+        expect.objectContaining({ kind: "accrual", status: "accrued", amount_cents: "4500" }),
+      );
+      expect(await live(tx, w.orderA)).toEqual([]);
+    });
+  });
+
+  it("a payout undone with a withholding on it keeps the withholding while the payout holds it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      const next = await payForB(tx, w, owner);
+      await rows(tx, sql`update orders set status = 'paid', paid_at = now() where id = ${w.orderB}`);
+      await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        payInstallerPayout(inner, audit, owner, {
+          payoutId: next,
+          expectedAmountCents: 2_000,
+          method: "pix",
+          paidOn: localDate(new Date()),
+        }),
+      );
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        undoInstallerPayout(inner, audit, owner, {
+          payoutId: next,
+          reason: "Pagamento registrado por engano",
+        }),
+      );
+      // Due again with B's pay and the line: the 180 stays withheld there.
+      expect(await payoutCentsOf(tx, w.installerA)).toBe(2_000);
+      expect(await live(tx, w.orderA)).toContainEqual({
+        kind: "installer",
+        status: "withheld",
+        amount_cents: "18000",
+      });
+      expect(await linesOf(tx, ids.installer)).toEqual({ payout: -18_000, partner: 0 });
     });
   });
 });

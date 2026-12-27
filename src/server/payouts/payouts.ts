@@ -40,7 +40,8 @@ import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { payModelTerms } from "@/server/margin/inputs";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
-import { combinedRateBp, loadPayoutRules, openPayout } from "./accrual";
+import { recomputeOverpayments } from "@/server/payments/overpayments";
+import { combinedRateBp, dropOrderPay, loadPayoutRules, openPayout } from "./accrual";
 
 export type PayoutErrorCode =
   | "FORBIDDEN"
@@ -411,6 +412,24 @@ export async function undoInstallerPayout(
   await assertOwner(tx, actorId);
   const reason = cleanReason(request.reason);
   if (!UUID.test(request.payoutId)) throw new PayoutError("NOT_FOUND", "No such payout");
+  // The orders of its accruals first (the money path's first lock), then the payout.
+  const held = await tx
+    .selectDistinct({ orderId: schema.payoutAccruals.orderId })
+    .from(schema.payoutAccruals)
+    .where(eq(schema.payoutAccruals.payoutId, request.payoutId));
+  const orders = held.length
+    ? await tx
+        .select({ id: schema.orders.id, number: schema.orders.number, status: schema.orders.status })
+        .from(schema.orders)
+        .where(
+          inArray(
+            schema.orders.id,
+            held.map((h) => h.orderId),
+          ),
+        )
+        .orderBy(schema.orders.id)
+        .for("update")
+    : [];
   const [payout] = await tx
     .select({
       id: schema.payouts.id,
@@ -475,6 +494,17 @@ export async function undoInstallerPayout(
         after: { deleted: true, reason },
       },
     });
+  // S1c-3: the pay of an order that is no longer paid does not become payable again. It leaves the
+  // payout as for an unpaid order (giving back first any withholding the payout can no longer
+  // hold), and the order's overpayments are worked out again: what was paid for it is less now.
+  const unpaid = orders.filter((o) => o.status !== "paid");
+  if (unpaid.length > 0) {
+    await setRowScope(tx, systemScope);
+    for (const order of unpaid) {
+      await dropOrderPay(tx, audit, order, "выплата отменена, а заказ не оплачен");
+      await recomputeOverpayments(tx, audit, order, now);
+    }
+  }
   return { amountCents: amount };
 }
 

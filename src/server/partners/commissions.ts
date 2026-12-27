@@ -652,6 +652,37 @@ export async function undoPartnerPayout(
       after: { deleted: true, reason },
     },
   });
+  // S1c-3: commission for an order that is no longer paid does not become payable again: it is
+  // cancelled as for an unpaid order (with the payment that unpaid it), and the partner's
+  // overpayment is worked out again, since less was paid now.
+  const unpaid = await tx
+    .select({ id: schema.orders.id, number: schema.orders.number })
+    .from(schema.orders)
+    .where(
+      and(
+        inArray(schema.orders.id, [...new Set(paidOrders.map((o) => o.orderId))]),
+        ne(schema.orders.status, "paid"),
+      ),
+    )
+    .orderBy(schema.orders.id);
+  for (const order of unpaid) {
+    const [why] = await tx
+      .select({ paymentId: schema.overpayments.paymentId })
+      .from(schema.overpayments)
+      .where(eq(schema.overpayments.orderId, order.id))
+      .orderBy(desc(schema.overpayments.createdAt))
+      .limit(1);
+    if (why)
+      await dropOrderCommissions(
+        tx,
+        audit,
+        order,
+        why.paymentId,
+        "выплата отменена, а заказ не оплачен",
+        now,
+      );
+    await recomputePartnerOverpayment(tx, audit, order.id, now);
+  }
   return { count: rows.length, totalCents: total };
 }
 
@@ -1103,12 +1134,17 @@ export async function dropOrderCommissions(
     .from(schema.partnerCommissions)
     .innerJoin(schema.partners, eq(schema.partners.id, schema.partnerCommissions.partnerId))
     .where(
-      inArray(
-        schema.partnerCommissions.id,
-        live.map((r) => r.id),
+      and(
+        inArray(
+          schema.partnerCommissions.id,
+          live.map((r) => r.id),
+        ),
+        // A line that withholds or gives back an overpayment belongs to that decision (S1c-2).
+        isNull(schema.partnerCommissions.overpaymentId),
       ),
     )
     .orderBy(asc(schema.partnerCommissions.createdAt), asc(schema.partnerCommissions.id));
+  if (rows.length === 0) return none;
   const label = orderNumber(order.number);
   const accrualPaid = rows.some((r) => r.kind === "accrual" && r.status === "paid");
   const keep = (r: (typeof rows)[number]) => accrualPaid && r.kind === "correction";
