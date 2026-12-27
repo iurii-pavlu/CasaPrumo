@@ -16,18 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: base-1, variant: base }
-          - { name: base-2, variant: base }
-          - { name: noanim-1, variant: noanim }
-          - { name: noanim-2, variant: noanim }
-          - { name: effect-1, variant: effect }
-          - { name: effect-2, variant: effect }
-          - { name: paint-1, variant: paint }
-          - { name: paint-2, variant: paint }
-          - { name: click-1, variant: click }
-          - { name: base-trace-1, variant: base, trace: "1" }
+          - { name: fixed-1, variant: base }
+          - { name: fixed-2, variant: base }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -51,3 +44,12 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           TRACE: ${{ matrix.trace }}
           GDB: ${{ matrix.gdb }}
+      # The new tests must fail on main's code and pass with the fix.
+      - if: matrix.name == 'fixed-1'
+        run: |
+          pkill -f "next" || true
+          sleep 2
+          T="npx playwright test tests/e2e/orders.spec.ts --project mobile-390 --reporter list -g slide-in|returns"
+          $T > /tmp/with.log 2>&1 && echo "PROBE TESTS with the fix: pass" || { echo "PROBE TESTS with the fix: FAIL"; tail -60 /tmp/with.log; }
+          git checkout origin/main -- src
+          $T > /tmp/without.log 2>&1 && echo "PROBE TESTS without the fix: pass" || { echo "PROBE TESTS without the fix: fail"; grep -E "Expected|Received|✘|failed|passed" /tmp/without.log | head -20; }
