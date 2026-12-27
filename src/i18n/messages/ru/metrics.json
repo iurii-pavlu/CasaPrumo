@@ -135,61 +135,6 @@
       "revenue": "Выручка",
       "total": "Итого"
     },
-    "ai": {
-      "title": "Видимость в ИИ · проверка пн {date} {time}",
-      "answers": "{n} из {d} ответов",
-      "scope": "{questions} запросов о монтаже в Блуменау и БК, {assistants} ассистента. Цель к {date}: {goal} из {questions} хотя бы у одного.",
-      "apiNote": "Ответы API могут отличаться от приложения на телефоне: смотрим на тренд.",
-      "mentionedBy": "Называют Casa Prumo",
-      "counts": "{n} из {d}",
-      "assistants": {
-        "chatgpt": "ChatGPT",
-        "gemini": "Gemini",
-        "perplexity": "Perplexity",
-        "claude": "Claude"
-      },
-      "competitors": "Вместо нас советуют {count} компаний: чаще всего салоны штор с профилем в Google.",
-      "list": "Список",
-      "readinessTitle": "Что нужно, чтобы нас советовали",
-      "done": "готово",
-      "notDone": "не готово",
-      "readiness": {
-        "googleBusiness": {
-          "label": "Профиль Google Business",
-          "state": "не создан",
-          "step": "Создать профиль Google Business для Блуменау и БК, добавить фото работ и часы."
-        },
-        "site": {
-          "label": "Сайт на домене, открыт для ИИ",
-          "state": "не опубликован",
-          "step": "Опубликовать сайт на своём домене со страницами услуг и разрешить его чтение ИИ-ботам."
-        },
-        "reviews": {
-          "label": "Отзывы в Google",
-          "state": "0 из 15",
-          "step": "Просить отзыв в Google в день оплаты, цель 15 к концу спринта."
-        },
-        "bingPlaces": {
-          "label": "Bing Places",
-          "state": "нет",
-          "step": "Импортировать профиль из Google в Bing Places (его читают ChatGPT и Copilot)."
-        },
-        "nap": {
-          "label": "Одинаковые название, телефон, часы",
-          "state": "Instagram, WhatsApp",
-          "step": ""
-        }
-      },
-      "plan": "План канала",
-      "sampleAnswers": "Ответы ассистентов",
-      "mentions": "{count, plural, one {# упоминание} few {# упоминания} many {# упоминаний} other {# упоминания}}",
-      "drawer": {
-        "competitors": "Кого советуют вместо нас",
-        "plan": "План канала «ИИ-ассистенты»",
-        "answers": "Примеры ответов ассистентов"
-      },
-      "drawerNote": "Названия компаний в прототипе вымышленные."
-    },
     "experiment": {
       "label": "Эксперимент недели · создать → измерить → вывод",
       "status": {

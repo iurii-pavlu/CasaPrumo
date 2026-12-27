@@ -11,9 +11,10 @@
  * - The channels' counts (B-34b): dialogs, leads, agreed, paid and paid
  *   revenue of the last 7 days by lead source. Ad spend comes with the ad
  *   connectors (Phase C), so spend and CAC stay empty.
+ * - The AI visibility card (C-21): `src/server/ai-visibility/load.ts`.
  *
- * Alerts, AI visibility, experiments, unit economics, data sources and
- * thresholds have no table before Phase C: they stay on the demo set.
+ * Alerts, experiments, unit economics, data sources and thresholds have no
+ * table before Phase C: they stay on the demo set.
  */
 import { and, count, eq, gte, inArray, isNull, lt, sql, sum } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -21,6 +22,7 @@ import type { MetricsChannel, MetricsChannelId } from "@/demo/metrics";
 import type { Funnel } from "@/demo/types";
 import type { MetricsData, OmtmData, OmtmTrendPoint } from "@/features/metrics/data";
 import { pct } from "@/features/metrics/logic";
+import { loadAiVisibility } from "@/server/ai-visibility/load";
 import type { DbExecutor } from "@/server/audit/types";
 import { LEAD_TO_AGREED_QUOTE_METRIC } from "@/server/goals/metric-keys";
 import { demoMetricsData } from "../demo";
@@ -238,5 +240,6 @@ export async function loadMetricsData(db: DbExecutor, now: Date = new Date()): P
     omtm,
     omtmTrend: trend,
     channels: channelsOf(channelRows.map((r) => ({ ...r, valueCents: r.valueCents ?? 0 }))),
+    aiVisibility: await loadAiVisibility(db, now),
   };
 }

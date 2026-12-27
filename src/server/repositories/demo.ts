@@ -17,6 +17,7 @@ import {
 } from "@/demo/finance";
 import { demoFirstSteps } from "@/demo/first-steps";
 import { objectives } from "@/demo/goals";
+import { demoAiVisibility } from "@/demo/ai-visibility";
 import { fridayReview, plannerPlan } from "@/demo/goals-planner";
 import { assigneeInitials, assigneeLines, krShortLabels, planningWeek, weekTasks } from "@/demo/goals-week";
 import { scheduledJobs } from "@/demo/jobs";
@@ -31,7 +32,6 @@ import {
   socialWeek,
 } from "@/demo/marketing";
 import {
-  aiVisibility,
   cacLimitsCents,
   closedAlerts,
   dataSources,
@@ -184,9 +184,8 @@ const mailingData: MailingData = {
 };
 
 /**
- * Metrics with no table before Phase C and B-34 (OMTM, channels, alerts, AI
- * visibility, experiments, unit economics); the database repository reuses
- * them and counts only the funnel itself.
+ * Metrics of the demo. The database repository counts the funnel, the OMTM, the
+ * channels (B-34) and the AI visibility card (C-21) itself and reuses the rest.
  */
 export const demoMetricsData: MetricsData = {
   funnel: funnel7d,
@@ -196,7 +195,7 @@ export const demoMetricsData: MetricsData = {
   cacLimitsCents,
   alerts: metricsAlerts,
   leading: leadingIndicators,
-  aiVisibility,
+  aiVisibility: demoAiVisibility,
   experimentOfWeek,
   pastExperiments,
   unitEconomics,

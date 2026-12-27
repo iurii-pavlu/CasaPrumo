@@ -2,12 +2,11 @@
  * What Metrics reads (B-06c), loaded on the server from a repository (the demo
  * set or the database) and handed to the screen through `MetricsDataProvider`.
  * With the database the 7-day funnel, the OMTM card with its trend and the
- * channels' counts are counted from `metric_events` (B-34); ad spend, GA4, AI
- * visibility, alerts, experiments and unit economics have no table before
- * Phase C, so they stay on the demo set until then.
+ * channels' counts are counted from `metric_events` (B-34), the AI visibility
+ * card from the recorded checks (C-21); ad spend, GA4, alerts, experiments and
+ * unit economics stay on the demo set until their Phase C tasks.
  */
 import type {
-  aiVisibility,
   closedAlerts,
   dataSources,
   Experiment,
@@ -19,6 +18,7 @@ import type {
   unitEconomics,
 } from "@/demo/metrics";
 import type { Funnel } from "@/demo/types";
+import type { AiVisibilityData } from "@/lib/ai-visibility";
 
 /** The sprint's main metric: leads with an agreed quote over the last 7 days (B-34b). */
 export interface OmtmData {
@@ -45,7 +45,7 @@ export interface MetricsData {
   cacLimitsCents: Partial<Record<MetricsChannelId, number>>;
   alerts: readonly MetricsAlert[];
   leading: typeof leadingIndicators;
-  aiVisibility: typeof aiVisibility;
+  aiVisibility: AiVisibilityData;
   experimentOfWeek: Experiment;
   pastExperiments: readonly Experiment[];
   unitEconomics: typeof unitEconomics;

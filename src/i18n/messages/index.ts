@@ -1,3 +1,4 @@
+import ptAiVisibility from "./pt-BR/aiVisibility.json";
 import ptBackupSettings from "./pt-BR/backupSettings.json";
 import ptBackups from "./pt-BR/backups.json";
 import ptBlocks from "./pt-BR/blocks.json";
@@ -26,6 +27,7 @@ import ptIntegrationSettings from "./pt-BR/integrationSettings.json";
 import ptAuth from "./pt-BR/auth.json";
 import ptPwa from "./pt-BR/pwa.json";
 import ptAccount from "./pt-BR/account.json";
+import ruAiVisibility from "./ru/aiVisibility.json";
 import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
@@ -73,6 +75,7 @@ export const messages = {
     ...ruGoals,
     ...ruMarketing,
     ...ruMetrics,
+    ...ruAiVisibility,
     ...ruJobs,
     ...ruStock,
     ...ruFinance,
@@ -103,6 +106,7 @@ export const messages = {
     ...ptGoals,
     ...ptMarketing,
     ...ptMetrics,
+    ...ptAiVisibility,
     ...ptJobs,
     ...ptStock,
     ...ptFinance,
