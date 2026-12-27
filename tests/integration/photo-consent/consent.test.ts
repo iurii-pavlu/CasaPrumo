@@ -175,6 +175,48 @@ describe("the client's answer on the phone (C-03)", () => {
   });
 });
 
+describe("a «no» the client gave the office (C-03)", () => {
+  it("is shown on the phone and stays, whatever the phone sends, until the office changes it", async () => {
+    await inWorld(async (tx, w) => {
+      const { owner, manager } = await officeOf(tx);
+      const orderNumber = await numberOf(tx, w.orderA);
+      const inOffice = (answer: "no" | "anonymous") =>
+        answerInOffice(tx, { id: manager, role: "manager" }, { orderNumber, answer, via: "whatsapp" });
+      const onPhone = (answer: "no" | "anonymous") =>
+        run(tx, w.installerA, w.jobA, { type: "photoConsent", answer });
+      const office = { answer: "no", via: "whatsapp", recorded_by: manager };
+
+      await inOffice("no");
+      const { job } = await run(tx, w.installerA, w.jobA, { type: "start" });
+      expect(job).toMatchObject({ photoConsent: "no", photoConsentLocked: true });
+      const day = await withRowScope(tx, rowScopeOf({ role: "installer", personId: w.installerA }), (t) =>
+        loadInstallerDay(t, { personId: w.installerA, name: "Mestre" }, new Date()),
+      );
+      expect(day.progress[w.jobA]).toMatchObject({ photoConsent: "no", photoConsentLocked: true });
+
+      expect(await codeOf(onPhone("anonymous"))).toBe("PHOTO_CONSENT_DECLINED");
+      // A «no» on the phone keeps the office's record, so it opens no way to a «yes» either.
+      expect((await onPhone("no")).repeated).toBe(true);
+      expect(await codeOf(onPhone("anonymous"))).toBe("PHOTO_CONSENT_DECLINED");
+      expect(await storedConsent(tx, w.orderA)).toEqual(office);
+      expect(await journalOf(tx, w.orderA)).toEqual(["orders/update/web"]);
+
+      // The office changes it; from a «yes» the installer may record that the client took it back.
+      await answerInOffice(
+        tx,
+        { id: owner, role: "owner" },
+        { orderNumber, answer: "anonymous", via: "phone" },
+      );
+      const back = await onPhone("no");
+      expect(back.job.photoConsent).toBe("no");
+      expect(back.job.photoConsentLocked).toBeUndefined();
+      expect(await storedConsent(tx, w.orderA)).toMatchObject({ via: "on_site", recorded_by: w.installerA });
+      // Their own «no» of the visit is theirs to correct.
+      expect((await onPhone("anonymous")).job.photoConsent).toBe("anonymous");
+    });
+  });
+});
+
 describe("the client's answer in the order (C-03)", () => {
   it("is recorded by the owner and a manager, with how the client answered", async () => {
     await inWorld(async (tx, w) => {
@@ -305,9 +347,17 @@ describe("the gate and the portfolio (C-03)", () => {
 
   it("lets a photo out only while the consent stands and nothing was deleted", async () => {
     await inWorld(async (tx, w) => {
-      const { first } = await finishedWork(tx, w, "anonymous");
+      const { before, first } = await finishedWork(tx, w, "anonymous");
       const gate = () => withRowScope(tx, systemScope, (t) => requireMarketingPhoto(t, first));
       expect(await gate()).toMatchObject({ fileId: first, orderId: w.orderA, kind: "after", finished: true });
+      // The consent covers both kinds; a caller that wants after-photos only says so.
+      const afterOnly = (id: string) =>
+        withRowScope(tx, systemScope, (t) => requireMarketingPhoto(t, id, { kind: "after" }));
+      expect(await withRowScope(tx, systemScope, (t) => requireMarketingPhoto(t, before))).toMatchObject({
+        kind: "before",
+      });
+      expect(await afterOnly(first)).toMatchObject({ fileId: first });
+      expect(await consentCode(afterOnly(before))).toBe("PHOTO_NOT_FOUND");
 
       const without = async (change: ReturnType<typeof sql>, back: ReturnType<typeof sql>) => {
         await asOwner(tx, () => tx.execute(change));

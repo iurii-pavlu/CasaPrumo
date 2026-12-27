@@ -186,6 +186,7 @@ export function CurrentJobCard({
           )}
           <PhotoConsentQuestion
             answer={progress.photoConsent ?? null}
+            locked={progress.photoConsentLocked ?? false}
             disabled={busy}
             onAnswer={(answer) => dispatch({ type: "photoConsent", answer })}
           />

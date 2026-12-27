@@ -345,7 +345,7 @@ Login (email, password), 2FA code from Google Authenticator (every user, owner d
 - **Current job card** `09:00 · SERVIÇO 1 DE 3`: Beatriz · Ed. Mar Azul, apto 1204, Centro, Balneário Camboriú; access chip "Portaria liberada"; Serviço / Teto / Fixação lines; checklist (Aspirador ligado ao furar, Proteção no piso e propés, Fotos antes e depois).
 - **Flow (one big button at a time, ≥ 48 px):**
   1. **Iniciar serviço** — "Registra o horário de início no seu cartão" → state "Em andamento · início 09:02"; before-photos prompt.
-  2. **«Можно показать фото этой работы?»** (C-03), above the finish button: the phrase to say to the client, always in PT-BR, and the answers «Нет» / «Да, без имени и адреса». Nothing is preselected and it never blocks Finish; without an answer the photos stay private.
+  2. **«Можно показать фото этой работы?»** (C-03), above the finish button: the phrase to say to the client, always in PT-BR, and the answers «Нет» / «Да, без имени и адреса». Nothing is preselected and it never blocks Finish; without an answer the photos stay private. If the client declined at the office, the card says so instead of asking, and only the owner or a manager can change it.
   3. **Finalizar serviço** — requires ≥ 2 after photos (setting) and the checklist; consumables used (optional quick picker).
   4. **Pix para Casa Prumo R$ 980,00** — QR + copy code, "Aguardando pagamento…". Phase A: button "Simular pagamento (protótipo)".
   5. **Pago via Pix · R$ 980,00** — "Serviço concluído em 2 h 10 min · tempo registrado"; button **Pedir avaliação no WhatsApp** ("Mensagem pronta com o link da avaliação no Google"); "Próximo serviço".

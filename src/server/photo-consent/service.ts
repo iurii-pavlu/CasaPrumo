@@ -9,14 +9,17 @@
  *   the client answered.
  *
  * The newest answer is the one in force: a client may agree later or take the
- * consent back at any time, and the journal keeps every answer. The order row
- * is locked in both, so two answers at once are stored one after the other.
+ * consent back at any time, and the journal keeps every answer. One exception:
+ * a «no» the client gave the office stands until the owner or a manager changes
+ * it, whatever the installer's phone sends. The order row is locked in both, so
+ * two answers at once are stored one after the other.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { Role } from "@/demo/types";
 import {
+  declinedInOffice,
   officeConsentVias,
   photoConsentAnswers,
   type PhotoConsent,
@@ -52,7 +55,10 @@ export type PhotoConsentInput = z.infer<typeof photoConsentInput>;
 /**
  * Stores the answer of a locked order with its journal entry. The caller has
  * checked the person, locked the order row and set the row scope. Throws
- * UNCHANGED when the same answer, given the same way, is stored already.
+ * UNCHANGED when the same answer, given the same way, is stored already, and
+ * DECLINED_IN_OFFICE for a «yes» from the phone over a «no» of the office. A
+ * «no» from the phone over that «no» is UNCHANGED too: stored as `on_site`, it
+ * would let the next tap turn it into a «yes».
  */
 export async function writeConsent(
   tx: DbExecutor,
@@ -67,6 +73,10 @@ export async function writeConsent(
     .where(eq(schema.orderPhotoConsents.orderId, order.id));
   if (before?.answer === consent.answer && before.via === consent.via)
     throw new PhotoConsentError("UNCHANGED", "That answer is recorded already");
+  if (consent.via === "on_site" && declinedInOffice(before))
+    throw consent.answer === "no"
+      ? new PhotoConsentError("UNCHANGED", "The office recorded that «no» already")
+      : new PhotoConsentError("DECLINED_IN_OFFICE", "Only the owner or a manager changes this answer");
 
   const values = { ...consent, answeredAt: now };
   await tx
@@ -136,21 +146,37 @@ export async function setPhotoConsent(
   );
 }
 
+/** What the installer's phone shows of an order's answer. */
+export interface PhoneConsent {
+  photoConsent: PhotoConsentAnswer | null;
+  /** The client declined at the office: the phone shows it and offers no change. */
+  photoConsentLocked?: true;
+}
+
 /**
- * The recorded answers of these orders, by order id; an order with none is
- * absent. Read under the caller's row scope: an installer sees only the orders
+ * The recorded answers of these orders for the phone, by order id; an order
+ * with none is absent. Read under the caller's row scope: an installer sees only the orders
  * they are on.
  */
-export async function photoConsentAnswersOf(
+export async function phoneConsentsOf(
   db: DbExecutor,
   orderIds: readonly string[],
-): Promise<Map<string, PhotoConsentAnswer>> {
+): Promise<Map<string, PhoneConsent>> {
   if (orderIds.length === 0) return new Map();
   const rows = await db
-    .select({ orderId: schema.orderPhotoConsents.orderId, answer: schema.orderPhotoConsents.answer })
+    .select({
+      orderId: schema.orderPhotoConsents.orderId,
+      answer: schema.orderPhotoConsents.answer,
+      via: schema.orderPhotoConsents.via,
+    })
     .from(schema.orderPhotoConsents)
     .where(inArray(schema.orderPhotoConsents.orderId, [...new Set(orderIds)]));
-  return new Map(rows.map((r) => [r.orderId, r.answer]));
+  return new Map(
+    rows.map((r) => [
+      r.orderId,
+      { photoConsent: r.answer, ...(declinedInOffice(r) && { photoConsentLocked: true as const }) },
+    ]),
+  );
 }
 
 /** Every recorded answer by order number, with who, when and how, for the order drawer (owner, manager). */

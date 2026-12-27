@@ -30,6 +30,27 @@ function ownerDb(): Client {
   return new Client({ connectionString: process.env.DATABASE_URL });
 }
 
+async function query(sql: string, values: unknown[]): Promise<void> {
+  const db = ownerDb();
+  await db.connect();
+  try {
+    await db.query(sql, values);
+  } finally {
+    await db.end();
+  }
+}
+
+/** The owner has recorded a «no» the client gave by phone. */
+const declineAtOffice = (orderId: string) =>
+  query(
+    `insert into order_photo_consents (order_id, answer, via, answered_at, recorded_by)
+     select $1, 'no', 'phone', now(), id from users where email = $2`,
+    [orderId, OWNER],
+  );
+
+const forgetConsent = (orderId: string) =>
+  query("delete from order_photo_consents where order_id = $1", [orderId]);
+
 /**
  * Today: one job for the mestre (R$ 450,00) and one for another installer;
  * tomorrow: one more of each, for the agenda. Rows of an earlier run are removed first.
@@ -256,8 +277,23 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(job.getByTestId("photos-after")).toContainText("2 из 2");
   await shoot(page, "running");
 
-  // C-03: nobody was asked about the photos yet; the client agrees before Finish.
+  // C-03: the client declines at the office while the phone still shows the question. The server
+  // refuses the installer's «yes», and the phone then shows the refusal without the question.
   const consent = job.getByTestId("photo-consent");
+  await expect(consent).toHaveAttribute("data-answer", "none");
+  await declineAtOffice(orderId);
+  await consent.getByLabel("Да, без имени и адреса").click();
+  await expect(page.getByText("Клиент отказал в офисе")).toBeVisible();
+  await expect(consent).toHaveAttribute("data-locked", "true");
+  await expect(consent).toHaveAttribute("data-answer", "no");
+  await expect(consent).toContainText("только владелец или менеджер");
+  await expect(consent.getByRole("radio")).toHaveCount(0);
+  await consent.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/screens/c03-declined-390.png" });
+  await forgetConsent(orderId);
+  await page.reload();
+
+  // Nobody was asked about the photos yet; the client agrees before Finish.
   await expect(consent).toHaveAttribute("data-answer", "none");
   await expect(consent).toContainText("Podemos mostrar as fotos deste trabalho");
   await consent.getByLabel("Да, без имени и адреса").click();

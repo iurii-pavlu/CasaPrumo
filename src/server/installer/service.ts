@@ -33,7 +33,7 @@ import { onOrderPaid } from "@/server/payments/order-paid";
 import { receivedOf } from "@/server/payments/received";
 import type { PixProvider } from "@/server/payments/types";
 import { PhotoConsentError } from "@/server/photo-consent/errors";
-import { photoConsentAnswersOf, writeConsent } from "@/server/photo-consent/service";
+import { phoneConsentsOf, writeConsent } from "@/server/photo-consent/service";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
 import { jobPhotosOf } from "./photo-list";
@@ -246,7 +246,8 @@ async function check(
 /**
  * The client's answer about the photos, asked on site before Finish (C-03). It
  * belongs to the order, so the next visit shows it too; the owner or a manager
- * can change it later in the order.
+ * can change it later in the order. A «no» the client gave the office is not
+ * the installer's to change.
  */
 async function answerPhotoConsent(
   tx: DbExecutor,
@@ -263,6 +264,8 @@ async function answerPhotoConsent(
   } catch (error) {
     if (error instanceof PhotoConsentError && error.code === "UNCHANGED")
       throw new JobFlowError("UNCHANGED", "That answer is recorded already");
+    if (error instanceof PhotoConsentError && error.code === "DECLINED_IN_OFFICE")
+      throw new JobFlowError("PHOTO_CONSENT_DECLINED", "The client declined at the office");
     throw error;
   }
   return job;
@@ -273,10 +276,11 @@ export async function photosAndConsent(
   tx: DbExecutor,
   jobId: string,
   orderId: string,
-): Promise<Pick<JobProgress, "photos" | "photoConsent">> {
+): Promise<Pick<JobProgress, "photos" | "photoConsent" | "photoConsentLocked">> {
   return {
     photos: (await jobPhotosOf(tx, [jobId])).get(jobId) ?? [],
-    photoConsent: (await photoConsentAnswersOf(tx, [orderId])).get(orderId) ?? null,
+    photoConsent: null,
+    ...(await phoneConsentsOf(tx, [orderId])).get(orderId),
   };
 }
 

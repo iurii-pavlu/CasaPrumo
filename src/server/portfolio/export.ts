@@ -44,10 +44,9 @@ export async function exportPortfolioPhoto(
         throw new PhotoConsentError("FORBIDDEN", "Only the active owner takes a photo out of the panel");
       await setRowScope(tx, rowScopeOf({ role: actor.role, personId: actorId }));
 
-      const photo = await requireMarketingPhoto(tx, fileId);
-      // The portfolio holds finished work only: never a photo from before or halfway.
-      if (photo.kind !== "after" || !photo.finished)
-        throw new PhotoConsentError("PHOTO_NOT_FOUND", "Not a photo of the portfolio");
+      const photo = await requireMarketingPhoto(tx, fileId, { kind: "after" });
+      // The portfolio holds finished work only, never a photo from halfway.
+      if (!photo.finished) throw new PhotoConsentError("PHOTO_NOT_FOUND", "Not a photo of the portfolio");
       const stored = await storage.get(photo.s3Key);
       if (!stored) throw new PhotoConsentError("PHOTO_NOT_FOUND", "The stored picture is gone");
 

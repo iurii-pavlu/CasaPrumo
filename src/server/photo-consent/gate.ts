@@ -2,8 +2,9 @@
  * The gate of job photos in marketing (C-03, docs/BACKEND.md §10): the only
  * code that decides whether a photo may leave the panel. Every feature that
  * picks a job photo for a portfolio, a post or any other public use asks here
- * (the portfolio download now, social posts in D5); none reads
- * `order_photo_consents` on its own.
+ * (the portfolio download now, social posts in D5); none picks a photo by
+ * reading `order_photo_consents` on its own (the portfolio also reads it to
+ * count the works without consent, which shows no photo).
  *
  * A photo passes when, at this moment,
  * - the client of its order agreed: «да, без имени и адреса» (`anonymous`);
@@ -13,7 +14,9 @@
  * - the stored picture had its EXIF and GPS removed (B-21b).
  *
  * The answer covers the photo **without the client's name and address**: what
- * leaves with it (a file name, a caption) must hold neither.
+ * leaves with it (a file name, a caption) must hold neither. It covers photos
+ * from before and after the work alike; a caller that shows finished work only
+ * asks for `kind: "after"`.
  */
 import { and, eq, isNull, type SQL } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -58,15 +61,26 @@ export interface MarketingPhoto {
  * (`PHOTO_NOT_FOUND`, `NO_CONSENT`). Call it in the transaction that uses the
  * photo: the consent row stays locked until its end, so a client's «no» lands
  * either before the check or after the use is in the journal, never between.
- * Reads under the caller's row scope (owner, manager or system).
+ * Reads under the caller's row scope (owner, manager or system). With
+ * `only.kind` a photo of the other kind is `PHOTO_NOT_FOUND`.
  */
-export async function requireMarketingPhoto(tx: DbExecutor, fileId: string): Promise<MarketingPhoto> {
+export async function requireMarketingPhoto(
+  tx: DbExecutor,
+  fileId: string,
+  only: { kind?: PhotoKind } = {},
+): Promise<MarketingPhoto> {
   if (!UUID.test(fileId)) throw new PhotoConsentError("PHOTO_NOT_FOUND", "No such photo");
   const [photo] = await tx
     .select({ orderId: schema.jobs.orderId })
     .from(schema.files)
     .innerJoin(schema.jobs, eq(schema.jobs.id, schema.files.entityId))
-    .where(and(eq(schema.files.id, fileId), eq(schema.files.entityType, "job")));
+    .where(
+      and(
+        eq(schema.files.id, fileId),
+        eq(schema.files.entityType, "job"),
+        only.kind && eq(schema.files.kind, only.kind),
+      ),
+    );
   if (!photo) throw new PhotoConsentError("PHOTO_NOT_FOUND", "No such photo");
   // Locked first, then read with the whole rule: an answer changed meanwhile is the one that counts.
   await tx

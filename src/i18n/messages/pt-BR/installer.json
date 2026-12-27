@@ -57,7 +57,9 @@
         "anonymous": "Sim, sem nome e endereço"
       },
       "notAsked": "Pergunte ao cliente e marque a resposta. Sem resposta, as fotos não são mostradas a ninguém.",
-      "saved": "Resposta do cliente registrada"
+      "saved": "Resposta do cliente registrada",
+      "declined": "O cliente não autorizou mostrar as fotos deste trabalho",
+      "declinedHint": "A resposta foi registrada no escritório. Só o dono ou o gerente pode mudar."
     },
     "finish": "Finalizar serviço",
     "finishNeedsPhotos": "Precisa de pelo menos {min} fotos depois do serviço",
@@ -169,6 +171,7 @@
       "ORDER_NOT_READY": "O pedido ainda não foi confirmado para a instalação",
       "AMOUNT_MISSING": "O pedido não tem valor a cobrar. Avise o Iurii.",
       "UNCHANGED": "Já está salvo",
+      "PHOTO_CONSENT_DECLINED": "O cliente não autorizou no escritório. Só o dono ou o gerente pode mudar a resposta.",
       "SETTINGS_INVALID": "Erro nas configurações. Avise o Iurii.",
       "forbidden": "Sem acesso a esta ação",
       "failed": "Não foi possível salvar. Tente de novo.",

@@ -3,7 +3,8 @@
  * docs/BACKEND.md §10): may the company show them in its portfolio and on
  * social media. One row per order with the answer in force, who recorded it,
  * when and how the client gave it; earlier answers stay in the journal. No row
- * means nobody asked, which counts as «no» (LGPD: consent is never assumed).
+ * means nobody asked, which counts as «no» (LGPD: consent is never assumed). A
+ * «no» with a `via` of the office is changed only by the owner or a manager.
  *
  * Nothing reads this table to pick a photo except the gate
  * `src/server/photo-consent/gate.ts`.

@@ -26,6 +26,14 @@ export interface PhotoConsent {
   recordedBy: string;
 }
 
+/**
+ * The client said «no» to the office (the owner or a manager recorded it). The
+ * installer's phone shows it and cannot change it; only the office can.
+ */
+export function declinedInOffice(consent: Pick<PhotoConsent, "answer" | "via"> | null | undefined): boolean {
+  return consent?.answer === "no" && consent.via !== "on_site";
+}
+
 /** The answer in force: no record counts as «no». */
 export function consentAnswer(consent: Pick<PhotoConsent, "answer"> | null | undefined): PhotoConsentAnswer {
   return consent?.answer ?? "no";

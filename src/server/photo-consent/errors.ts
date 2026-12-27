@@ -5,6 +5,8 @@ export type PhotoConsentErrorCode =
   | "INVALID"
   /** The same answer, given the same way, is stored already. */
   | "UNCHANGED"
+  /** The client said «no» to the office: the installer's phone cannot turn it into a «yes». */
+  | "DECLINED_IN_OFFICE"
   | "PHOTO_NOT_FOUND"
   /** The client has not agreed (or nobody asked): the photo stays inside the panel. */
   | "NO_CONSENT";

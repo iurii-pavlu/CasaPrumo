@@ -44,6 +44,10 @@ describe("installer workday flow", () => {
     const day = run(createWorkday(jobs("a"), 0, ALL), { type: "start", at: T0 }, yes);
     expect(day.jobs.a.photoConsent).toBe("anonymous");
     expect(run(day, { type: "photoConsent", answer: "no" }).jobs.a.photoConsent).toBe("no");
+    // The client declined at the office: the phone changes nothing.
+    const declined = { ...day.jobs.a, photoConsent: "no", photoConsentLocked: true } as const;
+    const locked = run(day, { type: "sync", id: "a", progress: declined }, yes);
+    expect(locked.jobs.a.photoConsent).toBe("no");
   });
 
   it("records the start time", () => {

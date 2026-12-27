@@ -65,6 +65,8 @@ export interface JobProgress {
   photos?: JobPhoto[];
   /** What the order's client answered about photos in marketing (C-03); null: not asked, so «no». */
   photoConsent?: PhotoConsentAnswer | null;
+  /** The client said «no» to the office: only the owner or a manager changes it (C-03). */
+  photoConsentLocked?: boolean;
   startedAt?: string;
   finishedAt?: string;
   paidAt?: string;
@@ -172,7 +174,7 @@ export function workdayReducer(state: Workday, action: WorkdayAction): Workday {
       );
     case "photoConsent":
       return updateCurrent(state, (job) =>
-        job.status === "running" ? { ...job, photoConsent: action.answer } : null,
+        job.status === "running" && !job.photoConsentLocked ? { ...job, photoConsent: action.answer } : null,
       );
     case "finish":
       return updateCurrent(state, (job) =>

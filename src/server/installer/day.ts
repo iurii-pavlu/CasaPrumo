@@ -17,7 +17,7 @@ import type { DbExecutor } from "@/server/audit/types";
 import { pixTestMode } from "@/server/payments/app-provider";
 import { orderPixViews } from "@/server/payments/charges";
 import { receivedByOrder } from "@/server/payments/received";
-import { photoConsentAnswersOf } from "@/server/photo-consent/service";
+import { phoneConsentsOf } from "@/server/photo-consent/service";
 import { appDb, dataSource } from "@/server/repositories";
 import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
 import { monthBounds } from "@/server/repositories/db/team";
@@ -81,7 +81,7 @@ export async function loadInstallerDay(
   );
 
   // What each order's client answered about the photos (C-03): asked before Finish.
-  const consents = await photoConsentAnswersOf(db, orderIds);
+  const consents = await phoneConsentsOf(db, orderIds);
 
   // The Pix charge of each order that waits for money (B-23): the QR on the phone.
   const pixByOrder = await orderPixViews(
@@ -125,7 +125,8 @@ export async function loadInstallerDay(
       const jobProgress = {
         ...progressOf(job, order),
         photos: photosByJob.get(job.id) ?? [],
-        photoConsent: consents.get(order.id) ?? null,
+        photoConsent: null,
+        ...consents.get(order.id),
       };
       const pix = jobProgress.status === "awaitingPayment" ? pixByOrder.get(order.id) : undefined;
       progress[job.id] = pix ? { ...jobProgress, pix } : jobProgress;
