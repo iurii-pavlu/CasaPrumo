@@ -14,12 +14,14 @@ import { matchClashAction, otherMoneyAction, type MoneyActionResult } from "./re
 import { clashPickError, firstPick, type ClashPickError } from "./refund-clash-form";
 
 /**
- * S1e-2c, the owner with the database, on Finance → Операции: bank refunds that did not fit
- * beside the refunds already typed on their Pix (S1d-1) wait here for the owner's answer (S1d-5):
+ * S1e-2c, the owner with the database, on Finance → Операции: bank refunds the panel could not
+ * book by itself (they did not fit beside the refunds typed on their Pix, S1d-1, or have a typed
+ * refund's amount, S1d-5) wait here for the owner's answer:
  * «Это мой возврат» (`matchClash`) or «Это другие деньги» (`bookClashAsOther`).
  */
 export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {
   const t = useTranslations("finance.clash");
+  const tMoney = useTranslations("finance.money");
   const [open, setOpen] = useState<{ clash: RefundClash; answer: "mine" | "other" } | null>(null);
   if (rows.length === 0) return null;
   return (
@@ -44,6 +46,21 @@ export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {
               <span className="text-xs text-muted-foreground">
                 {t("payment", { amount: formatMoney(c.paymentAmountCents), date: formatDate(c.paidOn) })}
               </span>
+              {c.candidates.length > 0 && (
+                <span className="text-xs text-muted-foreground" data-testid="refund-clash-typed">
+                  {t("typed", {
+                    list: c.candidates
+                      .map((r) =>
+                        t("typedItem", {
+                          amount: formatMoney(r.amountCents),
+                          method: tMoney(`methods.${methodOf(r.method)}`),
+                          date: formatDate(r.refundedOn),
+                        }),
+                      )
+                      .join("; "),
+                  })}
+                </span>
+              )}
             </span>
             <span className="flex flex-wrap gap-2">
               <Button size="touch" variant="outline" onClick={() => setOpen({ clash: c, answer: "mine" })}>
@@ -64,6 +81,7 @@ export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {
 }
 
 const METHODS = ["cash", "card", "transfer", "pix"] as const;
+const ORDER_STATUSES = ["job_scheduled", "awaiting_payment", "partially_paid", "paid"] as const;
 /** The refund's method as the money form names it (the four of `payment_method`). */
 function methodOf(method: string): (typeof METHODS)[number] {
   return (METHODS as readonly string[]).includes(method) ? (method as (typeof METHODS)[number]) : "pix";
@@ -90,8 +108,17 @@ function ClashDrawer({
 
   const finish = (result: MoneyActionResult) => {
     if (result.status === "ok") {
+      const status = ORDER_STATUSES.find((s) => s === result.orderStatus);
       toast(
         answer === "mine" ? t("done.mine") : result.booked === false ? t("done.otherWaits") : t("done.other"),
+        clash.orderNumber && status && result.booked !== false
+          ? {
+              description: t("doneOrder", {
+                number: clash.orderNumber,
+                status: tMoney(`orderStatus.${status}`),
+              }),
+            }
+          : undefined,
       );
       onClose();
       router.refresh();
@@ -135,6 +162,19 @@ function ClashDrawer({
           void save();
         }}
       >
+        {answer === "other" &&
+          // Booking is final: a typed refund that could be this money is named, so it is not counted twice.
+          clash.candidates
+            .filter((c) => c.leftCents >= clash.amountCents)
+            .map((c) => (
+              <p key={c.id} className="rounded-md bg-warning-soft p-2 text-sm" data-testid="clash-double">
+                {t("double", {
+                  date: formatDate(c.refundedOn),
+                  amount: formatMoney(c.amountCents),
+                  method: tMoney(`methods.${methodOf(c.method)}`),
+                })}
+              </p>
+            ))}
         {answer === "mine" &&
           (clash.candidates.length === 0 ? (
             <p className="rounded-md bg-surface p-2 text-sm">{t("noCandidates")}</p>

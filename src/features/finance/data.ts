@@ -95,8 +95,9 @@ export interface FinanceData {
    */
   unaccrued?: readonly UnaccruedOrder[];
   /**
-   * Bank refunds that did not fit beside the payment's refunds (S1d-1) and wait for the owner's
-   * answer (S1d-5): the owner's alone, from the database.
+   * Bank refunds the panel could not book by itself and that wait for the owner's answer: one
+   * that did not fit beside the payment's refunds (S1d-1), or one of the same amount as a refund
+   * the owner typed (S1d-5). The owner's alone, from the database.
    */
   refundClashes?: readonly RefundClash[];
 }

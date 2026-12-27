@@ -740,6 +740,12 @@ describe("money given back to a client (S1b-2)", () => {
           sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
               values (${adv.paymentId}, 'E2E-TEST', 'D-1', 3000, 3000, now())`,
         );
+        // An earlier devolução already matched to R$ 10,00 of the typed R$ 30,00: R$ 20,00 is left.
+        await inner.execute(
+          sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents,
+                                                  detected_at, resolved_at, resolved_refund_id)
+              values (${adv.paymentId}, 'E2E-TEST', 'D-0', 1000, 3000, now(), now(), ${back.refundId})`,
+        );
       });
       const loaded = await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }));
       expect(loaded.refundClashes).toMatchObject([
@@ -747,7 +753,7 @@ describe("money given back to a client (S1b-2)", () => {
           amountCents: 3_000,
           paymentAmountCents: 10_000,
           detectedOn: localDate(new Date()),
-          candidates: [{ id: back.refundId, amountCents: 3_000, leftCents: 3_000, method: "cash" }],
+          candidates: [{ id: back.refundId, amountCents: 3_000, leftCents: 2_000, method: "cash" }],
         },
       ]);
       expect((await asOwner(tx, () => loadFinanceData(tx, new Date()))).refundClashes).toBeUndefined();
