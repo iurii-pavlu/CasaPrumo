@@ -15,6 +15,7 @@ import { marginRecalc } from "./margin";
 import { metricEventsSync } from "./metric-events";
 import { morningDigest } from "./morning-digest";
 import { notificationDispatch } from "./notifications";
+import { pixLateRefunds } from "./pix-late-refunds";
 import { pixReconcile } from "./pix-reconcile";
 import { reviewRequestDispatch } from "./review-requests";
 import { sampleNoop } from "./sample-noop";
@@ -38,6 +39,7 @@ export const jobs: readonly JobDefinition[] = [
   marginRecalc,
   booksCheck,
   pixReconcile,
+  pixLateRefunds,
   notificationDispatch,
   reviewRequestDispatch,
   metricEventsSync,

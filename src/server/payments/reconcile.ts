@@ -170,14 +170,14 @@ async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promis
   return new Set(rows.map((r) => r.id));
 }
 
-interface ListedWindow {
+export interface ListedWindow {
   pix: ReceivedPix[];
   /** Refs of the records that cannot be read, each once. */
   unreadable: string[];
 }
 
 /** Lists the whole window, oldest first, each EndToEndId once. Throws the provider's PixError. */
-async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ListedWindow> {
+export async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ListedWindow> {
   const seen = new Map<string, ReceivedPix>();
   const unreadable = new Set<string>();
   const done = (): ListedWindow => ({
