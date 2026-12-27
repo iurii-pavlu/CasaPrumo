@@ -31,6 +31,7 @@ import { loadReportsData } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { loadCompanyLegal } from "@/server/settings/legal";
 import { loadWorkCalendarData } from "@/server/settings/work-calendar";
+import { loadMeasurementTemplates } from "@/server/settings/measurement-templates";
 import { loadReviewRules } from "@/server/reviews/service";
 import { scopeSocialData } from "./social";
 import { loadTeamData } from "./team";
@@ -133,6 +134,7 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
           : Promise.reject(new AccessDenied(403)),
       fuel: () => read("settings", (tx) => loadFuelSettingsData(tx, new Date())),
       workCalendar: () => read("settings", (tx) => loadWorkCalendarData(tx, new Date())),
+      measurementTemplates: () => read("settings", (tx) => loadMeasurementTemplates(tx, new Date())),
     },
   };
 }

@@ -155,6 +155,16 @@ export const orderStatus = pgEnum("order_status", [
   "lost",
 ]);
 
+/** What a measurement set is taken for (C-06; `measurementJobTypes` in src/lib/measurements.ts). */
+export const measurementJobType = pgEnum("measurement_job_type", [
+  "curtains_blinds",
+  "tv_mount",
+  "furniture_assembly",
+]);
+
+/** The unit a value was typed in (C-06); the value itself is always whole millimetres. */
+export const measurementUnit = pgEnum("measurement_unit", ["mm", "cm", "m"]);
+
 export const paymentMethod = pgEnum("payment_method", ["pix", "cash", "card", "transfer"]);
 
 export const nfseStatus = pgEnum("nfse_status", ["not_issued", "issued", "cancelled"]);

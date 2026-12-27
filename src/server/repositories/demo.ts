@@ -319,6 +319,7 @@ export const demoRepositories: Repositories = {
     workCalendar: async () => null,
     priceList: async () => null,
     legal: async () => null,
+    measurementTemplates: async () => null,
     reviewRules: async () => null,
     serverHealth: async () => null,
     serverUpdates: async () => null,

@@ -23,6 +23,7 @@ import type { CompanySettings } from "@/features/settings/company-logic";
 import type { CompanyLegal } from "@/features/settings/legal-logic";
 import type { FuelSettingsData } from "@/features/settings/fuel-logic";
 import type { WorkCalendarData } from "@/features/settings/work-calendar-logic";
+import type { StoredMeasurementTemplates } from "@/lib/measurements";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -120,6 +121,8 @@ export interface SettingsRepository {
   fuel(): Promise<FuelSettingsData | null>;
   /** Settings → Компания → working hours and holidays (C-02). Null in the demo. */
   workCalendar(): Promise<WorkCalendarData | null>;
+  /** Settings → Компания → measurement templates (C-06). Null in the demo. */
+  measurementTemplates(): Promise<StoredMeasurementTemplates | null>;
 }
 
 export interface ReportsRepository {
