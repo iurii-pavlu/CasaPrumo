@@ -41,7 +41,13 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { payModelTerms } from "@/server/margin/inputs";
 import type { DroppedCommissions } from "@/server/partners/commissions";
 import { loadPayoutRules, openPayout, type DroppedPay } from "@/server/payouts/accrual";
-import { addPayoutLine, lowerDecided, payoutForLine } from "@/server/payouts/withholdings";
+import {
+  addPayoutLine,
+  lockDuePayouts,
+  lowerDecided,
+  payoutForLine,
+  withheldOn,
+} from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { receivedOf } from "./received";
 
@@ -135,7 +141,9 @@ async function owedOf(
              and refund_id is null and overpayment_id is null and status <> 'cancelled'`,
     )
     .then((r) => r.rows);
-  return percentOf(Math.min(receivedCents, final), accrual.rateBp) + Number(own?.cents ?? 0);
+  // Never below 0: a deduction larger than the rate of the money received leaves nothing owed,
+  // not a debt beyond what was paid (the row's amount stays at most what was paid).
+  return Math.max(0, percentOf(Math.min(receivedCents, final), accrual.rateBp) + Number(own?.cents ?? 0));
 }
 
 async function nameOf(tx: DbExecutor, share: Pick<Share, "kind" | "shareOf">) {
@@ -165,23 +173,37 @@ async function giveBack(
 ): Promise<void> {
   if (row.kind === "installer") {
     const person = { id: share.shareOf, name: share.name ?? "монтажник" };
-    const payout =
-      (await payoutForLine(tx, person.id, 0)) ??
-      (await openPayout(tx, audit, person, localDate(now), await loadPayoutRules(tx, now)));
-    await addPayoutLine(
-      tx,
-      audit,
-      {
-        payoutId: payout.id,
-        payoutCents: payout.amountCents,
-        person,
-        overpaymentId: row.id,
-        amountCents: cents,
-        reason,
-        actorId: null,
-      },
-      now,
-    );
+    const line = (payout: { id: string; amountCents: number }, amountCents: number) =>
+      addPayoutLine(
+        tx,
+        audit,
+        {
+          payoutId: payout.id,
+          payoutCents: payout.amountCents,
+          person,
+          overpaymentId: row.id,
+          amountCents,
+          reason,
+          actorId: null,
+        },
+        now,
+      );
+    // First on the payouts that still carry the withholding while they are due, so that the lines
+    // on a due payout always add up to what stays withheld there; the rest (withheld from a payout
+    // already paid) on the earliest one still due.
+    let rest = cents;
+    for (const carrier of await withheldOn(tx, row.id)) {
+      if (rest <= 0) break;
+      const part = Math.min(rest, carrier.withheldCents);
+      await line(carrier, part);
+      rest -= part;
+    }
+    if (rest > 0)
+      await line(
+        (await payoutForLine(tx, person.id, 0)) ??
+          (await openPayout(tx, audit, person, localDate(now), await loadPayoutRules(tx, now))),
+        rest,
+      );
   } else await correctPartner(tx, audit, order, share, row.id, cents, reason, now);
   await lowerDecided(tx, audit, row, cents, reason, now);
 }
@@ -432,6 +454,12 @@ async function settleAll(
   const shares = [...byKey.values()].sort((a, b) =>
     a.kind === b.kind ? a.shareOf.localeCompare(b.shareOf) : a.kind === "installer" ? -1 : 1,
   );
+  // The installers' due payouts before any overpayment row: one lock order with a payout losing
+  // pay (`releaseWithholdings`) and with the owner's decision.
+  await lockDuePayouts(
+    tx,
+    shares.filter((s) => s.kind === "installer").map((s) => s.shareOf),
+  );
   const lines: OverpaymentLine[] = [];
   for (const share of shares) {
     share.name ??= await nameOf(tx, share);
@@ -458,6 +486,33 @@ export async function recordOverpayments(
       name: shares.commissions.partnerName,
     });
   return settleAll(tx, audit, order, extra, source, whyRu, now);
+}
+
+/**
+ * The partner's share of an order brought up to date after the owner corrects or cancels one of its
+ * commission rows (S1c-2: the open row must show what is overpaid now, before anyone decides on it).
+ * Call with the order locked and its commission rows written.
+ */
+export async function recomputePartnerOverpayment(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  orderId: string,
+  now: Date,
+): Promise<void> {
+  const [order] = await tx
+    .select({
+      id: schema.orders.id,
+      number: schema.orders.number,
+      status: schema.orders.status,
+      finalAmountCents: schema.orders.finalAmountCents,
+    })
+    .from(schema.orders)
+    .where(eq(schema.orders.id, orderId));
+  if (!order) return;
+  for (const share of (await sharesWithRows(tx, orderId)).filter((s) => s.kind === "partner")) {
+    share.name = await nameOf(tx, share);
+    await settleShare(tx, audit, order, share, null, "комиссия партнёра изменена", now);
+  }
 }
 
 export async function recomputeOverpayments(
@@ -505,7 +560,13 @@ export interface DecidedOverpayment {
 }
 
 /** Owner only; then the order (the money path's first lock) and the open row, locked. */
-async function openShare(tx: DbExecutor, actorId: string, request: OverpaymentDecisionRequest) {
+async function openShare(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  request: OverpaymentDecisionRequest,
+  now: Date,
+) {
   // The active owner only (as the ledger's `assertOwner`, which the worker cannot load: this
   // module is on the paying path through `onOrderPaid`); the writes are the server's.
   const [actor] = UUID.test(actorId)
@@ -530,22 +591,35 @@ async function openShare(tx: DbExecutor, actorId: string, request: OverpaymentDe
     .where(eq(schema.overpayments.id, request.overpaymentId));
   if (!found) throw new OverpaymentError("NOT_FOUND", "No such overpayment");
   const [order] = await tx
-    .select({ id: schema.orders.id, number: schema.orders.number })
+    .select({
+      id: schema.orders.id,
+      number: schema.orders.number,
+      status: schema.orders.status,
+      finalAmountCents: schema.orders.finalAmountCents,
+    })
     .from(schema.orders)
     .where(eq(schema.orders.id, found.orderId))
     .for("update");
+  const [seen] = await tx
+    .select()
+    .from(schema.overpayments)
+    .where(eq(schema.overpayments.id, request.overpaymentId));
+  if (seen!.status !== "open")
+    throw new OverpaymentError("NOT_OPEN", `Overpayment ${seen!.id} is ${seen!.status} already`);
+  const share: Share = { kind: seen!.kind, shareOf: (seen!.userId ?? seen!.partnerId)!, name: null };
+  share.name = await nameOf(tx, share);
+  // The person's due payouts, then the share brought up to date from its rows under the locks
+  // (paid and owed read again), then the row as it stands: the amount shown must still be it.
+  if (share.kind === "installer") await lockDuePayouts(tx, [share.shareOf]);
+  await settleShare(tx, audit, order!, share, null, "заказ не оплачен", now);
   const [row] = await tx
     .select()
     .from(schema.overpayments)
     .where(eq(schema.overpayments.id, request.overpaymentId))
     .for("update");
-  if (row.status !== "open")
-    throw new OverpaymentError("NOT_OPEN", `Overpayment ${row.id} is ${row.status} already`);
-  if (Number(row.amountCents) !== request.expectedAmountCents)
-    throw new OverpaymentError("STALE", `Overpayment ${row.id} changed since the page was loaded`);
-  const share: Share = { kind: row.kind, shareOf: (row.userId ?? row.partnerId)!, name: null };
-  share.name = await nameOf(tx, share);
-  return { order: order!, row, reason, share };
+  if (row!.status !== "open" || Number(row!.amountCents) !== request.expectedAmountCents)
+    throw new OverpaymentError("STALE", `Overpayment ${row!.id} changed since the page was loaded`);
+  return { order: order!, row: row!, reason, share };
 }
 
 async function decide(
@@ -578,7 +652,7 @@ export async function withholdOverpayment(
   request: OverpaymentDecisionRequest,
   now: Date = new Date(),
 ): Promise<DecidedOverpayment> {
-  const decision = await openShare(tx, actorId, request);
+  const decision = await openShare(tx, audit, actorId, request, now);
   const { row, order, reason, share } = decision;
   const amount = Number(row.amountCents);
   let payoutId: string | null = null;
@@ -623,7 +697,7 @@ export async function waiveOverpayment(
   request: OverpaymentDecisionRequest,
   now: Date = new Date(),
 ): Promise<DecidedOverpayment> {
-  const decision = await openShare(tx, actorId, request);
+  const decision = await openShare(tx, audit, actorId, request, now);
   await decide(tx, audit, actorId, decision, "waived", now);
   return {
     overpaymentId: decision.row.id,

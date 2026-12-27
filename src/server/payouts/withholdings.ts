@@ -14,7 +14,7 @@
  * This module imports nothing from the accrual or overpayment modules, so both can use it.
  * Call with the payout row locked `FOR UPDATE` and the `system` row scope.
  */
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
@@ -34,6 +34,38 @@ export async function payoutForLine(tx: DbExecutor, userId: string, need: number
     .limit(1)
     .for("update");
   return row ? { id: row.id, amountCents: Number(row.amountCents) } : null;
+}
+
+/**
+ * Every payout of these people that is still due, locked in one order (person by user id, then
+ * period): taken before any overpayment row, so a payout losing pay and a decision or a paying
+ * step on another order wait for each other instead of deadlocking.
+ */
+export async function lockDuePayouts(tx: DbExecutor, userIds: readonly string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  await tx
+    .select({ id: schema.payouts.id })
+    .from(schema.payouts)
+    .where(and(inArray(schema.payouts.userId, [...userIds]), eq(schema.payouts.status, "due")))
+    .orderBy(schema.payouts.userId, schema.payouts.periodStart)
+    .for("update");
+}
+
+/** The due payouts that still carry part of this overpayment's withholding, earliest first. */
+export async function withheldOn(tx: DbExecutor, overpaymentId: string) {
+  const rows = await tx
+    .select({
+      id: schema.payouts.id,
+      amountCents: schema.payouts.amountCents,
+      net: sql<string>`sum(${schema.payoutAdjustments.amountCents})`,
+    })
+    .from(schema.payoutAdjustments)
+    .innerJoin(schema.payouts, eq(schema.payouts.id, schema.payoutAdjustments.payoutId))
+    .where(and(eq(schema.payoutAdjustments.overpaymentId, overpaymentId), eq(schema.payouts.status, "due")))
+    .groupBy(schema.payouts.id, schema.payouts.amountCents, schema.payouts.periodStart)
+    .having(lt(sql`sum(${schema.payoutAdjustments.amountCents})`, 0))
+    .orderBy(schema.payouts.periodStart);
+  return rows.map((r) => ({ id: r.id, amountCents: Number(r.amountCents), withheldCents: -Number(r.net) }));
 }
 
 export async function addPayoutLine(

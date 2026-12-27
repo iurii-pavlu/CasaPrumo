@@ -51,6 +51,7 @@ import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { recomputePartnerOverpayment } from "@/server/payments/overpayments";
 import { receivedOf } from "@/server/payments/received";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
@@ -550,6 +551,8 @@ export async function cancelPartnerCommission(
     summaryRu: `${KIND_RU[row.kind]} партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${signedMoney(row.amountCents, row.kind)}) отменена: ${reason}`,
     diff: { before: { status: "accrued" }, after: { status: "cancelled", reason } },
   });
+  // What the partner was paid or is owed changed: an open overpayment shows it before a decision.
+  await recomputePartnerOverpayment(tx, audit, row.orderId, now);
 }
 
 /**
@@ -807,6 +810,7 @@ export async function correctPartnerCommission(
       },
     },
   });
+  await recomputePartnerOverpayment(tx, audit, target.orderId, now);
   return { correctionId: inserted!.id, orderTotalCents: total };
 }
 

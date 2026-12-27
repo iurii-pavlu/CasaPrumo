@@ -179,7 +179,11 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
     ...(await ids(
       "commission_amount",
       sql`with received as (
-            select o.id, o.status, least(${receivedNow}, coalesce(o.final_amount_cents, 0)) as base
+            select o.id, o.status, least(${receivedNow}, coalesce(o.final_amount_cents, 0)) as base,
+                   -- the owner's own live corrections, on both sides: owed never goes below 0
+                   (select coalesce(sum(k.amount_cents), 0) from partner_commissions k
+                     where k.order_id = o.id and k.kind = 'correction' and k.refund_id is null
+                       and k.overpayment_id is null and k.status <> 'cancelled') as own
               from orders o
              where exists (select 1 from partner_commissions c where c.order_id = o.id))
           select c.id from partner_commissions c join orders o on o.id = c.order_id
@@ -218,7 +222,8 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
                      and ((c.kind = 'top_up' and c.cancelled_by_payment_id is null)
                        or (c.kind = 'accrual' and c.status <> 'cancelled')
                        or (c.kind = 'correction' and c.refund_id is not null and c.status <> 'cancelled')))
-                 <> round(r.base::numeric * a.rate_bp / 10000)
+                 + r.own
+                 <> greatest(0, round(r.base::numeric * a.rate_bp / 10000) + r.own)
                     + case when r.status = 'paid'
                            then (select coalesce(sum(op.amount_cents), 0) from overpayments op
                                   where op.order_id = r.id and op.kind = 'partner' and op.status <> 'closed')
