@@ -17,6 +17,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { authSessions, authVerifications, users } from "@/db/schema";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import { withAudit, type DbExecutor } from "../audit";
 import { sendMail } from "../mail";
 import { INVITE_TOKEN_SECONDS } from "./config";
@@ -130,6 +131,8 @@ export async function acceptInvitation(
 
   try {
     await withAudit(db, context, async (tx, audit) => {
+      // Nobody is signed in yet: the link is the proof, the write is the server's (S5b).
+      await setRowScope(tx, systemScope);
       const [link] = await tx
         .select({ userId: authVerifications.value })
         .from(authVerifications)
