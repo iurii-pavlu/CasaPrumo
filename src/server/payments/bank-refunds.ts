@@ -41,7 +41,7 @@
  *
  * A Pix on no order that the bank gives back in full also leaves the unmatched
  * inbox: the server closes its row with no person, naming the bank's refund
- * (S1d-4, migration `0037`).
+ * (S1d-4, migration `0046`).
  *
  * Called by the booking, inside its transaction, with the Pix's EndToEndId
  * lock held and the `system` row scope; the order row is locked `FOR UPDATE`
@@ -304,8 +304,8 @@ export async function bookBankRefunds(
 /**
  * Closes the inbox row of a Pix on no order that the bank gave back in full, as the server: no
  * person, the bank's refund that completed it named (`resolved_refund_id`; a database trigger
- * accepts only a live bank refund of this same Pix). The journal entry is the booking's, whose
- * context is the webhook's or the job's, so it reads as done by the system.
+ * accepts only a live bank refund of this same Pix). The journal entry is the booking's: its actor
+ * is the webhook or the job, or the owner when their cancelled refund led to the reread (S1d-2).
  */
 async function closeInbox(
   tx: DbExecutor,

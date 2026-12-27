@@ -22,6 +22,7 @@ import { loadGoalsData } from "./goals";
 import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
 import { loadMetricsData } from "./metrics";
+import { loadCampaigns } from "@/server/marketing/campaigns";
 import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
@@ -93,9 +94,17 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     },
     mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
     metrics: { load: () => read("metrics", (tx) => loadMetricsData(tx)) },
-    // No tables before Phase C (ads, GA4) and D5 (social): the demo set until then,
-    // cut to the reader's own posts for a contractor.
-    marketing: { load: () => read("marketing", async () => demoMarketingData) },
+    // The campaigns are real (C-01); spend, channels, events and the site keep the demo set until
+    // C-04, C-12 and C-24.
+    marketing: {
+      load: () =>
+        read("marketing", async (tx) => ({
+          ...demoMarketingData,
+          ...(await loadCampaigns(tx, new Date())),
+          onServer: true,
+        })),
+    },
+    // No tables before D5: the demo set until then, cut to the reader's own posts for a contractor.
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
     reports: {
       load: () => read("reports", (tx) => loadReportsData(tx)),

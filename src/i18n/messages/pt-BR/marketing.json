@@ -36,7 +36,6 @@
       "orders": "Pedidos",
       "revenue": "Receita",
       "total": "Total, {city}",
-      "code": "Código",
       "campaign": "Campanha",
       "cpl": "Custo por lead",
       "status": "Status",
@@ -69,6 +68,64 @@
     "socialNote": "Perfis comuns às duas cidades. Conversas = chats no WhatsApp vindos dos posts.",
     "empty": "Sem dados de anúncios e pedidos nesta semana.",
     "error": "Não foi possível carregar os dados de anúncios. Os números de pedidos não foram afetados.",
-    "contractorPanel": "Painel do prestador"
+    "contractorPanel": "Painel do prestador",
+    "campaigns": {
+      "add": "Campanha",
+      "new": "Nova campanha",
+      "newHint": "Ao criar, o link do WhatsApp com o código para o anúncio já fica pronto.",
+      "name": "Nome",
+      "namePlaceholder": "Exemplo: Cortineiro embutido · Reels",
+      "channel": "Canal",
+      "code": "Código",
+      "city": "Cidade",
+      "everyCity": "Todas as cidades",
+      "contractor": "Prestador",
+      "noContractor": "Sem prestador",
+      "codeForGood": "O código não pode ser alterado depois: é ele que liga os pedidos à campanha.",
+      "create": "Criar campanha",
+      "created": "Campanha {code} criada",
+      "closed": "Campanha {code} encerrada",
+      "reopened": "Campanha {code} reaberta",
+      "leadsTotal": "Leads, total",
+      "statusClosed": "Encerrada",
+      "empty": "Ainda não há campanhas.",
+      "openLinks": "Abrir os links da campanha {code}",
+      "sheetHint": "Use no anúncio o link daqui: o código mostra qual campanha trouxe o cliente.",
+      "closedHint": "Campanha encerrada. Os links antigos funcionam: pedidos com este código continuam contando para ela.",
+      "waTitle": "Link do WhatsApp",
+      "waHint": "O cliente abre a conversa com o texto pronto: «{text}»",
+      "noPhone": "Informe antes o telefone da empresa: Configurações → Empresa → Dados da empresa. O WhatsApp abre neste número.",
+      "openSettings": "Abrir configurações",
+      "utmTitle": "Link do site com UTM",
+      "utmHint": "Se o anúncio leva ao site, cole o endereço da página.",
+      "utmPage": "Endereço da página do site",
+      "copy": "Copiar",
+      "copied": "Link copiado",
+      "copyFailed": "O navegador não deixou copiar. Selecione o link e copie manualmente.",
+      "close": "Encerrar campanha",
+      "reopen": "Reabrir",
+      "channels": {
+        "meta": "Meta Ads",
+        "google_ads": "Google Ads",
+        "google_maps": "Google Maps",
+        "other": "Outro"
+      },
+      "errors": {
+        "name": "Informe o nome",
+        "choice": "Escolha da lista",
+        "code": {
+          "invalid": "Código: 2 a 5 letras e até 3 números, por exemplo IG05",
+          "reserved": "Este código é do bot do Instagram",
+          "taken": "Este código já existe"
+        }
+      },
+      "failed": {
+        "not_found": "Campanha não encontrada. A lista foi atualizada.",
+        "forbidden": "Sem permissão para alterar campanhas.",
+        "signed_out": "Entre novamente para salvar.",
+        "network": "Sem conexão com o servidor. Confira a lista: a alteração pode ter sido salva.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
+    }
   }
 }

@@ -216,12 +216,12 @@ export type AccessScope =
  * Modules the manager changes: what docs/PLANNER_DEV.md §4 lets the manager
  * do (clients and orders, the schedule, client messaging), own tasks in
  * Goals, and the partner list without contract terms (A-30,
- * `canEditPartnerTerms`). Marketing, Metrics and Social are read-only for the
- * manager: §4 gives no change there, ad spend is money, and threshold rules
- * are the owner's (docs/BACKEND.md §20.4). The owner can widen this from the
- * matrix in Phase B.
+ * `canEditPartnerTerms`). Marketing since C-01: the manager creates and
+ * closes ad campaigns (the owner's decision of 27/12/2026, Phase C plan).
+ * Metrics and Social are read-only for the manager: §4 gives no change there,
+ * and threshold rules are the owner's (docs/BACKEND.md §20.4).
  */
-const managerEdits: readonly ShellPage[] = ["goals", "orders", "jobs", "partners", "mailing"];
+const managerEdits: readonly ShellPage[] = ["goals", "orders", "jobs", "marketing", "partners", "mailing"];
 
 function canEditModule(role: Role, page: ShellPage): boolean {
   switch (page) {

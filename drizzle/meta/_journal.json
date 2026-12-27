@@ -320,8 +320,15 @@
     {
       "idx": 45,
       "version": "7",
-      "when": 1798407421484,
-      "tag": "0045_inbox_closed_by_bank_refund",
+      "when": 1798407435098,
+      "tag": "0045_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798409266873,
+      "tag": "0046_inbox_closed_by_bank_refund",
       "breakpoints": true
     }
   ]
