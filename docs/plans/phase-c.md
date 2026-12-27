@@ -1,8 +1,8 @@
-# Phase C — execution plan (draft)
+# Phase C — execution plan
 
-> **Кратко (RU).** План фазы C «Маркетинг и метрики»: 28 небольших задач в 10 волнах, не больше 3 параллельно. Первыми, до старта 60-дневного спринта 10/01/2027, идут то, что помогает получать заявки и считать ключевые результаты: кампании с кодами и ссылками wa.me, рабочие часы и праздники, согласие клиента на фото и портфолио, расходы на рекламу вручную или из CSV, CAC по каналам, защита целей в базе, замеры с лазерной рулеткой и приём данных бота ManyChat на заглушке. Потом: реестр метрик, ночные значения, воронка, тревоги, панель подрядчика, отчёты, подключение API Meta, Google Ads, GA4 и ИИ-ассистентов (сначала на заглушках). Всё строится без домена, CNPJ и счёта Inter; платные сервисы и аккаунты включаются только по твоему решению (§4). Фаза C стартует после твоего согласия с этим планом.
+> **Кратко (RU).** План фазы C «Маркетинг и метрики»: 28 небольших задач в 10 волнах, не больше 3 параллельно. Первыми, до старта 60-дневного спринта 10/01/2027, идут то, что помогает получать заявки и считать ключевые результаты: кампании с кодами и ссылками wa.me, рабочие часы и праздники, согласие клиента на фото и портфолио, расходы на рекламу вручную или из CSV, CAC по каналам, защита целей в базе, замеры с лазерной рулеткой и приём данных бота ManyChat на заглушке. Потом: реестр метрик, ночные значения, воронка, тревоги, панель подрядчика, отчёты, подключение API Meta, Google Ads, GA4 и ИИ-ассистентов (сначала на заглушках). Всё строится без домена, CNPJ и счёта Inter; платные сервисы и аккаунты включаются только по твоему решению (§4). План и все 9 решений утверждены тобой 27/12/2026.
 
-Status: **draft, waiting for the owner's approval.** Nothing here starts before he says yes. Prices checked on 27/12/2026.
+Status: **approved by the owner on 27/12/2026**, with the recommendations of §7 on all nine decisions. Prices checked on 27/12/2026.
 
 Sources: `docs/06_roadmap.md` §5 (epics C1–C7), `docs/BACKEND.md` (§2 Marketing / Metrics / AI visibility tables, §10 files, §11.1 views, §16.3 notifications, §20 Lean Metrics, §21 ManyChat, §22 AI visibility), `docs/PLANNER_DEV.md` §2 and §5, `docs/03_screens.md` S-16, S-17, S-22, S-24, S-25, `docs/OKR.md`, `docs/plans/phase-b.md` §7 (gaps), ADR 0011.
 
@@ -130,6 +130,8 @@ ADR 0011 says «`metric_events` and objectives stay without RLS (no personal row
 6. `docs/acceptance/phase-c.md` signed by the owner.
 
 ## 7. Decisions for the owner (each with a recommendation)
+
+Decided 27/12/2026: the owner accepted every recommendation below.
 
 1. **Ad spend before an API.** Manual entry and CSV import from Ads Manager (free, ready for the sprint), or wait for the Meta API (needs his Business account, an app and a token). Recommendation: manual and CSV now (C-04), the API in wave 7 once he has the account.
 2. **ManyChat Pro.** About US$ 29 a month billed yearly; the bot webhook needs it. Recommendation: build on the mock now and buy Pro only when the Instagram ads start and DMs come in faster than he can answer by hand.
