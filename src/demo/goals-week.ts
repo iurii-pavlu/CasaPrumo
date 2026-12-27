@@ -118,8 +118,8 @@ export const weekTasks: readonly WeekTask[] = [
   },
 ];
 
-/** Objective 2 footnote: contacts and agreed quotes since the sprint started. */
-export const sprintFunnel = { contacts: 49, agreedQuotes: 15 };
+/** Objective 2 footnote: leads and agreed quotes since the sprint started. */
+export const sprintFunnel = { leads: 49, agreedQuotes: 15 };
 
 /** Target of the average OKR score that unlocks the next cities. */
 export const launchOkrTarget = 0.7;

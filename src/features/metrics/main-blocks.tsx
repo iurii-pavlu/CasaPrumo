@@ -114,9 +114,15 @@ export function FunnelCard() {
                 style={{ width: `${Math.max(r.share * 100, 4)}%`, background: barColours[i] }}
               />
             </span>
-            <span className="col-span-2 text-xs text-muted-foreground md:order-4 md:col-span-1">
+            <span
+              className={cn(
+                "col-span-2 text-xs md:order-4 md:col-span-1",
+                r.few ? "text-muted-foreground" : "text-ink",
+              )}
+              data-few={(r.few && r.percent !== null) || undefined}
+            >
               {r.from && r.from !== "reviews" && r.percent !== null
-                ? t(`of.${r.from}`, { percent: r.percent })
+                ? `${t(`of.${r.from}`, { percent: r.percent })}${r.few ? ` · ${t("fewData")}` : ""}`
                 : ""}
             </span>
           </li>
@@ -147,6 +153,7 @@ const howLeading: Record<LeadingId, HowMetric> = {
 export function LeadingCard() {
   const t = useTranslations("metrics.leading");
   const { leading: leadingIndicators } = useMetricsData();
+  const fewCases = (total: number | undefined) => total !== undefined && total < MIN_N;
   return (
     <Card className="gap-0 p-4" data-testid="leading">
       <CardLabel className="pb-2">{t("title")}</CardLabel>
@@ -157,9 +164,21 @@ export function LeadingCard() {
               {t(`${l.id}.label`)}
               <How of={howLeading[l.id]} place="leading" />
             </span>
-            <span className="text-xs text-muted-foreground">{t(`${l.id}.sub`, l.values)}</span>
+            <span className="text-xs text-muted-foreground">
+              {t(`${l.id}.sub`, l.values)}
+              {fewCases(l.values.total) && ` · ${t("fewData")}`}
+            </span>
           </div>
-          <b className={cn("text-sm tabular-nums", l.tone === "good" ? "text-success" : "text-warning")}>
+          <b
+            className={cn(
+              "text-sm tabular-nums",
+              fewCases(l.values.total)
+                ? "text-muted-foreground"
+                : l.tone === "good"
+                  ? "text-success"
+                  : "text-warning",
+            )}
+          >
             {t(`${l.id}.value`, l.values)}
           </b>
         </div>

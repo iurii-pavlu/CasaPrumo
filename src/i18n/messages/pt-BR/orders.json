@@ -6,6 +6,7 @@
       "conversion": "Conversão em orçamento",
       "conversionSub": "meta {target}% · {agreed} de {leads}",
       "conversionCount": "{agreed} de {leads}",
+      "fewData": "poucos dados",
       "ticket": "Ticket médio · sprint",
       "target": "meta {value}",
       "paid": "Pagos no sprint",

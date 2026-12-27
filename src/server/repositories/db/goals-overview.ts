@@ -175,7 +175,7 @@ export async function loadGoalsOverview(
     cities: cityStages(cityRows, stages),
     sprintProfitCents: sprintMoney ? sprintMoney.revenueCents - sprintMoney.costsCents : 0,
     financeWeek,
-    sprintFunnel: { contacts: funnel.dialogs, agreedQuotes: funnel.agreed },
+    sprintFunnel: { leads: funnel.leads, agreedQuotes: funnel.agreed },
     funnelObjectiveId: funnelKr?.objectiveId ?? null,
   };
 }

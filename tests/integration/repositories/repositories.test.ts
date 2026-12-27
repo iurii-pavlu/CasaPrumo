@@ -290,20 +290,22 @@ describe("database repositories", () => {
       const funnelObjective = objectives.find((o) => o.id === overview.funnelObjectiveId);
       expect(funnelObjective?.title).toEqual(demoObjectives.find((o) => o.id === "o2")!.title);
       // The seed writes the funnel its leads and orders show (B-34); the line counts only the stream.
-      expect(overview.sprintFunnel).toEqual({ contacts: 25, agreedQuotes: 21 });
+      expect(overview.sprintFunnel).toEqual({ leads: 25, agreedQuotes: 21 });
       await tx.delete(schema.metricEvents);
       expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
-        contacts: 0,
+        leads: 0,
         agreedQuotes: 0,
       });
       const [order] = await tx.select({ id: schema.orders.id }).from(schema.orders).limit(1);
       await tx.insert(schema.metricEvents).values([
-        { stage: "dialog_started", ts: new Date("2026-11-26T03:30:00Z"), source: "bot" },
-        { stage: "dialog_started", ts: new Date("2026-11-26T02:30:00Z"), source: "bot" },
+        // A lead from the sprint's first moments and one from before it; a bot dialog that is no lead.
+        { stage: "lead_qualified", ts: new Date("2026-11-26T03:30:00Z"), source: "bot" },
+        { stage: "lead_qualified", ts: new Date("2026-11-26T02:30:00Z"), source: "bot" },
+        { stage: "dialog_started", ts: new Date("2026-11-26T04:00:00Z"), source: "bot" },
         { stage: "quote_accepted", ts: new Date("2026-12-07T12:00:00Z"), source: "app", orderId: order.id },
       ]);
       expect((await loadGoalsData(tx, systemScope, now)).overview.sprintFunnel).toEqual({
-        contacts: 1,
+        leads: 1,
         agreedQuotes: 1,
       });
     }));

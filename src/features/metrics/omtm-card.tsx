@@ -197,13 +197,23 @@ export function OmtmCard() {
                 className="flex justify-between gap-4 border-b border-border py-1.5 text-sm"
               >
                 <span>{t(`channelsShort.${c.channel}`)}</span>
-                <b className={cn("tabular-nums", c.agreed === 0 && "text-destructive")}>
+                <b
+                  className={cn(
+                    "tabular-nums",
+                    c.leads < MIN_N ? "text-muted-foreground" : c.agreed === 0 && "text-destructive",
+                  )}
+                >
                   {t("counts", { n: c.agreed, d: c.leads })}
                   {c.leads >= MIN_N_CHANNEL && ` · ${share}%`}
                 </b>
               </div>
             );
           })}
+          {channels.some((c) => c.leads < MIN_N) && (
+            <span className="border-t border-border pt-1.5 text-xs text-muted-foreground">
+              {tO("byChannelFew", { min: MIN_N })}
+            </span>
+          )}
         </div>
       </div>
       <TrendChart />

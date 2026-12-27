@@ -25,6 +25,7 @@ import { priceTestRule, priceTestStart, priceTestSteps } from "@/demo/price-test
 import type { Client, Order, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
+import { MIN_N } from "@/features/metrics/logic";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { answerCaseAction, resolveCaseAction } from "./case-actions";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
@@ -590,6 +591,8 @@ export function OrdersScreen({
   const { funnel7d, leadsThisWeek, targets } = kpi;
   const paid = paidSince(data.orders, kpi.sprintStart).length;
   const conversion = percent(funnel7d.agreed, funnel7d.leads);
+  // Grey below the minimum of cases, as on Metrics (BACKEND §20.1).
+  const fewLeads = conversion !== null && funnel7d.leads < MIN_N;
   const kpis = [
     {
       id: "leads",
@@ -602,7 +605,8 @@ export function OrdersScreen({
       id: "conversion",
       label: t("kpi.conversion"),
       value: conversion === null ? "—" : `${conversion}%`,
-      sub:
+      few: fewLeads,
+      sub: [
         targets.conversionPercent === null
           ? t("kpi.conversionCount", { agreed: funnel7d.agreed, leads: funnel7d.leads })
           : t("kpi.conversionSub", {
@@ -610,6 +614,10 @@ export function OrdersScreen({
               agreed: funnel7d.agreed,
               leads: funnel7d.leads,
             }),
+        fewLeads && t("kpi.fewData"),
+      ]
+        .filter(Boolean)
+        .join(" · "),
     },
     {
       id: "ticket",
@@ -727,7 +735,14 @@ export function OrdersScreen({
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {kpis.map((k) => (
               <div key={k.id} className="group relative">
-                <KpiTile label={k.label} value={k.value} sub={k.sub} delta={k.delta} className="h-full" />
+                <KpiTile
+                  label={k.label}
+                  value={k.value}
+                  sub={k.sub}
+                  delta={k.delta}
+                  few={k.few}
+                  className="h-full"
+                />
                 <DiscussButton
                   topic={k.label}
                   className="absolute top-2 right-2 hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"

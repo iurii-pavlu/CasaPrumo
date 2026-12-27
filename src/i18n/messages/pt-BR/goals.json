@@ -40,7 +40,7 @@
       "yes": "sim",
       "no": "não",
       "checkInFor": "Registrar progresso: {kr}",
-      "funnelNote": "{contacts} contatos desde o início do sprint, {agreed} orçamentos aprovados"
+      "funnelNote": "Pedidos desde o início do sprint: {leads}, orçamentos aprovados: {agreed}"
     },
     "checkIn": {
       "title": "Check-in do resultado-chave",

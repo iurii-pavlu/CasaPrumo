@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { Drawer } from "@/components/blocks/drawer";
+import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import type { Experiment } from "@/demo/metrics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { AlertsTab } from "./alerts-tab";
 import { HowCountedProvider } from "./how-counted";
 import type { MetricsData } from "./data";
+import { asSeenBy } from "./logic";
 import { MetricsDataProvider, useMetricsData } from "./metrics-context";
 import { AlertsCard, ChannelsCard, FunnelCard, LeadingCard } from "./main-blocks";
 import { AiVisibilityCard, ExperimentCard, SourcesStrip, UnitEconomicsCard } from "./more-blocks";
@@ -24,8 +26,10 @@ const periods = ["today", "days7", "sprint", "days30", "custom"] as const;
 
 /** Metrics (S-17, docs/mockups/Metrics.dc.html): main tab and four more tabs. */
 export function MetricsScreen({ data }: { data: MetricsData }) {
+  const [role] = useDemoRole();
+  const seen = useMemo(() => asSeenBy(role, data), [role, data]);
   return (
-    <MetricsDataProvider data={data}>
+    <MetricsDataProvider data={seen}>
       <HowCountedProvider>
         <MetricsTabs />
       </HowCountedProvider>

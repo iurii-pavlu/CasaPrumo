@@ -86,17 +86,34 @@ describe("OKRs on real data (B-28)", () => {
       expect((await of("average_ticket")).current).toBe(Number(paid!.avg ?? 0));
       expect(await of("five_star_reviews")).toMatchObject({ current: fiveStars!.n, bound: true });
       expect((await of("active_partners")).current).toBe(partners!.n);
-      // The OMTM KR: agreed quotes per contact from the funnel events of the sprint (B-34), in percent.
-      const [funnel] = await rows<{ dialogs: number; agreed: number }>(
+      // The OMTM KR: agreed quotes per lead from the funnel events of the sprint (B-34), in percent.
+      const [funnel] = await rows<{ leads: number; agreed: number }>(
         tx,
-        sql`select count(*) filter (where stage = 'dialog_started')::int as dialogs,
+        sql`select count(*) filter (where stage = 'lead_qualified')::int as leads,
                    count(*) filter (where stage = 'quote_accepted')::int as agreed
             from metric_events where ts >= ${from}::timestamptz and ts < now()`,
       );
-      expect(funnel!.dialogs).toBeGreaterThan(0);
+      expect(funnel!.leads).toBeGreaterThan(0);
       expect((await of("lead_to_agreed_quote")).current).toBe(
-        Math.round((funnel!.agreed * 10_000) / funnel!.dialogs) / 100,
+        Math.round((funnel!.agreed * 10_000) / funnel!.leads) / 100,
       );
+      // A dialog that never becomes a lead (the Instagram bot) does not lower it; one more lead does.
+      const omtm = async () => {
+        const id = (await krBy(tx, "lead_to_agreed_quote")).id;
+        return (await loadSprintObjectives(tx)).flatMap((o) => o.keyResults).find((kr) => kr.id === id)!
+          .current;
+      };
+      const before = await omtm();
+      const step = (stage: "dialog_started" | "lead_qualified") =>
+        asOwner(tx, () =>
+          tx.execute(
+            sql`insert into metric_events (ts, stage, source) values (now() - interval '1 minute', ${stage}::funnel_stage, 'bot')`,
+          ),
+        );
+      await step("dialog_started");
+      expect(await omtm()).toBe(before);
+      await step("lead_qualified");
+      expect(await omtm()).toBe(Math.round((funnel!.agreed * 10_000) / (funnel!.leads + 1)) / 100);
       const manualId = (await krBy(tx, null)).id;
       expect(krs.find((kr) => kr.id === manualId)!.bound).toBeUndefined();
 

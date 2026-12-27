@@ -52,7 +52,7 @@ export function ObjectiveCard({ objective, onCheckIn }: Props) {
       ))}
       {objective.id === funnelObjectiveId && (
         <p className="text-xs text-muted-foreground">
-          {t("kr.funnelNote", { contacts: sprintFunnel.contacts, agreed: sprintFunnel.agreedQuotes })}
+          {t("kr.funnelNote", { leads: sprintFunnel.leads, agreed: sprintFunnel.agreedQuotes })}
         </p>
       )}
       <DiscussButton topic={objective.area[locale]} className="-ml-2 self-start" />

@@ -21,6 +21,8 @@ describe("metrics seed", () => {
 describe("funnel", () => {
   it("shows the mockup percentages", () => {
     expect(funnelRows(funnel7d).map((r) => r.percent)).toEqual([null, 45, 79, 36, 80, 75]);
+    // The last two are shares of 5 agreed quotes and 4 paid orders: too few to trust (BACKEND §20.1).
+    expect(funnelRows(funnel7d).map((r) => r.few)).toEqual([false, false, false, false, true, true]);
   });
 
   it("finds the biggest loss between dialog and lead", () => {

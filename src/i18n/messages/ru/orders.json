@@ -6,6 +6,7 @@
       "conversion": "Конверсия в смету",
       "conversionSub": "цель {target}% · {agreed} из {leads}",
       "conversionCount": "{agreed} из {leads}",
+      "fewData": "мало данных",
       "ticket": "Средний чек · спринт",
       "target": "цель {value}",
       "paid": "Оплачено за спринт",
