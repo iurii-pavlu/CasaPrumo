@@ -119,6 +119,7 @@ Each is small, from main (or stacked where it needs another), reviewed by the B-
 4. **S1d, bank refunds (server, on #178):** refund rows from the bank's record, rule 5, the clash of § "One refund, two sources" with its pending rows (a small table in S1d's migration) and the re-read by EndToEndId in `cancelRefund`.
 5. **S1e, screens:** «Отменить запись» on a payment, «Возврат» on a payment, the order's choice with the shares that go down, the overpayments on Payouts and the partner card.
 6. **S1f, books check (on #187):** the checks above. Merges before or with S1b.
+7. **S1b-3, orders marked paid by hand (server; before the real bank, B-25b):** payments, refunds and bank refunds of an order whose «оплачено вручную» mark is set, or was cleared earlier when its money came in full (all `OVERRIDE_ORDER` until then): the mark put back, its top-up cancelled with the payment, an undecided bank refund on such an order decidable, so the nightly `refund_undecided` line can be cleared. Then the net match of a partly refunded inbox Pix (S1b-4).
 
 ## For the accountant
 

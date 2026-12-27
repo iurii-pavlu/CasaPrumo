@@ -31,11 +31,14 @@
  *     and its other refunds that waited for the money are closed with it.
  *     An order that already waits for all its money (`awaiting_payment`,
  *     after an earlier `await_payment`) has nothing left to refund here:
- *     changing that earlier decision is `decideRefund`, the next step
- *     (S1b-2c).
+ *     changing that earlier decision is `decideRefund` (S1b-2c).
  *   Both are refused while any of the order's pay or commission is already
  *   paid out (`PAID_SHARES`): that becomes an overpayment the owner decides
  *   on, with S1c. A Pix on no order sent back in full settles its inbox row.
+ * - `decideRefund` (S1b-2c): the owner's later decision on a refund whose
+ *   order still waits for the money: «ждать доплату» becomes «уменьшить
+ *   сумму» or «закрыть заказ», and a bank refund not decided yet (S1d) gets
+ *   one of the three; every other decision is final.
  * - `cancelRefund`: rule 4, a refund typed by mistake: the row keeps its
  *   figures and gets `reversed_*`, its minus line leaves the books, and the
  *   order's money is computed again. An order that now has its amount again
@@ -89,6 +92,7 @@ export type RefundErrorCode =
   | "PAID_SHARES"
   | "JOB_IN_PROGRESS"
   | "PARTNER_BELOW_ZERO"
+  | "NOT_DECIDABLE"
   | "PIX_PAID"
   | "PIX_UNAVAILABLE";
 
@@ -152,6 +156,27 @@ export interface CancelledRefund {
   orderStatus: string | null;
   receivedCents: number | null;
   dueCents: number | null;
+  closedChargeTxid: string | null;
+  paid: OrderPaidResult | null;
+}
+
+export interface DecideRefundRequest {
+  refundId: string;
+  /** The new decision: from «ждать доплату» to lower or close; an undecided bank refund also to wait. */
+  orderAction: "await_payment" | "reduce_amount" | "close_order";
+  /** With `close_order`: why the order is lost, as on the board's «Потерян». */
+  lostReason?: RefusalReason;
+  reason: string;
+  /** The decision the screen showed: `await_payment`, or null for a bank refund still undecided. */
+  expectedOrderAction: "await_payment" | null;
+}
+
+export interface DecidedRefund {
+  refundId: string;
+  orderNumber: string;
+  orderStatus: string;
+  receivedCents: number;
+  dueCents: number;
   closedChargeTxid: string | null;
   paid: OrderPaidResult | null;
 }
@@ -989,6 +1014,226 @@ export async function cancelRefund(
     orderStatus: next,
     receivedCents: money.receivedCents,
     dueCents: finalCents - money.receivedCents,
+    closedChargeTxid,
+    paid,
+  };
+}
+
+/** The amount of the order's active Pix QR, or null when it has none. */
+async function activeChargeCents(tx: DbExecutor, orderId: string): Promise<number | null> {
+  const [charge] = await tx
+    .select({ amountCents: schema.pixCharges.amountCents })
+    .from(schema.pixCharges)
+    .where(and(eq(schema.pixCharges.orderId, orderId), eq(schema.pixCharges.status, "active")));
+  return charge ? Number(charge.amountCents) : null;
+}
+
+/** Orders that still wait for money: an earlier decision may change only there. */
+const WAITING = ["job_scheduled", "awaiting_payment", "partially_paid"] as const;
+
+/**
+ * The owner's later decision on a refund (rule 2; design § "The order's action after a refund"):
+ * an `await_payment` refund becomes `reduce_amount` or `close_order` while its order still waits
+ * for the money (a client who never pays again), and a bank refund still undecided (S1d) gets any
+ * of the three. Every other decision is final (`NOT_DECIDABLE`), as is a refund cancelled as a
+ * mistake. The money is back already: its minus line is in the books, the order already waits
+ * (an order that was paid lost its unpaid shares then, `unpayOrder`), so nothing is taken twice.
+ *
+ * - `await_payment` (an undecided bank refund only): the decision is written; the order stays as
+ *   it is, and its active QR is withdrawn only when it does not show what is due. An order the
+ *   client has paid again meanwhile takes this one too (the money did go back): only the decision
+ *   is written, so the nightly check no longer lists it.
+ * - `reduce_amount`: the amount goes down by the refund, never below the money the order still
+ *   holds and never to zero (`ACTION`); its state follows its money. An order that now holds its
+ *   amount turns paid and `onOrderPaid` accrues afresh on the new amount (installer, partner,
+ *   margin), as when the money comes; otherwise it waits for the rest, with no shares.
+ * - `close_order`: only once the order holds no money (`ACTION`), with the reason it is lost, not
+ *   while a visit is under way (`JOB_IN_PROGRESS`) or pay or commission of it is paid out
+ *   (`PAID_SHARES`, S1c); its other waiting refunds are closed with it.
+ *
+ * Locks as `recordRefund`: the Pix's lock, the order, the payment, then the refund.
+ */
+export async function decideRefund(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  provider: PixProvider,
+  actorId: string,
+  request: DecideRefundRequest,
+  now: Date = new Date(),
+): Promise<DecidedRefund> {
+  await ownerThenServer(tx, actorId);
+  if (!UUID.test(request.refundId)) throw new RefundError("NOT_FOUND", "No such refund");
+  const reason = normalize(request.reason);
+  if (reason.length < REFUND_REASON_MIN || reason.length > REFUND_REASON_MAX)
+    throw new RefundError("INVALID", `The reason takes ${REFUND_REASON_MIN}–${REFUND_REASON_MAX} characters`);
+  if (!(["await_payment", "reduce_amount", "close_order"] as const).includes(request.orderAction))
+    throw new RefundError("INVALID", "Unknown order action");
+  if (
+    request.orderAction === "close_order" &&
+    !(refusalReasons as readonly string[]).includes(request.lostReason ?? "")
+  )
+    throw new RefundError("INVALID", "Closing the order needs the reason it is lost");
+
+  const [found] = await tx
+    .select({ paymentId: schema.paymentRefunds.paymentId })
+    .from(schema.paymentRefunds)
+    .where(eq(schema.paymentRefunds.id, request.refundId));
+  if (!found) throw new RefundError("NOT_FOUND", "No such refund");
+  const { order } = await lockPayment(tx, found.paymentId);
+  const [refund] = await tx
+    .select()
+    .from(schema.paymentRefunds)
+    .where(eq(schema.paymentRefunds.id, request.refundId))
+    .for("update");
+  if (refund.reversedAt || refund.orderAction !== request.expectedOrderAction)
+    throw new RefundError("STALE", `Refund ${refund.id} changed since the page was loaded`);
+  if (!order || refund.orderId !== order.id)
+    throw new RefundError("NOT_DECIDABLE", "A refund on no order has nothing to decide");
+  const label = orderNumber(order.number);
+  // Only «ждать доплату», or a bank refund not decided yet, changes; and only to something new.
+  if (
+    (refund.orderAction !== "await_payment" && refund.orderAction !== null) ||
+    request.orderAction === refund.orderAction
+  )
+    throw new RefundError("NOT_DECIDABLE", `Refund ${refund.id} is decided as ${refund.orderAction}`);
+  // A bank refund not decided yet on an order the client has paid again: the money did go back,
+  // so «ждать доплату» only writes the decision (nothing else changes); the other two are final.
+  const paidAgain =
+    order.status === "paid" && refund.orderAction === null && request.orderAction === "await_payment";
+  if (
+    (!(WAITING as readonly string[]).includes(order.status) && !paidAgain) ||
+    order.finalAmountCents === null
+  )
+    throw new RefundError(
+      "NOT_DECIDABLE",
+      `Order ${label} is ${order.status}: the decision on its refund is final`,
+    );
+  if (order.paidOverrideBy || (await hadOverride(tx, order.id)))
+    throw new RefundError("OVERRIDE_ORDER", `Order ${label} was marked paid by hand`);
+
+  const status = order.status as Refundable;
+  const oldFinal = order.finalAmountCents;
+  const cents = Number(refund.amountCents);
+  const received = (await receivedOf(tx, order.id)).receivedCents;
+  const newFinal =
+    request.orderAction === "reduce_amount" ? reducedFinal(oldFinal, cents, received) : oldFinal;
+  if (request.orderAction === "reduce_amount" && newFinal <= 0)
+    throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
+  if (request.orderAction === "close_order") {
+    if (received !== 0)
+      throw new RefundError("ACTION", `Order ${label} still holds ${received}: it cannot be closed`);
+    if (await jobRunning(tx, order.id))
+      throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
+  }
+  if (request.orderAction !== "await_payment" && (await hasPaidShares(tx, order.id)))
+    throw new RefundError(
+      "PAID_SHARES",
+      `Order ${label} has pay or commission already paid out; that waits for overpayments (S1c)`,
+    );
+
+  // The active QR shows the old amount once the amount changes or the order closes. «Ждать
+  // доплату» changes neither: its QR goes only when it does not show what is due now.
+  let closedChargeTxid: string | null = null;
+  const qrStale =
+    request.orderAction !== "await_payment" ||
+    (await activeChargeCents(tx, order.id)) !== oldFinal - received;
+  if ((status === "awaiting_payment" || status === "partially_paid") && qrStale)
+    closedChargeTxid = await withdrawQr(
+      tx,
+      audit,
+      provider,
+      order,
+      now,
+      "сумма к оплате изменилась: решение по возврату",
+    );
+
+  const decision = {
+    orderAction: request.orderAction,
+    decidedBy: actorId,
+    decidedAt: now,
+    // The owner's own refund keeps the reason it was recorded with; a bank refund takes this one.
+    reason: refund.reason ?? reason,
+  };
+  await tx.update(schema.paymentRefunds).set(decision).where(eq(schema.paymentRefunds.id, refund.id));
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "payment_refund",
+    entityId: refund.id,
+    summaryRu: `Возврат ${formatMoney(cents)} по заказу ${label}: ${
+      refund.orderAction === null ? "решение владельца" : "решение изменено"
+    }. ${ACTION_RU[request.orderAction]}. Причина: ${reason}`,
+    diff: {
+      before: { orderAction: refund.orderAction, decidedBy: refund.decidedBy },
+      after: { ...decision, decidedAt: now.toISOString(), decisionReason: reason },
+    },
+  });
+
+  if (request.orderAction === "close_order") {
+    await closeOrderAsLost(tx, audit, actorId, order, status, request.lostReason!, now);
+    return {
+      refundId: refund.id,
+      orderNumber: label,
+      orderStatus: "lost",
+      receivedCents: 0,
+      dueCents: 0,
+      closedChargeTxid,
+      paid: null,
+    };
+  }
+
+  const whyRu = `решение по возврату ${formatMoney(cents)}: ${reason}`;
+  if (newFinal !== oldFinal) {
+    await tx
+      .update(schema.orders)
+      .set({ finalAmountCents: newFinal, updatedAt: now })
+      .where(eq(schema.orders.id, order.id));
+    audit.record({
+      section: "orders",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Сумма заказа ${label}: ${formatMoney(oldFinal)} → ${formatMoney(newFinal)} (${whyRu})`,
+      diff: {
+        before: { finalAmountCents: oldFinal },
+        after: { finalAmountCents: newFinal, refundId: refund.id },
+      },
+    });
+  }
+  const next = stateOf(status, received, newFinal);
+  let paid: OrderPaidResult | null = null;
+  if (next !== status) {
+    const money = await receivedOf(tx, order.id);
+    const paidAt = next === "paid" ? (money.lastPaidAt ?? now) : null;
+    await tx
+      .update(schema.orders)
+      .set({ status: next, paidAt, updatedAt: now })
+      .where(eq(schema.orders.id, order.id));
+    audit.record({
+      section: "orders",
+      action: "update",
+      entityType: "order",
+      entityId: order.id,
+      summaryRu: `Заказ ${label}: ${STATUS_RU[status]} → ${STATUS_RU[next]}, получено ${formatMoney(received)} из ${formatMoney(newFinal)} (${whyRu})`,
+      diff: {
+        before: { status },
+        after: {
+          status: next,
+          paidAt: paidAt?.toISOString() ?? null,
+          receivedCents: received,
+          finalAmountCents: newFinal,
+        },
+      },
+    });
+    // The order holds its new amount: its shares and margin come as when the money comes.
+    if (next === "paid") paid = await onOrderPaid(tx, audit, order.id, now);
+  }
+  return {
+    refundId: refund.id,
+    orderNumber: label,
+    orderStatus: next,
+    receivedCents: received,
+    dueCents: Math.max(0, newFinal - received),
     closedChargeTxid,
     paid,
   };
