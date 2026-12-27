@@ -31,6 +31,15 @@ http
   .listen(3999);
 
 const init = ({ id, variant }) => {
+  if (variant === "noanim") {
+    const add = () => {
+      const st = document.createElement("style");
+      st.textContent = "*,*::before,*::after{animation:none!important;transition:none!important}";
+      document.documentElement.append(st);
+    };
+    if (document.documentElement) add();
+    else new MutationObserver((_, o) => document.documentElement && (o.disconnect(), add())).observe(document, { childList: true });
+  }
   const send = (k) => void fetch(`http://localhost:3999/?id=${id}&k=${k}`, { mode: "no-cors" }).catch(() => {});
   setInterval(() => send("timer"), 700);
   const mark = (m) => performance.mark(`P:${m}`);
@@ -125,6 +134,7 @@ async function launchOptions() {
 }
 
 let loads = 0;
+let opened = 0;
 let stalls = 0;
 const until = Date.now() + MINUTES * 60_000;
 
@@ -137,7 +147,7 @@ async function browserLoop(b) {
     if (TRACE) await startTrace(bc);
     let bad = false;
     // A fresh browser every 40 rounds, so a trace stays small.
-    let left = TRACE ? 24 : 60;
+    let left = TRACE ? 6 : 60;
     const lane = async (l) => {
       while (left-- > 0 && !bad && Date.now() < until) {
         const id = `${b}.${l}.${loads++}`;
@@ -161,9 +171,23 @@ async function browserLoop(b) {
         try {
           await page.goto("/orders");
           await ready();
-          await page.getByTestId("orders-screen").waitFor();
-          await page.goto("/orders?order=0142");
-          await ready();
+          if (V === "click") {
+            // The usual way: the board is there, a tap opens the sheet, Escape closes it.
+            await page.getByTestId("orders-screen").waitFor();
+            for (let i = 0; i < 12; i++) {
+              await page.locator('[data-testid^="order-card-"]:visible').first().click({ timeout: 8000 });
+              await page.locator("[data-slot=sheet-content]").waitFor({ timeout: 8000 });
+              await page.keyboard.press("Escape");
+              await page.locator("[data-slot=sheet-content]").waitFor({ state: "detached", timeout: 8000 });
+              opened++;
+            }
+          } else
+            for (let i = 0; i < 10 && !bad && Date.now() < until; i++) {
+              await page.goto("/orders?order=0142", { timeout: 15_000 });
+              await ready();
+              await page.locator("[data-slot=sheet-content]").waitFor({ timeout: 8000 });
+              opened++;
+            }
         } catch (error) {
           if (bad) return;
           const alive = await race(page.evaluate(() => 1), 3000);
@@ -187,9 +211,9 @@ async function browserLoop(b) {
   }
 }
 setTimeout(() => {
-  say(`RESULT ${loads} rounds, ${stalls} hangs (cut)`);
+  say(`RESULT ${opened} openings, ${stalls} hangs (cut)`);
   process.exit(0);
 }, (MINUTES + 1.5) * 60_000);
 await Promise.all(Array.from({ length: BROWSERS }, (_, b) => browserLoop(b)));
-say(`RESULT ${loads} rounds, ${stalls} hangs`);
+say(`RESULT ${opened} openings, ${stalls} hangs`);
 process.exit(0);

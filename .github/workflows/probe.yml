@@ -18,17 +18,14 @@ jobs:
         include:
           - { name: base-1, variant: base }
           - { name: base-2, variant: base }
-          - { name: base-3, variant: base }
-          - { name: painthold-1, variant: painthold }
-          - { name: painthold-2, variant: painthold }
-          - { name: painthold-3, variant: painthold }
-          - { name: painthold-4, variant: painthold }
-          - { name: keepurl-1, variant: keepurl }
-          - { name: keepurl-2, variant: keepurl }
-          - { name: nosheet-1, variant: nosheet }
-          - { name: nosheet-2, variant: nosheet }
+          - { name: noanim-1, variant: noanim }
+          - { name: noanim-2, variant: noanim }
+          - { name: effect-1, variant: effect }
+          - { name: effect-2, variant: effect }
+          - { name: paint-1, variant: paint }
+          - { name: paint-2, variant: paint }
+          - { name: click-1, variant: click }
           - { name: base-trace-1, variant: base, trace: "1" }
-          - { name: base-trace-2, variant: base, trace: "1" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,6 +36,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - if: matrix.gdb == '1'
         run: sudo apt-get install -y gdb
+      - run: node probe/patch.mjs
+        env: { VARIANT: "${{ matrix.variant }}" }
       - run: npm run build
         env: { CP_DEV_PAGES: "1", CP_AUTH_MODE: demo, CP_DATA_SOURCE: demo }
       - run: |
