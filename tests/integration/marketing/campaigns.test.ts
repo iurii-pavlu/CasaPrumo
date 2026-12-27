@@ -18,7 +18,7 @@ async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: Re
   return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
 }
 
-const personOf = async (tx: DbExecutor, role: "owner" | "manager" | "contractor") => {
+const personOf = async (tx: DbExecutor, role: "owner" | "manager" | "contractor" | "accountant") => {
   const [found] = await rows<{ id: string }>(
     tx,
     sql`select id from users where role = ${role} and status = 'active' order by email limit 1`,
@@ -208,7 +208,7 @@ describe("campaigns on the server (C-01)", () => {
     });
   });
 
-  it("the app's login cannot change a code or delete a campaign; a contractor and an installer see none", async () => {
+  it("the app's login cannot change a code or delete a campaign; a contractor, an installer and the accountant see none", async () => {
     await inWorld(async (tx, w) => {
       const owner = await personOf(tx, "owner");
       const contractor = await personOf(tx, "contractor");
@@ -219,6 +219,7 @@ describe("campaigns on the server (C-01)", () => {
       for (const [role, personId] of [
         ["contractor", contractor],
         ["installer", w.installerA],
+        ["accountant", await personOf(tx, "accountant")],
       ] as const)
         await tx.transaction(async (inner) => {
           await setRowScope(inner, rowScopeOf({ role, personId }));

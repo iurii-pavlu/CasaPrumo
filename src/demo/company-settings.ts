@@ -47,19 +47,3 @@ export const stages: readonly Stage[] = deepFreeze([
   { id: "stage-2", number: 2, cityIds: ["itajai", "itapema"], status: "next", ruleKey: "okrAndProfit" },
   { id: "stage-3", number: 3, cityIds: ["florianopolis"], status: "later", ruleKey: "later" },
 ] satisfies Stage[]);
-
-export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
-
-/**
- * Working hours (docs/BACKEND.md §4.3): follow-up reminders are scheduled
- * only inside them. `null` = closed.
- */
-export const workingHours: Readonly<Record<Weekday, { from: string; to: string } | null>> = deepFreeze({
-  mon: { from: "08:00", to: "18:00" },
-  tue: { from: "08:00", to: "18:00" },
-  wed: { from: "08:00", to: "18:00" },
-  thu: { from: "08:00", to: "18:00" },
-  fri: { from: "08:00", to: "18:00" },
-  sat: { from: "08:00", to: "12:00" },
-  sun: null,
-});

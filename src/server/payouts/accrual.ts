@@ -39,6 +39,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { payModelTerms } from "@/server/margin/inputs";
 import { settingAt } from "@/server/quotes/rules";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
+import { releaseWithholdings } from "./withholdings";
 
 /** `settings.key`: `{ payDay }`, the day of the next month a month's payout is due. */
 export const PAYOUT_RULES_KEY = "payouts.rules";
@@ -310,6 +311,99 @@ export async function accrueOrderPayouts(
       amountCents,
       rateBp,
     });
+  }
+  return result;
+}
+
+export interface DroppedPay {
+  /** Accruals removed from a payout that is still due. */
+  removed: { userId: string; name: string; payoutId: string; amountCents: number }[];
+  /** Accruals whose payout is already paid: kept, an overpayment the owner decides on (S1c). */
+  paid: { userId: string; name: string; payoutId: string; amountCents: number }[];
+}
+
+/**
+ * An order that is no longer paid (S1: a payment cancelled as a mistake)
+ * keeps no unpaid installer pay. Each accrual whose payout is still `due` is
+ * removed and the payout's amount lowered by it (the payout rows locked
+ * person by person in user-id order, as an accrual locks them), with a journal entry ending in `whyRu`
+ * that keeps the accrual's figures. An accrual in a paid payout stays as it
+ * is and is returned, so the caller can report it as an overpayment; when the
+ * order is paid again, `accrueOrderPayouts` sees it and accrues nothing twice.
+ * Call with the order row locked `FOR UPDATE` and the `system` row scope.
+ */
+export async function dropOrderPay(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: { id: string; number: number },
+  whyRu: string,
+): Promise<DroppedPay> {
+  const result: DroppedPay = { removed: [], paid: [] };
+  const rows = await tx
+    .select({
+      id: schema.payoutAccruals.id,
+      payoutId: schema.payoutAccruals.payoutId,
+      userId: schema.payoutAccruals.userId,
+      payModelId: schema.payoutAccruals.payModelId,
+      baseCents: schema.payoutAccruals.baseCents,
+      rateBp: schema.payoutAccruals.rateBp,
+      amountCents: schema.payoutAccruals.amountCents,
+      name: schema.users.name,
+    })
+    .from(schema.payoutAccruals)
+    .innerJoin(schema.users, eq(schema.users.id, schema.payoutAccruals.userId))
+    .where(eq(schema.payoutAccruals.orderId, order.id))
+    // Person by person, as `accrueOrderPayouts` locks their payouts: two orders of the same
+    // installers never wait on each other's payout rows in opposite order.
+    .orderBy(schema.payoutAccruals.userId, schema.payoutAccruals.payoutId);
+  const label = orderNumber(order.number);
+  for (const row of rows) {
+    const amountCents = Number(row.amountCents);
+    const [payout] = await tx
+      .select({ status: schema.payouts.status, amountCents: schema.payouts.amountCents })
+      .from(schema.payouts)
+      .where(eq(schema.payouts.id, row.payoutId))
+      .for("update");
+    const entry = { userId: row.userId, name: row.name, payoutId: row.payoutId, amountCents };
+    if (payout.status !== "due") {
+      result.paid.push(entry);
+      continue;
+    }
+    // A withholding on this payout that the accruals left no longer cover goes back to the owner
+    // (S1c-2), so the payout never goes below zero and the refund or cancel is never refused.
+    await releaseWithholdings(
+      tx,
+      audit,
+      { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
+      amountCents,
+      new Date(),
+    );
+    await tx.delete(schema.payoutAccruals).where(eq(schema.payoutAccruals.id, row.id));
+    await tx
+      .update(schema.payouts)
+      .set({ amountCents: sql`${schema.payouts.amountCents} - ${amountCents}`, updatedAt: new Date() })
+      .where(eq(schema.payouts.id, row.payoutId));
+    audit.record({
+      section: "finance",
+      action: "delete",
+      entityType: "payout_accrual",
+      entityId: row.id,
+      summaryRu: `Снято начисление ${formatMoney(amountCents)} для ${row.name} за заказ ${label}: ${whyRu}`,
+      diff: {
+        before: {
+          orderId: order.id,
+          userId: row.userId,
+          payoutId: row.payoutId,
+          payModelId: row.payModelId,
+          baseCents: Number(row.baseCents),
+          rateBp: row.rateBp,
+          amountCents,
+          payoutCentsBefore: Number(payout.amountCents),
+        },
+        after: { payoutCentsAfter: Number(payout.amountCents) - amountCents, reason: whyRu },
+      },
+    });
+    result.removed.push(entry);
   }
   return result;
 }
