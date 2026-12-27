@@ -9,6 +9,7 @@ import { Drawer } from "@/components/blocks/drawer";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { ReadOnlyNote } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { ChannelId, MarketingEvent } from "@/demo/marketing";
@@ -86,6 +87,7 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3">
+        <ReadOnlyNote page="marketing" />
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
           <Link
             href="/marketing/portfolio"
@@ -165,8 +167,7 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
             onTabChange={setTab}
             channelFilter={channelFilter}
             onChannelFilter={openCampaigns}
-            campaigns={data.campaigns}
-            socialWeek={data.socialWeek}
+            data={data}
           />
         </div>
 

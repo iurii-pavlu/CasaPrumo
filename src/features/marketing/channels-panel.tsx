@@ -1,16 +1,16 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { X } from "lucide-react";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { SmallNValue } from "@/components/blocks/small-n-value";
-import { StatusChip } from "@/components/blocks/status-chip";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { Campaign, ChannelId } from "@/demo/marketing";
+import type { ChannelId } from "@/demo/marketing";
 import { formatMoneyWhole } from "@/lib/format";
+import { CampaignsTab } from "./campaigns-tab";
 import type { MarketingData } from "./data";
 import { cac, roas, type ChannelRow, type ChannelTotals, type CityFilter } from "./logic";
+import { useCampaigns } from "./use-campaigns";
 
 /** Percentages below this many leads are greyed (docs/BACKEND.md min_n, demo value). */
 const MIN_N = 5;
@@ -25,24 +25,15 @@ interface Props {
   onTabChange: (tab: string) => void;
   channelFilter: ChannelId | null;
   onChannelFilter: (channel: ChannelId | null) => void;
-  campaigns: readonly Campaign[];
-  socialWeek: MarketingData["socialWeek"];
+  data: MarketingData;
 }
 
 /** Right column of S-16: Каналы · Кампании · Соцсети. A channel opens its campaigns. */
 export function ChannelsPanel(props: Props) {
-  const {
-    rows,
-    total,
-    city,
-    cityLabel,
-    tab,
-    onTabChange,
-    channelFilter,
-    onChannelFilter,
-    campaigns,
-    socialWeek,
-  } = props;
+  const { rows, total, city, cityLabel, tab, onTabChange, channelFilter, onChannelFilter, data } = props;
+  const { socialWeek } = data;
+  // Held here, above the tabs: a closed tab forgets its state, the demo's new campaign must not go with it.
+  const campaigns = useCampaigns(data);
   const t = useTranslations("marketing");
   const locale = useLocale();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
@@ -117,44 +108,6 @@ export function ChannelsPanel(props: Props) {
     },
   ];
 
-  const shownCampaigns = campaigns.filter(
-    (c) => (city === "all" || c.cityId === city) && (channelFilter === null || c.channel === channelFilter),
-  );
-  const campaignColumns: Column<Campaign>[] = [
-    { id: "code", header: t("table.code"), cell: (c) => <span className="font-mono text-xs">{c.code}</span> },
-    { id: "campaign", header: t("table.campaign"), cell: (c) => c.name },
-    { id: "channel", header: t("table.channel"), cell: (c) => t(`channels.${c.channel}`) },
-    {
-      id: "spend",
-      header: t("table.spend"),
-      align: "right",
-      sortValue: (c) => c.spendCents,
-      cell: (c) => money(c.spendCents),
-    },
-    {
-      id: "leads",
-      header: t("table.leads"),
-      align: "right",
-      sortValue: (c) => c.leads,
-      cell: (c) => c.leads,
-    },
-    {
-      id: "cpl",
-      header: t("table.cpl"),
-      align: "right",
-      cell: (c) => (c.leads > 0 ? money(Math.round(c.spendCents / c.leads)) : dash),
-    },
-    {
-      id: "status",
-      header: t("table.status"),
-      cell: (c) => (
-        <StatusChip tone={c.status === "active" ? "green" : "neutral"}>
-          {t(`campaignStatus.${c.status}`)}
-        </StatusChip>
-      ),
-    },
-  ];
-
   type SocialRow = (typeof socialWeek)[number];
   const socialColumns: Column<SocialRow>[] = [
     {
@@ -223,21 +176,12 @@ export function ChannelsPanel(props: Props) {
         className="flex flex-col gap-2 overflow-x-auto"
         data-testid="campaigns-table"
       >
-        {channelFilter && (
-          <button
-            type="button"
-            onClick={() => onChannelFilter(null)}
-            className="inline-flex min-h-8 items-center gap-1.5 self-start rounded-full border border-border-strong px-3 text-xs"
-          >
-            {t("channelFilter", { channel: t(`channels.${channelFilter}`) })}
-            <X className="size-3.5" aria-label={t("clearFilter")} />
-          </button>
-        )}
-        <DataTable
-          columns={campaignColumns}
-          rows={shownCampaigns}
-          rowKey={(c) => c.code}
-          footnote={t("campaignsNote")}
+        <CampaignsTab
+          data={data}
+          campaigns={campaigns}
+          city={city}
+          channelFilter={channelFilter}
+          onClearFilter={() => onChannelFilter(null)}
         />
       </TabsContent>
 

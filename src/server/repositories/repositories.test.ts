@@ -70,7 +70,8 @@ describe("demo repositories", () => {
     const metrics = await demoRepositories.metrics.load();
     expect(metrics.funnel).toBe(demoFunnel);
     const marketing = await demoRepositories.marketing.load();
-    expect(marketing.campaigns).toBe(campaigns);
+    expect(marketing.campaigns.map((c) => c.code)).toEqual(campaigns.map((c) => c.code));
+    expect(marketing.onServer).toBe(false);
     const social = await demoRepositories.social.load();
     expect(social.posts).toBe(socialPosts);
     const reports = await demoRepositories.reports.load();

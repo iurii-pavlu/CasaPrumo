@@ -278,8 +278,78 @@
     {
       "idx": 39,
       "version": "7",
-      "when": 1798387962548,
-      "tag": "0039_photo_consent",
+      "when": 1798388028013,
+      "tag": "0039_washing_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798388029219,
+      "tag": "0040_reporting_quote_minimum",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798389932727,
+      "tag": "0041_okr_editing",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798391496460,
+      "tag": "0042_overpayments",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798392698021,
+      "tag": "0043_overpayment_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798403220795,
+      "tag": "0044_payment_refund_clashes",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798407435098,
+      "tag": "0045_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798408610667,
+      "tag": "0046_ad_spend",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798409576577,
+      "tag": "0047_reporting_channel_performance",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798410623652,
+      "tag": "0048_measurements",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798411680972,
+      "tag": "0049_photo_consent",
       "breakpoints": true
     }
   ]
