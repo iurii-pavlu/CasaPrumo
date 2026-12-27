@@ -51,45 +51,74 @@ async function diagnose(page: Page, cdp: CDPSession, log: string[], id: string) 
     );
 }
 
-for (const path of ["/orders?order=0142", "/orders"])
-  for (const part of [1, 2, 3])
-    test.only(`probe ${path} ${part}`, async ({ browser, baseURL }, info) => {
-      test.skip(info.project.name !== "mobile-390");
-      test.setTimeout(200_000);
-      let stalls = 0;
-      const N = 45;
-      for (let i = 0; i < N && stalls < 3; i++) {
+/** The wait of tests/e2e/fixtures.ts, word for word. */
+const lazyReady = (page: Page, timeout: number) =>
+  page.waitForFunction(() => !document.querySelector('[data-lazy-hydrated="false"]'), null, { timeout });
+
+const why = (page: Page) =>
+  race(
+    page.evaluate(() => ({
+      href: location.href,
+      hydrated: document.documentElement.dataset.hydrated ?? null,
+      lazy: [...document.querySelectorAll('[data-lazy-hydrated="false"]')].map((e) =>
+        e.innerHTML.slice(0, 160),
+      ),
+      screen: !!document.querySelector("[data-testid=orders-screen]"),
+      panel: !!document.querySelector("[data-testid=client-panel]"),
+      vis: document.visibilityState,
+    })),
+    5000,
+  );
+
+for (let part = 1; part <= 8; part++)
+  test.only(`probe ${part}`, async ({ browser, baseURL }, info) => {
+    test.skip(info.project.name !== "mobile-390");
+    test.setTimeout(170_000);
+    const until = Date.now() + 85_000;
+    let loads = 0;
+    let stalls = 0;
+    const one = async (lane: number) => {
+      while (Date.now() < until && stalls < 3) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
           hasTouch: true,
           baseURL,
         });
         const page = await context.newPage();
-        const cdp = await context.newCDPSession(page);
-        await cdp.send("Debugger.enable");
-        await cdp.send("Performance.enable");
-        if (part === 3) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
         const log: string[] = [];
-        page.on("console", (m) => log.push(`${m.type()}: ${m.text().slice(0, 200)}`));
-        page.on("pageerror", (e) => log.push(`pageerror: ${e.message.slice(0, 200)}`));
+        page.on("console", (m) => log.push(`${m.type()}: ${m.text().slice(0, 300)}`));
+        page.on("pageerror", (e) => log.push(`pageerror: ${e.message.slice(0, 300)}`));
         page.on("framenavigated", (f) => log.push(`nav ${f.url()}`));
-        const id = `${path}#${part}.${i}`;
-        // Half of the rounds as the failing test did it: a load of /orders right before.
-        if (i % 2) await page.goto("/orders");
-        await page.goto(path);
-        await race(page.locator("html[data-hydrated]").waitFor({ state: "attached" }), 8000);
-        const frames = await race(
-          page.evaluate(async () => {
-            for (let n = 0; n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
-            return "fine";
-          }),
-          9000,
-        );
-        if (frames !== "fine") {
+        page.on("crash", () => log.push("CRASH"));
+        const id = `${part}.${lane}.${loads++}`;
+        try {
+          // Half of the rounds as the failing test, half as the sign-in one (the link alone).
+          if (lane % 2) {
+            await page.goto("/orders");
+            await page.locator("html[data-hydrated]").waitFor({ state: "attached", timeout: 15_000 });
+            await lazyReady(page, 15_000);
+            await page.getByTestId("orders-screen").waitFor();
+          }
+          await page.goto("/orders?order=0142");
+          await page.locator("html[data-hydrated]").waitFor({ state: "attached", timeout: 15_000 });
+          await lazyReady(page, 10_000);
+        } catch (error) {
           stalls++;
-          await diagnose(page, cdp, log, `${id} (${frames})`);
+          say(`${id} ${(error as Error).message.split("\n")[0]} why=${JSON.stringify(await why(page))}`);
+          const cdp = await context.newCDPSession(page);
+          await race(cdp.send("Performance.enable"), 1000);
+          await race(cdp.send("Debugger.enable"), 3000);
+          await diagnose(page, cdp, log, id);
+          say(
+            `${id} the same wait again: ${await race(
+              lazyReady(page, 4000).then(() => "passes"),
+              5000,
+            )}`,
+          );
         }
         await race(context.close(), 3000);
       }
-      say(`${path}#${part}: ${stalls} stalls`);
-    });
+    };
+    await Promise.all([1, 2, 3].map(one));
+    say(`part ${part}: ${loads} loads, ${stalls} stalls`);
+  });
