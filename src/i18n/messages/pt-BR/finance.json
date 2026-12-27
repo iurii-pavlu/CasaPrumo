@@ -521,6 +521,7 @@
       "actionReduceHint": "O valor do pedido passa a {amount}. Se o pedido está pago, a parte do instalador, a comissão do parceiro e a margem são recalculadas; o que já foi pago acima do novo valor vira pagamento a mais, e a decisão sobre ele é sua.",
       "actionCloseHint": "Todo o dinheiro do pedido foi devolvido ao cliente. O pedido passa a «Perdido»; as partes do instalador e do parceiro saem, e o que já foi pago vira pagamento a mais.",
       "lostReason": "Por que o pedido foi perdido",
+      "irreversible": "Isso não se desfaz: uma devolução que reduziu o valor ou fechou o pedido não pode ser cancelada depois. Confira o valor e a escolha antes de registrar.",
       "actionNoOrder": "Pix sem pedido: não há nada a decidir sobre um pedido.",
       "confirmRefund": "Registrar devolução de {amount}",
       "confirmReverse": "Cancelar registro de {amount}",

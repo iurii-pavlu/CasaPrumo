@@ -806,12 +806,25 @@ describe("a refund that lowers the order's amount or closes it (S1b-2b)", () => 
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      // The new amount the screen showed is checked: another one is refused as stale, nothing saved.
+      expect(
+        await refundCode(
+          refund(tx, owner, {
+            paymentId: adv.paymentId,
+            amountCents: 2_000,
+            expectedRefundableCents: 10_000,
+            orderAction: "reduce_amount",
+            expectedReducedFinalCents: 44_000,
+          }),
+        ),
+      ).toBe("STALE");
       expect(
         await refund(tx, owner, {
           paymentId: adv.paymentId,
           amountCents: 2_000,
           expectedRefundableCents: 10_000,
           orderAction: "reduce_amount",
+          expectedReducedFinalCents: 43_000,
         }),
       ).toMatchObject({ orderStatus: "job_scheduled", receivedCents: 8_000, dueCents: 35_000 });
       // An order left with no amount is closed instead.

@@ -134,6 +134,11 @@ export interface RefundRequest {
   expectedRefundableCents: number;
   /** With `close_order`: why the order is lost, as on the board's «Потерян». */
   lostReason?: RefusalReason;
+  /**
+   * With `reduce_amount`: the order's new amount the screen showed. Another amount (the order's
+   * money or amount moved since) is `STALE`, so the owner never lowers to a figure he did not see.
+   */
+  expectedReducedFinalCents?: number;
 }
 
 export interface RecordedRefund {
@@ -714,6 +719,12 @@ export async function recordRefund(
       reducedFinal(order.finalAmountCents, cents, receivedAfter) <= 0
     )
       throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
+    if (
+      request.orderAction === "reduce_amount" &&
+      request.expectedReducedFinalCents !== undefined &&
+      reducedFinal(order.finalAmountCents, cents, receivedAfter) !== request.expectedReducedFinalCents
+    )
+      throw new RefundError("STALE", `Order ${label}'s new amount is not the one shown`);
     if (request.orderAction === "close_order" && (await jobRunning(tx, order.id)))
       throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
   } else if (request.orderAction !== "none")

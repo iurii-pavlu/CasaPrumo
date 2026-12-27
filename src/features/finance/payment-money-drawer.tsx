@@ -297,6 +297,12 @@ function RefundForm({
         )}
         {errors.action && <span className="text-xs text-destructive">{t("errors.action")}</span>}
       </fieldset>
+      {(draft.action === "reduce_amount" || draft.action === "close_order") && (
+        // Such a refund is not cancelled later (`NOT_CANCELLABLE`): the owner reads that first.
+        <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="refund-irreversible">
+          {t("irreversible")}
+        </p>
+      )}
       {draft.action === "close_order" && (
         <label className="flex flex-col gap-1 text-sm">
           {t("lostReason")}

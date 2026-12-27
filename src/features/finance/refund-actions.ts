@@ -21,6 +21,7 @@ import { appDb, dataSource } from "@/server/repositories";
 import {
   parseReason,
   parseRefund,
+  reducedAmount,
   type RefundDraft,
   type RefundErrors,
   type RefundTarget,
@@ -163,6 +164,10 @@ export async function recordRefundAction(
       reason: value.reason,
       orderAction: value.action,
       ...(value.lostReason ? { lostReason: value.lostReason } : {}),
+      // The new amount as the form worked it out from what the screen showed (`reducedAmount`).
+      ...(value.action === "reduce_amount"
+        ? { expectedReducedFinalCents: reducedAmount(input.data.target, value.cents) ?? -1 }
+        : {}),
       expectedRefundableCents: input.data.target.refundableCents,
     });
     return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };
