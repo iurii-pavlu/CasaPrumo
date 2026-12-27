@@ -17,8 +17,7 @@ import { appDb, dataSource } from "@/server/repositories";
 export async function GET(request: NextRequest) {
   const access = await authorizeRoute(request, "marketing", "view");
   if (!access.ok) return access.response;
-  if (dataSource() !== "db" || !access.viewer)
-    return apiError(404, "DEMO", "The demo has no stored photos.");
+  if (dataSource() !== "db" || !access.viewer) return apiError(404, "DEMO", "The demo has no stored photos.");
   const { viewer } = access;
   if (!canDownloadPortfolio(viewer.role))
     return apiError(403, "FORBIDDEN", "Only the owner downloads portfolio photos.");
