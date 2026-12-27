@@ -129,6 +129,8 @@ describe("company settings", () => {
   it("save the minimum order with washing under its own key, leaving quote.rules as it was (B-50)", () =>
     seeded(async (tx) => {
       const owner = await personOf(tx, "owner");
+      // As the web app writes it: an unmarked settings write from this role is refused (migration 0035).
+      await tx.execute(sql`set local role casaprumo_app`);
       const before = new Date("2026-12-07T12:00:00Z");
       const at = new Date("2026-12-08T12:00:00Z");
       const saved = await save(
