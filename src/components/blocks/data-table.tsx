@@ -23,6 +23,8 @@ export interface Column<T> {
   sortValue?: (row: T) => number | string | null;
   cell: (row: T) => React.ReactNode;
   align?: "left" | "right";
+  /** Beside the header, outside its sort button (e.g. «Как считается»). */
+  headerAction?: React.ReactNode;
 }
 
 export interface DataTableProps<T> {
@@ -66,30 +68,35 @@ export function DataTable<T>({ columns, rows, rowKey, totals, footnote, initialS
                   aria-sort={c.sortValue ? ariaSort : undefined}
                   className={cn(c.align === "right" && "text-right")}
                 >
-                  {c.sortValue ? (
-                    <button
-                      type="button"
-                      onClick={() => toggle(c)}
-                      className={cn(
-                        "inline-flex items-center gap-1",
-                        c.align === "right" && "flex-row-reverse",
-                      )}
-                      aria-label={t("sortBy", { column: c.header })}
-                    >
-                      {c.header}
-                      {active ? (
-                        sort?.dir === "asc" ? (
-                          <ArrowUp className="size-3" aria-hidden="true" />
+                  <span
+                    className={cn("inline-flex items-center gap-2", c.align === "right" && "justify-end")}
+                  >
+                    {c.sortValue ? (
+                      <button
+                        type="button"
+                        onClick={() => toggle(c)}
+                        className={cn(
+                          "inline-flex items-center gap-1",
+                          c.align === "right" && "flex-row-reverse",
+                        )}
+                        aria-label={t("sortBy", { column: c.header })}
+                      >
+                        {c.header}
+                        {active ? (
+                          sort?.dir === "asc" ? (
+                            <ArrowUp className="size-3" aria-hidden="true" />
+                          ) : (
+                            <ArrowDown className="size-3" aria-hidden="true" />
+                          )
                         ) : (
-                          <ArrowDown className="size-3" aria-hidden="true" />
-                        )
-                      ) : (
-                        <ChevronsUpDown className="size-3 opacity-40" aria-hidden="true" />
-                      )}
-                    </button>
-                  ) : (
-                    c.header
-                  )}
+                          <ChevronsUpDown className="size-3 opacity-40" aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : (
+                      c.header
+                    )}
+                    {c.headerAction}
+                  </span>
                 </TableHead>
               );
             })}

@@ -284,6 +284,57 @@
         "minutes": "Minutos",
         "hours": "Horas"
       }
+    },
+    "how": {
+      "title": "Como é calculado",
+      "open": "Como é calculado: {name}",
+      "good": "É bom quando",
+      "direction": {
+        "up": "aumenta",
+        "down": "diminui"
+      },
+      "norm": "Meta",
+      "from": "a partir de {value}",
+      "enough": "Para tirar conclusões",
+      "cases": "a partir de {min} casos",
+      "notCounted": "O painel ainda não calcula esta métrica. Se houver um número na tela, é um exemplo, não são os seus dados.",
+      "formula": {
+        "dialogs_started": "Quantos clientes nos escreveram: cada novo pedido no painel conta como uma conversa, pela hora da primeira mensagem.",
+        "leads": "Quantos pedidos com cidade e serviço conhecidos. O pedido lançado por você ou pelo gerente conta na hora; por isso, enquanto o bot não está ligado, há tantos pedidos quanto conversas.",
+        "ad_spend": "Soma dos gastos com anúncios por dia, lançados à mão ou por CSV em «Marketing», «Campanhas». As cobranças do cartão em «Finanças» não entram aqui. Um traço significa que o gasto não foi lançado.",
+        "ai_mention_rate": "Respostas em que o assistente citou a Casa Prumo ÷ todas as respostas: cada pergunta é feita a cada assistente.",
+        "dialog_to_lead_rate": "Pedidos ÷ conversas no mesmo período.",
+        "bot_completion_rate": "Conversas do bot no Instagram Direct que chegaram ao WhatsApp ÷ todas as conversas do bot.",
+        "quotes_sent": "Quantos pedidos receberam o primeiro orçamento: pelo painel ou movendo o cartão para «Orçamento enviado». O segundo orçamento do mesmo pedido não é somado.",
+        "lead_to_quote_rate": "Orçamentos enviados no período ÷ pedidos do mesmo período. Os clientes podem ser diferentes: o orçamento de um pedido antigo conta no dia do envio.",
+        "quote_within_hour_rate": "Orçamentos enviados em até uma hora após a primeira mensagem do cliente ÷ todos os orçamentos enviados.",
+        "quotes_agreed": "Quantos pedidos os clientes aprovaram: o cartão foi movido para «Visita agendada» depois do orçamento enviado, ou para «Instalação agendada», ou o pedido já tem pagamento. Cada pedido conta uma vez.",
+        "lead_to_agreed_quote": "Orçamentos aprovados no período ÷ pedidos do mesmo período. Os clientes podem ser diferentes: a aprovação de um pedido antigo conta no dia da aprovação.",
+        "agreed_to_paid_rate": "Pedidos pagos ÷ orçamentos aprovados no mesmo período.",
+        "orders_paid": "Quantos pedidos foram pagos («Entregue e pago»), pelo dia do pagamento.",
+        "revenue": "Soma dos valores combinados dos pedidos pagos no período.",
+        "avg_ticket": "Receita ÷ pedidos pagos no período.",
+        "order_margin": "Média dos pedidos pagos: valor do pedido menos montador, materiais, deslocamento e imposto. Os anúncios não são descontados, quem mostra isso é o CAC. Entram os pedidos com a margem já calculada.",
+        "order_margin_rate": "Margem média do pedido ÷ valor médio dos mesmos pedidos.",
+        "reviews_5star": "Quantos pedidos receberam avaliação 5★, pelas avaliações no painel.",
+        "review_rate": "Avaliações 5★ ÷ pedidos pagos no mesmo período.",
+        "cac": "Gasto com anúncios ÷ pedidos pagos no mesmo período. O CAC do canal usa o gasto e os pedidos desse canal. O CAC geral usa todo o gasto e todos os pedidos, mesmo os que vieram sem anúncio. Um traço significa que o gasto não foi lançado ou que não houve pagamento. Se o gasto não foi lançado até ontem, o CAC fica menor que o real.",
+        "margin_to_cac": "Margem média de um pedido antes dos anúncios ÷ CAC: quantas vezes o pedido paga a conquista do cliente.",
+        "first_reply_minutes": "Quantos minutos o cliente espera pela nossa primeira resposta no horário de trabalho. Usa-se o valor do meio, então uma resposta demorada não distorce o número.",
+        "installer_load_rate": "Horários ocupados dos montadores ÷ todos os horários deles na semana.",
+        "jobs_on_time_rate": "Instalações iniciadas em até 15 minutos do horário marcado ÷ todas as instalações iniciadas.",
+        "rework_rate": "Casos de garantia abertos no período ÷ pedidos pagos no período. O bloco mostra o número de casos."
+      },
+      "place": {
+        "omtm": "Período: hoje e os 6 dias anteriores, todas as cidades. A variação compara com os 7 dias antes deles. Cada ponto do gráfico mostra a taxa dos 7 dias que terminam nele.",
+        "omtmChannels": "Período: hoje e os 6 dias anteriores, todas as cidades. O canal vem da origem do pedido. A porcentagem aparece a partir de 3 pedidos; com menos, só os números.",
+        "funnel": "Período: os últimos 7 dias completos até este minuto, todas as cidades e canais. A etapa cumprida continua na conta: se o pagamento foi cancelado depois, o pedido ainda conta aqui, por isso «Canais» pode mostrar menos.",
+        "leading": "Estes blocos ainda mostram um exemplo, não os seus dados.",
+        "channels": "Período: hoje e os 6 dias anteriores, todas as cidades. O canal vem da origem do pedido. Contam os pedidos que estão pagos agora: se o pagamento foi cancelado, o pedido sai daqui.",
+        "unit": "Período: do primeiro dia do sprint até hoje, todas as cidades. Sem sprint cadastrado, os últimos 7 dias. Contam os pedidos que estão pagos agora.",
+        "threshold": "O limite é definido por você. Aqui está a métrica com que ele é comparado.",
+        "ai": "Uma verificação de todas as perguntas em todos os assistentes."
+      }
     }
   }
 }

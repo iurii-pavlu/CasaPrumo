@@ -9,10 +9,19 @@ import { Card, CardLabel } from "@/components/ui/card";
 import type { ThresholdId } from "@/demo/metrics";
 import { formatDayParts } from "@/lib/dates";
 import type { MetricsData } from "./data";
+import { How, type HowMetric } from "./how-counted";
 import { AlertsCard } from "./main-blocks";
 import { useMetricsData } from "./metrics-context";
 
 type Threshold = MetricsData["thresholds"][number];
+
+/** The metric each limit watches; the Pix wait is a time, not a metric of the registry. */
+const howThreshold: Partial<Record<ThresholdId, HowMetric>> = {
+  cacMeta: "cac",
+  omtmAlert: "lead_to_agreed_quote",
+  firstReply: "first_reply_minutes",
+  botToWhatsapp: "bot_completion_rate",
+};
 
 /** «Тревоги и пороги»: open alerts, the owner's thresholds (editable here, local in Phase A) and history. */
 export function AlertsTab({ onCreateExperiment }: { onCreateExperiment: () => void }) {
@@ -34,33 +43,39 @@ export function AlertsTab({ onCreateExperiment }: { onCreateExperiment: () => vo
       <div className="flex flex-col gap-4">
         <Card className="gap-0 p-4" data-testid="thresholds">
           <CardLabel className="pb-2">{t("title")}</CardLabel>
-          {seedThresholds.map((th) => (
-            <div
-              key={th.id}
-              className="flex items-center justify-between gap-3 border-t border-border py-2.5"
-            >
-              <div className="flex flex-col">
-                <span className="text-sm">{t(`items.${th.id}`)}</span>
-                <span className="text-xs text-muted-foreground">{t("sentTo")}</span>
+          {seedThresholds.map((th) => {
+            const how = howThreshold[th.id];
+            return (
+              <div
+                key={th.id}
+                className="flex items-center justify-between gap-3 border-t border-border py-2.5"
+              >
+                <div className="flex flex-col">
+                  <span className="flex items-center gap-2 text-sm">
+                    {t(`items.${th.id}`)}
+                    {how && <How of={how} place="threshold" />}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{t("sentTo")}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <b className="text-sm tabular-nums" data-testid={`threshold-${th.id}`}>
+                    {format(th, values[th.id])}
+                  </b>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditing(th);
+                      setDraft(String(values[th.id]));
+                    }}
+                    aria-label={t("editAria", { name: t(`items.${th.id}`) })}
+                  >
+                    {t("edit")}
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <b className="text-sm tabular-nums" data-testid={`threshold-${th.id}`}>
-                  {format(th, values[th.id])}
-                </b>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditing(th);
-                    setDraft(String(values[th.id]));
-                  }}
-                  aria-label={t("editAria", { name: t(`items.${th.id}`) })}
-                >
-                  {t("edit")}
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </Card>
         <Card className="gap-0 p-4">
           <CardLabel className="pb-2">{t("history")}</CardLabel>

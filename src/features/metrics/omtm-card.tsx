@@ -7,6 +7,7 @@ import { Card, CardLabel } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDayParts } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { How } from "./how-counted";
 import { MIN_N, MIN_N_CHANNEL, pct, scaleY } from "./logic";
 import { useMetricsData } from "./metrics-context";
 
@@ -145,7 +146,10 @@ export function OmtmCard() {
       <div className="flex flex-col gap-4 md:flex-row md:justify-between">
         <div className="flex flex-col gap-1">
           <CardLabel>{tO("label")}</CardLabel>
-          <h2 className="text-lg font-semibold">{tO("title")}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {tO("title")}
+            <How of="lead_to_agreed_quote" place="omtm" />
+          </h2>
           <div className="flex flex-wrap items-baseline gap-x-3">
             <span
               className={cn("text-5xl font-bold tabular-nums", few && "text-muted-foreground")}
@@ -178,7 +182,10 @@ export function OmtmCard() {
           </span>
         </div>
         <div className="flex min-w-64 flex-col">
-          <CardLabel className="border-b border-border pb-1.5">{tO("byChannel")}</CardLabel>
+          <div className="flex items-center gap-2 border-b border-border pb-1.5">
+            <CardLabel>{tO("byChannel")}</CardLabel>
+            <How of="lead_to_agreed_quote" place="omtmChannels" />
+          </div>
           {channels.length === 0 && (
             <span className="py-1.5 text-sm text-muted-foreground">{tO("noLeads")}</span>
           )}

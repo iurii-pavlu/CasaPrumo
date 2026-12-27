@@ -10,9 +10,9 @@ function collectErrors(page: Page): string[] {
 }
 
 /** Saved under test-results/screens for the PR (CI uploads the folder). */
-async function shoot(page: Page, name: string) {
+async function shoot(page: Page, name: string, task = "c07", fullPage = true) {
   const width = page.viewportSize()?.width ?? 0;
-  await page.screenshot({ path: `test-results/screens/c07-${name}-${width}.png`, fullPage: true });
+  await page.screenshot({ path: `test-results/screens/${task}-${name}-${width}.png`, fullPage });
 }
 
 async function openMetrics(page: Page) {
@@ -127,4 +127,62 @@ test("AI visibility lists who is recommended instead", async ({ page }) => {
   await openMetrics(page);
   await page.getByTestId("ai-visibility").getByRole("button", { name: "Список" }).click();
   await expect(page.getByTestId("ai-drawer")).toContainText("Cortinas Exemplo A");
+});
+
+test("«Как считается» explains the numbers of every tab (C-11)", async ({ page }) => {
+  const errors = collectErrors(page);
+  const drawer = page.getByRole("dialog");
+  const ask = async (testId: string, name: string, ...texts: string[]) => {
+    await page
+      .getByTestId(testId)
+      .getByRole("button", { name: `Как считается: ${name}`, exact: true })
+      .first()
+      .click();
+    for (const text of texts) await expect(drawer).toContainText(text);
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+  };
+
+  await openMetrics(page);
+  await ask("omtm", "Заявка → согласованная смета", "÷ заявки за тот же период", "от 25%", "от 10 случаев");
+  // A step and its share together, with what this card counts differently.
+  await ask("funnel", "Оплаченные заказы", "Согласовано → оплачено", "последние 7 суток");
+  await ask("leading", "Пунктуальность", "15 минут", "показывают пример, а не ваши данные");
+  await ask("ai-visibility", "Ответы ИИ, где называют Casa Prumo", "ещё не считает");
+
+  // Every step, tile and figure column has its button.
+  await expect(page.getByTestId("funnel").getByRole("button", { name: /^Как считается/ })).toHaveCount(6);
+  await expect(page.getByTestId("leading").getByRole("button", { name: /^Как считается/ })).toHaveCount(6);
+
+  await page.goto("/metrics?tab=channels");
+  await page.waitForLoadState("networkidle");
+  const channels = page.getByTestId("metrics-channels");
+  await expect(channels.getByRole("button", { name: /^Как считается/ })).toHaveCount(8);
+  await shoot(page, "channels", "c11");
+  await channels.getByRole("button", { name: "Как считается: CAC, цена клиента" }).click();
+  await expect(drawer).toContainText("оплаченные заказы за тот же период");
+  await expect(drawer).toContainText("меньше");
+  await page.waitForTimeout(600); // the drawer slides in
+  await shoot(page, "cac", "c11", false);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/metrics?tab=unit");
+  await page.waitForLoadState("networkidle");
+  // The parts of the margin, then the margin itself with its share.
+  const margin = page
+    .getByTestId("metrics-tab-unit")
+    .getByRole("button", { name: "Как считается: Маржа заказа" });
+  await expect(margin).toHaveCount(5);
+  await margin.last().click();
+  await expect(drawer).toContainText("Реклама не вычитается");
+  await expect(drawer).toContainText("Маржа заказа, %");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await ask("metrics-tab-unit", "Средний чек", "от R$ 750");
+  await shoot(page, "unit", "c11");
+
+  await page.goto("/metrics?tab=alerts");
+  await page.waitForLoadState("networkidle");
+  await ask("thresholds", "Первый ответ клиенту, медиана", "ещё не считает", "Порог задаёте вы");
+  expect(errors).toEqual([]);
 });

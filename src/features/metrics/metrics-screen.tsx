@@ -11,6 +11,7 @@ import type { Experiment } from "@/demo/metrics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { AlertsTab } from "./alerts-tab";
+import { HowCountedProvider } from "./how-counted";
 import type { MetricsData } from "./data";
 import { MetricsDataProvider, useMetricsData } from "./metrics-context";
 import { AlertsCard, ChannelsCard, FunnelCard, LeadingCard } from "./main-blocks";
@@ -25,7 +26,9 @@ const periods = ["today", "days7", "sprint", "days30", "custom"] as const;
 export function MetricsScreen({ data }: { data: MetricsData }) {
   return (
     <MetricsDataProvider data={data}>
-      <MetricsTabs />
+      <HowCountedProvider>
+        <MetricsTabs />
+      </HowCountedProvider>
     </MetricsDataProvider>
   );
 }
