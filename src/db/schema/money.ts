@@ -454,6 +454,10 @@ export const partnerCommissions = pgTable(
     }),
     /** S1b: the refund an automatic correction was made for; null on every other row. */
     refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
+    /** S1c-2: a correction that withholds an overpayment, or gives part of it back. */
+    overpaymentId: uuid("overpayment_id").references((): AnyPgColumn => overpayments.id, {
+      onDelete: "restrict",
+    }),
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
@@ -485,6 +489,10 @@ export const partnerCommissions = pgTable(
       sql`${t.cancelledByPaymentId} is null or ${t.status} = 'cancelled'`,
     ),
     check("partner_commissions_refund", sql`${t.refundId} is null or ${t.kind} = 'correction'`),
+    check(
+      "partner_commissions_overpayment",
+      sql`${t.overpaymentId} is null or (${t.kind} = 'correction' and ${t.refundId} is null)`,
+    ),
     check("partner_commissions_top_up_payment", sql`(${t.kind} = 'top_up') = (${t.paymentId} is not null)`),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),
@@ -629,5 +637,38 @@ export const overpayments = pgTable(
         and (${t.status} = 'open' or ${t.reason} is not null)
         and (${t.reason} is null or length(trim(${t.reason})) between 5 and 300)`,
     ),
+  ],
+);
+
+/**
+ * S1c-2: a change to an installer's payout that is not an order's accrual: an overpayment withheld
+ * (below 0) or the part of a withheld one given back once the order owes it again (above 0). A
+ * payout's amount is its accruals plus its adjustments. Read and written as `payout_accruals`;
+ * never deleted.
+ */
+export const payoutAdjustments = pgTable(
+  "payout_adjustments",
+  {
+    id: id(),
+    payoutId: uuid("payout_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    overpaymentId: uuid("overpayment_id")
+      .notNull()
+      .references(() => overpayments.id, { onDelete: "restrict" }),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payout_adjustments_payout_idx").on(t.payoutId),
+    index("payout_adjustments_overpayment_idx").on(t.overpaymentId),
+    foreignKey({
+      name: "payout_adjustments_payout_fk",
+      columns: [t.payoutId, t.userId],
+      foreignColumns: [payouts.id, payouts.userId],
+    }).onDelete("restrict"),
+    check("payout_adjustments_amount", sql`${t.amountCents} <> 0`),
+    check("payout_adjustments_reason", sql`length(trim(${t.reason})) between 5 and 300`),
   ],
 );

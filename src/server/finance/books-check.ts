@@ -15,7 +15,7 @@
  *    it went back), such a line is not order income without its payment, and
  *    no live line names a cancelled refund or a refund of a payment that is
  *    no longer confirmed.
- * 2. `payout_accruals`: each installer payout is the sum of its accruals.
+ * 2. `payout_accruals`: each installer payout is the sum of its accruals and its adjustments (S1c-2: an overpayment withheld or given back).
  * 3. `payout_expense`: each paid payout has exactly one live expense of its amount.
  * 4. `commission_expense`: each expense that paid partner commissions is the
  *    sum of the commissions it paid, and is live.
@@ -139,7 +139,11 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
     ...(await ids(
       "payout_accruals",
       sql`select po.id from payouts po left join payout_accruals a on a.payout_id = po.id
-           group by po.id, po.amount_cents having coalesce(sum(a.amount_cents), 0) <> po.amount_cents`,
+           group by po.id, po.amount_cents
+          having coalesce(sum(a.amount_cents), 0)
+                 -- S1c-2: an overpayment withheld (below 0) or given back (above 0)
+                 + (select coalesce(sum(j.amount_cents), 0) from payout_adjustments j where j.payout_id = po.id)
+                 <> po.amount_cents`,
     )),
     ...(await ids(
       "payout_expense",
