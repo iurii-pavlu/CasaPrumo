@@ -33,6 +33,9 @@ on:
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
       - .github/scripts/install-rehearsal.sh
+      - .github/scripts/rehearsal-web-ports.sh
+      - .github/scripts/web-ports-free.sh
+      - .github/ci/caddy-loopback.yml
       - .github/workflows/install-rehearsal.yml
   push:
     branches: [main]
@@ -54,6 +57,9 @@ on:
       - playwright.install.config.ts
       - .github/scripts/runbook.mjs
       - .github/scripts/install-rehearsal.sh
+      - .github/scripts/rehearsal-web-ports.sh
+      - .github/scripts/web-ports-free.sh
+      - .github/ci/caddy-loopback.yml
       - .github/workflows/install-rehearsal.yml
   schedule:
     - cron: "0 9 * * 1" # Mondays 06:00 in São Paulo
@@ -185,6 +191,8 @@ jobs:
           raw="$(node "$GITHUB_WORKSPACE/.github/scripts/runbook.mjs" block "$RUNBOOK" 18 3 | sed 's#docker compose -f deploy/compose.yml#docker compose#')"
           test "$(bash -c "$raw")" = "deploy/.env NOT OK"
           test "$(stat -c %a deploy/.env)" = 600
+      - name: "Before step 21: who listens on 80 and 443 (the runner's own proxy moves Caddy to 127.0.0.1)"
+        run: sh .github/scripts/rehearsal-web-ports.sh
       - name: "Step 21: download and start everything; only the web is reachable"
         run: |
           . .github/scripts/install-rehearsal.sh
@@ -441,7 +449,7 @@ jobs:
           # From the panel, as the owner's «Установить» sends it: through updater_requests and the worker.
           id="$(panel install "{\"version\": \"$V2\"}")"
           test "$(answered "$id")" = ok
-          run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
+          run_id="$(request_run "$id")"
           test -n "$run_id"
           sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
           expect "\"id\": \"$run_id\""
@@ -472,7 +480,7 @@ jobs:
             # The version the owner confirmed: the worker sends it only while the agent still keeps it.
             id="$(panel rollback "{\"version\": \"$target\"}")"
             test "$(answered "$id")" = ok
-            run_id="$(sql "select result->>'run' from updater_requests where id = '$id'")"
+            run_id="$(request_run "$id")"
             sudo python3 "$GITHUB_WORKSPACE/.github/scripts/update-rehearsal.py" wait | tee "$OUT"
             expect "\"id\": \"$run_id\""
             expect '"outcome": "done"'
@@ -550,8 +558,26 @@ jobs:
       - name: Logs
         if: failure()
         run: |
+          # Who stopped or recreated what, and when: twice on 23/12/2026 the stack went down about
+          # 40 s after a finished rollback, with no step of the rehearsal running Docker Compose.
+          echo "::group::docker events (last 30 minutes)"
+          docker events --since 30m --until 0s --filter type=container \
+            --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} {{index .Actor.Attributes "exitCode"}} {{index .Actor.Attributes "signal"}}' || true
+          echo "::endgroup::"
+          echo "::group::containers"
+          docker ps -a --format '{{.Names}} {{.Status}} {{.Image}}' || true
+          echo "::endgroup::"
+          echo "::group::updater agent log"
+          sudo tail -n 300 /var/log/casaprumo-updater.log || true
+          sudo journalctl -u casaprumo-updater --no-pager -n 100 || true
+          echo "::endgroup::"
+          echo "::group::docker, containerd, apt and needrestart on this runner"
+          sudo journalctl -u docker -u containerd --no-pager --since "-30 min" | tail -n 120 || true
+          sudo tail -n 40 /var/log/apt/history.log || true
+          sudo journalctl --no-pager --since "-30 min" | grep -iE 'needrestart|unattended|apt-daily|Stopping docker|Starting docker' | tail -n 40 || true
+          echo "::endgroup::"
           cd "$HOME/casa-prumo" 2> /dev/null || exit 0
-          COMPOSE_FILE="deploy/compose.yml:$HOME/ci-install.yml" docker compose logs --tail 200 || true
+          COMPOSE_FILE="deploy/compose.yml:$HOME/ci-install.yml" docker compose logs --tail 200 --timestamps || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
