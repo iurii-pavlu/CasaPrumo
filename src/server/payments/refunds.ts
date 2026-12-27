@@ -68,6 +68,7 @@ import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
 import { lockOrderPayouts, releaseWithholdings } from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
+import { bookBankRefunds } from "./bank-refunds";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
 import { receivedOf } from "./received";
@@ -153,6 +154,22 @@ export interface CancelRefundRequest {
   expectedAmountCents: number;
 }
 
+/**
+ * The bank's refunds of the payment that waited as a clash, read again from the bank when the
+ * typed refund was cancelled (S1d-2); null when none waited.
+ */
+export interface ClashReread {
+  /** The bank answered with the Pix. */
+  bankAnswered: boolean;
+  /** Bank refunds booked now. */
+  booked: number;
+  bookedCents: number;
+  /** Clashes still waiting: they still do not fit, or the bank did not answer («банк не ответил, попробуем снова»). */
+  stillWaiting: number;
+  /** The last bank refund booked now (named on the order's unpaid line and its overpayments). */
+  lastRefundId: string | null;
+}
+
 export interface CancelledRefund {
   refundId: string;
   orderNumber: string | null;
@@ -161,6 +178,7 @@ export interface CancelledRefund {
   dueCents: number | null;
   closedChargeTxid: string | null;
   paid: OrderPaidResult | null;
+  clash: ClashReread | null;
 }
 
 export interface DecideRefundRequest {
@@ -984,6 +1002,7 @@ export async function cancelRefund(
   // A stray Pix whose full refund is cancelled waits in the inbox again.
   if (!order) await reopenInbox(tx, audit, payment.id, reason);
 
+  const clash = await rereadClashes(tx, audit, provider, payment, order ?? null, label, now);
   if (!order || status === null)
     return {
       refundId: refund.id,
@@ -993,6 +1012,7 @@ export async function cancelRefund(
       dueCents: null,
       closedChargeTxid,
       paid: null,
+      clash,
     };
   const money = await receivedOf(tx, order.id);
   const finalCents = order.finalAmountCents!;
@@ -1009,7 +1029,11 @@ export async function cancelRefund(
       action: "update",
       entityType: "order",
       entityId: order.id,
-      summaryRu: `Заказ ${label}: ${STATUS_RU[status]} → ${STATUS_RU[next]}, получено ${formatMoney(money.receivedCents)} из ${formatMoney(finalCents)} (возврат ${formatMoney(cents)} отменён)`,
+      summaryRu: `Заказ ${label}: ${STATUS_RU[status]} → ${STATUS_RU[next]}, получено ${formatMoney(money.receivedCents)} из ${formatMoney(finalCents)} (возврат ${formatMoney(cents)} отменён${
+        clash && clash.bookedCents > 0
+          ? `, вместо него записан возврат банка ${formatMoney(clash.bookedCents)}`
+          : ""
+      })`,
       diff: {
         before: { status },
         after: {
@@ -1021,6 +1045,17 @@ export async function cancelRefund(
       },
     });
     if (next === "paid") paid = await onOrderPaid(tx, audit, order.id, now);
+    // The bank's refund booked in its place took more than the typed one gave back.
+    else if (status === "paid")
+      await unpayOrder(
+        tx,
+        audit,
+        order,
+        payment.id,
+        "банк вернул клиенту больше, чем отменённый возврат",
+        now,
+        clash?.lastRefundId ?? null,
+      );
   }
   return {
     refundId: refund.id,
@@ -1030,6 +1065,73 @@ export async function cancelRefund(
     dueCents: finalCents - money.receivedCents,
     closedChargeTxid,
     paid,
+    clash,
+  };
+}
+
+/**
+ * When a bank refund of this payment waits as a clash (S1d-1), the Pix is read again from the
+ * bank by its EndToEndId, in this request, and what fits now is booked (`bookBankRefunds`, the
+ * EndToEndId lock is held by `lockPayment`). If the bank does not answer, the clash stays and the
+ * reconcile job reads it again; the cancellation goes on either way.
+ */
+async function rereadClashes(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  provider: PixProvider,
+  payment: typeof schema.payments.$inferSelect,
+  order: LockedOrder | null,
+  label: string | null,
+  now: Date,
+): Promise<ClashReread | null> {
+  if (!payment.e2eId) return null;
+  const [waiting] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.paymentRefundClashes)
+    .where(
+      and(
+        eq(schema.paymentRefundClashes.paymentId, payment.id),
+        isNull(schema.paymentRefundClashes.resolvedAt),
+      ),
+    );
+  const open = waiting?.n ?? 0;
+  if (open === 0) return null;
+  let pix = null;
+  try {
+    pix = await provider.getReceivedPix(payment.e2eId);
+  } catch (error) {
+    console.error("[pix] refund clash: the bank did not answer:", (error as Error).name);
+  }
+  if (!pix || pix.e2eId !== payment.e2eId) {
+    audit.record({
+      section: "finance",
+      action: "refund_reported",
+      entityType: "payment",
+      entityId: payment.id,
+      summaryRu: `Возврат банка по Pix ${label ? `заказа ${label}` : "без заказа"} не перечитан: банк не ответил, попробуем снова при сверке`,
+      diff: { after: { clash: true, reread: "no_answer", waiting: open } },
+    });
+    return { bankAnswered: false, booked: 0, bookedCents: 0, stillWaiting: open, lastRefundId: null };
+  }
+  const result = await bookBankRefunds(
+    tx,
+    audit,
+    pix,
+    {
+      id: payment.id,
+      amountCents: Number(payment.amountCents),
+      paidAt: payment.paidAt,
+      orderId: payment.orderId,
+    },
+    order,
+    now,
+  );
+  return {
+    bankAnswered: true,
+    booked: result.booked.length,
+    bookedCents: result.booked.reduce((sum, b) => sum + b.amountCents, 0),
+    stillWaiting: open - result.resolved,
+    lastRefundId: result.booked.at(-1)?.refundId ?? null,
   };
 }
 

@@ -80,6 +80,12 @@ export interface PixRefund {
   amountCents: number;
   /** BCB status as sent: EM_PROCESSAMENTO, DEVOLVIDO, NAO_REALIZADO. */
   status: string;
+  /**
+   * When the money went back (BCB `horario.liquidacao`, else `horario.solicitacao`), when the
+   * bank sent a readable time; the booking of a `DEVOLVIDO` refund (S1d) falls back to the moment
+   * it reads the record.
+   */
+  refundedAt?: Date;
 }
 
 /** What a webhook delivery carried, after its shared secret and body were checked. */

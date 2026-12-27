@@ -56,6 +56,11 @@ export function pixReceivedText(item: BookedPix, locale: BotLocale): string | nu
     return ru
       ? `Casa Prumo: получен Pix ${amount}, заказ ${outcome.orderNumber} оплачен.`
       : `Casa Prumo: Pix de ${amount} recebido, pedido ${outcome.orderNumber} pago.`;
+  // Rule 5 (S1d): the bank had already given the money back, so the order still waits for it.
+  if (outcome.orderStatus === "awaiting_payment")
+    return ru
+      ? `Casa Prumo: получен Pix ${amount}, но банк уже вернул его клиенту; заказ ${outcome.orderNumber} ждёт оплату.`
+      : `Casa Prumo: Pix de ${amount} recebido, mas o banco já o devolveu ao cliente; o pedido ${outcome.orderNumber} aguarda pagamento.`;
   const due = formatMoney(outcome.finalAmountCents - outcome.confirmedCents);
   return ru
     ? `Casa Prumo: получен Pix ${amount}, заказ ${outcome.orderNumber} оплачен частично, осталось ${due}.`
