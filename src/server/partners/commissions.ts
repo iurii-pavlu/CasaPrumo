@@ -1028,7 +1028,8 @@ export interface DroppedCommissions {
   /** Rows that were still accrued and are now cancelled with the payment. */
   cancelled: { id: string; kind: "accrual" | "correction" | "top_up"; amountCents: number }[];
   /**
-   * The owner's corrections cancelled with an unpaid accrual: the new accrual,
+   * The owner's corrections cancelled with an unpaid accrual (not a refund's automatic one,
+   * which is cancelled too): the new accrual,
    * when the order is paid again, is the full amount, so the owner may enter
    * them again.
    */
@@ -1083,6 +1084,7 @@ export async function dropOrderCommissions(
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
       partnerId: schema.partnerCommissions.partnerId,
+      refundId: schema.partnerCommissions.refundId,
       partnerName: schema.partners.name,
     })
     .from(schema.partnerCommissions)
@@ -1124,7 +1126,10 @@ export async function dropOrderCommissions(
       },
     });
     result.cancelled.push({ id: row.id, kind: row.kind, amountCents });
-    if (row.kind === "correction") result.droppedCorrections.push({ id: row.id, amountCents });
+    // A refund's own correction (S1b-2b) is cancelled too, but it is not the owner's to enter
+    // again: the new accrual is taken from the money and the amount as they are then.
+    if (row.kind === "correction" && row.refundId === null)
+      result.droppedCorrections.push({ id: row.id, amountCents });
   }
   result.keptCorrections = rows
     .filter((r) => r.status === "accrued" && keep(r))
