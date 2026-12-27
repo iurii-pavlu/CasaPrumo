@@ -281,7 +281,10 @@ export const paymentRefundClashes = pgTable(
     /** The payment's live refunds when the clash was found. */
     liveRefundsCents: bigint("live_refunds_cents", { mode: "number" }).notNull(),
     detectedAt: instant("detected_at").notNull(),
-    /** Set when the devolução was booked after all: its `payment_refunds` row. */
+    /**
+     * Set when the devolução was booked after all (its bank `payment_refunds` row), or when the owner
+     * matched it to a refund they typed for the same money (S1d-5: that typed row).
+     */
     resolvedAt: instant("resolved_at"),
     resolvedRefundId: uuid("resolved_refund_id").references(() => paymentRefunds.id, {
       onDelete: "restrict",

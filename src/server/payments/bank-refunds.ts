@@ -59,6 +59,12 @@ import { receivedOf } from "./received";
 import type { PixRefund, ReceivedPix } from "./types";
 import { unpayOrder, type UnpaidOrder } from "./unpay";
 
+/** A São Paulo day as DD/MM/YYYY, for the owner's messages. */
+function formatDayRu(at: Date): string {
+  const [y, m, d] = localDate(at).split("-");
+  return `${d}/${m}/${y}`;
+}
+
 /** The only bank state that means the money went back. */
 export const REFUNDED = "DEVOLVIDO";
 
@@ -114,6 +120,32 @@ async function liveRefundsOf(tx: DbExecutor, paymentId: string): Promise<number>
   return Number(row?.cents ?? 0);
 }
 
+/**
+ * A live refund the owner typed on this payment, of exactly this amount, that no clash is matched to
+ * yet (S1d-5): the bank's devolução of the same amount may be that money. The oldest first.
+ */
+async function typedTwin(
+  tx: DbExecutor,
+  paymentId: string,
+  amountCents: number,
+): Promise<{ id: string; refundedAt: Date } | null> {
+  const [row] = await tx
+    .select({ id: schema.paymentRefunds.id, refundedAt: schema.paymentRefunds.refundedAt })
+    .from(schema.paymentRefunds)
+    .where(
+      and(
+        eq(schema.paymentRefunds.paymentId, paymentId),
+        eq(schema.paymentRefunds.source, "owner"),
+        isNull(schema.paymentRefunds.reversedAt),
+        eq(schema.paymentRefunds.amountCents, amountCents),
+        sql`not exists (select 1 from payment_refund_clashes c where c.resolved_refund_id = ${schema.paymentRefunds.id})`,
+      ),
+    )
+    .orderBy(schema.paymentRefunds.refundedAt, schema.paymentRefunds.id)
+    .limit(1);
+  return row ?? null;
+}
+
 /** The devolução's instant: the bank's time when it sent one, kept between the Pix and now. */
 function refundedAtOf(refund: PixRefund, paidAt: Date, now: Date): Date {
   const at = refund.refundedAt ?? now;
@@ -133,6 +165,19 @@ const clashText = (
         c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
       }, mas as devoluções deste pagamento já somam ${formatMoney(c.liveCents)}: confira. Se você já registrou esta devolução à mão, marque no registro que é ela: ela não será lançada duas vezes. Se o seu registro está errado, cancele-o: o painel registra a do banco na hora.`;
 
+/** The owner's urgent message for a devolução of the amount of a refund they typed (S1d-5). */
+const twinText = (
+  c: { amountCents: number; paidCents: number; orderNumber: string | null; typedOn: string },
+  locale: BotLocale,
+): string =>
+  locale === "ru"
+    ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
+        c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
+      }, а вы ${c.typedOn} записали вручную возврат на ту же сумму. Если это он, отметьте в возврате, что это он. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
+    : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
+        c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
+      }, e você registrou à mão em ${c.typedOn} uma devolução do mesmo valor. Se é ela, marque no registro que é ela. Se é outro dinheiro, marque isso: o painel registra a do banco. Até lá ela não é lançada.`;
+
 /**
  * Writes the rows of the `DEVOLVIDO` refunds of `pix` that have none yet (and
  * do not wait as clashes already): refund rows with their minus lines, or
@@ -147,6 +192,8 @@ export async function bookBankRefunds(
   payment: PaymentForRefunds,
   order: OrderForRefunds | null,
   now: Date,
+  /** Devoluções the owner said are other money than a refund they typed (S1d-5): never held. */
+  otherMoney: ReadonlySet<string> = new Set(),
 ): Promise<BankRefundsBooked> {
   const result: BankRefundsBooked = { booked: [], clashes: 0, resolved: 0, stillWaiting: 0 };
   const refunded = pix.refunds.filter((r) => r.status === REFUNDED);
@@ -200,10 +247,25 @@ export async function bookBankRefunds(
   for (const refund of fresh) {
     const fits = locked?.status === "confirmed" && live + refund.amountCents <= payment.amountCents;
     const clashId = open.get(refund.id) ?? null;
-    if (!fits) {
+    // A devolução that fits but has the amount of a refund the owner typed and did not match yet may
+    // be the same money (S1d-5): it waits for the owner's word instead of being booked a second time.
+    const typed =
+      fits && !otherMoney.has(refund.id) ? await typedTwin(tx, payment.id, refund.amountCents) : null;
+    if (!fits || typed) {
       if (clashId) result.stillWaiting += 1;
       else {
-        await keepClash(tx, audit, pix, payment, label, refund, live, locked?.status ?? "missing", now);
+        await keepClash(
+          tx,
+          audit,
+          pix,
+          payment,
+          label,
+          refund,
+          live,
+          locked?.status ?? "missing",
+          now,
+          typed,
+        );
         result.clashes += 1;
       }
       continue;
@@ -316,6 +378,8 @@ async function keepClash(
   live: number,
   paymentStatus: string,
   now: Date,
+  /** The typed refund of the same amount it may be (S1d-5); null when it does not fit. */
+  typed: { id: string; refundedAt: Date } | null = null,
 ): Promise<void> {
   const [clash] = await tx
     .insert(schema.paymentRefundClashes)
@@ -333,11 +397,15 @@ async function keepClash(
     action: "refund_reported",
     entityType: "payment",
     entityId: payment.id,
-    summaryRu: `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
-      label ? `заказа ${label}` : "без заказа"
-    }, а возвраты по этому платежу уже ${formatMoney(live)}${
-      paymentStatus === "confirmed" ? "" : ` (платёж ${paymentStatus})`
-    }: возврат банка не записан, ждёт проверки владельца`,
+    summaryRu: typed
+      ? `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
+          label ? `заказа ${label}` : "без заказа"
+        }, а владелец записал вручную возврат на ту же сумму: возврат банка не записан, ждёт ответа владельца, тот же ли это возврат`
+      : `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
+          label ? `заказа ${label}` : "без заказа"
+        }, а возвраты по этому платежу уже ${formatMoney(live)}${
+          paymentStatus === "confirmed" ? "" : ` (платёж ${paymentStatus})`
+        }: возврат банка не записан, ждёт проверки владельца`,
     diff: {
       after: {
         clash: true,
@@ -348,6 +416,7 @@ async function keepClash(
         liveRefundsCents: live,
         paymentCents: payment.amountCents,
         paymentStatus,
+        ...(typed && { sameAmountAsRefundId: typed.id }),
       },
     },
   });
@@ -358,14 +427,17 @@ async function keepClash(
         paidCents: payment.amountCents,
         liveCents: live,
         orderNumber: label,
+        typedOn: typed ? formatDayRu(typed.refundedAt) : "",
       };
+      const ru = typed ? twinText(texts, "ru") : clashText(texts, "ru");
+      const pt = typed ? twinText(texts, "pt-BR") : clashText(texts, "pt-BR");
       await queueNotification(
         sp,
         {
           event: "pixAttention",
           entityType: "payment",
           entityId: `${payment.id}:clash:${createHash("sha256").update(refund.id, "utf8").digest("hex").slice(0, 12)}`,
-          texts: { ru: clashText(texts, "ru"), "pt-BR": clashText(texts, "pt-BR") },
+          texts: { ru, "pt-BR": pt },
         },
         now,
         { inTransaction: true },
