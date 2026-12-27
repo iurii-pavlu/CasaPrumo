@@ -725,6 +725,32 @@ describe("money given back to a client (S1b-2)", () => {
       // Without the owner's flag (the accountant's view) no row carries them.
       const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
       expect(plain.some((e) => e.payment || e.refund)).toBe(false);
+
+      // S1e-2c: a bank refund that did not fit waits with the owner's typed refunds it could be.
+      await withAudit(tx, ctxOf(owner), async (inner, audit) => {
+        await setRowScope(inner, systemScope);
+        audit.record({
+          section: "finance",
+          action: "create",
+          entityType: "payment_refund_clash",
+          entityId: adv.paymentId,
+          summaryRu: "тест: возврат банка не поместился",
+        });
+        await inner.execute(
+          sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+              values (${adv.paymentId}, 'E2E-TEST', 'D-1', 3000, 3000, now())`,
+        );
+      });
+      const loaded = await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }));
+      expect(loaded.refundClashes).toMatchObject([
+        {
+          amountCents: 3_000,
+          paymentAmountCents: 10_000,
+          detectedOn: localDate(new Date()),
+          candidates: [{ id: back.refundId, amountCents: 3_000, leftCents: 3_000, method: "cash" }],
+        },
+      ]);
+      expect((await asOwner(tx, () => loadFinanceData(tx, new Date()))).refundClashes).toBeUndefined();
     });
   });
 });
