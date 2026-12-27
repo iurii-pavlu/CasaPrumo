@@ -12,8 +12,9 @@ import { formatMoney } from "@/lib/format";
 import { decideRefundAction, type DecideActionResult } from "./refund-actions";
 import {
   allowedDecisions,
-  decidedAmount,
+  decidedOutcome,
   parseDecision,
+  startingDecision,
   REASON_MAX,
   type DecideDraft,
   type DecideErrors,
@@ -59,15 +60,23 @@ export function DecideRefundForm({
   const router = useRouter();
   const target = refund.decision;
   const choices = allowedDecisions(target, refund.amountCents);
-  const [draft, setDraft] = useState<DecideDraft>({ action: choices[0] ?? "", lostReason: "", reason: "" });
+  const [draft, setDraft] = useState<DecideDraft>({
+    action: startingDecision(target, refund.amountCents),
+    lostReason: "",
+    reason: "",
+  });
+  const outcome = decidedOutcome(target, refund.amountCents);
   const [errors, setErrors] = useState<DecideErrors>({});
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<DecideDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const hintOf = (action: string) =>
     action === "reduce_amount"
-      ? t("decide.reduceHint", { amount: formatMoney(decidedAmount(target, refund.amountCents)) })
+      ? t(`decide.reduce.${outcome.kind}`, {
+          amount: formatMoney(outcome.amountCents),
+          due: formatMoney(outcome.dueCents),
+        })
       : action === "close_order"
-        ? t("actionCloseHint")
+        ? t("decide.closeHint")
         : t(target.paidAgain ? "decide.awaitPaidHint" : "decide.awaitHint");
 
   const save = async () => {

@@ -110,7 +110,11 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   // «Изменить решение» on the waiting refund (S1e-2e): the order can be lowered by it; left as it is.
   await page.getByTestId("ledger-decide-refund").first().click();
   const decideForm = page.getByTestId("decide-refund-form");
-  await expect(decideForm).toContainText("Уменьшить сумму заказа");
+  // Nothing final is picked for the owner; picking a lower amount says what happens to the order.
+  await expect(page.getByTestId("decide-irreversible")).toHaveCount(0);
+  await decideForm.getByRole("radio", { name: /Уменьшить сумму заказа/ }).check();
+  await expect(decideForm).toContainText("Новая сумма заказа: R$ 450,00");
+  await expect(decideForm).toContainText("после неё заказ будет ждать R$ 300,00");
   await expect(page.getByTestId("decide-irreversible")).toBeVisible();
   await shoot(page, "decide-refund");
   await decideForm.getByRole("button", { name: "Закрыть" }).click();

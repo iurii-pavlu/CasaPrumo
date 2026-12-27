@@ -161,8 +161,33 @@ export interface DecideTarget {
   current: "await_payment" | null;
   /** A bank refund not decided yet on an order paid again: it only records «ждать доплату». */
   paidAgain: boolean;
+  orderStatus: "job_scheduled" | "awaiting_payment" | "partially_paid" | "paid";
   orderReceivedCents: number;
   orderFinalCents: number;
+}
+
+/**
+ * What «уменьшить сумму» does to the order, as `decideRefund` and the order's state rule do it: a
+ * job not done yet stays scheduled (`advance`, with what it still waits for); a job done turns paid
+ * when the money already holds the new amount, which accrues the installer's pay and the partner's
+ * commission on it (`paid`); otherwise it keeps waiting for the rest (`waits`).
+ */
+export function decidedOutcome(
+  target: DecideTarget,
+  refundCents: number,
+): { kind: "paid" | "waits" | "advance"; amountCents: number; dueCents: number } {
+  const amountCents = decidedAmount(target, refundCents);
+  const dueCents = Math.max(0, amountCents - target.orderReceivedCents);
+  const kind = target.orderStatus === "job_scheduled" ? "advance" : dueCents === 0 ? "paid" : "waits";
+  return { kind, amountCents, dueCents };
+}
+
+/**
+ * The choice the form starts with: «ждать доплату» for a bank refund not decided yet, else none,
+ * so a final decision is never picked for the owner.
+ */
+export function startingDecision(target: DecideTarget, refundCents: number): DecideAction | "" {
+  return allowedDecisions(target, refundCents).includes("await_payment") ? "await_payment" : "";
 }
 
 /** The order's amount after «уменьшить сумму», as `decideRefund` works it out. */

@@ -332,6 +332,7 @@ export async function decideRefundAction(
         .object({
           current: z.enum(["await_payment"]).nullable(),
           paidAgain: z.boolean(),
+          orderStatus: z.enum(["job_scheduled", "awaiting_payment", "partially_paid", "paid"]),
           orderReceivedCents: cents,
           orderFinalCents: cents,
         })
