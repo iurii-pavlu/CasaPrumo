@@ -52,8 +52,10 @@ import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
 import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
 import { campaignChannelOf } from "@/features/marketing/campaign-logic";
+import { metricRegistry } from "@/features/metrics/definitions";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
+import { definitionRow } from "@/server/metrics/definitions";
 import { QUOTE_RULES_KEY, TRAVEL_KEY } from "@/server/quotes/rules";
 import { OPENING_CASH_KEY } from "@/server/repositories/db/finance-settings";
 import {
@@ -256,6 +258,8 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
   const ownerId = userId("owner");
   // Migration 0011 already holds the default matrix; the seed only makes sure every row is there.
   await db.insert(schema.rolePermissions).values(rolePermissionRows()).onConflictDoNothing();
+  // The same for the metric registry (migration 0039).
+  await db.insert(schema.metricDefinitions).values(metricRegistry.map(definitionRow)).onConflictDoNothing();
 
   // Partners.
   const partnerRows = await db

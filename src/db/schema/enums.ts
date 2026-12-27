@@ -267,5 +267,20 @@ export const funnelStage = pgEnum("funnel_stage", [
   "referral_lead",
 ]);
 
+/** `metric_definitions` (C-11): the lists of src/features/metrics/definitions.ts. */
+export const metricUnit = pgEnum("metric_unit", ["count", "cents", "percent", "ratio", "minutes"]);
+export const metricDirection = pgEnum("metric_direction", ["up", "down"]);
+/** The AARRR stage, or the group of BACKEND §20.2 that stands beside the funnel. */
+export const metricStage = pgEnum("metric_stage", [
+  "acquisition",
+  "activation",
+  "conversion",
+  "revenue",
+  "retention",
+  "referral",
+  "unit_economics",
+  "operations",
+]);
+
 /** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
 export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);

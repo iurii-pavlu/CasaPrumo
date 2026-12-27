@@ -37,3 +37,4 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
 - Contractor campaigns: `campaigns` exists since C-01, `ad_spend_daily` and `ad_csv_columns` since C-04, with policies for owner, manager and system only; the contractor panel keeps its demo campaigns until C-15 adds the contractor's own rows.
+- Metric registry: `metric_definitions` exists since C-11, read by the owner (every row), a manager (without the owner-only metrics) and the system; the app has no right to write it.

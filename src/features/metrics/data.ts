@@ -19,6 +19,7 @@ import type {
   thresholds,
 } from "@/demo/metrics";
 import type { Funnel } from "@/demo/types";
+import type { MetricDefinition } from "./definitions";
 
 /** The sprint's main metric: leads with an agreed quote over the last 7 days (B-34b). */
 export interface OmtmData {
@@ -79,6 +80,8 @@ export interface UnitEconomics {
 }
 
 export interface MetricsData {
+  /** The registry (C-11), for «Как считается»; a manager gets it without the margin and profit. */
+  definitions: readonly MetricDefinition[];
   /** Funnel of the last 7 days, all cities. */
   funnel: Funnel;
   omtm: OmtmData;

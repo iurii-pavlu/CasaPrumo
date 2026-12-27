@@ -31,6 +31,7 @@ const RLS_TABLES = [
   "leads",
   "ledger_entries",
   "message_queue",
+  "metric_definitions",
   "notification_outbox",
   "notification_rules",
   "order_installers",
