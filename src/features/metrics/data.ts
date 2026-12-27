@@ -1,10 +1,11 @@
 /**
  * What Metrics reads (B-06c), loaded on the server from a repository (the demo
  * set or the database) and handed to the screen through `MetricsDataProvider`.
- * With the database the 7-day funnel, the OMTM card with its trend and the
- * channels' counts are counted from `metric_events` (B-34); ad spend, GA4, AI
- * visibility, alerts, experiments and unit economics have no table before
- * Phase C, so they stay on the demo set until then.
+ * With the database the 7-day funnel and the OMTM card with its trend are
+ * counted from `metric_events` (B-34), the channels and unit economics from
+ * `v_channel_performance` and the margin snapshots (C-07); GA4, AI visibility,
+ * alerts, experiments and the freshness strip stay on the demo set until their
+ * Phase C tasks.
  */
 import type {
   aiVisibility,
@@ -16,7 +17,6 @@ import type {
   MetricsChannel,
   MetricsChannelId,
   thresholds,
-  unitEconomics,
 } from "@/demo/metrics";
 import type { Funnel } from "@/demo/types";
 
@@ -36,11 +36,54 @@ export interface OmtmTrendPoint {
   percent: number | null;
 }
 
+/** What a customer cost: ad spend over orders paid, with both counts behind it (C-07). */
+export interface CacFigure {
+  /** Null: no spend was entered for the period, which is not R$ 0. */
+  spendCents: number | null;
+  /** Orders paid in the period. */
+  paid: number;
+  /**
+   * The last day with spend entered (ISO date) when that is before yesterday:
+   * later orders have no spend against them yet, so the CAC looks too low.
+   */
+  spendLate?: string | null;
+}
+
+/** The average paid order with a margin snapshot, before ad cost; whole centavos. */
+export interface OrderMarginAverage {
+  /** Orders averaged. */
+  orders: number;
+  revenueCents: number;
+  installerCents: number;
+  consumablesCents: number;
+  travelCents: number;
+  taxCents: number;
+  marginCents: number;
+}
+
+/** Unit economics of the current sprint so far (S-17, KR S4.2). */
+export interface UnitEconomics {
+  paidOrders: number;
+  /** Null without a paid order. */
+  avgTicketCents: number | null;
+  /**
+   * Null while no paid order has a margin; "hidden" for a reader who is not the
+   * owner (the margin is owner-only, docs/BACKEND.md §4.5).
+   */
+  margin: OrderMarginAverage | null | "hidden";
+  /** All ad spend over all paid orders, whatever their channel. */
+  blended: CacFigure;
+  /** The channels with ad spend, in the screen's order. */
+  channels: readonly (CacFigure & { channel: MetricsChannelId })[];
+  marginToCacNorm: number;
+}
+
 export interface MetricsData {
   /** Funnel of the last 7 days, all cities. */
   funnel: Funnel;
   omtm: OmtmData;
   omtmTrend: readonly OmtmTrendPoint[];
+  /** The last 7 days, today included. */
   channels: readonly MetricsChannel[];
   cacLimitsCents: Partial<Record<MetricsChannelId, number>>;
   alerts: readonly MetricsAlert[];
@@ -48,7 +91,7 @@ export interface MetricsData {
   aiVisibility: typeof aiVisibility;
   experimentOfWeek: Experiment;
   pastExperiments: readonly Experiment[];
-  unitEconomics: typeof unitEconomics;
+  unitEconomics: UnitEconomics;
   dataSources: typeof dataSources;
   thresholds: typeof thresholds;
   closedAlerts: typeof closedAlerts;

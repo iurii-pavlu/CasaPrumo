@@ -330,6 +330,13 @@
       "when": 1798408610667,
       "tag": "0046_ad_spend",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798409576577,
+      "tag": "0047_reporting_channel_performance",
+      "breakpoints": true
     }
   ]
 }
