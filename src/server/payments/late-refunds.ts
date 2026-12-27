@@ -17,8 +17,8 @@
  * (it told the owner when its window was cut), so it is only counted and
  * named in the server log. A window the bank does not answer, or whose listing
  * stops at the page limit, is counted; the rest still runs, and the run then
- * fails so that `job_runs` shows it and the job retries once (the nightly books
- * check tells the owner when no run has gone well for 3 days). A known Pix
+ * fails so that `job_runs` shows it and the job retries once (a last failure
+ * reaches the owner through the job alerts, S6). A known Pix
  * whose refund cannot be booked and a record that cannot be read are
  * journalled and told to the owner once, as by the reconcile run.
  */
