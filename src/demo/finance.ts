@@ -95,7 +95,7 @@ export interface LedgerPayment {
   /** «Отменить запись» may be offered: typed by the owner or matched from the inbox, no live refund. */
   reversible: boolean;
   /** Why «Отменить запись» is not offered: a Pix by its own QR, a live refund, a Pix on no order. */
-  reverseBlockedBy: "bank_pix" | "has_refunds" | "no_order" | null;
+  reverseBlockedBy: "bank_pix" | "has_refunds" | "refund_final" | "no_order" | null;
   /** What the bank's own record has already given back from this payment (S1d). */
   bankRefundedCents: number;
 }
@@ -116,6 +116,8 @@ export interface LedgerRefund {
     current: "await_payment" | null;
     /** A bank refund not decided yet on an order the client has paid again: only «ждать доплату». */
     paidAgain: boolean;
+    /** The order's status now: what «уменьшить сумму» turns it into depends on it. */
+    orderStatus: "job_scheduled" | "awaiting_payment" | "partially_paid" | "paid";
     orderNumber: string;
     orderReceivedCents: number;
     orderFinalCents: number;

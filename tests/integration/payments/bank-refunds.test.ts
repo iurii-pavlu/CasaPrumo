@@ -11,6 +11,7 @@ import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconci
 import type { PixProvider } from "@/server/payments/types";
 import { parseReceivedPix } from "@/server/payments/webhook";
 import type { PixRefund, ReceivedPix } from "@/server/payments/types";
+import { loadFinanceData } from "@/server/repositories/db/finance";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 
@@ -190,6 +191,46 @@ describe("bank refunds (S1d, rule 5)", () => {
       expect((await minusLinesOf(tx, booked.paymentId))[0]).toMatchObject({
         amount_cents: "-10000",
         order_id: w.orderB,
+      });
+      // Finance → Операции (S1e-2d): the Pix by its own QR is the bank's record; its refund is
+      // the bank's, and the rest can still go back.
+      const ledger = (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+      expect(ledger.find((e) => e.payment?.id === booked.paymentId)?.payment).toMatchObject({
+        refundableCents: 35_000,
+        reversible: false,
+        reverseBlockedBy: "bank_pix",
+        bankRefundedCents: 10_000,
+      });
+      // Its refund is not decided yet, and the order still waits: «Изменить решение» (S1e-2e).
+      expect(ledger.find((e) => e.refund?.id === refund.id)?.refund?.decision).toEqual({
+        current: null,
+        paidAgain: false,
+        orderStatus: "partially_paid",
+        orderNumber: expect.any(String),
+        orderReceivedCents: 35_000,
+        orderFinalCents: 45_000,
+      });
+      // The client pays the rest by hand: the order is paid again, and only «ждать доплату» is left.
+      const [ownerRow] = await rows<{ id: string }>(
+        tx,
+        sql`select id from users where role = 'owner' limit 1`,
+      );
+      await withAudit(
+        tx,
+        { actorType: "user", actorId: ownerRow!.id, actorRole: "owner", channel: "web" },
+        (inner, audit) =>
+          recordManualPayment(inner, audit, pix, ownerRow!.id, {
+            orderId: w.orderB,
+            draft: { method: "cash", amount: "100,00", date: localDate(new Date()), note: "" },
+            expectedDueCents: 10_000,
+          }),
+      );
+      const after = (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+      expect(after.find((e) => e.refund?.id === refund.id)?.refund?.decision).toMatchObject({
+        current: null,
+        paidAgain: true,
+        orderStatus: "paid",
+        orderReceivedCents: 45_000,
       });
     });
   });
