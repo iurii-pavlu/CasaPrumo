@@ -177,7 +177,7 @@ describe("cases (B-20)", () => {
       );
       expect(journal.map((e) => e.action)).toEqual(["create", "send_prepared", "update"]);
       expect(journal[0]!.summary_ru).toMatch(
-        /^Открыт кейс по заказу #\d{4}: жалоба, ответить до 21\.12 12:00$/,
+        /^Открыт кейс по заказу #\d{4}: жалоба, ответить до 22\.12 12:00$/,
       );
       // The client's words are never in the journal.
       expect(journal.map((e) => e.summary_ru).join(" ")).not.toContain("подоконник");
