@@ -80,8 +80,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
   /** A value arrived before the one before it was stored, and was dropped. */
   const [tooSoon, setTooSoon] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  /** When keys arrived that no field could take (the value before was still on its way). */
-  const ignoredAt = useRef(0);
+  /** Event time of the last keys that no field could take (the value before was still on its way). */
+  const ignoredAt = useRef(-Infinity);
 
   const setOf = (id: string) => sets.find((s) => s.id === id);
 
@@ -204,9 +204,9 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
    * Keys that arrive while a value is on its way belong to no field. The whole of that value is
    * dropped, also the part that comes after the answer, so half a number is never stored.
    */
-  const dropped = () => {
-    if (!busy && Date.now() - ignoredAt.current > BURST_MS) return false;
-    ignoredAt.current = Date.now();
+  const dropped = (at: number) => {
+    if (!busy && at - ignoredAt.current > BURST_MS) return false;
+    ignoredAt.current = at;
     return true;
   };
 
@@ -270,8 +270,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
               problem={problem ?? (tooSoon ? t("tooSoon") : null)}
               busy={busy}
               input={input}
-              onTyped={(typed) => {
-                if (dropped()) {
+              onTyped={(typed, at) => {
+                if (dropped(at)) {
                   setTooSoon(true);
                   return;
                 }
@@ -291,8 +291,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
                 setProblem(null);
                 setForm({ ...form, note });
               }}
-              onSubmit={() => {
-                if (dropped()) return;
+              onSubmit={(at) => {
+                if (dropped(at)) return;
                 if (form.typed.trim() === "") setProblem(t("typed.empty"));
                 else void move(1);
               }}
@@ -431,10 +431,11 @@ function FieldForm({
   problem: string | null;
   busy: "value" | "photo" | null;
   input: React.RefObject<HTMLInputElement | null>;
-  onTyped: (typed: string) => void;
+  /** `at`: the event's own time, to tell a late value from the next one. */
+  onTyped: (typed: string, at: number) => void;
   onUnit: (unit: MeasurementUnit) => void;
   onNote: (note: string) => void;
-  onSubmit: () => void;
+  onSubmit: (at: number) => void;
   onMove: (to: 1 | -1 | { field: string }) => void;
   /** Null in the demo. */
   onPhoto: ((file: File) => void) | null;
@@ -458,7 +459,7 @@ function FieldForm({
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit();
+        onSubmit(event.timeStamp);
       }}
       noValidate
       data-testid="measure-field"
@@ -518,12 +519,12 @@ function FieldForm({
           value={form.typed}
           aria-invalid={problem ? true : undefined}
           aria-describedby={`${id}-says`}
-          onChange={(event) => onTyped(event.target.value)}
+          onChange={(event) => onTyped(event.target.value, event.timeStamp)}
           onKeyDown={(event) => {
             // The tape can be set to press Tab after a value: the same as Enter.
             if (event.key !== "Tab" || event.shiftKey || empty) return;
             event.preventDefault();
-            onSubmit();
+            onSubmit(event.timeStamp);
           }}
           data-testid="measure-value"
         />
