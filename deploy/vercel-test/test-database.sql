@@ -4303,7 +4303,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(49, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798410623652),
 	(50, '0815be503ecdde6aaa647d24895f1c3c11750102aadb2bb2496b63721de775b7', 1798411680972);
 INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
-	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610);
+	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
+	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198);
 
 
 --
@@ -5346,7 +5347,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 51, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 52, true);
 
 
 --
@@ -8554,6 +8555,26 @@ CREATE POLICY "cases_write" ON "public"."cases" TO "casaprumo_app" USING ("publi
 
 
 --
+-- Name: checkins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."checkins" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checkins checkins_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_insert" ON "public"."checkins" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: checkins checkins_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_read" ON "public"."checkins" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
 -- Name: clients; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8615,6 +8636,40 @@ CREATE POLICY "jobs_read" ON "public"."jobs" FOR SELECT TO "casaprumo_app" USING
 --
 
 CREATE POLICY "jobs_write" ON "public"."jobs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: key_results; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."key_results" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: key_results key_results_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_delete" ON "public"."key_results" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_insert" ON "public"."key_results" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_read" ON "public"."key_results" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: key_results key_results_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_update" ON "public"."key_results" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -8759,6 +8814,40 @@ CREATE POLICY "notification_rules_read" ON "public"."notification_rules" FOR SEL
 --
 
 CREATE POLICY "notification_rules_write" ON "public"."notification_rules" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: objectives; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."objectives" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: objectives objectives_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_delete" ON "public"."objectives" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_insert" ON "public"."objectives" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_read" ON "public"."objectives" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: objectives objectives_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_update" ON "public"."objectives" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -9171,6 +9260,40 @@ CREATE POLICY "server_metrics_read" ON "public"."server_metrics" FOR SELECT TO "
 --
 
 CREATE POLICY "server_metrics_write" ON "public"."server_metrics" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: sprints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."sprints" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sprints sprints_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_delete" ON "public"."sprints" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_insert" ON "public"."sprints" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_read" ON "public"."sprints" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'accountant'::"text", 'system'::"text"]));
+
+
+--
+-- Name: sprints sprints_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_update" ON "public"."sprints" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
