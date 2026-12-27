@@ -97,6 +97,9 @@ function describe(description: string, category: string): Pick<LedgerEntry, "des
   return { description: typed(description), note: description };
 }
 
+/** Ids from the database (uuids) as one `uuid[]` parameter, not one parameter each. */
+const uuidArray = (ids: readonly string[]) => `{${ids.join(",")}}`;
+
 /**
  * S1e, the owner only: what «Возврат», «Отменить запись» and «Отменить возврат»
  * need on the rows that a payment or a refund booked. The server checks it all
@@ -124,16 +127,16 @@ async function addMoneyActions(
       refunded: string;
       final_amount_cents: string | null;
       received: string | null;
+      bank_refunded: string;
     }>(sql`select pay.id, pay.amount_cents, pay.paid_at, pay.order_id, pay.method, pay.pix_charge_id,
                   (select coalesce(sum(r.amount_cents), 0) from payment_refunds r
                     where r.payment_id = pay.id and r.reversed_at is null) as refunded,
+                  (select coalesce(sum(r.amount_cents), 0) from payment_refunds r
+                    where r.payment_id = pay.id and r.reversed_at is null and r.source = 'bank') as bank_refunded,
                   o.final_amount_cents,
                   case when pay.order_id is null then null else ${receivedSql(sql`pay.order_id`)} end as received
              from payments pay left join orders o on o.id = pay.order_id
-            where pay.status = 'confirmed' and pay.id in (${sql.join(
-              paymentIds.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )})`);
+            where pay.status = 'confirmed' and pay.id = any(${uuidArray(paymentIds)}::uuid[])`);
     for (const p of found.rows) {
       const amountCents = Number(p.amount_cents);
       const refunded = Number(p.refunded);
@@ -152,6 +155,14 @@ async function addMoneyActions(
         orderFinalCents: onOrder && p.final_amount_cents !== null ? Number(p.final_amount_cents) : null,
         // A Pix from its own QR is the bank's record; a Pix still in the inbox has no order.
         reversible: onOrder && refunded === 0 && (p.method !== "pix" || p.pix_charge_id === null),
+        reverseBlockedBy: !onOrder
+          ? "no_order"
+          : p.method === "pix" && p.pix_charge_id !== null
+            ? "bank_pix"
+            : refunded > 0
+              ? "has_refunds"
+              : null,
+        bankRefundedCents: Number(p.bank_refunded),
       });
     }
   }
@@ -162,17 +173,17 @@ async function addMoneyActions(
       amount_cents: string;
       source: string;
       order_action: string | null;
-    }>(sql`select id, amount_cents, source, order_action from payment_refunds
-            where reversed_at is null and id in (${sql.join(
-              refundIds.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )})`);
+      on_order: boolean;
+    }>(sql`select r.id, r.amount_cents, r.source, r.order_action, p.order_id is not null as on_order
+             from payment_refunds r join payments p on p.id = r.payment_id
+            where r.reversed_at is null and r.id = any(${uuidArray(refundIds)}::uuid[])`);
     for (const r of found.rows)
       refunds.set(r.id, {
         id: r.id,
         amountCents: Number(r.amount_cents),
         cancellable:
           r.source === "owner" && (r.order_action === "await_payment" || r.order_action === "none"),
+        onOrder: r.on_order,
       });
   }
   rows.forEach(({ entry }, i) => {

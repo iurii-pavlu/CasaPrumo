@@ -738,6 +738,8 @@ describe("money given back to a client (S1b-2)", () => {
         orderReceivedCents: 10_000,
         orderFinalCents: 45_000,
         reversible: true,
+        reverseBlockedBy: null,
+        bankRefundedCents: 0,
       });
       expect(incomeOf(ledger, stray.paymentId)?.payment).toMatchObject({
         onOrder: false,
@@ -745,6 +747,7 @@ describe("money given back to a client (S1b-2)", () => {
         orderReceivedCents: null,
         orderFinalCents: null,
         reversible: false,
+        reverseBlockedBy: "no_order",
       });
 
       const back = await refund(tx, owner, {
@@ -757,9 +760,13 @@ describe("money given back to a client (S1b-2)", () => {
       expect(incomeOf(ledger, adv.paymentId)?.payment).toMatchObject({
         refundableCents: 7_000,
         reversible: false,
+        reverseBlockedBy: "has_refunds",
       });
       const line = ledger.find((e) => e.refund?.id === back.refundId);
-      expect(line).toMatchObject({ amountCents: -3_000, refund: { amountCents: 3_000, cancellable: true } });
+      expect(line).toMatchObject({
+        amountCents: -3_000,
+        refund: { amountCents: 3_000, cancellable: true, onOrder: true },
+      });
       // Without the owner's flag (the accountant's view) no row carries them.
       const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
       expect(plain.some((e) => e.payment || e.refund)).toBe(false);

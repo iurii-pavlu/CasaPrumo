@@ -380,7 +380,8 @@
         "forbidden": "Só o proprietário pode associar pagamentos.",
         "error": "Não foi possível associar o pagamento. Tente de novo."
       },
-      "returned": "devolvido ao cliente"
+      "returned": "devolvido ao cliente",
+      "returnedOn": "devolvido em {date}"
     },
     "package": {
       "month": "Mês",
@@ -496,7 +497,11 @@
       "refundDescription": "Dinheiro que você devolveu ao cliente. Nas contas entra uma linha negativa no dia da devolução.",
       "reverseDescription": "O pagamento foi registrado por engano (pedido, valor, forma ou dia errados). O registro é cancelado e sai das contas; registre o pagamento certo de novo.",
       "reverseInbox": "O Pix volta para «Pix sem pedido», para ser ligado ao pedido certo.",
-      "reverseNotAllowed": "Este registro não pode ser cancelado: um Pix pelo próprio QR é registro do banco, e num pagamento com devolução cancele primeiro a devolução. Dinheiro devolvido ao cliente é uma devolução.",
+      "reverseNotAllowed": {
+        "bank_pix": "Pix pelo próprio QR é registro do banco e não se cancela. O dinheiro devolvido ao cliente registre como devolução.",
+        "has_refunds": "Este pagamento tem uma devolução: cancele antes a devolução e depois o registro.",
+        "no_order": "Este Pix ainda está em «Pix sem pedido»: não há o que cancelar, associe-o a um pedido ou devolva ao cliente."
+      },
       "cancelDescription": "A devolução foi lançada por engano. Ela é cancelada, sua linha sai das contas e o pedido volta a ter esse dinheiro.",
       "amount": "Valor",
       "method": "Como devolveu",
@@ -504,7 +509,7 @@
         "cash": "Dinheiro",
         "card": "Cartão",
         "transfer": "Transferência",
-        "pix": "Pix pelo app do banco"
+        "pix": "Pix comum ao cliente (não «Devolver»)"
       },
       "date": "Dia da devolução",
       "reason": "Motivo",
@@ -517,7 +522,7 @@
         "none": "Nada muda"
       },
       "actionNoneHint": "Depois da devolução o pedido continua com todo o seu valor.",
-      "actionAwaitHint": "O pedido volta a esperar pagamento; a parte do instalador, a comissão do parceiro e a margem saem até ele ser pago.",
+      "actionAwaitHint": "O pedido volta a aguardar pagamento; a parte do instalador, a comissão do parceiro e a margem saem até ele ser pago, e o que já foi pago vira pagamento a mais, com a decisão para você.",
       "actionReduceHint": "O valor do pedido passa a {amount}. Se o pedido está pago, a parte do instalador, a comissão do parceiro e a margem são recalculadas; o que já foi pago acima do novo valor vira pagamento a mais, e a decisão sobre ele é sua.",
       "actionCloseHint": "Todo o dinheiro do pedido foi devolvido ao cliente. O pedido passa a «Perdido»; as partes do instalador e do parceiro saem, e o que já foi pago vira pagamento a mais.",
       "lostReason": "Por que o pedido foi perdido",
@@ -559,7 +564,7 @@
         "too_much": "Mais do que resta no pagamento",
         "not_refundable": "Não é possível registrar a devolução deste pedido ou pagamento agora",
         "action": "Para este valor cabe outra escolha sobre o pedido",
-        "override_order": "Pedido marcado como pago à mão: essas devoluções virão na próxima atualização",
+        "override_order": "O pedido foi marcado como pago à mão: o painel ainda não registra devoluções desses pedidos. Anote o valor e o dia para lançá-los quando essa parte chegar (antes do banco real).",
         "job_in_progress": "Há uma visita em andamento neste pedido: feche-o depois da visita",
         "partner_below_zero": "A comissão do parceiro neste pedido ficaria abaixo de zero: altere ou cancele antes o seu ajuste",
         "team_row_missing": "Um instalador com parte neste pedido não está na equipe do pedido: confira a equipe e tente de novo",
@@ -572,7 +577,8 @@
         "pix_unavailable": "O banco não respondeu e o QR não foi retirado. Tente de novo",
         "demo": "Na demonstração não é salvo",
         "signed_out": "Entre de novo",
-        "error": "Não foi possível salvar, tente de novo"
+        "error": "Não foi possível salvar, tente de novo",
+        "not_decidable": "A decisão sobre esta devolução não pode mais mudar: o pedido foi pago de novo ou perdido, ou a decisão é final"
       },
       "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente.",
       "preview": {
@@ -586,7 +592,13 @@
         "none": "O pedido ainda não tem partes lançadas.",
         "failed": "Não foi possível calcular as partes",
         "retry": "Calcular de novo"
-      }
+      },
+      "nothingLeft": "Tudo deste pagamento já foi devolvido ao cliente.",
+      "bankBooked": "O banco já registrou uma devolução deste Pix: {amount}. Não a digite aqui.",
+      "cancelDescriptionInbox": "A devolução foi digitada por engano. Ela é cancelada, sua linha sai dos livros, e o Pix volta para «Pix sem pedido».",
+      "clashBooked": "O banco já devolveu {amount} deste Pix: essa devolução do banco foi registrada",
+      "clashWaits": "Uma devolução do banco deste Pix aguarda a sua decisão no topo de «Operações»",
+      "clashNoAnswer": "O banco não respondeu sobre as devoluções deste Pix: o painel vai perguntar de novo"
     }
   }
 }
