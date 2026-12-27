@@ -252,7 +252,8 @@ describe("review request after payment (B-26)", () => {
       expect(journal[1]!.summary_ru).toMatch(/готова, ждёт отправки в WhatsApp$/);
       expect(journal[2]!.summary_ru).toMatch(/открыта в WhatsApp$/);
       expect(journal[3]!.summary_ru).toMatch(/снова открыта в WhatsApp$/);
-      expect(journal[4]!.summary_ru).toMatch(/получен: 5★$/);
+      expect(journal[4]!.summary_ru).toMatch(/снова открыта в WhatsApp$/);
+      expect(journal[5]!.summary_ru).toMatch(/получен: 5★$/);
       expect(JSON.stringify(journal)).not.toContain("Olá");
       expect(JSON.stringify(journal)).not.toContain("wa.me");
     });
