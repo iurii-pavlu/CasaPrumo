@@ -489,6 +489,9 @@ export async function applyBankRefunds(
       },
     },
   });
-  const unpaid = status === "paid" ? await unpayOrder(tx, audit, order, paymentId, whyRu, now) : null;
+  const unpaid =
+    status === "paid"
+      ? await unpayOrder(tx, audit, order, paymentId, whyRu, now, booked.at(-1)!.refundId)
+      : null;
   return { orderStatus: next, receivedCents: money.receivedCents, unpaid };
 }

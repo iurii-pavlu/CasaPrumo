@@ -5,6 +5,8 @@ import { systemContext, withAudit } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { bookPix } from "@/server/payments/booking";
 import { cancelRefund, recordRefund } from "@/server/payments/refunds";
+import { recordManualPayment } from "@/server/payments/manual";
+import { payInstallerPayout } from "@/server/payouts/payouts";
 import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconcile";
 import type { PixProvider } from "@/server/payments/types";
 import { parseReceivedPix } from "@/server/payments/webhook";
@@ -423,6 +425,113 @@ describe("bank refunds (S1d, rule 5)", () => {
       });
     });
 
+    const ownerIdOf = async (tx: DbExecutor) =>
+      (await rows<{ id: string }>(tx, sql`select id from users where role = 'owner' limit 1`))[0]!.id;
+    const asOwnerCtx = (id: string) =>
+      ({ actorType: "user", actorId: id, actorRole: "owner", channel: "web" }) as const;
+    const typeRefund = (
+      tx: DbExecutor,
+      ownerId: string,
+      paymentId: string,
+      cents: number,
+      refundable: number,
+    ) =>
+      withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+        recordRefund(
+          inner,
+          audit,
+          new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() }),
+          ownerId,
+          {
+            paymentId,
+            amountCents: cents,
+            expectedRefundableCents: refundable,
+            method: "pix",
+            refundedOn: localDate(new Date()),
+            reason: "Cliente pediu de volta",
+            orderAction: "none",
+          },
+        ),
+      );
+    const cancelTyped = (
+      tx: DbExecutor,
+      ownerId: string,
+      refundId: string,
+      cents: number,
+      provider: PixProvider,
+    ) =>
+      withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+        cancelRefund(inner, audit, provider, ownerId, {
+          refundId,
+          reason: "Digitado por engano",
+          expectedAmountCents: cents,
+        }),
+      );
+
+    it("opens again, with no refund named, when the owner's part of a mixed full refund is cancelled (review F1)", async () => {
+      await inWorld(async (tx) => {
+        const ownerId = await ownerIdOf(tx);
+        const pix = strayPix({ amountCents: 15_000 });
+        const first = await bookPix(tx, ctx, pix, webhook);
+        const typed = await typeRefund(tx, ownerId, first.paymentId, 5_000, 15_000);
+        await bookPix(tx, ctx, { ...pix, refunds: [devolvido("DM1", 10_000)] }, webhook);
+        const bank = (await refundsOf(tx, first.paymentId)).find((r) => r.source === "bank")!;
+        expect(await inboxOf(tx, first.paymentId)).toMatchObject({
+          resolved_by: null,
+          resolved_refund_id: bank.id,
+        });
+        const store = createMemoryPixStore();
+        store.putPix({ ...pix, refunds: [devolvido("DM1", 10_000)] });
+        await cancelTyped(
+          tx,
+          ownerId,
+          typed.refundId,
+          5_000,
+          new InterMockAdapter({ webhookSecret: "", store }),
+        );
+        expect(await inboxOf(tx, first.paymentId)).toMatchObject({
+          resolved_at: null,
+          resolved_by: null,
+          resolved_refund_id: null,
+          resolution_note: null,
+        });
+        const live = await rows<{ source: string; amount_cents: string }>(
+          tx,
+          sql`select source, amount_cents from payment_refunds
+              where payment_id = ${first.paymentId} and reversed_at is null`,
+        );
+        expect(live).toEqual([{ source: "bank", amount_cents: "10000" }]);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("is closed naming the bank's refund when the owner's full refund is cancelled and the bank's waited as a clash (review F2)", async () => {
+      await inWorld(async (tx) => {
+        const ownerId = await ownerIdOf(tx);
+        const pix = strayPix({ amountCents: 15_000 });
+        const first = await bookPix(tx, ctx, pix, webhook);
+        const typed = await typeRefund(tx, ownerId, first.paymentId, 15_000, 15_000);
+        expect(await inboxOf(tx, first.paymentId)).toMatchObject({ resolved_by: ownerId });
+        const refunded = { ...pix, refunds: [devolvido("DM2", 15_000)] };
+        expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsBooked: { clashes: 1 } });
+        const store = createMemoryPixStore();
+        store.putPix(refunded);
+        const cancelled = await cancelTyped(
+          tx,
+          ownerId,
+          typed.refundId,
+          15_000,
+          new InterMockAdapter({ webhookSecret: "", store }),
+        );
+        expect(cancelled.clash).toMatchObject({ booked: 1, stillWaiting: 0 });
+        const bank = (await refundsOf(tx, first.paymentId)).find((r) => r.source === "bank")!;
+        const inbox = await inboxOf(tx, first.paymentId);
+        expect(inbox).toMatchObject({ resolved_by: null, resolved_refund_id: bank.id });
+        expect(inbox.resolved_at).not.toBeNull();
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
     it("is closed when the first record of the Pix already carries the whole refund", async () => {
       await inWorld(async (tx) => {
         const pix = strayPix({ refunds: [devolvido("DI3", 12_345)] });
@@ -524,7 +633,7 @@ describe("bank refunds (S1d, rule 5)", () => {
       await inWorld(async (tx, w) => {
         const { pix, paymentId, cancel } = await clashed(tx, w);
         const cancelled = await cancel(pix);
-        expect(cancelled.clash).toEqual({
+        expect(cancelled.clash).toMatchObject({
           bankAnswered: true,
           booked: 1,
           bookedCents: 30_000,
@@ -545,8 +654,78 @@ describe("bank refunds (S1d, rule 5)", () => {
         const [clash] = await clashOf(tx, paymentId);
         const bank = (await refundsOf(tx, paymentId)).find((r) => r.source === "bank")!;
         expect(clash).toMatchObject({ resolved_refund_id: bank.id });
+        expect(cancelled.clash!.lastRefundId).toBe(bank.id);
         expect(clash!.resolved_at).not.toBeNull();
         expect(await orderStatusOf(tx, w.orderB)).toBe("partially_paid");
+      });
+    });
+
+    it("names the bank's refund on the overpayment when it takes a paid order below its amount (review)", async () => {
+      await inWorld(async (tx, w) => {
+        const store = createMemoryPixStore();
+        const ownerId = await owner(tx);
+        await asOwner(tx, () =>
+          tx.execute(
+            sql`insert into pay_models (user_id, type, params, effective_from)
+                values (${w.installerB}, 'pct_of_job'::pay_model_type, ${JSON.stringify({ share_bp: 4000 })}::jsonb, ${localDate(new Date())})`,
+          ),
+        );
+        const { pix, txid } = await finishB(tx, w, store);
+        const { pix: paid } = pix.simulatePayment({ txid, payerName: "Joana Silva" });
+        const first = await bookPix(tx, ctx, paid, webhook);
+        const [payout] = await rows<{ id: string; amount_cents: string }>(
+          tx,
+          sql`select p.id, p.amount_cents from payouts p join payout_accruals a on a.payout_id = p.id
+              where a.order_id = ${w.orderB}`,
+        );
+        await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          payInstallerPayout(inner, audit, ownerId, {
+            payoutId: payout!.id,
+            expectedAmountCents: Number(payout!.amount_cents),
+            method: "pix",
+            paidOn: localDate(new Date()),
+          }),
+        );
+        // The owner types R$ 50,00 back on the Pix, the client pays it again in cash: paid, R$ 450,00.
+        const typed = await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          recordRefund(inner, audit, pix, ownerId, {
+            paymentId: first.paymentId,
+            amountCents: 5_000,
+            expectedRefundableCents: 45_000,
+            method: "pix",
+            refundedOn: localDate(new Date()),
+            reason: "Cliente pediu de volta",
+            orderAction: "await_payment",
+          }),
+        );
+        await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          recordManualPayment(inner, audit, pix, ownerId, {
+            orderId: w.orderB,
+            draft: { method: "cash", amount: "50,00", date: localDate(new Date()), note: "" },
+            expectedDueCents: 5_000,
+          }),
+        );
+        expect(await orderStatusOf(tx, w.orderB)).toBe("paid");
+        // The bank gives the whole Pix back: it does not fit beside the typed R$ 50,00.
+        const refunded = { ...store.getPix(paid.e2eId)!, refunds: [devolvido("D20", 45_000)] };
+        store.putPix(refunded);
+        expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsBooked: { clashes: 1 } });
+        const cancelled = await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          cancelRefund(inner, audit, pix, ownerId, {
+            refundId: typed.refundId,
+            reason: "Devolução feita no app do banco",
+            expectedAmountCents: 5_000,
+          }),
+        );
+        const bank = (await refundsOf(tx, first.paymentId)).find((r) => r.source === "bank")!;
+        expect(cancelled).toMatchObject({ receivedCents: 5_000, clash: { lastRefundId: bank.id } });
+        expect(await orderStatusOf(tx, w.orderB)).not.toBe("paid");
+        // The typed refund's own overpayment closed when the cash paid the order again; the open one is the bank's.
+        const over = await rows<{ kind: string; refund_id: string | null }>(
+          tx,
+          sql`select kind, refund_id from overpayments where order_id = ${w.orderB} and status = 'open'`,
+        );
+        expect(over).toEqual([{ kind: "installer", refund_id: bank.id }]);
       });
     });
 
@@ -559,7 +738,13 @@ describe("bank refunds (S1d, rule 5)", () => {
           },
         });
         const cancelled = await cancel(silent);
-        expect(cancelled.clash).toEqual({ bankAnswered: false, booked: 0, bookedCents: 0, stillWaiting: 1 });
+        expect(cancelled.clash).toEqual({
+          bankAnswered: false,
+          booked: 0,
+          bookedCents: 0,
+          stillWaiting: 1,
+          lastRefundId: null,
+        });
         expect(cancelled).toMatchObject({ orderStatus: "paid", receivedCents: 45_000 });
         expect((await clashOf(tx, paymentId))[0]).toMatchObject({ resolved_at: null });
         const note = await rows<{ summary_ru: string }>(

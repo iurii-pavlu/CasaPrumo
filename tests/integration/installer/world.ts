@@ -117,6 +117,9 @@ export async function inWorld(fn: (tx: DbExecutor, world: World) => Promise<void
       );
       if (rows[0]?.list) await tx.execute(sql.raw(`truncate ${rows[0].list}`));
       await seedDemo(tx);
+      // The demo's sprint ends on 24/01/2027 and a finished sprint stops counting (B-51b): these tests
+      // record money and reviews today, so the sprint always holds today.
+      await tx.execute(sql`update sprints set ends_on = greatest(ends_on, current_date + 30)`);
       // The demo leaves one job of its day running; these tests start from an idle installer.
       await tx.execute(
         sql`update jobs set finished_at = started_at + interval '2 hours' where started_at is not null and finished_at is null`,
