@@ -67,7 +67,7 @@ CP_POSTGRES_IMAGE=ghcr.io/iurii-pavlu/casaprumo-postgres:17-walg-3.0.11-age-1.3.
 
 ## Агент обновлений (один раз на сервер)
 
-Кнопка в «Сервер и обновления» (B-43b) работает через небольшую службу на сервере, агент обновлений (`deploy/updater`, docs/adr/0015-updater-agent.md). Поставьте его один раз, после самой панели (`RUNBOOK_INSTALL.ru.md`), из папки панели:
+Кнопка в «Сервер и обновления» (B-43b) работает через небольшую службу на сервере, агент обновлений (`deploy/updater`, docs/adr/0015-updater-agent.md). Поставьте его один раз, после самой панели (`RUNBOOK_INSTALL.ru.md`, шаг 35), из папки панели:
 
 ```
 sudo sh deploy/updater/setup.sh

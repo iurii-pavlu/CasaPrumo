@@ -36,6 +36,8 @@ import {
 import { useServerCompanySettings } from "./company-settings-context";
 import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
+import { FuelCard } from "./fuel-card";
+import type { FuelSettingsData } from "./fuel-logic";
 import { useCompanySettings } from "./use-company-settings";
 import { PriceListCard } from "./price-list-card";
 import { LegalCard } from "./legal-card";
@@ -75,9 +77,12 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
 export function CompanyTab({
   reviewRules = null,
   legal = null,
+  fuel = null,
 }: {
   reviewRules?: ReviewRules | null;
   legal?: CompanyLegal | null;
+  /** Fuel and cars (B-49b): the owner's, with the database only. */
+  fuel?: FuelSettingsData | null;
 }) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
@@ -155,6 +160,7 @@ export function CompanyTab({
             {reviewRules && (
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
+            {fuel && canEdit && <FuelCard key={JSON.stringify(fuel)} data={fuel} />}
             <LegalCard legal={legal} canEdit={canEdit} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
@@ -285,6 +291,7 @@ function QuoteSettingsCard({ settings, canEdit, onServer, onSave, onReset }: Quo
           {field("highCeiling", "percent")}
           {field("urgent", "percent")}
           {field("porcelain", "money", t("fields.porcelainHint"))}
+          {field("washingMinimum", "money", t("fields.washingMinimumHint"))}
         </div>
 
         <div className="flex flex-col gap-2" data-testid="company-travel">

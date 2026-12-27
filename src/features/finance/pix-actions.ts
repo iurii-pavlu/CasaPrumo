@@ -28,6 +28,7 @@ export type PixMatchResult =
         | "too_much"
         | "pix_paid"
         | "pix_unavailable"
+        | "refunded"
         | "demo"
         | "signed_out"
         | "forbidden"
@@ -51,6 +52,7 @@ const codeStatus = {
   TOO_MUCH: "too_much",
   PIX_PAID: "pix_paid",
   PIX_UNAVAILABLE: "pix_unavailable",
+  REFUNDED: "refunded",
 } as const;
 
 /** Matches the inbox Pix `unmatchedId` to `orderId`; `expectedDueCents` is what the screen showed as still owed. */

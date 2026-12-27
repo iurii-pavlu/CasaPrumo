@@ -14,6 +14,8 @@ import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo
 import type { OrderAgreement, OrderPaymentState, OrdersData, VisitPerson } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
+import { receivedByOrder } from "@/server/payments/received";
+import { DEFAULT_FUEL_ORIGIN, loadFuelSettings } from "@/server/settings/fuel";
 import {
   citySlugs,
   displayPhone,
@@ -61,6 +63,12 @@ export async function loadOrdersData(
   options: { payments?: boolean; agreements?: boolean } = {},
 ): Promise<OrdersData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
+  const cityNames = new Map(
+    (await db.select({ id: schema.cities.id, name: schema.cities.name }).from(schema.cities)).map((c) => [
+      c.id,
+      c.name,
+    ]),
+  );
 
   const clientRows = await db
     .select()
@@ -248,17 +256,8 @@ export async function loadOrdersData(
 
   const firstOpen = orders.find((o) => o.status !== "paid" && o.status !== "lost" && o.status !== "new_lead");
   // What each payable order took so far (B-27c): confirmed payments only (invariant 2).
-  const paidRows = !options.payments
-    ? []
-    : await db
-        .select({
-          orderId: schema.payments.orderId,
-          cents: sql<string>`sum(${schema.payments.amountCents})`,
-        })
-        .from(schema.payments)
-        .where(and(eq(schema.payments.status, "confirmed"), isNotNull(schema.payments.orderId)))
-        .groupBy(schema.payments.orderId);
-  const paidBy = new Map(paidRows.map((r) => [r.orderId, Number(r.cents)]));
+  // Received money: confirmed payments less their refunds (S1).
+  const paidBy: Map<string | null, number> = !options.payments ? new Map() : await receivedByOrder(db, null);
   const payments: Record<string, OrderPaymentState> = {};
   for (const { order } of options.payments ? orderRows : []) {
     const stage =
@@ -282,6 +281,20 @@ export async function loadOrdersData(
     };
   }
 
+  // The order's distance field (B-49b): the origin of the fuel settings and the client's address.
+  const clientById = new Map(clientRows.map((c) => [c.id, c]));
+  const travelOrders: Record<string, { metres: number | null; destination: string | null; paid: boolean }> =
+    {};
+  for (const { order } of orderRows) {
+    const c = clientById.get(order.clientId);
+    const city = cityNames.get(order.cityId);
+    const destination = c?.address ? [c.address, c.district, city, "SC"].filter(Boolean).join(", ") : null;
+    travelOrders[orderNumber(order.number)] = {
+      metres: order.travelDistanceM,
+      destination,
+      paid: order.paidAt !== null,
+    };
+  }
   const { agreements, visitPeople } = options.agreements
     ? await loadAgreements(
         db,
@@ -305,9 +318,19 @@ export async function loadOrdersData(
     people,
     onServer: true,
     payments,
+    travel: { origin: await fuelOriginOf(db), orders: travelOrders },
     agreements,
     visitPeople,
   };
+}
+
+/** The origin of the fuel settings in force; the default while none is saved or the row is broken. */
+async function fuelOriginOf(db: DbExecutor): Promise<string> {
+  try {
+    return (await loadFuelSettings(db, new Date()))?.origin ?? DEFAULT_FUEL_ORIGIN;
+  } catch {
+    return DEFAULT_FUEL_ORIGIN;
+  }
 }
 
 const AGREEABLE: ReadonlySet<DbOrderStatus> = new Set([
