@@ -11,6 +11,7 @@ import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconci
 import type { PixProvider } from "@/server/payments/types";
 import { parseReceivedPix } from "@/server/payments/webhook";
 import type { PixRefund, ReceivedPix } from "@/server/payments/types";
+import { loadFinanceData } from "@/server/repositories/db/finance";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 
@@ -190,6 +191,15 @@ describe("bank refunds (S1d, rule 5)", () => {
       expect((await minusLinesOf(tx, booked.paymentId))[0]).toMatchObject({
         amount_cents: "-10000",
         order_id: w.orderB,
+      });
+      // Finance → Операции (S1e-2d): the Pix by its own QR is the bank's record; its refund is
+      // the bank's, and the rest can still go back.
+      const ledger = (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+      expect(ledger.find((e) => e.payment?.id === booked.paymentId)?.payment).toMatchObject({
+        refundableCents: 35_000,
+        reversible: false,
+        reverseBlockedBy: "bank_pix",
+        bankRefundedCents: 10_000,
       });
     });
   });

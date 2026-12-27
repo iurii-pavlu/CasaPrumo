@@ -49,6 +49,10 @@ function useOutcome() {
           ? { description: t("orderNow", { number: result.orderNumber, status: t(`orderStatus.${status}`) }) }
           : undefined,
       );
+      // «Отменить возврат» asked the bank again about the Pix's own refunds (S1d-2).
+      const clash = result.clash;
+      if (clash && clash.booked > 0) toast(t("clashBooked", { amount: formatMoney(clash.bookedCents) }));
+      if (clash && clash.stillWaiting > 0) toast(t(clash.bankAnswered ? "clashWaits" : "clashNoAnswer"));
       onClose();
       router.refresh();
       return true;
@@ -133,7 +137,14 @@ export function PaymentMoneyDrawer({
         ))}
       </div>
       {tab === "refund" ? (
-        <RefundForm payment={payment} today={today} onClose={onClose} />
+        payment.refundableCents === 0 ? (
+          // Everything this payment brought is back already: a form here could only fail.
+          <p className="rounded-md bg-surface p-2 text-sm" data-testid="refund-nothing-left">
+            {t("nothingLeft")}
+          </p>
+        ) : (
+          <RefundForm payment={payment} cameByPix={entry.method === "pix"} today={today} onClose={onClose} />
+        )
       ) : (
         <ReverseForm payment={payment} fromInbox={entry.method === "pix"} onClose={onClose} />
       )}
@@ -143,10 +154,13 @@ export function PaymentMoneyDrawer({
 
 function RefundForm({
   payment,
+  cameByPix,
   today,
   onClose,
 }: {
   payment: LedgerPayment;
+  /** The payment came by Pix: a «Devolver» in the bank app is the bank's record, never typed here. */
+  cameByPix: boolean;
   today: string;
   onClose: () => void;
 }) {
@@ -225,6 +239,12 @@ function RefundForm({
       <p className="text-sm text-muted-foreground">
         {t("holds", { amount: formatMoney(payment.refundableCents) })}
       </p>
+      {payment.bankRefundedCents > 0 && (
+        // What the bank has already booked is not typed again (S1d).
+        <p className="rounded-md bg-surface p-2 text-sm" data-testid="refund-bank-booked">
+          {t("bankBooked", { amount: formatMoney(payment.bankRefundedCents) })}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-sm">
           {t("amount")}
@@ -254,12 +274,12 @@ function RefundForm({
         <select value={draft.method} onChange={(e) => set({ method: e.target.value })} className={fieldClass}>
           {refundMethods.map((m) => (
             <option key={m} value={m}>
-              {t(`methods.${m}`)}
+              {m === "pix" ? t("methodPixOption") : t(`methods.${m}`)}
             </option>
           ))}
         </select>
       </label>
-      {draft.method === "pix" && (
+      {(cameByPix || draft.method === "pix") && (
         // A devolução made with «Devolver» in the bank app comes from the bank's record (S1d):
         // typed here too, the same money would count twice.
         <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="refund-pix-warning">
@@ -385,7 +405,7 @@ function ReverseForm({
   if (!payment.reversible)
     return (
       <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="reverse-not-allowed">
-        {t("reverseNotAllowed")}
+        {t(`reverseNotAllowed.${payment.reverseBlockedBy ?? "has_refunds"}`)}
       </p>
     );
 
@@ -458,7 +478,7 @@ export function CancelRefundDrawer({ refund, onClose }: { refund: LedgerRefund; 
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("titleRefund", { amount: formatMoney(refund.amountCents) })}
-      description={t("cancelDescription")}
+      description={t(refund.onOrder ? "cancelDescription" : "cancelDescriptionInbox")}
     >
       <form
         lang={locale}

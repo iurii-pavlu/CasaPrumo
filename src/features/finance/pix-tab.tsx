@@ -108,7 +108,9 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
                   </span>
                   <span className="text-muted-foreground tabular-nums">
                     {entry ? formatMoney(entry.amountCents) : "—"} ·{" "}
-                    {t("pix.resolvedOn", { date: formatDate(p.resolvedAt!) })}
+                    {t(entry?.orderNumber ? "pix.resolvedOn" : "pix.returnedOn", {
+                      date: formatDate(p.resolvedAt!),
+                    })}
                   </span>
                 </li>
               );

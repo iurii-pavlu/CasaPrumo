@@ -94,6 +94,10 @@ export interface LedgerPayment {
   orderFinalCents: number | null;
   /** «Отменить запись» may be offered: typed by the owner or matched from the inbox, no live refund. */
   reversible: boolean;
+  /** Why «Отменить запись» is not offered: a Pix by its own QR, a live refund, a Pix on no order. */
+  reverseBlockedBy: "bank_pix" | "has_refunds" | "refund_final" | "no_order" | null;
+  /** What the bank's own record has already given back from this payment (S1d). */
+  bankRefundedCents: number;
 }
 
 export interface LedgerRefund {
@@ -101,6 +105,8 @@ export interface LedgerRefund {
   amountCents: number;
   /** The owner's refund with «ждать доплату» or «ничего»: «Отменить возврат» may be offered. */
   cancellable: boolean;
+  /** False for a refund of a Pix on no order: cancelled, the money goes back to «Pix без заказа». */
+  onOrder: boolean;
 }
 
 /** Periods of the Finance screen. */

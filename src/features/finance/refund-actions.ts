@@ -47,12 +47,19 @@ export type MoneyActionStatus =
   | "not_reversible"
   | "pix_paid"
   | "pix_unavailable"
+  | "not_decidable"
   | "demo"
   | "signed_out"
   | "error";
 
 export type MoneyActionResult =
-  | { status: "ok"; orderNumber: string | null; orderStatus: string | null }
+  | {
+      status: "ok";
+      orderNumber: string | null;
+      orderStatus: string | null;
+      /** «Отменить возврат» re-read the bank's refunds of the Pix (S1d-2). */
+      clash?: { bankAnswered: boolean; booked: number; bookedCents: number; stillWaiting: number } | null;
+    }
   | { status: "invalid"; errors: RefundErrors }
   | { status: MoneyActionStatus };
 
@@ -100,13 +107,14 @@ const statusOf: Record<string, MoneyActionStatus> = {
   NOT_REVERSIBLE: "not_reversible",
   PIX_PAID: "pix_paid",
   PIX_UNAVAILABLE: "pix_unavailable",
+  NOT_DECIDABLE: "not_decidable",
 };
 
 type Work = (
   tx: DbExecutor,
   audit: AuditRecorder,
   actorId: string,
-) => Promise<{ orderNumber: string | null; orderStatus: string | null }>;
+) => Promise<Omit<Extract<MoneyActionResult, { status: "ok" }>, "status">>;
 
 /** Checks the person, then runs `work` in one journalled transaction and maps its refusals. */
 async function run(work: Work | null): Promise<MoneyActionResult> {
@@ -280,6 +288,14 @@ export async function cancelRefundAction(
       reason: clean,
       expectedAmountCents: input.data.expectedAmountCents,
     });
-    return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };
+    const clash = done.clash
+      ? {
+          bankAnswered: done.clash.bankAnswered,
+          booked: done.clash.booked,
+          bookedCents: done.clash.bookedCents,
+          stillWaiting: done.clash.stillWaiting,
+        }
+      : null;
+    return { orderNumber: done.orderNumber, orderStatus: done.orderStatus, clash };
   });
 }
