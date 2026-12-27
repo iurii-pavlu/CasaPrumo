@@ -267,6 +267,13 @@
       "when": 1798383362663,
       "tag": "0037_reporting_orders_received",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798385881487,
+      "tag": "0038_measurements",
+      "breakpoints": true
     }
   ]
 }

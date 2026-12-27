@@ -21,6 +21,7 @@ import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import type { CompanyLegal } from "@/features/settings/legal-logic";
 import type { FuelSettingsData } from "@/features/settings/fuel-logic";
+import type { StoredMeasurementTemplates } from "@/lib/measurements";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import type { SocialData } from "@/features/social/data";
 import type { TeamData } from "@/features/team/data";
@@ -114,6 +115,8 @@ export interface SettingsRepository {
   serverUpdates(): Promise<ServerUpdatesLive | null>;
   /** Settings → Компания → fuel and cars (`travel.fuel`, B-49b). Null in the demo. */
   fuel(): Promise<FuelSettingsData | null>;
+  /** Settings → Компания → measurement templates (C-06). Null in the demo. */
+  measurementTemplates(): Promise<StoredMeasurementTemplates | null>;
 }
 
 export interface ReportsRepository {

@@ -36,4 +36,5 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
 - `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
+- `measurement_sets` and `measurements` (C-06, migration `0038_measurements`): owner, manager and `system` read and write; an installer reads the sets of the orders they are on, helpers included (as B1c shows them the visit), and writes only through the server service, as Start and Finish; the accountant and a contractor see none (they show the inside of a client's home and neither works with it); the app role has no DELETE.
 - Contractor campaigns: Marketing has no tables yet (Phase C1); the contractor panel keeps its demo campaigns until then.

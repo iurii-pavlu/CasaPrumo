@@ -374,6 +374,28 @@ CREATE TYPE "public"."ledger_type" AS ENUM (
 
 
 --
+-- Name: measurement_job_type; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."measurement_job_type" AS ENUM (
+    'curtains_blinds',
+    'tv_mount',
+    'furniture_assembly'
+);
+
+
+--
+-- Name: measurement_unit; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."measurement_unit" AS ENUM (
+    'mm',
+    'cm',
+    'm'
+);
+
+
+--
 -- Name: message_kind; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -2173,6 +2195,50 @@ END),
 
 
 --
+-- Name: measurement_sets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."measurement_sets" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "job_id" "uuid",
+    "job_type" "public"."measurement_job_type" NOT NULL,
+    "place" "text",
+    "taken_by" "uuid" NOT NULL,
+    "taken_at" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "deleted_at" timestamp with time zone,
+    CONSTRAINT "measurement_sets_place" CHECK ((("place" IS NULL) OR (("length"(TRIM(BOTH FROM "place")) > 0) AND ("length"("place") <= 80))))
+);
+
+
+--
+-- Name: measurements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."measurements" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "set_id" "uuid" NOT NULL,
+    "position" integer NOT NULL,
+    "field" "text" NOT NULL,
+    "label_ru" "text" NOT NULL,
+    "label_pt" "text" NOT NULL,
+    "value_mm" integer NOT NULL,
+    "unit" "public"."measurement_unit" NOT NULL,
+    "note" "text",
+    "photo_file_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "measurements_field_format" CHECK (("field" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::"text")),
+    CONSTRAINT "measurements_labels" CHECK ((("length"(TRIM(BOTH FROM "label_ru")) > 0) AND ("length"(TRIM(BOTH FROM "label_pt")) > 0))),
+    CONSTRAINT "measurements_note" CHECK ((("note" IS NULL) OR (("length"(TRIM(BOTH FROM "note")) > 0) AND ("length"("note") <= 500)))),
+    CONSTRAINT "measurements_position" CHECK (("position" >= 0)),
+    CONSTRAINT "measurements_value" CHECK ((("value_mm" >= 0) AND ("value_mm" <= 100000)))
+);
+
+
+--
 -- Name: message_queue; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3838,7 +3904,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(35, '35f6255177de7d4f5c4beac5a19b0020b21966d46dd3a0acd0b2ad294a99b633', 1798026838155),
 	(36, '8a20bdc587afd9187c9d3c347a7cfd67e44d4eac905b8c0024bae7855bf9e5ce', 1798043895678),
 	(37, 'e345135d8a301441944236b0de289bca1f35218d2ae6fcbae7e0ae21e81d58ba', 1798381756550),
-	(38, '89d22e75a61862d9dcda4f65a74e16529dbf5c47053be7d9d130c4bb63b513d4', 1798383362663);
+	(38, '89d22e75a61862d9dcda4f65a74e16529dbf5c47053be7d9d130c4bb63b513d4', 1798383362663),
+	(39, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798385881487);
 
 
 --
@@ -4161,6 +4228,18 @@ INSERT INTO "public"."ledger_entries" ("id", "type", "category", "amount_cents",
 	('01a2b801-2390-7a44-a167-4945ec27a71e', 'expense', 'ads', 9000, '2026-12-06', 'card', 'Google Ads · Блуменау, неделя', NULL, NULL, NULL, NULL, '01a2b801-232c-79b8-bdad-4ce307a5926b', NULL, '01a2b801-2333-7bb9-8725-43db429b85a8', '2026-12-27 14:56:51.992151+00', '2026-12-27 14:56:51.992151+00', NULL, NULL),
 	('01a2b801-2390-7991-ae69-bf96ba06e141', 'expense', 'ads', 6000, '2026-12-06', 'card', 'Google Ads · Балнеариу-Камбориу, неделя', NULL, NULL, NULL, NULL, '01a2b801-232d-73ca-94f0-2ddec0dcf8e6', NULL, '01a2b801-2333-7bb9-8725-43db429b85a8', '2026-12-27 14:56:51.992151+00', '2026-12-27 14:56:51.992151+00', NULL, NULL),
 	('01a2b801-2390-7b5e-b5ef-924876d6a51e', 'income', 'services', 98000, '2026-12-07', 'pix', 'Оплата заказа · Beatriz', '01a2b801-2365-7fd9-921c-1eb425f4feea', '01a2b801-2385-72e8-a6b9-2b9448a28069', NULL, NULL, '01a2b801-232d-73ca-94f0-2ddec0dcf8e6', '01a2b801-2335-7277-ad44-69bc7c8b5a00', '01a2b801-2333-7bb9-8725-43db429b85a8', '2026-12-27 14:56:51.992151+00', '2026-12-27 14:56:51.992151+00', NULL, NULL);
+
+
+--
+-- Data for Name: measurement_sets; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: measurements; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -4770,7 +4849,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 38, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 39, true);
 
 
 --
@@ -5044,6 +5123,14 @@ ALTER TABLE ONLY "public"."job_runs"
 
 
 --
+-- Name: jobs jobs_id_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."jobs"
+    ADD CONSTRAINT "jobs_id_order_key" UNIQUE ("id", "order_id");
+
+
+--
 -- Name: jobs jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5073,6 +5160,22 @@ ALTER TABLE ONLY "public"."leads"
 
 ALTER TABLE ONLY "public"."ledger_entries"
     ADD CONSTRAINT "ledger_entries_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: measurement_sets measurement_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: measurements measurements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5859,6 +5962,34 @@ CREATE UNIQUE INDEX "ledger_entries_payout_key" ON "public"."ledger_entries" USI
 --
 
 CREATE UNIQUE INDEX "ledger_entries_refund_key" ON "public"."ledger_entries" USING "btree" ("refund_id") WHERE ("deleted_at" IS NULL);
+
+
+--
+-- Name: measurement_sets_job_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "measurement_sets_job_idx" ON "public"."measurement_sets" USING "btree" ("job_id");
+
+
+--
+-- Name: measurement_sets_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "measurement_sets_order_idx" ON "public"."measurement_sets" USING "btree" ("order_id", "taken_at");
+
+
+--
+-- Name: measurements_photo_file_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "measurements_photo_file_key" ON "public"."measurements" USING "btree" ("photo_file_id");
+
+
+--
+-- Name: measurements_set_field_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "measurements_set_field_key" ON "public"."measurements" USING "btree" ("set_id", "field");
 
 
 --
@@ -6772,6 +6903,46 @@ ALTER TABLE ONLY "public"."ledger_entries"
 
 
 --
+-- Name: measurement_sets measurement_sets_job_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_job_fk" FOREIGN KEY ("job_id", "order_id") REFERENCES "public"."jobs"("id", "order_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurement_sets measurement_sets_order_id_orders_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurement_sets measurement_sets_taken_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_taken_by_users_id_fk" FOREIGN KEY ("taken_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurements measurements_photo_file_id_files_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_photo_file_id_files_id_fk" FOREIGN KEY ("photo_file_id") REFERENCES "public"."files"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurements measurements_set_id_measurement_sets_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_set_id_measurement_sets_id_fk" FOREIGN KEY ("set_id") REFERENCES "public"."measurement_sets"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: message_queue message_queue_client_id_clients_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7533,6 +7704,50 @@ CREATE POLICY "ledger_entries_read" ON "public"."ledger_entries" FOR SELECT TO "
 --
 
 CREATE POLICY "ledger_entries_write" ON "public"."ledger_entries" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: measurement_sets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."measurement_sets" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurement_sets measurement_sets_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurement_sets_read" ON "public"."measurement_sets" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."orders" "o"
+  WHERE ("o"."id" = "measurement_sets"."order_id"))))));
+
+
+--
+-- Name: measurement_sets measurement_sets_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurement_sets_write" ON "public"."measurement_sets" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: measurements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."measurements" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurements measurements_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurements_read" ON "public"."measurements" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."measurement_sets" "s"
+  WHERE ("s"."id" = "measurements"."set_id"))))));
+
+
+--
+-- Name: measurements measurements_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurements_write" ON "public"."measurements" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
 
 
 --
@@ -8432,6 +8647,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."leads" TO "casaprumo_app";
 --
 
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ledger_entries" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "measurement_sets"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."measurement_sets" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "measurements"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."measurements" TO "casaprumo_app";
 
 
 --

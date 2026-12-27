@@ -19,7 +19,7 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031). */
+/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0038). */
 const RLS_TABLES = [
   "cases",
   "clients",
@@ -27,6 +27,8 @@ const RLS_TABLES = [
   "jobs",
   "leads",
   "ledger_entries",
+  "measurement_sets",
+  "measurements",
   "message_queue",
   "notification_outbox",
   "notification_rules",

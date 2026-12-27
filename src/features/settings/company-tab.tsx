@@ -38,6 +38,8 @@ import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import { FuelCard } from "./fuel-card";
 import type { FuelSettingsData } from "./fuel-logic";
+import { MeasurementTemplatesCard } from "./measurement-templates-card";
+import type { StoredMeasurementTemplates } from "@/lib/measurements";
 import { useCompanySettings } from "./use-company-settings";
 import { PriceListCard } from "./price-list-card";
 import { LegalCard } from "./legal-card";
@@ -78,11 +80,14 @@ export function CompanyTab({
   reviewRules = null,
   legal = null,
   fuel = null,
+  measurements = null,
 }: {
   reviewRules?: ReviewRules | null;
   legal?: CompanyLegal | null;
   /** Fuel and cars (B-49b): the owner's, with the database only. */
   fuel?: FuelSettingsData | null;
+  /** Measurement templates (C-06): the owner's, with the database only. */
+  measurements?: StoredMeasurementTemplates | null;
 }) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
@@ -161,6 +166,9 @@ export function CompanyTab({
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
             {fuel && canEdit && <FuelCard key={JSON.stringify(fuel)} data={fuel} />}
+            {measurements && canEdit && (
+              <MeasurementTemplatesCard key={measurements.version} stored={measurements} />
+            )}
             <LegalCard legal={legal} canEdit={canEdit} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">

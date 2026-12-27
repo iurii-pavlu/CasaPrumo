@@ -15,6 +15,7 @@ export default async function SettingsCompanyPage() {
           reviewRules={await repos.settings.reviewRules()}
           legal={await repos.settings.legal()}
           fuel={await repos.settings.fuel()}
+          measurements={await repos.settings.measurementTemplates()}
         />
       </PriceListProvider>
     </CompanySettingsProvider>
