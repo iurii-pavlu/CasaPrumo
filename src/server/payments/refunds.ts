@@ -18,14 +18,21 @@
  *     an advance (`job_scheduled`) stays as it is and Finish asks for the
  *     whole amount;
  *   - `reduce_amount` (S1b-2b): a discount or a compensation: the order's
- *     amount goes down by the refund (never to zero) and its state stays; a
+ *     amount goes down by the refund, never below the money it still holds
+ *     and never to zero; its state follows its money (an order left with
+ *     nothing received waits for payment; an advance stays scheduled); a
  *     paid order's installer accruals and partner commission follow the new
- *     figures (an automatic correction naming the refund) and its margin is
- *     taken again;
+ *     figures (an automatic correction naming the refund, refused when the
+ *     partner's total for the order would go below zero,
+ *     `PARTNER_BELOW_ZERO`) and its margin is taken again;
  *   - `close_order` (S1b-2b): only once all the order's money is back: the
  *     order is lost with the reason the owner picked, from any state that
- *     takes a refund («Ждёт оплату» too, which the board refuses), and its
- *     other refunds that waited for the money are closed with it.
+ *     still holds money (a partly paid order too, which the board refuses),
+ *     and its other refunds that waited for the money are closed with it.
+ *     An order that already waits for all its money (`awaiting_payment`,
+ *     after an earlier `await_payment`) has nothing left to refund here:
+ *     changing that earlier decision is `decideRefund`, the next step
+ *     (S1b-2c).
  *   Both are refused while any of the order's pay or commission is already
  *   paid out (`PAID_SHARES`): that becomes an overpayment the owner decides
  *   on, with S1c. A Pix on no order sent back in full settles its inbox row.
@@ -52,7 +59,7 @@ import { percentOf } from "@/lib/money";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
-import { snapshotOrderMargin } from "@/server/margin/snapshot";
+import { snapshotOnClose } from "@/server/margin/snapshot";
 import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
@@ -81,6 +88,7 @@ export type RefundErrorCode =
   | "NOT_CANCELLABLE"
   | "PAID_SHARES"
   | "JOB_IN_PROGRESS"
+  | "PARTNER_BELOW_ZERO"
   | "PIX_PAID"
   | "PIX_UNAVAILABLE";
 
@@ -257,6 +265,11 @@ async function withdrawQr(
   }
 }
 
+/** «Уменьшить сумму»: the amount less the refund, never below the money the order still holds. */
+function reducedFinal(finalCents: number, refundCents: number, receivedAfter: number): number {
+  return Math.max(finalCents - refundCents, receivedAfter);
+}
+
 /** The order's state from its received money: an advance stays scheduled, else what is owed. */
 function stateOf(status: Refundable, receivedCents: number, finalCents: number): Refundable {
   if (status === "job_scheduled") return "job_scheduled";
@@ -264,8 +277,13 @@ function stateOf(status: Refundable, receivedCents: number, finalCents: number):
   return receivedCents > 0 ? "partially_paid" : "awaiting_payment";
 }
 
-/** The inbox row of a Pix on no order that went back to the client in full: nothing left to match. */
-async function settleInbox(
+/**
+ * The inbox row of a Pix on no order that went back to the client in full: nothing left to match.
+ * Exported for S1d (a devolução the bank reports for a stray Pix). `actorId` is who settled it:
+ * `unmatched_payments_resolved` asks for a person whenever the row is resolved, so a call by the
+ * server needs that check widened first (S1d's migration).
+ */
+export async function settleInbox(
   tx: DbExecutor,
   audit: AuditRecorder,
   actorId: string,
@@ -452,7 +470,10 @@ async function reduceOrderAmount(
     const terms = payModelTerms(row.modelType, row.modelParams);
     if (terms.type !== "pct_of_job") continue;
     const before = Number(row.amountCents);
-    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp ?? 10_000);
+    // A paid order's installer has its team row; without it the share is unknown, never the whole.
+    if (row.orderShareBp === null)
+      throw new RefundError("PAID_SHARES", `The order's team has no row for ${row.name}`);
+    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp);
     const [payout] = await tx
       .select({ status: schema.payouts.status, amountCents: schema.payouts.amountCents })
       .from(schema.payouts)
@@ -515,6 +536,25 @@ async function reduceOrderAmount(
     const target = (received: number, amount: number) =>
       percentOf(Math.min(received, amount), accrual.rateBp);
     const delta = target(money.newReceived, newFinal) - target(money.oldReceived, oldFinal);
+    // The owner's own corrections may already take the order's total near 0; as
+    // `correctPartnerCommission`, the total never goes below 0 (it would come off the partner's
+    // other orders at the next payout). The owner changes or cancels that correction first.
+    if (delta < 0) {
+      const [live] = await tx
+        .execute<{ total: string }>(
+          sql`select coalesce(sum(amount_cents), 0) as total from partner_commissions
+            where order_id = ${order.id} and status <> 'cancelled'`,
+        )
+        .then((r) => r.rows);
+      if (Number(live?.total ?? 0) + delta < 0)
+        throw new RefundError(
+          "PARTNER_BELOW_ZERO",
+          `The partner's commission for order ${label} would go below zero`,
+        );
+    }
+    // A discount of a few centavos can round to the same commission: no correction is written,
+    // and the accrual's base then stays above the new amount. The nightly check reads the
+    // order's reduce_amount refund for that (books-check.ts, commission_amount).
     if (delta !== 0) {
       const correction = {
         partnerId: accrual.partnerId,
@@ -544,7 +584,9 @@ async function reduceOrderAmount(
     }
   }
 
-  await snapshotOrderMargin(tx, audit, order.id, "close", now);
+  // In a savepoint, as when the order is paid: a margin that cannot be taken never stops the
+  // refund from being recorded; the nightly recompute takes it.
+  await snapshotOnClose(tx, audit, order.id, now);
 }
 
 export async function recordRefund(
@@ -616,7 +658,12 @@ export async function recordRefund(
     if (request.orderAction === "close_order" && receivedAfter !== 0)
       throw new RefundError("ACTION", `Order ${label} still holds ${receivedAfter}: it cannot be closed`);
     // «Уменьшить сумму» keeps an amount above zero; an order left with nothing is closed instead.
-    if (request.orderAction === "reduce_amount" && order.finalAmountCents - cents <= 0)
+    // The amount never goes below what the order still holds (a client who paid above it keeps
+    // that much paid).
+    if (
+      request.orderAction === "reduce_amount" &&
+      reducedFinal(order.finalAmountCents, cents, receivedAfter) <= 0
+    )
       throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
     if (request.orderAction === "close_order" || request.orderAction === "reduce_amount") {
       // Shares already paid out would become an overpayment the owner decides on: S1c.
@@ -730,6 +777,12 @@ export async function recordRefund(
 
   if (request.orderAction === "close_order") {
     const unpaid = status === "paid" ? await unpayOrder(tx, audit, order, payment.id, whyRu, now) : null;
+    // `hasPaidShares` read without locks; a payout paid since then is refused here, under them.
+    if (unpaid && unpaid.pay.paid.length > 0)
+      throw new RefundError(
+        "PAID_SHARES",
+        `Order ${label} has pay already paid out; that waits for overpayments (S1c)`,
+      );
     await closeOrderAsLost(tx, audit, actorId, order, status, request.lostReason!, now);
     return {
       refundId: refund.id,
@@ -743,7 +796,8 @@ export async function recordRefund(
   }
 
   const oldFinal = order.finalAmountCents!;
-  const finalCents = request.orderAction === "reduce_amount" ? oldFinal - cents : oldFinal;
+  const finalCents =
+    request.orderAction === "reduce_amount" ? reducedFinal(oldFinal, cents, receivedAfter) : oldFinal;
   if (request.orderAction === "reduce_amount")
     await reduceOrderAmount(tx, audit, order, refund.id, {
       status,
@@ -754,10 +808,9 @@ export async function recordRefund(
       whyRu,
       now,
     });
-  const next =
-    request.orderAction === "none" || request.orderAction === "reduce_amount"
-      ? status
-      : stateOf(status, receivedAfter, finalCents);
+  // A lower amount can still leave the order owing: one that had only the refunded money waits
+  // for it again (`partially_paid` with nothing received is refused by the database).
+  const next = request.orderAction === "none" ? status : stateOf(status, receivedAfter, finalCents);
   let unpaid: UnpaidOrder | null = null;
   if (next !== status) {
     await tx

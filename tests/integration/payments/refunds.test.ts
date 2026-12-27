@@ -12,6 +12,7 @@ import { runSqlReadonly } from "@/server/reporting/run-sql";
 import { checkBooks } from "@/server/finance/books-check";
 import { loadFinanceData } from "@/server/repositories/db/finance";
 import { deleteLedgerEntry, LedgerError, updateLedgerEntry } from "@/server/finance/ledger";
+import { correctPartnerCommission } from "@/server/partners/commissions";
 import { receivedOf } from "@/server/payments/received";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder, MoveError } from "@/server/orders/moves";
@@ -880,6 +881,162 @@ describe("a refund that lowers the order's amount or closes it (S1b-2b)", () => 
       );
       expect(closed.orderStatus).toBe("lost");
       expect(closed.closedChargeTxid).not.toBeNull();
+    });
+  });
+
+  it("a discount never takes the amount below what the client keeps paid", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      // R$ 550,00 on an order of R$ 450,00: an advance refunded by mistake, paid again, the
+      // refund cancelled. Finish then finds the order paid.
+      const first = await pay(tx, owner, w.orderA, "100,00", 45_000, pix);
+      const mistake = await refund(
+        tx,
+        owner,
+        { paymentId: first.paymentId, amountCents: 10_000, expectedRefundableCents: 10_000 },
+        pix,
+      );
+      const second = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      await unrefund(tx, owner, mistake.refundId, 10_000, pix);
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+
+      // R$ 150,00 back as a discount: the client keeps R$ 400,00 paid, so the amount is 400, not 300.
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: second.paymentId,
+          amountCents: 15_000,
+          expectedRefundableCents: 45_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "paid", receivedCents: 40_000, dueCents: 0 });
+      const [order] = await rows<{ final_amount_cents: string }>(
+        tx,
+        sql`select final_amount_cents from orders where id = ${w.orderA}`,
+      );
+      expect(order!.final_amount_cents).toBe("40000");
+      // 40 % and 10 % of R$ 400,00.
+      expect(await accrualsOf(tx, w.orderA)).toMatchObject([{ amount_cents: "16000", base_cents: "40000" }]);
+      expect(await commissionsOf(tx, w.orderA)).toEqual([
+        { kind: "accrual", amount_cents: "4500", refund_id: null, status: "accrued" },
+        { kind: "correction", amount_cents: "-500", refund_id: back.refundId, status: "accrued" },
+      ]);
+    });
+  });
+
+  it("a discount of a few centavos that leaves the commission as it was writes no correction and the books agree", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const books = await booksDiff(tx);
+      // 10 % of R$ 449,96 rounds to R$ 45,00 again.
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: paid.paymentId,
+          amountCents: 4,
+          expectedRefundableCents: 45_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back.orderStatus).toBe("paid");
+      expect((await commissionsOf(tx, w.orderA)).map((c) => c.kind)).toEqual(["accrual"]);
+      await rows(
+        tx,
+        sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
+      );
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("a discount of all the money a partly paid order had makes it wait for its money again", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "100,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: advance.paymentId,
+          amountCents: 10_000,
+          expectedRefundableCents: 10_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "awaiting_payment", receivedCents: 0, dueCents: 35_000 });
+      // The order's deferred checks hold now, not only at the commit of this test's transaction.
+      await rows(tx, sql`set constraints all immediate`);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+    });
+  });
+
+  it("a discount that would take the partner's total below zero is refused; a refund's own correction goes with its accrual", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const [accrual] = await rows<{ id: string }>(
+        tx,
+        sql`select id from partner_commissions where order_id = ${w.orderA} and kind = 'accrual'`,
+      );
+      await withAudit(tx, ctxOf(owner), (i, a) =>
+        correctPartnerCommission(i, a, owner, {
+          commissionId: accrual!.id,
+          amountCents: -4_200,
+          reason: "Acordo com o parceiro",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+      const discount = {
+        paymentId: paid.paymentId,
+        amountCents: 5_000,
+        expectedRefundableCents: 45_000,
+        orderAction: "reduce_amount" as const,
+      };
+      // R$ 45,00 − R$ 42,00 leaves R$ 3,00; a discount of R$ 50,00 takes R$ 5,00 off.
+      expect(await refundCode(refund(tx, owner, discount, pix))).toBe("PARTNER_BELOW_ZERO");
+      // A smaller one takes R$ 2,00 off and is written.
+      const small = await refund(tx, owner, { ...discount, amountCents: 2_000 }, pix);
+      expect(small.orderStatus).toBe("paid");
+
+      // The rest goes back and the order waits for it: the owner's correction is listed to enter
+      // again, the refund's own one is cancelled without being listed.
+      await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 43_000, expectedRefundableCents: 43_000 },
+        pix,
+      );
+      expect((await commissionsOf(tx, w.orderA)).map((c) => [c.kind, c.amount_cents, c.status])).toEqual([
+        ["accrual", "4500", "cancelled"],
+        ["correction", "-4200", "cancelled"],
+        ["correction", "-200", "cancelled"],
+      ]);
+      const [listed] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events
+             where entity_type = 'order' and entity_id = ${w.orderA} and summary_ru like '%внесите их снова%'`,
+      );
+      expect(listed!.summary_ru).toContain("−R$ 42,00");
+      expect(listed!.summary_ru).not.toContain("R$ 2,00");
     });
   });
 
