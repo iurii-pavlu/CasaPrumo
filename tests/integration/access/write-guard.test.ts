@@ -7,6 +7,10 @@ import { databaseUrl, errorCodeOf, rolledBack } from "../db/helpers";
 // refused with 42501; without a scope (migrations, the seed, console commands such as
 // owner:create, auth:set-password and starting-data) nothing is checked. A scope that says
 // "owner" must name an active owner.
+//
+// S5b (migration 0035): an unscoped write from the app's own logins (members of casaprumo_app,
+// not the tables' owner) is refused too, so a forgotten scope fails instead of passing as the
+// server; the tables' owner (migrations, the seed, the owner's own SQL) is still not checked.
 
 const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 afterAll(() => pool.end());
@@ -126,5 +130,41 @@ describe("write guard on users and settings (migration 0034)", () => {
 
       await scope(client, "system", null);
       expect(await insertSetting(client, "guard.system")).toBeNull();
+    }));
+
+  it("refuses an unmarked write from the app role, lets a marked one and the tables' owner pass (S5b)", () =>
+    rolledBack(pool, async (client) => {
+      const p = await people(client);
+      await client.query("insert into settings (key, value) values ('guard.kept', '{}'::jsonb)");
+      await client.query("set local role casaprumo_app");
+      await scope(client, null, null);
+      expect(await insertSetting(client, "guard.unmarked")).toBe(DENIED);
+      expect(await errorCodeOf(client, "delete from settings where key = 'guard.kept'")).toBe(DENIED);
+      expect(
+        await errorCodeOf(
+          client,
+          "insert into users (name, email, role) values ('Novo', 'novo2@guard.example', 'installer')",
+        ),
+      ).toBe(DENIED);
+      expect(
+        await errorCodeOf(client, "update users set role = 'manager' where id = $1", [p.installer]),
+      ).toBe(DENIED);
+      expect(
+        await errorCodeOf(client, "update users set status = 'inactive' where id = $1", [p.installer]),
+      ).toBe(DENIED);
+      // Sign-in's own columns stay open: Better Auth writes some outside our transactions.
+      expect(
+        await errorCodeOf(client, "update users set last_login_at = now() where id = $1", [p.installer]),
+      ).toBeNull();
+      // Marked as the server, as the console commands now do: allowed.
+      await scope(client, "system", null);
+      expect(await insertSetting(client, "guard.system")).toBeNull();
+      expect(
+        await errorCodeOf(client, "update users set role = 'manager' where id = $1", [p.installer]),
+      ).toBeNull();
+      // The tables' owner, unscoped: allowed, as before.
+      await client.query("reset role");
+      await scope(client, null, null);
+      expect(await insertSetting(client, "guard.owner_sql")).toBeNull();
     }));
 });
