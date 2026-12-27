@@ -95,7 +95,10 @@ export function packageContent(
       payoutsCents: cents(payouts),
     },
     issues: {
-      incomeWithoutNfse: income.filter((i) => i.nfse === null && !openPix.has(i.entry.id)).length,
+      // A refund's minus line (S1) is money given back: it needs no NFS-e of its own.
+      incomeWithoutNfse: income.filter(
+        (i) => i.nfse === null && i.entry.amountCents > 0 && !openPix.has(i.entry.id),
+      ).length,
       unmatchedPix: income.filter((i) => openPix.has(i.entry.id)).length,
       expensesWithoutReceipt: [...expenses, ...payouts].filter((e) => !e.receipt).length,
     },

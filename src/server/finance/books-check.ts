@@ -27,7 +27,8 @@
  * 7. `commission_amount`, before the owner pays it: each live accrual is its
  *    rate of its base, rounded once (half away from zero, as `percentOf`),
  *    and its base is at most the money the order had received when it was
- *    accrued, or holds now, whichever is more (capped at its amount; S1f: a
+ *    accrued, or holds now, whichever is more (capped at its amount unless a
+ *    live «Уменьшить сумму» refund lowered it since; S1f: a
  *    later refund does not make an old accrual wrong, and a paid accrual whose
  *    payment was cancelled and typed again is clean once the order is paid); and each order with a live accrual carries, in
  *    accrual, top-ups (B-42e) and the automatic corrections made for a
@@ -200,13 +201,14 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
                     - (select coalesce(sum(rf.amount_cents), 0) from payment_refunds rf
                         where rf.order_id = o.id and rf.created_at <= c.created_at
                           and (rf.reversed_at is null or rf.reversed_at > c.created_at)))
-               -- capped at the order's amount, unless a refund reduced that amount since (S1b, its
-               -- correction), or the order was paid again on a lower one after the accrual was paid
-               -- out (S1c, the partner's overpayment row)
+               -- capped at the order's amount, unless a live refund lowered that amount since (S1b-2b;
+               -- its correction may round to nothing, so the refund itself is read, not the correction),
+               -- or the order was paid again on a lower one after the accrual was paid out (S1c, the
+               -- partner's overpayment row)
                or (c.base_cents > coalesce(o.final_amount_cents, 0)
-                   and not exists (select 1 from partner_commissions k
-                                    where k.order_id = o.id and k.kind = 'correction'
-                                      and k.refund_id is not null and k.status <> 'cancelled')
+                   and not exists (select 1 from payment_refunds k
+                                    where k.order_id = o.id and k.order_action = 'reduce_amount'
+                                      and k.reversed_at is null)
                    and not exists (select 1 from overpayments op
                                     where op.order_id = o.id and op.kind = 'partner')))
           union all

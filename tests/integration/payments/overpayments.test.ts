@@ -798,4 +798,104 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
       ]);
     });
   });
+
+  const amountOfPayout = async (tx: DbExecutor, payoutId: string) =>
+    Number(
+      (
+        await rows<{ a: string }>(tx, sql`select amount_cents::text as a from payouts where id = ${payoutId}`)
+      )[0]!.a,
+    );
+  const payOut = (tx: DbExecutor, owner: string, payoutId: string, cents: number) =>
+    withAudit(tx, ctxOf(owner), (inner, audit) =>
+      payInstallerPayout(inner, audit, owner, {
+        payoutId,
+        expectedAmountCents: cents,
+        method: "pix",
+        paidOn: localDate(new Date()),
+      }),
+    );
+
+  const refundOf = (
+    tx: DbExecutor,
+    owner: string,
+    pix: InterMockAdapter,
+    paymentId: string,
+    amountCents: number,
+    expectedRefundableCents: number,
+    orderAction: "await_payment" | "reduce_amount",
+  ) =>
+    withAudit(tx, ctxOf(owner), (inner, audit) =>
+      recordRefund(inner, audit, pix, owner, {
+        paymentId,
+        amountCents,
+        method: "cash",
+        refundedOn: localDate(new Date()),
+        reason: "Cliente pediu de volta",
+        orderAction,
+        expectedRefundableCents,
+      }),
+    );
+
+  it("an order lowered, paid out, then refunded: both overpayments at the lowered figures, closed when paid again", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const partnerId = await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      // A discount of R$ 50,00: R$ 160,00 for A, R$ 45,00 less R$ 5,00 for the partner.
+      await refundOf(tx, owner, pix, paid.paymentId, 5_000, 45_000, "reduce_amount");
+      const [payout] = await rows<{ id: string; amount_cents: string }>(
+        tx,
+        sql`select p.id, p.amount_cents from payouts p join payout_accruals a on a.payout_id = p.id where a.order_id = ${w.orderA}`,
+      );
+      await payOut(tx, owner, payout!.id, Number(payout!.amount_cents));
+      const due = await commissionsOf(tx, w.orderA);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        payPartnerCommissions(inner, audit, owner, {
+          partnerId,
+          commissionIds: due.map((c) => c.id),
+          expectedTotalCents: 4_000,
+          method: "pix",
+          paidOn: localDate(new Date()),
+        }),
+      );
+      // The rest goes back too and the order waits for its money: what was paid is overpaid.
+      await refundOf(tx, owner, pix, paid.paymentId, 40_000, 40_000, "await_payment");
+      expect(await overpaymentsOf(tx, w.orderA)).toMatchObject([
+        { kind: "installer", status: "open", paid_cents: "16000", amount_cents: "16000" },
+        { kind: "partner", status: "open", paid_cents: "4000", amount_cents: "4000" },
+      ]);
+      await pay(tx, owner, w.orderA, "400,00", 40_000, pix);
+      expect(await live(tx, w.orderA)).toEqual([]);
+    });
+  });
+
+  it("lowering a paid order whose payout holds a withholding gives back what the payout can no longer hold", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      // A second order for A, paid: R$ 180,00 on A's next payout.
+      const c = await w.addJob({ installer: w.installerA });
+      await readyToFinish(tx, w.installerA, c.jobId);
+      await run(tx, w.installerA, c.jobId, { type: "finish" }, undefined, pix);
+      const paidC = await pay(tx, owner, c.orderId, "450,00", 45_000, pix);
+      const withheld = await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+      expect(await amountOfPayout(tx, withheld.payoutId!)).toBe(0);
+      // Half of C goes back as a discount: A's pay for C falls to R$ 90,00, which the payout can't
+      // hold beside the 180 withheld, so 90 of it goes back and waits for the owner again.
+      await refundOf(tx, owner, pix, paidC.paymentId, 22_500, 45_000, "reduce_amount");
+      expect(await amountOfPayout(tx, withheld.payoutId!)).toBe(0);
+      expect(await live(tx, w.orderA)).toEqual([
+        { kind: "installer", status: "open", amount_cents: "9000" },
+        { kind: "installer", status: "withheld", amount_cents: "9000" },
+        { kind: "partner", status: "open", amount_cents: "4500" },
+      ]);
+      expect(await linesOf(tx, ids.installer)).toEqual({ payout: -9_000, partner: 0 });
+    });
+  });
 });

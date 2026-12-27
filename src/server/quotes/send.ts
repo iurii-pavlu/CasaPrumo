@@ -22,7 +22,6 @@ import {
 } from "@/features/quote/message";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { WORKING_HOURS_KEY } from "@/features/orders/follow-up-schedule";
 import { withAudit } from "@/server/audit/journal";
 import { FollowUpError, planFollowUps } from "@/server/follow-ups/service";
 import type { AuditContext } from "@/server/audit/types";
@@ -212,7 +211,7 @@ export async function sendQuote(
           await planFollowUps(tx, audit, { id: quote.id, orderId: order.id, orderNumber }, now);
         } catch (error) {
           if (error instanceof FollowUpError && error.code === "SETTINGS_INVALID")
-            throw new QuoteError("SETTINGS_INVALID", error.message, { key: WORKING_HOURS_KEY });
+            throw new QuoteError("SETTINGS_INVALID", error.message);
           throw error;
         }
 
