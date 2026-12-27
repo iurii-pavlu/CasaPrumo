@@ -150,7 +150,8 @@ export async function saveSpendAction(form: SpendForm, seen: number | null): Pro
 const count = z.number().int().nonnegative().nullable();
 const entryInput = z
   .object({
-    campaignId: z.uuid(),
+    // The demo's ids are codes; the service refuses an id that no campaign has.
+    campaignId: z.string().max(64),
     date: z.string().max(10),
     spendCents: z.number().int().nonnegative(),
     impressions: count,
