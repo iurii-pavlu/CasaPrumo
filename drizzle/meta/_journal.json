@@ -253,6 +253,13 @@
       "when": 1798027249544,
       "tag": "0035_reporting_payment_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798380432906,
+      "tag": "0036_payment_refund_clashes",
+      "breakpoints": true
     }
   ]
 }

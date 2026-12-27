@@ -112,6 +112,20 @@ describe("webhook body: recorded payloads", () => {
     expect(parseWebhookBody(body([withRefund, withRefund])).duplicatesDropped).toBe(1);
   });
 
+  it("refund time: the bank's settlement time, else its request time; none when absent or unreadable (S1d)", () => {
+    const at = (horario: unknown) =>
+      parseWebhookBody(
+        body([{ ...entry, devolucoes: [{ id: "D1", valor: "1.00", status: "DEVOLVIDO", horario }] }]),
+      ).payments[0].refunds[0].refundedAt;
+    expect(at({ solicitacao: "2026-12-16T10:00:00.000Z", liquidacao: "2026-12-16T10:00:05.250Z" })).toEqual(
+      new Date("2026-12-16T10:00:05.250Z"),
+    );
+    expect(at({ solicitacao: "2026-12-16T07:00:00-03:00" })).toEqual(new Date("2026-12-16T10:00:00.000Z"));
+    expect(at(undefined)).toBeUndefined();
+    expect(at({ liquidacao: "16/12/2026 10:00" })).toBeUndefined();
+    expect(at("2026-12-16T10:00:00Z")).toBeUndefined();
+  });
+
   it("duplicate across deliveries: parsing is stateless, B-24 dedupes by e2e_id (invariant 4)", () => {
     const first = parseWebhookBody(JSON.stringify(paid)).payments[0];
     const again = parseWebhookBody(JSON.stringify(paid)).payments[0];

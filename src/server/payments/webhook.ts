@@ -54,6 +54,8 @@ const refundSchema = z.object({
   id: z.string().min(1),
   valor: z.string(),
   status: z.string().min(1),
+  // Optional and of any shape: an odd time is dropped, never a reason to refuse the record (S3).
+  horario: z.unknown().optional(),
 });
 
 /**
@@ -108,6 +110,21 @@ const payerNameOf = (pagador: unknown): string | null => {
 const FIRST_PIX_YEAR = 2020;
 const LAST_PIX_YEAR = 2999;
 
+/** A real Pix-era time from a BCB text, or null. */
+const pixTimeOf = (value: unknown): Date | null => {
+  if (typeof value !== "string" || !ISO_TIME.test(value)) return null;
+  const at = new Date(value);
+  const year = at.getUTCFullYear();
+  return Number.isNaN(at.getTime()) || year < FIRST_PIX_YEAR || year > LAST_PIX_YEAR ? null : at;
+};
+
+/** A devolução's time (BCB `horario`: `liquidacao`, else `solicitacao`), or null when there is none to read. */
+const refundTimeOf = (horario: unknown): Date | null => {
+  if (horario === null || typeof horario !== "object") return null;
+  const { liquidacao, solicitacao } = horario as { liquidacao?: unknown; solicitacao?: unknown };
+  return pixTimeOf(liquidacao) ?? pixTimeOf(solicitacao);
+};
+
 /** One BCB `Pix` object (webhook entry or `GET /pix/{e2eid}` answer) → ReceivedPix; throws WEBHOOK_INVALID. */
 function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
   if (!isValidE2eId(entry.endToEndId)) throw invalid("EndToEndId has the wrong format", { index });
@@ -127,7 +144,8 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
     const id = cutText(r.id, 100);
     const status = cutText(r.status, MAX_REFUND_STATUS);
     if (!id || !status) throw invalid("refund id or status has the wrong format", { index, refundIndex });
-    return { id, amountCents: cents, status };
+    const refundedAt = refundTimeOf(r.horario);
+    return { id, amountCents: cents, status, ...(refundedAt && { refundedAt }) };
   });
   const refunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
   if (refunded > amountCents) throw invalid("refunds exceed the amount paid", { index });

@@ -255,6 +255,50 @@ export const paymentRefunds = pgTable(
   ],
 );
 
+/**
+ * A devolução the bank reports that does not fit its Pix (S1d, docs/plans/s1-refunds.md
+ * § "One refund, two sources"): the payment's live refunds plus this one would be more than the
+ * Pix, usually because the owner also typed the same money as an ordinary refund. The booking
+ * never stops for it: the devolução gets no `payment_refunds` row, the owner is told, and this
+ * row waits until the devolução fits (the owner cancels the typed refund) and is booked.
+ * Written by the server only.
+ */
+export const paymentRefundClashes = pgTable(
+  "payment_refund_clashes",
+  {
+    id: id(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    /** The Pix's EndToEndId: the bank's record is read again by it. */
+    e2eId: text("e2e_id").notNull(),
+    /** The devolução's id in the bank's record; one waiting row per devolução. */
+    bankRefundId: text("bank_refund_id").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    /** The payment's live refunds when the clash was found. */
+    liveRefundsCents: bigint("live_refunds_cents", { mode: "number" }).notNull(),
+    detectedAt: instant("detected_at").notNull(),
+    /** Set when the devolução was booked after all: its `payment_refunds` row. */
+    resolvedAt: instant("resolved_at"),
+    resolvedRefundId: uuid("resolved_refund_id").references(() => paymentRefunds.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payment_refund_clashes_bank_refund_key").on(t.bankRefundId),
+    index("payment_refund_clashes_open_idx")
+      .on(t.paymentId)
+      .where(sql`${t.resolvedAt} is null`),
+    check("payment_refund_clashes_amount_positive", sql`${t.amountCents} > 0 and ${t.liveRefundsCents} >= 0`),
+    check(
+      "payment_refund_clashes_resolved",
+      sql`(${t.resolvedAt} is null) = (${t.resolvedRefundId} is null)`,
+    ),
+  ],
+);
+
 /** Inbox of received Pix that matched no charge (BACKEND §4.4, B-25a). */
 export const unmatchedPayments = pgTable(
   "unmatched_payments",

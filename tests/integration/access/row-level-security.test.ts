@@ -36,6 +36,7 @@ const RLS_TABLES = [
   "partner_commissions",
   "partners",
   "pay_models",
+  "payment_refund_clashes",
   "payment_refunds",
   "payments",
   "payout_accruals",
