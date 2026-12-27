@@ -666,4 +666,48 @@ describe("money given back to a client (S1b-2)", () => {
       expect(await qr()).toEqual(fresh);
     });
   });
+
+  it("Finance → Операции names what the owner's money actions need on each row (S1e)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const stray = await strayPix(tx, 20_000);
+      const rowsOf = async () =>
+        (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+      const incomeOf = (ledger: Awaited<ReturnType<typeof rowsOf>>, paymentId: string) =>
+        ledger.find((e) => e.payment?.id === paymentId);
+      let ledger = await rowsOf();
+      expect(incomeOf(ledger, adv.paymentId)?.payment).toEqual({
+        id: adv.paymentId,
+        amountCents: 10_000,
+        refundableCents: 10_000,
+        paidOn: localDate(new Date()),
+        onOrder: true,
+        surplusCents: 0,
+        reversible: true,
+      });
+      expect(incomeOf(ledger, stray.paymentId)?.payment).toMatchObject({
+        onOrder: false,
+        surplusCents: null,
+        reversible: false,
+      });
+
+      const back = await refund(tx, owner, {
+        paymentId: adv.paymentId,
+        amountCents: 3_000,
+        expectedRefundableCents: 10_000,
+      });
+      ledger = await rowsOf();
+      // The payment holds less and cannot be cancelled while its refund lives; the minus line can be.
+      expect(incomeOf(ledger, adv.paymentId)?.payment).toMatchObject({
+        refundableCents: 7_000,
+        reversible: false,
+      });
+      const line = ledger.find((e) => e.refund?.id === back.refundId);
+      expect(line).toMatchObject({ amountCents: -3_000, refund: { amountCents: 3_000, cancellable: true } });
+      // Without the owner's flag (the accountant's view) no row carries them.
+      const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
+      expect(plain.some((e) => e.payment || e.refund)).toBe(false);
+    });
+  });
 });
