@@ -574,7 +574,19 @@
         "signed_out": "Entre de novo",
         "error": "Não foi possível salvar, tente de novo"
       },
-      "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente."
+      "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente.",
+      "preview": {
+        "title": "O que muda nas partes",
+        "installer": "Instalador {name}",
+        "partner": "Parceiro {name}",
+        "change": "{before} → {after}",
+        "paid": "já pago {paid}",
+        "overpaid": "pagamento a mais no total de {amount}, a decisão é sua",
+        "loading": "Calculando as partes…",
+        "none": "O pedido ainda não tem partes lançadas.",
+        "failed": "Não foi possível calcular as partes",
+        "retry": "Calcular de novo"
+      }
     }
   }
 }

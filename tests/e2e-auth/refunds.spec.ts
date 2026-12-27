@@ -147,6 +147,8 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   await lower.getByLabel("Уменьшить сумму заказа").check();
   await expect(page.getByTestId("refund-action")).toContainText("R$ 450,00");
   await expect(page.getByTestId("refund-irreversible")).toBeVisible();
+  // The shares the discount takes are shown before the save (S1e-2b): this order has none yet.
+  await expect(lower).toContainText("У заказа пока нет начисленных долей.");
   await lower.getByLabel("Причина").fill("Desconto combinado");
   await shoot(page, "discount");
   await lower.getByRole("button", { name: "Записать возврат R$ 50,00" }).click();

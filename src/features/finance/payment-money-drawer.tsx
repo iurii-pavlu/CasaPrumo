@@ -10,6 +10,7 @@ import type { LedgerEntry, LedgerPayment, LedgerRefund } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { amountField } from "./ledger-entry";
+import { RefundPreviewBox } from "./refund-preview-box";
 import { parseOpeningCashAmount } from "./opening-cash";
 import {
   cancelRefundAction,
@@ -175,6 +176,7 @@ function RefundForm({
   // The owner's own choice is kept apart from the one that applies now, so a half-typed amount
   // ("", "50,") never drops it: it comes back as soon as it fits the amount again.
   const [chosen, setChosen] = useState<string>(draft.action);
+  const [previewReady, setPreviewReady] = useState(false);
   const set = (patch: Partial<RefundDraft>) => {
     const wanted = patch.action ?? chosen;
     if (patch.action) setChosen(patch.action);
@@ -309,6 +311,15 @@ function RefundForm({
           {t("irreversible")}
         </p>
       )}
+      {(draft.action === "reduce_amount" || draft.action === "close_order") && (
+        <RefundPreviewBox
+          paymentId={payment.id}
+          target={target}
+          draft={draft}
+          today={today}
+          onReady={setPreviewReady}
+        />
+      )}
       {draft.action === "close_order" && (
         <label className="flex flex-col gap-1 text-sm">
           {t("lostReason")}
@@ -336,7 +347,15 @@ function RefundForm({
         error={errors.reason !== undefined}
       />
       <div className="flex gap-2">
-        <Button type="submit" size="touch" className="flex-1" disabled={busy}>
+        <Button
+          type="submit"
+          size="touch"
+          className="flex-1"
+          // A discount or a close is confirmed only once its shares are shown for what is typed.
+          disabled={
+            busy || ((draft.action === "reduce_amount" || draft.action === "close_order") && !previewReady)
+          }
+        >
           {t("confirmRefund", { amount: formatMoney(cents !== null && cents > 0 ? cents : 0) })}
         </Button>
         <Button type="button" variant="outline" size="touch" onClick={onClose} disabled={busy}>

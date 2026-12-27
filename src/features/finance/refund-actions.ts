@@ -15,7 +15,8 @@ import { AccessDenied, authorize, routeActor } from "@/server/access";
 import { auditContextFromRequest, withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { appPixProvider } from "@/server/payments/app-provider";
-import { cancelRefund, recordRefund, RefundError } from "@/server/payments/refunds";
+import { previewRefund, type SharePreview } from "@/server/payments/refund-preview";
+import { cancelRefund, recordRefund, RefundError, type RefundRequest } from "@/server/payments/refunds";
 import { ReversalError, reversePayment } from "@/server/payments/reverse";
 import { appDb, dataSource } from "@/server/repositories";
 import {
@@ -25,6 +26,7 @@ import {
   type RefundDraft,
   type RefundErrors,
   type RefundTarget,
+  type RefundValue,
 } from "./refund-form";
 
 export type MoneyActionStatus =
@@ -154,24 +156,86 @@ export async function recordRefundAction(
   if (!input.success) return run(null);
   const parsed = parseRefund(input.data.draft, input.data.today, input.data.target);
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
-  const { value } = parsed;
+  const request = requestOf(input.data.paymentId, input.data.target, parsed.value);
   return run(async (tx, audit, actorId) => {
-    const done = await recordRefund(tx, audit, appPixProvider(), actorId, {
-      paymentId: input.data.paymentId,
-      amountCents: value.cents,
-      method: value.method,
-      refundedOn: value.date,
-      reason: value.reason,
-      orderAction: value.action,
-      ...(value.lostReason ? { lostReason: value.lostReason } : {}),
-      // The new amount as the form worked it out from what the screen showed (`reducedAmount`).
-      ...(value.action === "reduce_amount"
-        ? { expectedReducedFinalCents: reducedAmount(input.data.target, value.cents) ?? -1 }
-        : {}),
-      expectedRefundableCents: input.data.target.refundableCents,
-    });
+    const done = await recordRefund(tx, audit, appPixProvider(), actorId, request);
     return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };
   });
+}
+
+/** The service's request from the parsed form and what the screen showed. */
+function requestOf(paymentId: string, target: RefundTarget, value: RefundValue): RefundRequest {
+  return {
+    paymentId,
+    amountCents: value.cents,
+    method: value.method,
+    refundedOn: value.date,
+    reason: value.reason,
+    orderAction: value.action,
+    ...(value.lostReason ? { lostReason: value.lostReason } : {}),
+    // The new amount as the form worked it out from what the screen showed (`reducedAmount`).
+    ...(value.action === "reduce_amount"
+      ? { expectedReducedFinalCents: reducedAmount(target, value.cents) ?? -1 }
+      : {}),
+    expectedRefundableCents: target.refundableCents,
+  };
+}
+
+export type SharesPreviewResult =
+  | { status: "ok"; shares: SharePreview[] }
+  | { status: "invalid"; errors: RefundErrors }
+  | { status: MoneyActionStatus };
+
+/**
+ * S1e-2b: before the owner confirms «Уменьшить сумму» or «Закрыть заказ», the order's shares now,
+ * after and already paid, from `recordRefund` itself run and rolled back (`previewRefund`).
+ */
+export async function previewRefundAction(
+  paymentId: string,
+  target: RefundTarget,
+  draft: RefundDraft,
+  today: string,
+): Promise<SharesPreviewResult> {
+  const input = z
+    .object({ paymentId: id, target: targetInput, draft: draftInput, today: z.string().max(20) })
+    .strict()
+    .safeParse({ paymentId, target, draft, today });
+  if (!input.success) return { status: "error" };
+  // The reason and the reason the order is lost change no figure: stood in for until typed.
+  const draftIn = input.data.draft;
+  const stand = {
+    ...draftIn,
+    reason: parseReason(draftIn.reason) ? draftIn.reason : "prévia",
+    lostReason: draftIn.lostReason || "too_expensive",
+  };
+  const parsed = parseRefund(stand, input.data.today, input.data.target);
+  if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
+  if (parsed.value.action !== "reduce_amount" && parsed.value.action !== "close_order")
+    return { status: "ok", shares: [] };
+  if (dataSource() !== "db") return { status: "demo" };
+  let viewer;
+  try {
+    viewer = await authorize("finance", "edit");
+  } catch (error) {
+    if (error instanceof AccessDenied) return { status: error.status === 401 ? "signed_out" : "forbidden" };
+    throw error;
+  }
+  if (!viewer) return { status: "signed_out" };
+  const request = requestOf(input.data.paymentId, input.data.target, parsed.value);
+  try {
+    const db = await appDb();
+    // Nothing is kept: `previewRefund` rolls its own savepoint back, and this transaction writes nothing else.
+    const shares = await db.transaction((tx) => previewRefund(tx, viewer.personId, request));
+    return { status: "ok", shares };
+  } catch (error) {
+    if (error instanceof RefundError) {
+      if (error.code === "INVALID") return { status: "stale" };
+      const status = statusOf[error.code];
+      if (status) return { status };
+    }
+    console.error("[finance] refund preview failed:", errorLabel(error));
+    return { status: "error" };
+  }
 }
 
 /** «Отменить запись»: the payment `paymentId` of `expectedAmountCents` was recorded by mistake. */

@@ -20,6 +20,7 @@ import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 import { onOrderPaid } from "@/server/payments/order-paid";
 import { OverpaymentError, waiveOverpayment, withholdOverpayment } from "@/server/payments/overpayments";
+import { previewRefund } from "@/server/payments/refund-preview";
 import { decideRefund, recordRefund } from "@/server/payments/refunds";
 import { checkBooks } from "@/server/finance/books-check";
 
@@ -1286,6 +1287,94 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
         sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
       );
       expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("the preview before a discount or a close shows the shares that go down and what stays paid, and writes nothing (S1e-2b)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      const counts = () =>
+        rows<{ refunds: string; overpayments: string; events: string }>(
+          tx,
+          sql`select (select count(*) from payment_refunds)::text as refunds,
+                     (select count(*) from overpayments)::text as overpayments,
+                     (select count(*) from audit_events)::text as events`,
+        );
+      const before = await counts();
+      const ask = (orderAction: "reduce_amount" | "close_order", amountCents: number) =>
+        previewRefund(tx, owner, {
+          paymentId: paid.paymentId,
+          amountCents,
+          method: "cash",
+          refundedOn: localDate(new Date()),
+          reason: "Prévia do desconto",
+          orderAction,
+          expectedRefundableCents: 45_000,
+          ...(orderAction === "close_order" ? { lostReason: "too_expensive" as const } : {}),
+        });
+      // Both shares are paid out: they stay paid, and what the new amount no longer owes is overpaid.
+      expect(await ask("reduce_amount", 5_000)).toMatchObject([
+        {
+          kind: "installer",
+          beforeCents: 18_000,
+          afterCents: 18_000,
+          paidCents: 18_000,
+          overpaidCents: 2_000,
+        },
+        { kind: "partner", beforeCents: 4_500, afterCents: 4_500, paidCents: 4_500, overpaidCents: 500 },
+      ]);
+      expect(await ask("close_order", 45_000)).toMatchObject([
+        { kind: "installer", afterCents: 18_000, paidCents: 18_000, overpaidCents: 18_000 },
+        { kind: "partner", afterCents: 4_500, paidCents: 4_500, overpaidCents: 4_500 },
+      ]);
+      expect(await counts()).toEqual(before);
+      // The refusals are the save's own.
+      const refused = await ask("close_order", 5_000).then(
+        () => "saved",
+        (e) => (e as { code?: string }).code,
+      );
+      expect(refused).toBe("ACTION");
+      // The owner's alone: it shows installers' pay and partners' commission.
+      const other = await previewRefund(tx, w.installerA, {
+        paymentId: paid.paymentId,
+        amountCents: 5_000,
+        method: "cash",
+        refundedOn: localDate(new Date()),
+        reason: "Prévia do desconto",
+        orderAction: "reduce_amount",
+        expectedRefundableCents: 45_000,
+      }).then(
+        () => "shown",
+        (e) => (e as { code?: string }).code,
+      );
+      expect(other).toBe("FORBIDDEN");
+    });
+  });
+
+  it("the preview of a discount on a paid order not paid out yet: the shares go down", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      expect(
+        await previewRefund(tx, owner, {
+          paymentId: paid.paymentId,
+          amountCents: 5_000,
+          method: "cash",
+          refundedOn: localDate(new Date()),
+          reason: "Prévia do desconto",
+          orderAction: "reduce_amount",
+          expectedRefundableCents: 45_000,
+        }),
+      ).toMatchObject([
+        { kind: "installer", beforeCents: 18_000, afterCents: 16_000, paidCents: 0, overpaidCents: 0 },
+        { kind: "partner", beforeCents: 4_500, afterCents: 4_000, paidCents: 0, overpaidCents: 0 },
+      ]);
     });
   });
 
