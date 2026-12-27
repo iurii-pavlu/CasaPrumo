@@ -107,6 +107,19 @@ export interface LedgerRefund {
   cancellable: boolean;
   /** False for a refund of a Pix on no order: cancelled, the money goes back to «Pix без заказа». */
   onOrder: boolean;
+  /**
+   * S1e-2e: what «Изменить решение» needs when the refund's order still waits for its money and the
+   * refund is «ждать доплату» or a bank refund not decided yet; null otherwise.
+   */
+  decision: {
+    /** The decision the screen shows: «ждать доплату», or null for a bank refund not decided yet. */
+    current: "await_payment" | null;
+    /** A bank refund not decided yet on an order the client has paid again: only «ждать доплату». */
+    paidAgain: boolean;
+    orderNumber: string;
+    orderReceivedCents: number;
+    orderFinalCents: number;
+  } | null;
 }
 
 /** Periods of the Finance screen. */

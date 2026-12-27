@@ -16,10 +16,18 @@ import { auditContextFromRequest, withAudit, type AuditRecorder, type DbExecutor
 import { errorLabel } from "@/server/auth";
 import { appPixProvider } from "@/server/payments/app-provider";
 import { previewRefund, type SharePreview } from "@/server/payments/refund-preview";
-import { cancelRefund, recordRefund, RefundError, type RefundRequest } from "@/server/payments/refunds";
+import {
+  cancelRefund,
+  decideRefund,
+  recordRefund,
+  RefundError,
+  type RefundRequest,
+} from "@/server/payments/refunds";
 import { ReversalError, reversePayment } from "@/server/payments/reverse";
 import { appDb, dataSource } from "@/server/repositories";
 import {
+  decidedAmount,
+  parseDecision,
   parseReason,
   parseRefund,
   reducedAmount,
@@ -27,6 +35,9 @@ import {
   type RefundErrors,
   type RefundTarget,
   type RefundValue,
+  type DecideDraft,
+  type DecideErrors,
+  type DecideTarget,
 } from "./refund-form";
 
 export type MoneyActionStatus =
@@ -297,5 +308,53 @@ export async function cancelRefundAction(
         }
       : null;
     return { orderNumber: done.orderNumber, orderStatus: done.orderStatus, clash };
+  });
+}
+
+export type DecideActionResult = MoneyActionResult | { status: "invalid_decision"; errors: DecideErrors };
+
+/**
+ * «Изменить решение» (S1e-2e): the refund `refundId` of `refundCents`, whose order still waits for
+ * its money, is decided again (`decideRefund`). `target` is what the screen showed: the decision
+ * it read and the order's money and amount, so a lower amount is the one shown or `STALE`.
+ */
+export async function decideRefundAction(
+  refundId: string,
+  refundCents: number,
+  target: DecideTarget,
+  draft: DecideDraft,
+): Promise<DecideActionResult> {
+  const input = z
+    .object({
+      refundId: id,
+      refundCents: cents,
+      target: z
+        .object({
+          current: z.enum(["await_payment"]).nullable(),
+          paidAgain: z.boolean(),
+          orderReceivedCents: cents,
+          orderFinalCents: cents,
+        })
+        .strict(),
+      draft: z.object({ action: z.string().max(20), lostReason: z.string().max(40), reason: text }).strict(),
+    })
+    .strict()
+    .safeParse({ refundId, refundCents, target, draft });
+  if (!input.success) return run(null);
+  const parsed = parseDecision(input.data.draft, input.data.target, input.data.refundCents);
+  if (!parsed.ok) return { status: "invalid_decision", errors: parsed.errors };
+  const { value } = parsed;
+  return run(async (tx, audit, actorId) => {
+    const done = await decideRefund(tx, audit, appPixProvider(), actorId, {
+      refundId: input.data.refundId,
+      orderAction: value.action,
+      ...(value.lostReason ? { lostReason: value.lostReason } : {}),
+      reason: value.reason,
+      expectedOrderAction: input.data.target.current,
+      ...(value.action === "reduce_amount"
+        ? { expectedReducedFinalCents: decidedAmount(input.data.target, input.data.refundCents) }
+        : {}),
+    });
+    return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };
   });
 }

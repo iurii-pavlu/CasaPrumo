@@ -546,7 +546,8 @@
       "done": {
         "refund": "Devolução registrada",
         "reverse": "Registro do pagamento cancelado",
-        "cancel": "Devolução cancelada"
+        "cancel": "Devolução cancelada",
+        "decide": "Decisão salva"
       },
       "orderNow": "Pedido {number}: {status}",
       "orderStatus": {
@@ -598,7 +599,21 @@
       "cancelDescriptionInbox": "A devolução foi digitada por engano. Ela é cancelada, sua linha sai dos livros, e o Pix volta para «Pix sem pedido».",
       "clashBooked": "O banco já devolveu {amount} deste Pix: essa devolução do banco foi registrada",
       "clashWaits": "Uma devolução do banco deste Pix aguarda a sua decisão no topo de «Operações»",
-      "clashNoAnswer": "O banco não respondeu sobre as devoluções deste Pix: o painel vai perguntar de novo"
+      "clashNoAnswer": "O banco não respondeu sobre as devoluções deste Pix: o painel vai perguntar de novo",
+      "decideButton": "Mudar a decisão sobre o estorno: {name}",
+      "decide": {
+        "title": "Decisão sobre o estorno de {amount}",
+        "lead": "O pedido {number} aguarda o restante depois deste estorno. Se o cliente não pagar mais, reduza o valor do pedido pelo estorno ou feche o pedido.",
+        "leadBank": "O banco devolveu dinheiro do pedido {number}, e ainda não há decisão sobre o pedido.",
+        "reduceHint": "Novo valor do pedido: {amount}. As partes são recalculadas a partir dele.",
+        "awaitHint": "O pedido volta a aguardar esse dinheiro; dá para decidir depois.",
+        "none": "Não há o que escolher para este estorno agora: atualize a página.",
+        "irreversible": "Esta decisão é definitiva: depois não dá para mudar.",
+        "stale": "O pedido ou o estorno mudou, atualize a página",
+        "confirm": "Salvar a decisão",
+        "leadPaid": "O banco devolveu dinheiro do pedido {number}, e o cliente já pagou o pedido de novo.",
+        "awaitPaidHint": "O valor do pedido não muda: só a decisão é registrada, e o estorno sai da verificação noturna."
+      }
     }
   }
 }

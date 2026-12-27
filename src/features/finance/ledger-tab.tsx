@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { Paperclip, Pencil, RotateCcw, Scale } from "lucide-react";
 import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip } from "@/components/blocks/status-chip";
 import type { CityFilter } from "@/components/shell/city-filter";
@@ -45,6 +45,8 @@ interface Props {
    * and «Отменить запись», or a refund's minus line for «Отменить возврат».
    */
   onMoney?: (entry: LedgerEntry) => void;
+  /** S1e-2e: «Изменить решение» on a refund whose order still waits for its money. */
+  onDecide?: (entry: LedgerEntry) => void;
   /** True for a row that follows a payment or a payout. */
   isLocked?: (entry: LedgerEntry) => boolean;
   /** Owner: attaches or replaces the receipt of an expense or an investment (B-27b). */
@@ -68,6 +70,7 @@ export function LedgerTab({
   onEdit,
   isLocked,
   onMoney,
+  onDecide,
   onReceipt,
   receiptHref,
 }: Props) {
@@ -110,6 +113,17 @@ export function LedgerTab({
                 <Pencil className="size-4" aria-hidden />
               </button>
             )}
+            {onDecide && e.refund?.decision && (
+              <button
+                type="button"
+                onClick={() => onDecide(e)}
+                aria-label={t("money.decideButton", { name: e.description[locale] })}
+                className="-my-2 ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface"
+                data-testid="ledger-decide-refund"
+              >
+                <Scale className="size-4" aria-hidden />
+              </button>
+            )}
             {onMoney && (e.payment || e.refund?.cancellable) && (
               <button
                 type="button"
@@ -117,7 +131,7 @@ export function LedgerTab({
                 aria-label={t(e.refund ? "money.cancelRefundButton" : "money.refundButton", {
                   name: e.description[locale],
                 })}
-                className="-my-2 ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface"
+                className={`-my-2 ${onDecide && e.refund?.decision ? "" : "ml-auto"} inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface`}
                 data-testid={e.refund ? "ledger-cancel-refund" : "ledger-money"}
               >
                 <RotateCcw className="size-4" aria-hidden />

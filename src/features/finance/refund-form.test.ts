@@ -2,6 +2,9 @@ import { parseOpeningCashAmount } from "./opening-cash";
 import { describe, expect, it } from "vitest";
 import {
   allowedActions,
+  allowedDecisions,
+  decidedAmount,
+  parseDecision,
   defaultAction,
   fittingAction,
   parseReason,
@@ -140,5 +143,58 @@ describe("refund form (S1e)", () => {
     expect(parseReason("  Pago   duas vezes ")).toBe("Pago duas vezes");
     expect(parseReason("erro")).toBeNull();
     expect(parseReason("x".repeat(301))).toBeNull();
+  });
+});
+
+describe("«Изменить решение» (S1e-2e)", () => {
+  const waiting = {
+    current: "await_payment" as const,
+    paidAgain: false,
+    orderReceivedCents: 20_000,
+    orderFinalCents: 45_000,
+  };
+
+  it("lowers the amount by the refund, never below the money kept, and closes only an order holding nothing", () => {
+    expect(allowedDecisions(waiting, 5_000)).toEqual(["reduce_amount"]);
+    expect(decidedAmount(waiting, 5_000)).toBe(40_000);
+    expect(decidedAmount({ ...waiting, orderReceivedCents: 44_000 }, 5_000)).toBe(44_000);
+    expect(allowedDecisions({ ...waiting, orderReceivedCents: 0 }, 45_000)).toEqual(["close_order"]);
+    expect(allowedDecisions({ ...waiting, orderReceivedCents: 0 }, 10_000)).toEqual([
+      "reduce_amount",
+      "close_order",
+    ]);
+    // A bank refund not decided yet may also just wait.
+    // On an order paid again it only records «ждать доплату».
+    expect(
+      allowedDecisions(
+        { current: null, paidAgain: true, orderReceivedCents: 45_000, orderFinalCents: 45_000 },
+        5_000,
+      ),
+    ).toEqual(["await_payment"]);
+    expect(allowedDecisions({ ...waiting, current: null }, 5_000)).toEqual([
+      "reduce_amount",
+      "await_payment",
+    ]);
+  });
+
+  it("needs the reason, and the reason the order is lost with a close", () => {
+    const closing = { ...waiting, orderReceivedCents: 0 };
+    expect(parseDecision({ action: "close_order", lostReason: "", reason: "ok" }, closing, 45_000)).toEqual({
+      ok: false,
+      errors: { lostReason: "lostReason", reason: "reason" },
+    });
+    expect(
+      parseDecision(
+        { action: "close_order", lostReason: "no_reply", reason: "Cliente sumiu" },
+        closing,
+        45_000,
+      ),
+    ).toEqual({
+      ok: true,
+      value: { action: "close_order", lostReason: "no_reply", reason: "Cliente sumiu" },
+    });
+    expect(
+      parseDecision({ action: "await_payment", lostReason: "", reason: "Esperar" }, waiting, 5_000),
+    ).toMatchObject({ errors: { action: "action" } });
   });
 });

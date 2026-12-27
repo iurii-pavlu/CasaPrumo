@@ -195,6 +195,11 @@ export interface DecideRefundRequest {
   reason: string;
   /** The decision the screen showed: `await_payment`, or null for a bank refund still undecided. */
   expectedOrderAction: "await_payment" | null;
+  /**
+   * With `reduce_amount`: the order's new amount the screen showed. Another one (the order's money
+   * or amount moved since) is `STALE`, so the owner never lowers to a figure he did not see.
+   */
+  expectedReducedFinalCents?: number;
 }
 
 export interface DecidedRefund {
@@ -1251,6 +1256,12 @@ export async function decideRefund(
     request.orderAction === "reduce_amount" ? reducedFinal(oldFinal, cents, received) : oldFinal;
   if (request.orderAction === "reduce_amount" && newFinal <= 0)
     throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
+  if (
+    request.orderAction === "reduce_amount" &&
+    request.expectedReducedFinalCents !== undefined &&
+    newFinal !== request.expectedReducedFinalCents
+  )
+    throw new RefundError("STALE", `Order ${label}'s new amount is not the one shown`);
   if (request.orderAction === "close_order") {
     if (received !== 0)
       throw new RefundError("ACTION", `Order ${label} still holds ${received}: it cannot be closed`);

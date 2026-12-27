@@ -767,6 +767,24 @@ describe("money given back to a client (S1b-2)", () => {
         amountCents: -3_000,
         refund: { amountCents: 3_000, cancellable: true, onOrder: true },
       });
+      // «ждать доплату» on an order that still waits: «Изменить решение» gets the order's money (S1e-2e).
+      expect(line?.refund?.decision).toEqual({
+        current: "await_payment",
+        paidAgain: false,
+        orderNumber: expect.any(String),
+        orderReceivedCents: 7_000,
+        orderFinalCents: 45_000,
+      });
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        decideRefund(inner, audit, bank(), owner, {
+          refundId: back.refundId,
+          orderAction: "reduce_amount",
+          reason: "Cliente não vai pagar de novo",
+          expectedOrderAction: "await_payment",
+          expectedReducedFinalCents: 42_000,
+        }),
+      );
+      expect((await rowsOf()).find((e) => e.refund?.id === back.refundId)?.refund?.decision).toBeNull();
       // Without the owner's flag (the accountant's view) no row carries them.
       const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
       expect(plain.some((e) => e.payment || e.refund)).toBe(false);
@@ -1284,8 +1302,22 @@ describe("a later decision on a refund: an order that waits is lowered or closed
         amountCents: 10_000,
         expectedRefundableCents: 10_000,
       });
+      // The new amount the screen showed is checked: another one is stale, nothing is decided.
       expect(
-        await decide(tx, owner, { refundId: back.refundId, orderAction: "reduce_amount" }),
+        await refundCode(
+          decide(tx, owner, {
+            refundId: back.refundId,
+            orderAction: "reduce_amount",
+            expectedReducedFinalCents: 45_000,
+          }),
+        ),
+      ).toBe("STALE");
+      expect(
+        await decide(tx, owner, {
+          refundId: back.refundId,
+          orderAction: "reduce_amount",
+          expectedReducedFinalCents: 35_000,
+        }),
       ).toMatchObject({
         orderStatus: "job_scheduled",
         receivedCents: 0,

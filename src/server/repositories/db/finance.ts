@@ -174,8 +174,15 @@ async function addMoneyActions(
       source: string;
       order_action: string | null;
       on_order: boolean;
-    }>(sql`select r.id, r.amount_cents, r.source, r.order_action, p.order_id is not null as on_order
+      order_status: string | null;
+      order_number: number | null;
+      final_amount_cents: string | null;
+      received: string | null;
+    }>(sql`select r.id, r.amount_cents, r.source, r.order_action, p.order_id is not null as on_order,
+                  o.status as order_status, o.number as order_number, o.final_amount_cents,
+                  case when p.order_id is null then null else ${receivedSql(sql`o.id`)} end as received
              from payment_refunds r join payments p on p.id = r.payment_id
+             left join orders o on o.id = p.order_id
             where r.reversed_at is null and r.id = any(${uuidArray(refundIds)}::uuid[])`);
     for (const r of found.rows)
       refunds.set(r.id, {
@@ -184,6 +191,23 @@ async function addMoneyActions(
         cancellable:
           r.source === "owner" && (r.order_action === "await_payment" || r.order_action === "none"),
         onOrder: r.on_order,
+        // S1e-2e: «ждать доплату», or a bank refund not decided yet, on an order that still waits for
+        // its money can be decided again (`decideRefund` checks it all under its locks).
+        decision:
+          r.on_order &&
+          r.order_number !== null &&
+          r.final_amount_cents !== null &&
+          ((["job_scheduled", "awaiting_payment", "partially_paid"].includes(r.order_status ?? "") &&
+            (r.order_action === "await_payment" || (r.source === "bank" && r.order_action === null))) ||
+            (r.order_status === "paid" && r.source === "bank" && r.order_action === null))
+            ? {
+                current: r.order_action === "await_payment" ? ("await_payment" as const) : null,
+                paidAgain: r.order_status === "paid",
+                orderNumber: orderNumber(r.order_number),
+                orderReceivedCents: Number(r.received),
+                orderFinalCents: Number(r.final_amount_cents),
+              }
+            : null,
       });
   }
   rows.forEach(({ entry }, i) => {
