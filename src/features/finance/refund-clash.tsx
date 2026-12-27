@@ -16,7 +16,7 @@ import { clashPickError, firstPick, type ClashPickError } from "./refund-clash-f
 /**
  * S1e-2c, the owner with the database, on Finance → Операции: bank refunds the panel could not
  * book by itself (they did not fit beside the refunds typed on their Pix, S1d-1, or have a typed
- * refund's amount, S1d-5) wait here for the owner's answer:
+ * refund's amount or less, S1d-5) wait here for the owner's answer:
  * «Это мой возврат» (`matchClash`) or «Это другие деньги» (`bookClashAsOther`).
  */
 export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {
@@ -166,6 +166,10 @@ function ClashDrawer({
           // Booking is final: a typed refund that could be this money is named, so it is not counted twice.
           clash.candidates
             .filter((c) => c.leftCents >= clash.amountCents)
+            // An exact match first: the likeliest one.
+            .sort(
+              (a, b) => Number(b.leftCents === clash.amountCents) - Number(a.leftCents === clash.amountCents),
+            )
             .map((c) => (
               <p key={c.id} className="rounded-md bg-warning-soft p-2 text-sm" data-testid="clash-double">
                 {t("double", {
