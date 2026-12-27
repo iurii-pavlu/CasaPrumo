@@ -13,6 +13,7 @@
  *   and their amount by lead source, over the same 7 days as the OMTM card.
  * - Unit economics (C-07): the current sprint so far; the margin for the
  *   owner only.
+ * - The metric registry (C-11): what each figure is counted from.
  *
  * Alerts, AI visibility, experiments, data sources and thresholds have no
  * table before their Phase C tasks: they stay on the demo set.
@@ -37,6 +38,7 @@ import {
   type LeadSource,
   type SourcePerformance,
 } from "@/server/metrics/channels";
+import { loadMetricDefinitions } from "@/server/metrics/definitions";
 import { demoMetricsData } from "../demo";
 import { currentSprint, krScreenValue } from "./goals";
 import { localDate } from "./shared";
@@ -246,7 +248,10 @@ async function omtmTarget(db: DbExecutor, now: Date): Promise<number> {
   return kr && kr.unit === "percent" ? krScreenValue(kr.unit, kr.target) : DEFAULT_TARGET_PERCENT;
 }
 
-/** Call it inside `withRowScope`: the channels and the margin are read under the reader's row scope. */
+/**
+ * Call it inside `withRowScope`: the channels, the margin and the registry are read under the
+ * reader's row scope.
+ */
 export async function loadMetricsData(
   db: DbExecutor,
   now: Date = new Date(),
@@ -286,6 +291,7 @@ export async function loadMetricsData(
 
   return {
     ...demoMetricsData,
+    definitions: await loadMetricDefinitions(db),
     funnel: await funnelLast7Days(db, now),
     omtm,
     omtmTrend: trend,

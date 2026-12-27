@@ -417,6 +417,16 @@ CREATE TYPE "public"."message_status" AS ENUM (
 
 
 --
+-- Name: metric_direction; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."metric_direction" AS ENUM (
+    'up',
+    'down'
+);
+
+
+--
 -- Name: metric_event_source; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -425,6 +435,35 @@ CREATE TYPE "public"."metric_event_source" AS ENUM (
     'bot',
     'webhook',
     'job'
+);
+
+
+--
+-- Name: metric_stage; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."metric_stage" AS ENUM (
+    'acquisition',
+    'activation',
+    'conversion',
+    'revenue',
+    'retention',
+    'referral',
+    'unit_economics',
+    'operations'
+);
+
+
+--
+-- Name: metric_unit; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."metric_unit" AS ENUM (
+    'count',
+    'cents',
+    'percent',
+    'ratio',
+    'minutes'
 );
 
 
@@ -2218,6 +2257,27 @@ CREATE TABLE "public"."message_templates" (
 
 
 --
+-- Name: metric_definitions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."metric_definitions" (
+    "key" "text" NOT NULL,
+    "name_ru" "text" NOT NULL,
+    "name_pt" "text" NOT NULL,
+    "formula_view" "text",
+    "unit" "public"."metric_unit" NOT NULL,
+    "good_direction" "public"."metric_direction",
+    "aarrr_stage" "public"."metric_stage" NOT NULL,
+    "leading" boolean DEFAULT false NOT NULL,
+    "target" numeric(14,2),
+    "min_n" integer,
+    "owner_only" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "metric_definitions_key" CHECK (("key" ~ '^[a-z][a-z0-9_]{1,39}$'::"text")),
+    CONSTRAINT "metric_definitions_min_n" CHECK (("min_n" > 0))
+);
+
+
+--
 -- Name: metric_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3187,7 +3247,7 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "e"."city_id",
-            NULL::bigint,
+            NULL::bigint AS "int8",
             "e"."stage",
             0,
             0
@@ -3206,8 +3266,8 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "o"."city_id",
-            NULL::bigint,
-            NULL::"public"."funnel_stage",
+            NULL::bigint AS "int8",
+            NULL::"public"."funnel_stage" AS "funnel_stage",
             1,
             COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
            FROM (("public"."orders" "o"
@@ -3858,7 +3918,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(36, '8a20bdc587afd9187c9d3c347a7cfd67e44d4eac905b8c0024bae7855bf9e5ce', 1798043895678),
 	(37, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798381854844),
 	(38, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798387422524),
-	(39, 'a2379b79897d41c63d7929e98ea5f92330a244ead4909e93eb0ca362313f7b83', 1798390379486);
+	(39, 'a2379b79897d41c63d7929e98ea5f92330a244ead4909e93eb0ca362313f7b83', 1798390379486),
+	(40, 'f27099644e24b10a3de567360968071cd0111b083276864287f872e7122a1b81', 1798396296603);
 
 
 --
@@ -4265,6 +4326,54 @@ INSERT INTO "public"."message_templates" ("id", "code", "lang", "kind", "name_ru
 	('01a2a3c4-c837-7a1f-a53f-03565ddbad46', 'VERAO', 'pt-BR', 'marketing', 'Летняя акция', 'Promoção de verão', 'Все клиенты с согласием', 'Todos os clientes com consentimento', 'Olá, {nome}! O verão chegou: {promo} em persianas e cortinas blackout até 31/12. Quer um orçamento sem compromisso?', '{nome,promo}', '15% de desconto', true, '2026-12-23 16:38:32.175194+00', '2026-12-23 16:38:32.175194+00', NULL),
 	('01a2a3c4-c837-7d3e-85bb-51e3db9348ce', 'RETORNO', 'pt-BR', 'service', 'Напоминание через 24 ч', 'Retorno em 24 h', NULL, NULL, 'Olá, {nome}! Tudo bem? Conseguiu ver o orçamento da Casa Prumo? Se quiser, ajusto algum item ou já reservo um horário para a instalação.', '{nome}', NULL, true, '2026-12-23 16:38:32.175194+00', '2026-12-23 16:38:32.175194+00', NULL),
 	('01a2a3c4-c837-729f-b438-7e9b2bad6d01', 'ULTIMO', 'pt-BR', 'service', 'Последнее напоминание через 72 ч', 'Último contato em 72 h', NULL, NULL, 'Olá, {nome}! Passando para saber se ainda tem interesse na instalação. O orçamento vale até o fim desta semana e ainda tenho horários livres. Posso reservar um para você?', '{nome}', NULL, true, '2026-12-23 16:38:32.175194+00', '2026-12-23 16:38:32.175194+00', NULL);
+
+
+--
+-- Data for Name: metric_definitions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO "public"."metric_definitions" ("key", "name_ru", "name_pt", "formula_view", "unit", "good_direction", "aarrr_stage", "leading", "target", "min_n", "owner_only") VALUES
+	('dialogs_started', 'Диалоги начаты', 'Conversas iniciadas', 'metric_events', 'count', 'up', 'acquisition', false, NULL, NULL, false),
+	('leads', 'Заявки', 'Pedidos de orçamento', 'v_leads', 'count', 'up', 'acquisition', false, NULL, NULL, false),
+	('ad_spend', 'Расход на рекламу', 'Gasto com anúncios', 'v_channel_performance', 'cents', NULL, 'acquisition', false, NULL, NULL, false),
+	('cost_per_dialog', 'Цена диалога', 'Custo por conversa', NULL, 'cents', 'down', 'acquisition', false, NULL, 10, false),
+	('web_sessions', 'Визиты на сайт', 'Visitas ao site', NULL, 'count', 'up', 'acquisition', false, NULL, NULL, false),
+	('web_conversions', 'Переходы с сайта в WhatsApp', 'Cliques do site para o WhatsApp', NULL, 'count', 'up', 'acquisition', false, NULL, NULL, false),
+	('ai_mention_rate', 'Ответы ИИ, где называют Casa Prumo', 'Respostas de IA que citam a Casa Prumo', NULL, 'percent', 'up', 'acquisition', false, NULL, 10, false),
+	('dialog_to_lead_rate', 'Диалог → заявка', 'Conversa → pedido', 'metric_events', 'percent', 'up', 'activation', false, NULL, 10, false),
+	('bot_completion_rate', 'Бот довёл до WhatsApp', 'Bot levou ao WhatsApp', NULL, 'percent', 'up', 'activation', true, NULL, 10, false),
+	('bot_step_drop_rate', 'Потери на шаге бота', 'Perda por etapa do bot', NULL, 'percent', 'down', 'activation', false, NULL, 10, false),
+	('quotes_sent', 'Сметы отправлены', 'Orçamentos enviados', 'v_quotes', 'count', 'up', 'conversion', false, NULL, NULL, false),
+	('lead_to_quote_rate', 'Заявка → смета отправлена', 'Pedido → orçamento enviado', 'v_leads', 'percent', 'up', 'conversion', false, NULL, 10, false),
+	('quote_within_hour_rate', 'Смета отправлена за 1 час', 'Orçamento enviado em até 1 hora', NULL, 'percent', 'up', 'conversion', true, NULL, 10, false),
+	('quotes_agreed', 'Сметы согласованы', 'Orçamentos aprovados', 'metric_events', 'count', 'up', 'conversion', false, NULL, NULL, false),
+	('lead_to_agreed_quote', 'Заявка → согласованная смета', 'Pedido → orçamento aprovado', 'metric_events', 'percent', 'up', 'conversion', false, 25.00, 10, false),
+	('agreed_to_paid_rate', 'Согласовано → оплачено', 'Aprovado → pago', 'metric_events', 'percent', 'up', 'conversion', false, NULL, 10, false),
+	('quotes_refused', 'Отказы от сметы по причинам', 'Orçamentos recusados por motivo', NULL, 'count', 'down', 'conversion', false, NULL, NULL, false),
+	('orders_paid', 'Оплаченные заказы', 'Pedidos pagos', 'v_orders', 'count', 'up', 'revenue', false, NULL, NULL, false),
+	('revenue', 'Выручка', 'Receita', 'v_orders', 'cents', 'up', 'revenue', false, NULL, NULL, false),
+	('avg_ticket', 'Средний чек', 'Ticket médio', 'v_orders', 'cents', 'up', 'revenue', false, 75000.00, 10, false),
+	('order_margin', 'Маржа заказа', 'Margem do pedido', 'order_margins', 'cents', 'up', 'revenue', false, NULL, 10, true),
+	('order_margin_rate', 'Маржа заказа, %', 'Margem do pedido, %', 'order_margins', 'percent', 'up', 'revenue', false, NULL, 10, true),
+	('gross_margin', 'Валовая маржа за месяц', 'Margem bruta do mês', 'v_pnl', 'cents', 'up', 'revenue', false, NULL, NULL, true),
+	('net_profit', 'Прибыль за месяц', 'Lucro do mês', 'v_pnl', 'cents', 'up', 'revenue', false, NULL, NULL, true),
+	('repeat_client_rate', 'Повторные клиенты', 'Clientes recorrentes', NULL, 'percent', 'up', 'retention', false, NULL, 10, false),
+	('referral_leads', 'Заявки по рекомендации', 'Pedidos por indicação', NULL, 'count', 'up', 'referral', false, NULL, NULL, false),
+	('reviews_5star', 'Отзывы 5★', 'Avaliações 5★', 'v_reviews', 'count', 'up', 'referral', false, NULL, NULL, false),
+	('review_rate', 'Оплачено → отзыв 5★', 'Pago → avaliação 5★', 'metric_events', 'percent', 'up', 'referral', false, NULL, 10, false),
+	('partner_orders', 'Заказы от партнёров (B2B)', 'Pedidos de parceiros (B2B)', NULL, 'count', 'up', 'referral', false, NULL, NULL, false),
+	('active_partners', 'Активные партнёры', 'Parceiros ativos', 'v_partners', 'count', 'up', 'referral', false, NULL, NULL, false),
+	('cac', 'CAC, цена клиента', 'CAC, custo por cliente', 'v_channel_performance', 'cents', 'down', 'unit_economics', false, NULL, 10, false),
+	('roas', 'ROAS, выручка на R$ 1 рекламы', 'ROAS, receita por R$ 1 de anúncio', 'v_channel_performance', 'ratio', 'up', 'unit_economics', false, NULL, 10, false),
+	('margin_to_cac', 'Маржа одного заказа ÷ CAC', 'Margem de um pedido ÷ CAC', 'order_margins', 'ratio', 'up', 'unit_economics', false, 3.00, 10, true),
+	('payback_orders', 'Окупаемость клиента в заказах', 'Retorno do cliente em pedidos', NULL, 'ratio', 'down', 'unit_economics', false, NULL, 10, true),
+	('ltv', 'LTV, маржа клиента за всё время', 'LTV, margem do cliente no total', NULL, 'cents', 'up', 'unit_economics', false, NULL, 10, true),
+	('first_reply_minutes', 'Первый ответ клиенту, медиана', 'Primeira resposta ao cliente, mediana', NULL, 'minutes', 'down', 'operations', true, NULL, 10, false),
+	('installer_load_rate', 'Загрузка мастеров', 'Agenda dos montadores', NULL, 'percent', NULL, 'operations', true, NULL, 10, false),
+	('jobs_on_time_rate', 'Пунктуальность', 'Pontualidade', 'v_schedule', 'percent', 'up', 'operations', true, NULL, 10, false),
+	('rework_rate', 'Переделки по гарантии', 'Retrabalhos na garantia', 'v_cases', 'percent', 'down', 'operations', true, NULL, 10, false),
+	('open_cases', 'Открытые кейсы', 'Casos abertos', 'v_cases', 'count', 'down', 'operations', false, NULL, NULL, false),
+	('task_completion_rate', 'Выполненные задачи', 'Tarefas concluídas', 'v_tasks', 'percent', 'up', 'operations', false, NULL, 10, false);
 
 
 --
@@ -4844,7 +4953,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 39, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 40, true);
 
 
 --
@@ -5187,6 +5296,14 @@ ALTER TABLE ONLY "public"."message_queue"
 
 ALTER TABLE ONLY "public"."message_templates"
     ADD CONSTRAINT "message_templates_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: metric_definitions metric_definitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."metric_definitions"
+    ADD CONSTRAINT "metric_definitions_pkey" PRIMARY KEY ("key");
 
 
 --
@@ -7646,6 +7763,26 @@ CREATE POLICY "message_queue_write" ON "public"."message_queue" TO "casaprumo_ap
 
 
 --
+-- Name: metric_definitions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."metric_definitions" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: metric_definitions metric_definitions_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_definitions_read" ON "public"."metric_definitions" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]) OR ("public"."app_scope_in"(VARIADIC ARRAY['manager'::"text"]) AND (NOT "owner_only"))));
+
+
+--
+-- Name: metric_definitions metric_definitions_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_definitions_write" ON "public"."metric_definitions" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
 -- Name: notification_outbox; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8770,6 +8907,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."message_queue" TO "casaprum
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."message_templates" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "metric_definitions"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE "public"."metric_definitions" TO "casaprumo_app";
 
 
 --

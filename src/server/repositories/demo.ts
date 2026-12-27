@@ -66,6 +66,7 @@ import type { SpendDay } from "@/features/marketing/ad-spend";
 import { campaignChannelOf, type CampaignRow } from "@/features/marketing/campaign-logic";
 import type { MarketingData } from "@/features/marketing/data";
 import type { MetricsData } from "@/features/metrics/data";
+import { metricRegistry } from "@/features/metrics/definitions";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
@@ -192,6 +193,7 @@ const mailingData: MailingData = {
  * them and counts only the funnel itself.
  */
 export const demoMetricsData: MetricsData = {
+  definitions: metricRegistry,
   funnel: funnel7d,
   omtm,
   omtmTrend,
