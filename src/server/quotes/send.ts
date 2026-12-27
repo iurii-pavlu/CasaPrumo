@@ -11,7 +11,7 @@
  * Sending again a quote already sent writes nothing and returns the chat
  * prepared the first time.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { clients, messageQueue, orders, quoteItems, quotes, services } from "@/db/schema";
 import {
   DEFAULT_SLOTS_PT,
@@ -26,6 +26,7 @@ import { WORKING_HOURS_KEY } from "@/features/orders/follow-up-schedule";
 import { withAudit } from "@/server/audit/journal";
 import { FollowUpError, planFollowUps } from "@/server/follow-ups/service";
 import type { AuditContext } from "@/server/audit/types";
+import { ERASED_MESSAGE } from "@/server/messaging/erased";
 import { recordOrderStep } from "@/server/metrics/events";
 import { localDate } from "@/server/repositories/db/shared";
 import { QuoteError } from "./errors";
@@ -56,12 +57,18 @@ class AlreadySent extends Error {
   }
 }
 
-/** The chat prepared when the quote was sent (its `message_queue` row, B-17b). */
+/** The chat prepared when the quote was sent (its `message_queue` row, B-17b); none once the client is erased. */
 async function chatOf(tx: QuoteDb, quoteId: string) {
   const [row] = await tx
     .select({ id: messageQueue.id, text: messageQueue.renderedText, waLink: messageQueue.waLink })
     .from(messageQueue)
-    .where(and(eq(messageQueue.quoteId, quoteId), eq(messageQueue.kind, "service")))
+    .where(
+      and(
+        eq(messageQueue.quoteId, quoteId),
+        eq(messageQueue.kind, "service"),
+        ne(messageQueue.waLink, ERASED_MESSAGE.waLink),
+      ),
+    )
     .orderBy(asc(messageQueue.createdAt))
     .limit(1);
   return row ?? null;

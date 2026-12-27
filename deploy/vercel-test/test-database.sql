@@ -1037,6 +1037,23 @@ $$;
 
 
 --
+-- Name: clients_erase_messages(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."clients_erase_messages"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE message_queue
+     SET rendered_text = '—', wa_link = 'https://wa.me/', updated_at = now()
+   WHERE client_id = NEW.id;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: clients_partner_owner_only(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3867,7 +3884,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(39, 'efd3d1be81212beb0a4ec93f336248074d78427918df2f5c3de5ed2e6e5877f9', 1798385610241),
 	(40, '849ca3d1d3ef3c04b6221d0005c6d16c066e1ffdf7ce2743a968621cf40862a1', 1798388028013),
 	(41, 'e4d71e61b09cbd1992814b4e8e7d731a7f8983353ad3ab583f96e955d861a0d5', 1798388029219),
-	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727);
+	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727),
+	(43, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798393649845);
 
 
 --
@@ -4802,7 +4820,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 42, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 43, true);
 
 
 --
@@ -6468,6 +6486,13 @@ CREATE TRIGGER "audit_events_no_truncate" BEFORE TRUNCATE ON "public"."audit_eve
 --
 
 CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "public"."audit_events" FOR EACH ROW EXECUTE FUNCTION "public"."audit_events_refuse_change"();
+
+
+--
+-- Name: clients clients_erase_messages; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "clients_erase_messages" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_messages"();
 
 
 --
