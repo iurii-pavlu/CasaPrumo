@@ -1,6 +1,6 @@
 # ADR 0011 — Row-level access: repository filter and Postgres RLS
 
-Status: accepted · 15/12/2026 · task B-11
+Status: accepted · 15/12/2026 · task B-11 · amended 27/12/2026 (C-05: OKR tables)
 
 ## Context
 
@@ -34,9 +34,19 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - Contractor campaign figures (BACKEND §11.1 `v_leads`, `v_orders`: "contractor own campaigns, aggregated"): a contractor reads no lead, order or quote row, so a `security_invoker` view returns nothing for them. Phase C1 (campaign tables) and B-41a must give them through `SECURITY DEFINER` aggregate functions keyed by the campaign's contractor, returning sums only.
 - Partner commissions for the manager (§11.1 `v_partners`: commission due without contract terms): the manager reads no book table now; B-42 adds a narrow read (a definer function or view) without the terms.
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
-- `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
+- `files` (photos, documents) gets its policy with B-21b; `metric_events` stays without RLS (no personal rows; staff-only modules). The OKR tables have it since C-05 (below).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
 - `bot_conversations` and `bot_step_events` (C-09, migration `0050_instagram_bot`): owner, manager and `system` read, only the `system` writes (the bot's webhook); nobody deletes.
 - `order_photo_consents` (C-03, migration `0049_photo_consent`): owner, manager and `system` read and write, the owner and a manager only rows recorded in their own name; an installer reads the answers of the orders they are on and answers from the phone through the server service; nobody deletes.
 - `measurement_sets` and `measurements` (C-06, migration `0048_measurements`): owner, manager and `system` read and write; an installer reads the sets of the orders they are on, helpers included (as B1c shows them the visit), and writes only through the server service, as Start and Finish; the accountant and a contractor see none (they show the inside of a client's home and neither works with it); the app role has no DELETE.
 - Contractor campaigns: `campaigns` exists since C-01, `ad_spend_daily` and `ad_csv_columns` since C-04, with policies for owner, manager and system only; the contractor panel keeps its demo campaigns until C-15 adds the contractor's own rows.
+
+## Amendment, C-05: the OKR tables (27/12/2026)
+
+B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0051_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read policy and write policies:
+
+- **Read:** every role that may open Goals (owner, manager, contractor) and `system`; the objectives stay shared between them. `sprints` also the accountant, because the Finance calendar shows the current sprint's days. An installer opens neither and reads none.
+- **Write:** `system`, and the owner, who must be an active owner in `users` (`app_scope_is_owner()`, migration 0034), as the services check. A check-in is never changed or deleted by the app: there is no policy for it, and migration 0008 took the right away.
+- **One policy per command** (`_insert`, `_update`, `_delete`), not the `FOR ALL` write policy of 0013: PostgreSQL weighs a `FOR ALL` policy on reads too, and `app_scope_is_owner()` reads `users`, which an agent's role may not, so an agent's query on `v_okr_progress` would end in «permission denied». With separate policies a read meets the read policy only.
+- **Background jobs:** a job that reads or writes goals sets `systemScope` first (`setRowScope`), as the morning digest does. Without it the job gets no error: it sees no goals and reports none.
+- `v_tasks` names a task's key result only to the roles that read key results: for an installer or an accountant `kr_ru` is empty.

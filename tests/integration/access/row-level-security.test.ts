@@ -27,9 +27,11 @@ const RLS_TABLES = [
   "bot_step_events",
   "campaigns",
   "cases",
+  "checkins",
   "clients",
   "follow_ups",
   "jobs",
+  "key_results",
   "leads",
   "ledger_entries",
   "measurement_sets",
@@ -37,6 +39,7 @@ const RLS_TABLES = [
   "message_queue",
   "notification_outbox",
   "notification_rules",
+  "objectives",
   "order_installers",
   "order_margins",
   "order_photo_consents",
@@ -57,6 +60,7 @@ const RLS_TABLES = [
   "review_requests",
   "reviews",
   "server_metrics",
+  "sprints",
   "stock_movements",
   "tasks",
   "tool_assignments",
@@ -65,6 +69,15 @@ const RLS_TABLES = [
   "updater_requests",
   "updater_state",
 ];
+
+/** Tables with one policy per command instead of a write policy for all of them (C-05). */
+const PER_COMMAND: Record<string, string[]> = {
+  sprints: ["delete", "insert", "read", "update"],
+  objectives: ["delete", "insert", "read", "update"],
+  key_results: ["delete", "insert", "read", "update"],
+  // History: nobody changes or deletes a check-in.
+  checkins: ["insert", "read"],
+};
 
 interface People {
   owner: string;
@@ -173,7 +186,7 @@ const person = (role: "owner" | "manager" | "accountant" | "installer" | "contra
   rowScopeOf({ role, personId });
 
 describe("row-level security (B-11)", () => {
-  it("is on for exactly the expected tables, each with a read and a write policy", async () => {
+  it("is on for exactly the expected tables, each with a read policy and its write policies", async () => {
     const { rows } = await db.execute<{ relname: string; policies: string[] }>(
       sql`select c.relname, array(select p.polname::text from pg_policy p where p.polrelid = c.oid order by 1) as policies
           from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -182,7 +195,9 @@ describe("row-level security (B-11)", () => {
     );
     expect(rows.map((r) => r.relname)).toEqual(RLS_TABLES);
     for (const { relname, policies } of rows) {
-      expect(policies, relname).toEqual([`${relname}_read`, `${relname}_write`]);
+      expect(policies, relname).toEqual(
+        (PER_COMMAND[relname] ?? ["read", "write"]).map((command) => `${relname}_${command}`),
+      );
     }
   });
 
