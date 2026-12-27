@@ -71,10 +71,13 @@ export function DecideRefundForm({
   const set = (patch: Partial<DecideDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const hintOf = (action: string) =>
     action === "reduce_amount"
-      ? t(`decide.reduce.${outcome.kind}`, {
-          amount: formatMoney(outcome.amountCents),
-          due: formatMoney(outcome.dueCents),
-        })
+      ? t(
+          `decide.reduce.${outcome.kind === "advance" && outcome.dueCents === 0 ? "advancePaid" : outcome.kind}`,
+          {
+            amount: formatMoney(outcome.amountCents),
+            due: formatMoney(outcome.dueCents),
+          },
+        )
       : action === "close_order"
         ? t("decide.closeHint")
         : t(target.paidAgain ? "decide.awaitPaidHint" : "decide.awaitHint");

@@ -642,7 +642,8 @@
         "reduce": {
           "paid": "Novo valor do pedido: {amount}. O dinheiro do pedido já cobre esse valor: o pedido fica pago, e o montador e o parceiro recebem suas partes sobre ele.",
           "waits": "Novo valor do pedido: {amount}. O pedido vai aguardar {due}.",
-          "advance": "Novo valor do pedido: {amount}. O trabalho ainda não foi feito; depois dele o pedido vai aguardar {due}."
+          "advance": "Novo valor do pedido: {amount}. O trabalho ainda não foi feito; depois dele o pedido vai aguardar {due}.",
+          "advancePaid": "Novo valor do pedido: {amount}. O trabalho ainda não foi feito; o dinheiro do pedido já cobre esse valor, e depois dele não há nada a receber."
         },
         "closeHint": "O pedido fica «Perdido». Não há dinheiro dele agora; o que já foi pago ao montador e ao parceiro continua em «Pagamentos a mais»."
       },
