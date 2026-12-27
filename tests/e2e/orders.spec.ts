@@ -102,7 +102,10 @@ test("the client's phone is changed in the panel, with the lead form's rules (C-
     page.screenshot({ path: `test-results/screens/c29-${name}-${width}.png`, animations: "disabled" });
   await openOrders(page);
   // Ana's order: open on the side on a desktop, behind its card on a phone.
-  if (width < 1024) await page.goto("/orders?order=0142");
+  if (width < 1024) {
+    await page.getByRole("button", { name: "Смета отправлена 2" }).click();
+    await page.getByRole("button", { name: "Ana Ribeiro, заказ #0142" }).click();
+  }
   const panel = page.getByTestId("client-panel");
   await expect(panel).toContainText("Ana Ribeiro");
   await panel.getByTestId("change-phone").scrollIntoViewIfNeeded();
