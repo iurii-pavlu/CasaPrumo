@@ -4,7 +4,6 @@
     "okrSubtitle": "Atualizado com pedidos, avaliações e anúncios",
     "empty": "O sprint não está configurado.",
     "createSprint": "Criar sprint",
-    "createSprintSoon": "A criação de sprint chega nas configurações",
     "sprint": {
       "label": "Sprint {number} · {length} dias",
       "preparationLabel": "Preparação · {length} dias",
@@ -176,6 +175,101 @@
       "tasksDone": "{done} de {total} prontas",
       "boundValue": "calculado dos dados",
       "checkInsNoteLive": "Informe os valores dos KRs de hoje e a confiança. Os KRs calculados dos dados mantêm o seu valor."
+    },
+    "steps": {
+      "title": "Primeiros passos",
+      "noAccess": "Só o proprietário e o gerente veem os primeiros passos.",
+      "edit": "Editar",
+      "finishEditing": "Concluir",
+      "emptyOwner": "Ainda não há plano. Carregue o plano pronto: a preparação até o início e o sprint de 60 dias, com metas e resultados-chave. Depois tudo pode ser alterado.",
+      "emptyManager": "Ainda não há plano. O proprietário cria o plano.",
+      "sprintStart": "Primeiro dia do sprint",
+      "loadPlan": "Carregar plano",
+      "planLoaded": "Plano carregado",
+      "ownSprint": "Criar meu próprio sprint",
+      "phase": {
+        "now": "em andamento",
+        "ahead": "em breve",
+        "over": "encerrado"
+      },
+      "progress": "Concluídos {done} de {total}",
+      "later": "depois",
+      "done": "concluído",
+      "notDone": "não concluído",
+      "addSprint": "Sprint",
+      "addObjective": "Meta",
+      "addKeyResult": "Resultado-chave",
+      "editSprint": "Editar sprint: {name}",
+      "editObjective": "Editar meta: {name}",
+      "editKeyResult": "Editar resultado: {name}",
+      "saved": "Alterações salvas",
+      "removed": "Removido do plano",
+      "forms": {
+        "sprint": {
+          "add": "Novo sprint",
+          "edit": "Editar sprint"
+        },
+        "objective": {
+          "add": "Nova meta",
+          "edit": "Editar meta",
+          "remove": "Remover meta",
+          "removeNote": "A meta sai do plano com os seus resultados. Os registros anteriores ficam no histórico."
+        },
+        "keyResult": {
+          "add": "Novo resultado-chave",
+          "edit": "Editar resultado-chave",
+          "remove": "Remover resultado",
+          "removeNote": "O resultado sai do plano. Os registros anteriores ficam no histórico."
+        },
+        "name": "Nome",
+        "startsOn": "Primeiro dia",
+        "endsOn": "Último dia",
+        "backwards": "O último dia é antes do primeiro",
+        "preparation": "É preparação: não libera novas cidades",
+        "textRu": "Em russo",
+        "textPt": "Em português",
+        "oneIsEnough": "Basta um idioma",
+        "countedBy": "Quem conta",
+        "byOwner": "Eu mesmo registro",
+        "unit": "Unidade",
+        "target": {
+          "count": "Meta, número",
+          "percent": "Meta, %",
+          "moneyCents": "Meta, R$"
+        },
+        "wrongTarget": "Digite um número maior que zero; para porcentagem, até 100",
+        "later": "Depois: espera o banco, o registro ou terceiros e não entra no progresso",
+        "save": "Salvar",
+        "cancel": "Cancelar",
+        "confirmRemove": "Remover"
+      },
+      "units": {
+        "count": "Número",
+        "percent": "Porcentagem",
+        "moneyCents": "Dinheiro, R$",
+        "boolean": "Feito ou não"
+      },
+      "metrics": {
+        "paid_orders": "Painel: pedidos pagos",
+        "average_ticket": "Painel: ticket médio",
+        "lead_to_agreed_quote": "Painel: contatos em orçamentos aprovados",
+        "five_star_reviews": "Painel: avaliações 5★",
+        "active_partners": "Painel: parceiros ativos",
+        "listed_partners": "Painel: todos os parceiros da lista",
+        "ig_ads_leads": "Painel: contatos do Instagram Ads"
+      },
+      "errors": {
+        "invalid": "Confira o texto, as datas e a meta.",
+        "not_found": "Este item já mudou. A página foi atualizada.",
+        "overlap": "As datas coincidem com outro sprint.",
+        "has_sprints": "Já existe um sprint; o plano só é carregado uma vez.",
+        "unit_locked": "O resultado já tem registros, por isso a unidade não muda. Crie um novo resultado.",
+        "limit": "No máximo 12 metas e 30 resultados por sprint.",
+        "demo": "Modo de demonstração: as alterações não são salvas.",
+        "signed_out": "Entre para salvar as alterações.",
+        "forbidden": "Só o proprietário altera o plano.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
     }
   }
 }

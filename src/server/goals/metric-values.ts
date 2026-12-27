@@ -26,6 +26,8 @@ import type { DbExecutor } from "@/server/audit/types";
 import {
   ACTIVE_PARTNERS_METRIC,
   AVERAGE_TICKET_METRIC,
+  BOUND_METRICS,
+  type BoundMetric,
   FIVE_STAR_REVIEWS_METRIC,
   IG_ADS_LEADS_METRIC,
   LEAD_TO_AGREED_QUOTE_METRIC,
@@ -33,32 +35,7 @@ import {
   PAID_ORDERS_METRIC,
 } from "./metric-keys";
 
-export const BOUND_METRICS = [
-  PAID_ORDERS_METRIC,
-  AVERAGE_TICKET_METRIC,
-  LEAD_TO_AGREED_QUOTE_METRIC,
-  FIVE_STAR_REVIEWS_METRIC,
-  ACTIVE_PARTNERS_METRIC,
-  LISTED_PARTNERS_METRIC,
-  IG_ADS_LEADS_METRIC,
-] as const;
-
-export type BoundMetric = (typeof BOUND_METRICS)[number];
-
-/** The unit each metric is counted in: a key result bound to it has this unit (B-51b). */
-export const METRIC_UNITS: Readonly<Record<BoundMetric, "count" | "percent" | "moneyCents">> = {
-  paid_orders: "count",
-  average_ticket: "moneyCents",
-  lead_to_agreed_quote: "percent",
-  five_star_reviews: "count",
-  active_partners: "count",
-  listed_partners: "count",
-  ig_ads_leads: "count",
-};
-
-export function isBoundMetric(key: string | null | undefined): key is BoundMetric {
-  return (BOUND_METRICS as readonly string[]).includes(key ?? "");
-}
+export { BOUND_METRICS, isBoundMetric, METRIC_UNITS, type BoundMetric } from "./metric-keys";
 
 /** The sprint's first moment: its first day at São Paulo midnight. */
 export const sprintStartInstant = (startsOn: string) => new Date(`${startsOn}T00:00:00-03:00`);
