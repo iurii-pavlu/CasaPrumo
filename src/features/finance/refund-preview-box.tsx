@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import type { SharePreview } from "@/server/payments/refund-preview";
 import { previewRefundAction, type SharesPreviewResult } from "./refund-actions";
@@ -30,7 +31,8 @@ export function RefundPreviewBox({
 }) {
   const t = useTranslations("finance.money.preview");
   const tMoney = useTranslations("finance.money");
-  const key = `${draft.amount}|${draft.action}|${draft.method}|${draft.date}`;
+  const [attempt, setAttempt] = useState(0);
+  const key = `${draft.amount}|${draft.action}|${draft.method}|${draft.date}|${attempt}`;
   const [state, setState] = useState<State>({ key: "", result: null });
 
   useEffect(() => {
@@ -43,7 +45,8 @@ export function RefundPreviewBox({
         .then((result) => {
           if (!live) return;
           setState({ key, result });
-          onReady(result.status === "ok");
+          // A form that does not parse is not blocked: the save then shows the field's error.
+          onReady(result.status === "ok" || result.status === "invalid");
         });
     }, 300);
     return () => {
@@ -57,18 +60,34 @@ export function RefundPreviewBox({
   const result = state.key === key ? state.result : null;
   if (!result) return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
   if (result.status === "invalid") return null;
+  if (result.status === "error")
+    return (
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-md bg-warning-soft p-2 text-sm"
+        data-testid="refund-preview-error"
+      >
+        <span>{t("failed")}</span>
+        <Button type="button" size="touch" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+          {t("retry")}
+        </Button>
+      </div>
+    );
   if (result.status !== "ok")
     return (
       <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="refund-preview-error">
         {tMoney(`status.${result.status}`)}
       </p>
     );
-  if (result.shares.length === 0) return <p className="text-sm text-muted-foreground">{t("none")}</p>;
+  // A share that is nothing before and after (a cancelled commission, say) says nothing.
+  const shares = result.shares.filter(
+    (s) => s.beforeCents !== 0 || s.afterCents !== 0 || s.paidCents !== 0 || s.overpaidCents !== 0,
+  );
+  if (shares.length === 0) return <p className="text-sm text-muted-foreground">{t("none")}</p>;
   return (
     <div className="flex flex-col gap-1 rounded-md bg-surface p-2 text-sm" data-testid="refund-preview">
       <span className="font-medium">{t("title")}</span>
       <ul className="flex flex-col gap-1">
-        {result.shares.map((s: SharePreview) => (
+        {shares.map((s: SharePreview) => (
           <li key={`${s.kind}-${s.shareOf}`} className="flex flex-col">
             <span>
               {t(s.kind === "installer" ? "installer" : "partner", { name: s.name })}:{" "}

@@ -661,6 +661,10 @@ async function reduceOrderAmount(
   await snapshotOnClose(tx, audit, order.id, now);
 }
 
+/**
+ * Records a refund (see the module's header). Also run and rolled back by `previewRefund`
+ * (S1e-2b): nothing here may act outside the transaction except through `provider`.
+ */
 export async function recordRefund(
   tx: DbExecutor,
   audit: AuditRecorder,

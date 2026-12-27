@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { setRowScope, systemScope } from "@/server/access/rows";
+import { previewRefund } from "@/server/payments/refund-preview";
 import { ensureOrderCharge } from "@/server/payments/charges";
 import { describe, expect, it } from "vitest";
 import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
@@ -628,6 +629,39 @@ describe("money given back to a client (S1b-2)", () => {
       ).toMatchObject({ orderStatus: "paid", receivedCents: 45_000, unpaid: null });
       expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "1", live_commissions: "1", margins: "1" });
       expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("the preview of a discount on a partly paid order leaves its active QR alone, here and at the bank (S1e-2b)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const [active] = await rows<{ txid: string }>(
+        tx,
+        sql`select txid from pix_charges where order_id = ${w.orderA} and status = 'active'`,
+      );
+      expect(active).toBeDefined();
+      await previewRefund(tx, owner, {
+        paymentId: advance.paymentId,
+        amountCents: 10_000,
+        method: "cash",
+        refundedOn: localDate(new Date()),
+        reason: "Prévia do desconto",
+        orderAction: "reduce_amount",
+        expectedRefundableCents: 30_000,
+      });
+      // The save would withdraw it; the preview withdrew nothing.
+      const [still] = await rows<{ status: string }>(
+        tx,
+        sql`select status from pix_charges where txid = ${active!.txid}`,
+      );
+      expect(still!.status).toBe("active");
+      expect((await pix.getCharge(active!.txid)).state).toBe("active");
+      expect(
+        (await rows<{ n: string }>(tx, sql`select count(*)::text as n from payment_refunds`))[0]!.n,
+      ).toBe("0");
     });
   });
 
