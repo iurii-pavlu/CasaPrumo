@@ -30,7 +30,8 @@
       "date": "Data",
       "share": "Fração",
       "fewData": "poucos dados: menos de {min} pedidos",
-      "noLeads": "Nenhum pedido em 7 dias"
+      "noLeads": "Nenhum pedido em 7 dias",
+      "byChannelFew": "Em cinza: poucos dados, menos de {min} pedidos"
     },
     "channelsShort": {
       "metaWhatsapp": "Meta Ads → WhatsApp",
@@ -89,7 +90,8 @@
         "agreed": "{percent}% dos aprovados",
         "paid": "{percent}% dos pagos"
       },
-      "biggestLoss": "A maior perda é entre {from} e {to}: {lost} de {of} não avançaram. É a etapa do bot e da saudação automática."
+      "biggestLoss": "A maior perda é entre {from} e {to}: {lost} de {of} não avançaram. É a etapa do bot e da saudação automática.",
+      "fewData": "poucos dados"
     },
     "leading": {
       "title": "Métricas antecedentes",
@@ -122,7 +124,8 @@
         "label": "Retrabalhos na garantia",
         "sub": "em 30 dias",
         "value": "{count}"
-      }
+      },
+      "fewData": "poucos dados"
     },
     "channels": {
       "title": "Canais em 7 dias · todas as cidades",
@@ -132,7 +135,7 @@
       "dialogs": "Conversas",
       "leads": "Pedidos",
       "agreed": "Aprovados",
-      "share": "Pedido → orçamento",
+      "share": "Pedido → aprovado",
       "paid": "Pagos",
       "revenue": "Receita",
       "total": "Total",
@@ -267,7 +270,7 @@
       "history": "Alertas fechados no sprint",
       "items": {
         "cacMeta": "CAC Meta Ads acima de",
-        "omtmAlert": "Pedido → orçamento abaixo de",
+        "omtmAlert": "Pedido → orçamento aprovado abaixo de",
         "firstReply": "Primeira resposta ao cliente acima de",
         "botToWhatsapp": "Bot levou ao WhatsApp menos de",
         "pixWaiting": "Pix não chegou em mais de"
@@ -327,7 +330,7 @@
       },
       "place": {
         "omtm": "Período: hoje e os 6 dias anteriores, todas as cidades. A variação compara com os 7 dias antes deles. Cada ponto do gráfico mostra a taxa dos 7 dias que terminam nele.",
-        "omtmChannels": "Período: hoje e os 6 dias anteriores, todas as cidades. O canal vem da origem do pedido. A porcentagem aparece a partir de 3 pedidos; com menos, só os números.",
+        "omtmChannels": "Período: hoje e os 6 dias anteriores, todas as cidades. O canal vem da origem do pedido. A porcentagem aparece a partir de 3 pedidos, e com menos de 10 pedidos a linha fica em cinza: há poucos dados.",
         "funnel": "Período: os últimos 7 dias completos até este minuto, todas as cidades e canais. A etapa cumprida continua na conta: se o pagamento foi cancelado depois, o pedido ainda conta aqui, por isso «Canais» pode mostrar menos.",
         "leading": "Estes blocos ainda mostram um exemplo, não os seus dados.",
         "channels": "Período: hoje e os 6 dias anteriores, todas as cidades. O canal vem da origem do pedido. Contam os pedidos que estão pagos agora: se o pagamento foi cancelado, o pedido sai daqui.",

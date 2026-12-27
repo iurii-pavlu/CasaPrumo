@@ -186,3 +186,28 @@ test("«Как считается» explains the numbers of every tab (C-11)", a
   await ask("thresholds", "Первый ответ клиенту, медиана", "ещё не считает", "Порог задаёте вы");
   expect(errors).toEqual([]);
 });
+
+test("a share of fewer than 10 cases is grey and says so (C-11, BACKEND §20.1)", async ({ page }) => {
+  await openMetrics(page);
+  const funnel = page.getByTestId("funnel");
+  // 4 of 5 agreed quotes and 3 of 4 paid orders; the steps before stand on 14 leads and more.
+  await expect(funnel.locator("[data-few]")).toHaveCount(2);
+  await expect(funnel).toContainText("80% от согласованных · мало данных");
+  await expect(funnel).not.toContainText("36% от заявок · мало данных");
+  await expect(page.getByTestId("omtm")).toContainText("Серым: мало данных, меньше 10 заявок");
+  await expect(page.getByTestId("leading")).toContainText("3 из 9 диалогов · мало данных");
+  await shoot(page, "few", "c11");
+  await page.goto("/metrics?tab=channels");
+  await expect(page.getByTestId("metrics-channels")).toContainText("Заявка → согласовано");
+});
+
+test("a manager in the demo sees no margin and no explanation of it (C-11)", async ({ page, context }) => {
+  await context.addInitScript(() => window.localStorage.setItem("cp:demo-role", "manager"));
+  await page.goto("/metrics?tab=unit");
+  const unit = page.getByTestId("metrics-tab-unit").getByTestId("unit-economics");
+  await expect(unit).toContainText("Маржу заказа видит только владелец");
+  await expect(unit).not.toContainText("R$ 357");
+  await expect(unit.getByRole("button", { name: /^Как считается: Маржа/ })).toHaveCount(0);
+  await expect(unit.getByRole("button", { name: /^Как считается: CAC/ }).first()).toBeVisible();
+  await shoot(page, "manager", "c11");
+});

@@ -1,5 +1,8 @@
-import type { Funnel } from "@/demo/types";
-import type { CacFigure } from "./data";
+import type { Funnel, Role } from "@/demo/types";
+import type { CacFigure, MetricsData } from "./data";
+
+/** Below this many in the denominator a share is grey with "few data" (BACKEND §20.1, `min_n`). */
+export const MIN_N = 10;
 
 export const funnelSteps = ["dialogs", "leads", "quotes", "agreed", "paid", "reviews"] as const;
 export type FunnelStep = (typeof funnelSteps)[number];
@@ -18,7 +21,9 @@ export function funnelRows(f: Funnel) {
   return funnelSteps.map((step) => {
     const from = base[step];
     const percent = from && f[from] > 0 ? Math.round((f[step] / f[from]) * 100) : null;
-    return { step, value: f[step], from, percent, share: f.dialogs > 0 ? f[step] / f.dialogs : 0 };
+    // A share of fewer than MIN_N cases is grey (BACKEND §20.1).
+    const few = from !== null && f[from] < MIN_N;
+    return { step, value: f[step], from, percent, few, share: f.dialogs > 0 ? f[step] / f.dialogs : 0 };
   });
 }
 
@@ -38,9 +43,6 @@ export function biggestLoss(f: Funnel): { from: FunnelStep; to: FunnelStep; lost
 export function pct(n: number, d: number): number | null {
   return d > 0 ? Math.round((n / d) * 100) : null;
 }
-
-/** Below this many in the denominator a share is grey with "few data" (BACKEND §20.1, `min_n`). */
-export const MIN_N = 10;
 
 /** Ad spend ÷ orders paid, whole centavos; null when no spend was entered or nobody paid (C-07). */
 export function cacCents({ spendCents, paid }: Pick<CacFigure, "spendCents" | "paid">): number | null {
@@ -62,6 +64,20 @@ export function marginToCac(
 export function lateSpendDay(spendThrough: string | null | undefined, today: string): string | null {
   if (!spendThrough) return null;
   return Date.parse(today) - Date.parse(spendThrough) > 86_400_000 ? spendThrough : null;
+}
+
+/**
+ * What a role sees of the margin: only the owner has it and its definitions
+ * (BACKEND §4.5). With the database the server has already left them out; the
+ * demo set is one for every role, so the screen does the same for its manager.
+ */
+export function asSeenBy(role: Role, data: MetricsData): MetricsData {
+  if (role === "owner") return data;
+  return {
+    ...data,
+    definitions: data.definitions.filter((d) => !d.ownerOnly),
+    unitEconomics: { ...data.unitEconomics, margin: "hidden" },
+  };
 }
 
 /** Below this many leads a channel's share is shown as counts only (mockup: "0 из 2", "1 из 1"). */

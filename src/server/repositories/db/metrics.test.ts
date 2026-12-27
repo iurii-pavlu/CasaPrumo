@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SourcePerformance } from "@/server/metrics/channels";
+import { asSeenBy } from "@/features/metrics/logic";
+import { demoMetricsData } from "../demo";
 import { channelsOf, omtmOf, TREND_DAYS, unitEconomicsOf } from "./metrics";
 
 describe("OMTM from daily counts (B-34b)", () => {
@@ -125,5 +127,16 @@ describe("channels from the lead sources (B-34b, C-07)", () => {
       channels: [],
       marginToCacNorm: 3,
     });
+  });
+});
+
+describe("the demo set as a manager sees it (C-11, BACKEND §4.5)", () => {
+  it("keeps everything for the owner, and hides the margin and its definitions from a manager", () => {
+    expect(asSeenBy("owner", demoMetricsData)).toBe(demoMetricsData);
+    const seen = asSeenBy("manager", demoMetricsData);
+    expect(seen.unitEconomics.margin).toBe("hidden");
+    expect(seen.definitions.some((d) => d.ownerOnly)).toBe(false);
+    expect(seen.definitions.map((d) => d.key)).toContain("cac");
+    expect(seen.unitEconomics.blended).toEqual(demoMetricsData.unitEconomics.blended);
   });
 });
