@@ -14,6 +14,7 @@ import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo
 import type { OrderAgreement, OrderPaymentState, OrdersData, VisitPerson } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
+import { clientVersionOf } from "@/server/clients/phone";
 import { receivedByOrder } from "@/server/payments/received";
 import { DEFAULT_FUEL_ORIGIN, loadFuelSettings } from "@/server/settings/fuel";
 import {
@@ -132,6 +133,7 @@ export async function loadOrdersData(
     ...(c.district && { district: c.district }),
     channel: c.channel,
     phoneMasked: displayPhone(c.phoneE164),
+    version: clientVersionOf(c),
     marketingConsent: c.marketingConsent,
   }));
 

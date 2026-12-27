@@ -48,6 +48,20 @@ export function normalisePhone(input: string): string | null {
   return digits;
 }
 
+export type PhoneError = "required" | "invalid";
+
+/**
+ * A phone as typed in a form → E.164 with "+", as `clients.phone_e164` keeps
+ * it. One rule for the lead form (B-13) and for changing a client's phone (C-29).
+ */
+export function parsePhone(
+  input: string,
+): { ok: true; phoneE164: string } | { ok: false; error: PhoneError } {
+  if (!input.trim()) return { ok: false, error: "required" };
+  const digits = normalisePhone(input);
+  return digits ? { ok: true, phoneE164: `+${digits}` } : { ok: false, error: "invalid" };
+}
+
 /** Masked phone as the demo shows it: "5547991234567" → "+55 47 9····-4567". */
 export function maskPhone(e164: string): string {
   const local = e164.slice(4);
@@ -228,9 +242,8 @@ export function parseLeadDraft(
   draft: LeadDraft,
 ): { ok: true; value: ParsedLead } | { ok: false; errors: LeadDraftErrors } {
   const errors: LeadDraftErrors = {};
-  const digits = normalisePhone(draft.phone);
-  if (!draft.phone.trim()) errors.phone = "required";
-  else if (!digits) errors.phone = "invalid";
+  const phone = parsePhone(draft.phone);
+  if (!phone.ok) errors.phone = phone.error;
   const name = draft.name.trim();
   if (!name) errors.name = "required";
   else if (name.length > LEAD_NAME_MAX) errors.name = "long";
@@ -245,11 +258,11 @@ export function parseLeadDraft(
   if (!source) errors.source = "invalid";
   const code = draft.campaignCode.replace(/[()\s]/g, "").toUpperCase();
   if (code && !CAMPAIGN_CODE.test(code)) errors.campaignCode = "invalid";
-  if (Object.keys(errors).length > 0 || !digits || !source) return { ok: false, errors };
+  if (Object.keys(errors).length > 0 || !phone.ok || !source) return { ok: false, errors };
   return {
     ok: true,
     value: {
-      phoneE164: `+${digits}`,
+      phoneE164: phone.phoneE164,
       name,
       citySlug,
       district: district || null,

@@ -92,6 +92,41 @@ test.describe("desktop pipeline", () => {
   });
 });
 
+test("the client's phone is changed in the panel, with the lead form's rules (C-29)", async ({
+  page,
+  viewport,
+}) => {
+  const errors = collectErrors(page);
+  const width = viewport?.width ?? 0;
+  const shoot = (name: string) =>
+    page.screenshot({ path: `test-results/screens/c29-${name}-${width}.png`, animations: "disabled" });
+  await openOrders(page);
+  // Ana's order: open on the side on a desktop, behind its card on a phone.
+  if (width < 1024) await page.goto("/orders?order=0142");
+  const panel = page.getByTestId("client-panel");
+  await expect(panel).toContainText("Ana Ribeiro");
+  await panel.getByTestId("change-phone").scrollIntoViewIfNeeded();
+  await shoot("panel");
+  await panel.getByTestId("change-phone").click();
+
+  const form = page.getByTestId("client-phone-form");
+  const field = form.getByRole("textbox");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toContainText("Введите новый номер");
+  await field.fill("12345");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toContainText("Нужен бразильский номер");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await shoot("invalid");
+
+  await field.fill("(47) 98888-1234");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText("Телефон изменён: Ana Ribeiro")).toBeVisible();
+  await expect(panel.getByTestId("client-phone")).toContainText("-1234");
+  expect(errors).toEqual([]);
+});
+
 test.describe("phone pipeline", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) >= 768, "phone layout only");
 
