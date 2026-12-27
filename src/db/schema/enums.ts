@@ -285,3 +285,11 @@ export const funnelStage = pgEnum("funnel_stage", [
 
 /** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
 export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);
+
+// ── AI visibility (C-21, BACKEND §22); values match src/lib/ai-visibility.ts ──
+
+/** Assistants whose answers are checked; C-25 asks the same ones over their APIs. */
+export const aiEngine = pgEnum("ai_engine", ["chatgpt", "gemini", "perplexity", "claude"]);
+
+/** The language a question is asked in. */
+export const aiPromptLang = pgEnum("ai_prompt_lang", ["pt", "en"]);

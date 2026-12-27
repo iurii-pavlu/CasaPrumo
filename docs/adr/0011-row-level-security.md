@@ -37,3 +37,4 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
 - Contractor campaigns: Marketing has no tables yet (Phase C1); the contractor panel keeps its demo campaigns until then.
+- C-21 (migration `0042_ai_visibility`): `ai_visibility_prompts` and `ai_visibility_runs` are read by owner, manager and system. The questions are written by owner and system (Settings), the recorded answers by owner, manager and system. The app role may delete neither, and of an answer it may change `deleted_at` only.

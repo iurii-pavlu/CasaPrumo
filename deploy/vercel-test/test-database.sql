@@ -100,6 +100,28 @@ CREATE TYPE "public"."access_status" AS ENUM (
 
 
 --
+-- Name: ai_engine; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ai_engine" AS ENUM (
+    'chatgpt',
+    'gemini',
+    'perplexity',
+    'claude'
+);
+
+
+--
+-- Name: ai_prompt_lang; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ai_prompt_lang" AS ENUM (
+    'pt',
+    'en'
+);
+
+
+--
 -- Name: app_module; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1707,6 +1729,49 @@ CREATE TABLE "pgboss"."warning" (
     "message" "text" NOT NULL,
     "data" "jsonb",
     "created_on" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+--
+-- Name: ai_visibility_prompts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_visibility_prompts" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "text" "text" NOT NULL,
+    "lang" "public"."ai_prompt_lang" NOT NULL,
+    "city_id" "uuid",
+    "service" "text" NOT NULL,
+    "segment" "public"."client_channel" NOT NULL,
+    "active" boolean DEFAULT true NOT NULL,
+    "position" integer NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ai_visibility_prompts_service" CHECK ((("char_length"("service") >= 1) AND ("char_length"("service") <= 40))),
+    CONSTRAINT "ai_visibility_prompts_text" CHECK ((("char_length"("text") >= 5) AND ("char_length"("text") <= 200)))
+);
+
+
+--
+-- Name: ai_visibility_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_visibility_runs" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "prompt_id" "uuid" NOT NULL,
+    "question" "text" NOT NULL,
+    "engine" "public"."ai_engine" NOT NULL,
+    "ran_at" timestamp with time zone NOT NULL,
+    "mentioned" boolean NOT NULL,
+    "position" smallint,
+    "competitors" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "excerpt" "text",
+    "checked_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "deleted_at" timestamp with time zone,
+    CONSTRAINT "ai_visibility_runs_competitors" CHECK (("cardinality"("competitors") <= 10)),
+    CONSTRAINT "ai_visibility_runs_excerpt" CHECK (("char_length"("excerpt") <= 300)),
+    CONSTRAINT "ai_visibility_runs_position" CHECK ((("position" IS NULL) OR ("mentioned" AND (("position" >= 1) AND ("position" <= 50)))))
 );
 
 
@@ -3867,7 +3932,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(39, 'efd3d1be81212beb0a4ec93f336248074d78427918df2f5c3de5ed2e6e5877f9', 1798385610241),
 	(40, '849ca3d1d3ef3c04b6221d0005c6d16c066e1ffdf7ce2743a968621cf40862a1', 1798388028013),
 	(41, 'e4d71e61b09cbd1992814b4e8e7d731a7f8983353ad3ab583f96e955d861a0d5', 1798388029219),
-	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727);
+	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727),
+	(43, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798394744594);
 
 
 --
@@ -3934,6 +4000,18 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 
 --
 -- Data for Name: warning; Type: TABLE DATA; Schema: pgboss; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_visibility_prompts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_visibility_runs; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -4802,7 +4880,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 42, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 43, true);
 
 
 --
@@ -4929,6 +5007,22 @@ ALTER TABLE ONLY "pgboss"."version"
 
 ALTER TABLE ONLY "pgboss"."warning"
     ADD CONSTRAINT "warning_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_prompts"
+    ADD CONSTRAINT "ai_visibility_prompts_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5611,6 +5705,20 @@ CREATE INDEX "queue_stats_20261228_name_captured_on_deferred_count_queued_idx" O
 --
 
 CREATE INDEX "warning_i1" ON "pgboss"."warning" USING "btree" ("created_on" DESC);
+
+
+--
+-- Name: ai_visibility_runs_prompt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ai_visibility_runs_prompt_idx" ON "public"."ai_visibility_runs" USING "btree" ("prompt_id");
+
+
+--
+-- Name: ai_visibility_runs_ran_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ai_visibility_runs_ran_idx" ON "public"."ai_visibility_runs" USING "btree" ("ran_at");
 
 
 --
@@ -6588,6 +6696,30 @@ ALTER TABLE ONLY "pgboss"."subscription"
 
 
 --
+-- Name: ai_visibility_prompts ai_visibility_prompts_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_prompts"
+    ADD CONSTRAINT "ai_visibility_prompts_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_checked_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_checked_by_users_id_fk" FOREIGN KEY ("checked_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk" FOREIGN KEY ("prompt_id") REFERENCES "public"."ai_visibility_prompts"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: auth_accounts auth_accounts_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7441,6 +7573,46 @@ ALTER TABLE ONLY "public"."update_runs"
 
 ALTER TABLE ONLY "public"."updater_requests"
     ADD CONSTRAINT "updater_requests_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id");
+
+
+--
+-- Name: ai_visibility_prompts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_visibility_prompts" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_prompts_read" ON "public"."ai_visibility_prompts" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_prompts_write" ON "public"."ai_visibility_prompts" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_runs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_visibility_runs" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_runs_read" ON "public"."ai_visibility_runs" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_runs_write" ON "public"."ai_visibility_runs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
 
 
 --
@@ -8454,6 +8626,27 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "pgboss"."version" TO "casaprumo_app"
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "pgboss"."warning" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_visibility_prompts"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_visibility_prompts" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_visibility_runs"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ai_visibility_runs"."deleted_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("deleted_at") ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
 
 
 --

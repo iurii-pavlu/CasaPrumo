@@ -21,6 +21,8 @@ afterAll(() => pool.end());
 
 /** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031). */
 const RLS_TABLES = [
+  "ai_visibility_prompts",
+  "ai_visibility_runs",
   "cases",
   "clients",
   "follow_ups",
