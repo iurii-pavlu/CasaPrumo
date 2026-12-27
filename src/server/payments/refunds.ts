@@ -32,9 +32,10 @@
  *     An order that already waits for all its money (`awaiting_payment`,
  *     after an earlier `await_payment`) has nothing left to refund here:
  *     changing that earlier decision is `decideRefund` (S1b-2c).
- *   Both are refused while any of the order's pay or commission is already
- *   paid out (`PAID_SHARES`): that becomes an overpayment the owner decides
- *   on, with S1c. A Pix on no order sent back in full settles its inbox row.
+ *   Pay or commission of the order already paid out stays where it is and
+ *   becomes an overpayment the owner decides on (S1c-4): what was paid less
+ *   what is owed on the new amount, or all of it on a closed order. A Pix on
+ *   no order sent back in full settles its inbox row.
  * - `decideRefund` (S1b-2c): the owner's later decision on a refund whose
  *   order still waits for the money: «ждать доплату» becomes «уменьшить
  *   сумму» or «закрыть заказ», and a bank refund not decided yet (S1d) gets
@@ -72,6 +73,7 @@ import { onOrderPaid, type OrderPaidResult } from "./order-paid";
 import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
 import { hadOverride, unpayOrder, type UnpaidOrder } from "./unpay";
+import { recordPaidOutShares } from "./overpayments";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -370,19 +372,6 @@ async function reopenInbox(
   });
 }
 
-/** Pay in a payout that is no longer due, or a partner commission already paid out. */
-async function hasPaidShares(tx: DbExecutor, orderId: string): Promise<boolean> {
-  const [row] = await tx
-    .execute<{ n: string }>(
-      sql`select
-      (select count(*) from payout_accruals a join payouts po on po.id = a.payout_id
-        where a.order_id = ${orderId} and po.status <> 'due')
-    + (select count(*) from partner_commissions c where c.order_id = ${orderId} and c.status = 'paid') as n`,
-    )
-    .then((r) => r.rows);
-  return Number(row?.n ?? 0) > 0;
-}
-
 async function jobRunning(tx: DbExecutor, orderId: string): Promise<boolean> {
   const [running] = await tx
     .select({ id: schema.jobs.id })
@@ -429,12 +418,14 @@ async function closeOrderAsLost(
 
 /**
  * «Уменьшить сумму» (rule 2, a discount or a compensation): the order's amount goes down by the
- * refund and its state stays. A paid order's shares follow the new figures (rule 3), none of them
- * paid out yet (`PAID_SHARES` before): each installer accrual is what it would accrue now at its
- * own pay model and share, its payout moved by the difference; the partner gets one automatic
+ * refund and its state stays. A paid order's shares follow the new figures (rule 3): each installer
+ * accrual still in a due payout is what it would accrue now at its own pay model and share, its
+ * payout moved by the difference; one already paid out stays, and what of it is no longer owed is
+ * an overpayment (S1c-4). The partner's commission not paid out yet gets one automatic
  * correction naming the refund, the difference of the two targets
  * (`percentOf(min(received, amount), rate)` after less before), so the owner's own corrections
- * stay; the margin is taken again.
+ * stay; a paid-out one stays, and the overpayment is what was paid less the new target. The margin
+ * is taken again.
  */
 async function reduceOrderAmount(
   tx: DbExecutor,
@@ -449,6 +440,8 @@ async function reduceOrderAmount(
     newReceived: number;
     whyRu: string;
     now: Date;
+    /** The payment the refund gives money back from. */
+    paymentId: string;
   },
 ): Promise<void> {
   const { status, oldFinal, newFinal, whyRu, now } = money;
@@ -520,8 +513,8 @@ async function reduceOrderAmount(
       .from(schema.payouts)
       .where(eq(schema.payouts.id, row.payoutId))
       .for("update");
-    if (payout?.status !== "due")
-      throw new RefundError("PAID_SHARES", `The payout of ${row.name} is no longer due`);
+    // Paid out already: the accrual stays as paid, and the overpayments below take the rest.
+    if (payout?.status !== "due") continue;
     if (after === before && Number(row.baseCents) === newFinal) continue;
     // A payout that holds a withholding can be left below what it withholds (S1c-2): that part
     // goes back first, and the overpayment is open again for it.
@@ -584,9 +577,8 @@ async function reduceOrderAmount(
       ),
     )
     .for("update");
-  if (accrual) {
-    if (accrual.status !== "accrued")
-      throw new RefundError("PAID_SHARES", "The partner's commission is paid out already");
+  // Paid out already: no correction; the overpayment below is what was paid less the new target.
+  if (accrual && accrual.status === "accrued") {
     const target = (received: number, amount: number) =>
       percentOf(Math.min(received, amount), accrual.rateBp);
     const delta = target(money.newReceived, newFinal) - target(money.oldReceived, oldFinal);
@@ -637,6 +629,9 @@ async function reduceOrderAmount(
       });
     }
   }
+
+  // Shares already paid out: what of them is no longer owed on the new amount (S1c-4).
+  await recordPaidOutShares(tx, audit, order, { paymentId: money.paymentId, refundId }, whyRu, now);
 
   // In a savepoint, as when the order is paid: a margin that cannot be taken never stops the
   // refund from being recorded; the nightly recompute takes it.
@@ -719,16 +714,8 @@ export async function recordRefund(
       reducedFinal(order.finalAmountCents, cents, receivedAfter) <= 0
     )
       throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
-    if (request.orderAction === "close_order" || request.orderAction === "reduce_amount") {
-      // Shares already paid out would become an overpayment the owner decides on: S1c.
-      if (await hasPaidShares(tx, order.id))
-        throw new RefundError(
-          "PAID_SHARES",
-          `Order ${label} has pay or commission already paid out; that waits for overpayments (S1c)`,
-        );
-      if (request.orderAction === "close_order" && (await jobRunning(tx, order.id)))
-        throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
-    }
+    if (request.orderAction === "close_order" && (await jobRunning(tx, order.id)))
+      throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
   } else if (request.orderAction !== "none")
     throw new RefundError("ACTION", "A Pix on no order needs no decision (none)");
 
@@ -830,15 +817,11 @@ export async function recordRefund(
     };
 
   if (request.orderAction === "close_order") {
+    // Lost first, so the overpayments read an order that owes nothing: pay or commission already
+    // paid out is all overpaid (`unpayOrder`, S1c-4).
+    await closeOrderAsLost(tx, audit, actorId, order, status, request.lostReason!, now);
     const unpaid =
       status === "paid" ? await unpayOrder(tx, audit, order, payment.id, whyRu, now, refund.id) : null;
-    // `hasPaidShares` read without locks; a payout paid since then is refused here, under them.
-    if (unpaid && unpaid.pay.paid.length > 0)
-      throw new RefundError(
-        "PAID_SHARES",
-        `Order ${label} has pay already paid out; that waits for overpayments (S1c)`,
-      );
-    await closeOrderAsLost(tx, audit, actorId, order, status, request.lostReason!, now);
     return {
       refundId: refund.id,
       orderNumber: label,
@@ -862,6 +845,7 @@ export async function recordRefund(
       newReceived: receivedAfter,
       whyRu,
       now,
+      paymentId: payment.id,
     });
   // A lower amount can still leave the order owing: one that had only the refunded money waits
   // for it again (`partially_paid` with nothing received is refused by the database).
@@ -1078,8 +1062,9 @@ const WAITING = ["job_scheduled", "awaiting_payment", "partially_paid"] as const
  *   amount turns paid and `onOrderPaid` accrues afresh on the new amount (installer, partner,
  *   margin), as when the money comes; otherwise it waits for the rest, with no shares.
  * - `close_order`: only once the order holds no money (`ACTION`), with the reason it is lost, not
- *   while a visit is under way (`JOB_IN_PROGRESS`) or pay or commission of it is paid out
- *   (`PAID_SHARES`, S1c); its other waiting refunds are closed with it.
+ *   while a visit is under way (`JOB_IN_PROGRESS`); its other waiting refunds are closed with it.
+ *   Pay or commission of it already paid out is an overpayment already (it was unpaid by the
+ *   refund) and stays, now owed nothing (S1c-4).
  *
  * Locks as `recordRefund`: the Pix's lock, the order, the payment, then the refund.
  */
@@ -1155,11 +1140,6 @@ export async function decideRefund(
     if (await jobRunning(tx, order.id))
       throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
   }
-  if (request.orderAction !== "await_payment" && (await hasPaidShares(tx, order.id)))
-    throw new RefundError(
-      "PAID_SHARES",
-      `Order ${label} has pay or commission already paid out; that waits for overpayments (S1c)`,
-    );
 
   // The active QR shows the old amount once the amount changes or the order closes. «Ждать
   // доплату» changes neither: its QR goes only when it does not show what is due now.

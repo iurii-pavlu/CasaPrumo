@@ -520,6 +520,32 @@ export async function recomputePartnerOverpayment(
   }
 }
 
+/**
+ * A paid order lowered with a refund (S1c-4): its shares already paid out stay as paid, and what
+ * of them the new amount no longer owes becomes an overpayment, named after the refund. Call after
+ * the order's amount, its due accruals and the partner's correction are written.
+ */
+export async function recordPaidOutShares(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: { id: string; number: number },
+  source: { paymentId: string; refundId: string | null },
+  whyRu: string,
+  now: Date,
+): Promise<OverpaymentLine[]> {
+  const rows = await tx.execute<{ kind: "installer" | "partner"; share_of: string }>(
+    sql`select distinct 'installer' as kind, a.user_id as share_of from payout_accruals a
+          join payouts p on p.id = a.payout_id
+         where a.order_id = ${order.id} and p.status <> 'due'
+        union
+        select distinct 'partner', c.partner_id from partner_commissions c
+         where c.order_id = ${order.id} and c.status = 'paid'`,
+  );
+  const extra: Share[] = rows.rows.map((r) => ({ kind: r.kind, shareOf: r.share_of, name: null }));
+  if (extra.length === 0) return [];
+  return settleAll(tx, audit, order, extra, source, whyRu, now);
+}
+
 export async function recomputeOverpayments(
   tx: DbExecutor,
   audit: AuditRecorder,
