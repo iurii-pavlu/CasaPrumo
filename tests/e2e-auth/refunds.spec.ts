@@ -95,6 +95,11 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   const refund = page.getByTestId("refund-form");
   await expect(refund).toContainText("Можно вернуть: R$ 200,00");
   await refund.getByLabel("Сумма").fill("50,00");
+  // A Pix sent back with «Devolver» in the bank app is the bank's record: the form says not to type it.
+  await refund.getByLabel("Как вернули").selectOption("pix");
+  await expect(page.getByTestId("refund-pix-warning")).toContainText("Devolver");
+  await refund.getByLabel("Как вернули").selectOption("cash");
+  await expect(page.getByTestId("refund-pix-warning")).toHaveCount(0);
   await expect(page.getByTestId("refund-action")).toContainText("Заказ снова ждёт эти деньги");
   await refund.getByLabel("Причина").fill("Cliente reduziu o pedido");
   await shoot(page, "refund");

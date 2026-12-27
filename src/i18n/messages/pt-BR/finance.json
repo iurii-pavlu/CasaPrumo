@@ -561,7 +561,8 @@
         "demo": "Na demonstração não é salvo",
         "signed_out": "Entre de novo",
         "error": "Não foi possível salvar, tente de novo"
-      }
+      },
+      "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente."
     }
   }
 }

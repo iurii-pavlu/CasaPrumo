@@ -232,6 +232,13 @@ function RefundForm({
           ))}
         </select>
       </label>
+      {draft.method === "pix" && (
+        // A devolução made with «Devolver» in the bank app comes from the bank's record (S1d):
+        // typed here too, the same money would count twice.
+        <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="refund-pix-warning">
+          {t("pixWarning")}
+        </p>
+      )}
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="mb-1">{t("action")}</legend>
         {payment.onOrder ? (
