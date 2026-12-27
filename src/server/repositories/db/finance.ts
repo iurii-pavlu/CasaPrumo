@@ -14,10 +14,11 @@ import type {
   LedgerMethod,
   PayModel,
   Payout,
+  PayoutAdjustment,
   ServiceKind,
   UnmatchedPix,
 } from "@/demo/finance";
-import type { FinanceData } from "@/features/finance/data";
+import type { FinanceData, Overpayment } from "@/features/finance/data";
 import { messages } from "@/i18n/messages";
 import type { DbExecutor } from "@/server/audit/types";
 import { receivedSql } from "@/server/payments/received";
@@ -290,6 +291,25 @@ export async function loadFinanceData(
     .from(schema.ledgerEntries)
     .where(and(isNotNull(schema.ledgerEntries.payoutId), isNull(schema.ledgerEntries.deletedAt)));
   const paidOnOf = new Map(payoutExpenseRows.map((r) => [r.payoutId!, r.date]));
+  // S1e-2f: an overpayment withheld from a payout, or given back on it, with the owner's reason.
+  const adjustmentRows = await db
+    .select({
+      id: schema.payoutAdjustments.id,
+      payoutId: schema.payoutAdjustments.payoutId,
+      amountCents: schema.payoutAdjustments.amountCents,
+      reason: schema.payoutAdjustments.reason,
+      number: schema.orders.number,
+    })
+    .from(schema.payoutAdjustments)
+    .innerJoin(schema.overpayments, eq(schema.overpayments.id, schema.payoutAdjustments.overpaymentId))
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.overpayments.orderId))
+    .orderBy(asc(schema.payoutAdjustments.createdAt), asc(schema.payoutAdjustments.id));
+  const adjustmentsOf = new Map<string, PayoutAdjustment[]>();
+  for (const a of adjustmentRows)
+    adjustmentsOf.set(a.payoutId, [
+      ...(adjustmentsOf.get(a.payoutId) ?? []),
+      { id: a.id, amountCents: a.amountCents, reason: a.reason, orderNumber: orderNumber(a.number) },
+    ]);
   const payouts: Payout[] = payoutRows.map((p) => ({
     id: p.id,
     personId: p.userId,
@@ -305,6 +325,7 @@ export async function loadFinanceData(
     ...(p.paidAt && { paidOn: paidOnOf.get(p.id) ?? localDate(p.paidAt) }),
     ...(p.method && { method: p.method }),
     ...(p.proofFileId && { proof: true }),
+    ...(adjustmentsOf.has(p.id) && { adjustments: adjustmentsOf.get(p.id) }),
   }));
 
   // An unmatched Pix is already income in the ledger; a row whose entry is missing has nothing to match.
@@ -358,6 +379,49 @@ export async function loadFinanceData(
     payments: ordersData.payments,
     // The owner's alone (the same reader as `payments`): paid orders without the installer's pay.
     ...(options.payments === true && { unaccrued: await unaccruedOrders(db) }),
+    ...(options.payments === true && { overpayments: await loadOverpayments(db, now) }),
     onServer: true,
   };
+}
+
+/**
+ * S1e-2f: the overpayments open for the owner's decision, then those he withheld or waived in the
+ * last 90 days, newest first (closed ones are owed again and need nothing).
+ */
+async function loadOverpayments(db: DbExecutor, now: Date): Promise<Overpayment[]> {
+  const since = new Date(now.getTime() - 90 * 86_400_000);
+  const found = await db
+    .select({
+      row: schema.overpayments,
+      number: schema.orders.number,
+      partnerName: schema.partners.name,
+    })
+    .from(schema.overpayments)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.overpayments.orderId))
+    .leftJoin(schema.partners, eq(schema.partners.id, schema.overpayments.partnerId))
+    .where(
+      sql`${schema.overpayments.status} = 'open'
+          or (${schema.overpayments.status} in ('withheld', 'waived') and ${schema.overpayments.decidedAt} >= ${since})`,
+    );
+  const when = ({ row }: (typeof found)[number]) => (row.decidedAt ?? row.createdAt).getTime();
+  // Open first, then each group newest first.
+  const sorted = [...found].sort((a, b) =>
+    (a.row.status === "open") === (b.row.status === "open")
+      ? when(b) - when(a)
+      : a.row.status === "open"
+        ? -1
+        : 1,
+  );
+  return sorted.map(({ row, number, partnerName }) => ({
+    id: row.id,
+    kind: row.kind,
+    personId: (row.userId ?? row.partnerId)!,
+    partnerName: partnerName ?? null,
+    orderNumber: orderNumber(number),
+    paidCents: row.paidCents,
+    amountCents: row.amountCents,
+    status: row.status as Overpayment["status"],
+    reason: row.reason,
+    on: localDate(row.decidedAt ?? row.createdAt),
+  }));
 }

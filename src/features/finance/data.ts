@@ -60,6 +60,26 @@ export interface UnaccruedOrder {
   amountCents: number | null;
 }
 
+/**
+ * S1c: what was paid out for an order's share that is no longer owed (`overpayments`), for the
+ * owner to withhold or waive (S1e-2f). `personId` is the installer's user or the partner.
+ */
+export interface Overpayment {
+  id: string;
+  kind: "installer" | "partner";
+  personId: string;
+  /** The partner's name; an installer is named from `people`. */
+  partnerName: string | null;
+  orderNumber: string;
+  paidCents: number;
+  amountCents: number;
+  status: "open" | "withheld" | "waived";
+  /** The owner's reason, once decided. */
+  reason: string | null;
+  /** The local day it was written (open) or decided. */
+  on: string;
+}
+
 export interface FinanceData {
   /** The ledger (`ledger_entries`), newest last as the demo lists it. */
   ledger: readonly LedgerEntry[];
@@ -94,4 +114,9 @@ export interface FinanceData {
    * force when they were paid (B-47 B2): the owner's alone, from the database.
    */
   unaccrued?: readonly UnaccruedOrder[];
+  /**
+   * S1e-2f: overpayments open for the owner's decision, then those he decided in the last 90
+   * days, newest first: the owner's alone, from the database.
+   */
+  overpayments?: readonly Overpayment[];
 }

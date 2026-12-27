@@ -11,6 +11,7 @@ import type { Payout } from "@/demo/finance";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useFinanceData } from "./finance-context";
+import { OverpaymentsCard } from "./overpayments-card";
 import { PayModelsCard, UnaccruedCard } from "./payout-owner";
 import { daysUntil, payoutTotals } from "./payouts";
 import { shortRange } from "./logic";
@@ -28,7 +29,7 @@ interface Props {
 /** Выплаты (S-14): what each person is owed, when, and whether it was paid with proof. */
 export function PayoutsTab({ payouts, onMarkPaid, onUndo, ownerServer = false }: Props) {
   const t = useTranslations("finance");
-  const { people, payModels, calendar, unaccrued } = useFinanceData();
+  const { people, payModels, calendar, unaccrued, overpayments } = useFinanceData();
   const locale = useLocale();
   const totals = payoutTotals(payouts);
   const personName = (id: string) => people.find((p) => p.id === id)?.displayName[locale] ?? id;
@@ -62,7 +63,28 @@ export function PayoutsTab({ payouts, onMarkPaid, onUndo, ownerServer = false }:
       header: t("payouts.accrued"),
       align: "right",
       sortValue: (p) => p.accruedCents,
-      cell: (p) => <span className="font-semibold whitespace-nowrap">{formatMoney(p.accruedCents)}</span>,
+      cell: (p) => (
+        <div className="flex flex-col items-end">
+          <span className="font-semibold whitespace-nowrap">{formatMoney(p.accruedCents)}</span>
+          {p.adjustments && p.adjustments.length > 0 && (
+            <span
+              className="flex max-w-64 flex-col text-right text-xs text-muted-foreground"
+              data-testid="payout-adjustments"
+            >
+              <span>{t("payouts.adjustments")}</span>
+              {p.adjustments.map((a) => (
+                <span key={a.id}>
+                  {t("payouts.adjustment", {
+                    amount: formatMoney(a.amountCents),
+                    order: a.orderNumber,
+                    reason: a.reason,
+                  })}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       id: "due",
@@ -147,6 +169,7 @@ export function PayoutsTab({ payouts, onMarkPaid, onUndo, ownerServer = false }:
         />
       </Card>
 
+      {ownerServer && <OverpaymentsCard rows={overpayments ?? []} />}
       {ownerServer && <UnaccruedCard rows={unaccrued ?? []} />}
       {ownerServer && <PayModelsCard />}
     </div>

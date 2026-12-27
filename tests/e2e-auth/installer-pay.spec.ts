@@ -182,4 +182,34 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
       ).rows,
   );
   expect(accrued).toEqual([{ amount_cents: "18000" }]);
+
+  // S1e-2f: an overpayment of this installer on an order that waits for its money shows in
+  // «Переплаты» with «Удержать» and «Простить»; the drawer names the amount and is closed untouched.
+  await withOwnerDb(async (db) => {
+    const { rows: waiting } = await db.query<{ id: string }>(
+      `insert into orders (client_id, city_id, title, status, final_amount_cents)
+       select c.id, c.city_id, 'Cortina devolvida', 'partially_paid', 45000
+       from clients c where c.city_id is not null order by c.name limit 1
+       returning id`,
+    );
+    const { rows: money } = await db.query<{ id: string }>(
+      `insert into payments (order_id, method, amount_cents, status, paid_at)
+       values ($1, 'cash', 10000, 'confirmed', now()) returning id`,
+      [waiting[0].id],
+    );
+    await db.query(
+      `insert into overpayments (order_id, kind, user_id, payment_id, paid_cents, amount_cents)
+       values ($1, 'installer', $2, $3, 18000, 6000)`,
+      [waiting[0].id, userId, money[0].id],
+    );
+  });
+  await page.reload();
+  const over = page.getByTestId("overpayment-open").filter({ hasText: name });
+  await expect(over).toContainText("выплачено R$ 180,00, переплата R$ 60,00");
+  await over.getByRole("button", { name: "Простить" }).click();
+  const form = page.getByTestId("overpayment-form");
+  await expect(form.getByRole("button", { name: "Простить R$ 60,00" })).toBeVisible();
+  await shoot(page, "overpayment");
+  await form.getByRole("button", { name: "Отмена" }).click();
+  await expect(form).toHaveCount(0);
 });

@@ -216,6 +216,19 @@ export interface Payout {
   method?: LedgerMethod;
   /** Proof attached (`proof_file_id` not null). */
   proof?: boolean;
+  /**
+   * S1e-2f: changes that are not an order's accrual (`payout_adjustments`), oldest first: an
+   * overpayment withheld (below 0) or the part of it given back (above 0), with the reason.
+   */
+  adjustments?: readonly PayoutAdjustment[];
+}
+
+export interface PayoutAdjustment {
+  id: string;
+  amountCents: number;
+  reason: string;
+  /** The order of the overpayment it withholds or gives back. */
+  orderNumber: string;
 }
 
 /**
