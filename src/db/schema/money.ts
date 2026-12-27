@@ -214,7 +214,8 @@ export const paymentRefunds = pgTable(
   (t) => [
     index("payment_refunds_payment_idx").on(t.paymentId),
     index("payment_refunds_order_idx").on(t.orderId),
-    uniqueIndex("payment_refunds_bank_refund_key").on(t.bankRefundId),
+    // The devolução's id is chosen by whoever asks for it: unique per Pix, not across the bank (S1d review).
+    uniqueIndex("payment_refunds_bank_refund_key").on(t.paymentId, t.bankRefundId),
     foreignKey({
       name: "payment_refunds_payment_fk",
       columns: [t.paymentId, t.orderId],
@@ -287,7 +288,7 @@ export const paymentRefundClashes = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("payment_refund_clashes_bank_refund_key").on(t.bankRefundId),
+    uniqueIndex("payment_refund_clashes_bank_refund_key").on(t.paymentId, t.bankRefundId),
     index("payment_refund_clashes_open_idx")
       .on(t.paymentId)
       .where(sql`${t.resolvedAt} is null`),

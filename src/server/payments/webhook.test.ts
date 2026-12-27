@@ -126,6 +126,21 @@ describe("webhook body: recorded payloads", () => {
     expect(at("2026-12-16T10:00:00Z")).toBeUndefined();
   });
 
+  it("a devolução the bank did not make does not count against the Pix (B-42 review of S1d)", () => {
+    const whole = (id: string, status: string) => ({ id, valor: entry.valor, status });
+    const one = parseWebhookBody(
+      body([{ ...entry, devolucoes: [whole("D1", "NAO_REALIZADO"), whole("D2", "DEVOLVIDO")] }]),
+    );
+    expect(one.payments[0].refunds.map((r) => r.status)).toEqual(["NAO_REALIZADO", "DEVOLVIDO"]);
+    const two = parseWebhookBody(
+      body([
+        { ...entry, devolucoes: [whole("D1", "NAO_REALIZADO")] },
+        { ...entry, devolucoes: [whole("D2", "DEVOLVIDO")] },
+      ]),
+    );
+    expect(two.payments[0].refunds.map((r) => r.id)).toEqual(["D1", "D2"]);
+  });
+
   it("duplicate across deliveries: parsing is stateless, B-24 dedupes by e2e_id (invariant 4)", () => {
     const first = parseWebhookBody(JSON.stringify(paid)).payments[0];
     const again = parseWebhookBody(JSON.stringify(paid)).payments[0];

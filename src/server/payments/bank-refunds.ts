@@ -6,7 +6,7 @@
  * state `DEVOLVIDO` that has no row yet becomes money that went back:
  *
  * - a `payment_refunds` row (`source` bank, `bank_refund_id` the devolução's id,
- *   unique for ever, so a repeat books nothing), on the bank's time of the
+ *   unique for that Pix, so a repeat books nothing), on the bank's time of the
  *   devolução (`horario`), or the moment the record was read when the bank sent
  *   none; never before the Pix nor after now;
  * - its minus line in the books (income below 0, the category of the Pix's own
@@ -142,16 +142,23 @@ export async function bookBankRefunds(
   const refunded = pix.refunds.filter((r) => r.status === REFUNDED);
   if (refunded.length === 0) return result;
   const ids = refunded.map((r) => r.id);
-  const [rows, waiting] = await Promise.all([
-    tx
-      .select({ bankRefundId: schema.paymentRefunds.bankRefundId })
-      .from(schema.paymentRefunds)
-      .where(inArray(schema.paymentRefunds.bankRefundId, ids)),
-    tx
-      .select({ bankRefundId: schema.paymentRefundClashes.bankRefundId })
-      .from(schema.paymentRefundClashes)
-      .where(inArray(schema.paymentRefundClashes.bankRefundId, ids)),
-  ]);
+  // By this payment: a devolução's id is chosen by whoever asks for it, so it is unique per Pix only.
+  // One query after the other on the transaction's connection.
+  const rows = await tx
+    .select({ bankRefundId: schema.paymentRefunds.bankRefundId })
+    .from(schema.paymentRefunds)
+    .where(
+      and(eq(schema.paymentRefunds.paymentId, payment.id), inArray(schema.paymentRefunds.bankRefundId, ids)),
+    );
+  const waiting = await tx
+    .select({ bankRefundId: schema.paymentRefundClashes.bankRefundId })
+    .from(schema.paymentRefundClashes)
+    .where(
+      and(
+        eq(schema.paymentRefundClashes.paymentId, payment.id),
+        inArray(schema.paymentRefundClashes.bankRefundId, ids),
+      ),
+    );
   const done = new Set([...rows, ...waiting].map((r) => r.bankRefundId));
   const fresh = refunded.filter((r) => !done.has(r.id));
   if (fresh.length === 0) return result;

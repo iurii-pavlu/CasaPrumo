@@ -5,6 +5,7 @@ import { systemContext, withAudit } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { bookPix } from "@/server/payments/booking";
 import { recordRefund } from "@/server/payments/refunds";
+import { parseReceivedPix } from "@/server/payments/webhook";
 import type { PixRefund, ReceivedPix } from "@/server/payments/types";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
@@ -293,6 +294,66 @@ describe("bank refunds (S1d, rule 5)", () => {
         },
       ]);
       expect(await orderStatusOf(tx, w.orderB)).toBe("partially_paid");
+    });
+  });
+
+  /** The bank's own record of `pix` with `devolucoes`, read as `GET /pix/{e2eid}` returns it. */
+  const fromBank = (pix: ReceivedPix, devolucoes: { id: string; cents: number; status: string }[]) => {
+    const read = parseReceivedPix({
+      endToEndId: pix.e2eId,
+      ...(pix.txid && { txid: pix.txid }),
+      valor: (pix.amountCents / 100).toFixed(2),
+      chave: pix.pixKey,
+      horario: pix.paidAt.toISOString(),
+      devolucoes: devolucoes.map((d) => ({ id: d.id, valor: (d.cents / 100).toFixed(2), status: d.status })),
+    });
+    if (!read) throw new Error("the bank's record was not read");
+    return read;
+  };
+
+  it("books the devolução made after a failed one of the whole Pix, on a known and a first-seen Pix (review V1)", async () => {
+    await inWorld(async (tx, w) => {
+      const { pix, txid } = await finishB(tx, w);
+      const { pix: paid } = pix.simulatePayment({ txid, payerName: "Joana Silva" });
+      const booked = await bookPix(tx, ctx, paid, webhook);
+      const known = fromBank(paid, [
+        { id: "DF1", cents: 45_000, status: "NAO_REALIZADO" },
+        { id: "DF2", cents: 45_000, status: "DEVOLVIDO" },
+      ]);
+      expect(await bookPix(tx, ctx, known, reconcile)).toMatchObject({
+        orderStatus: "awaiting_payment",
+        refundsBooked: { count: 1, cents: 45_000, undecided: 1 },
+      });
+      expect((await refundsOf(tx, booked.paymentId)).map((r) => r.bank_refund_id)).toEqual(["DF2"]);
+
+      const stray = strayPix();
+      const firstSeen = fromBank(stray, [
+        { id: "DF3", cents: 12_345, status: "NAO_REALIZADO" },
+        { id: "DF4", cents: 12_345, status: "DEVOLVIDO" },
+      ]);
+      const outcome = await bookPix(tx, ctx, firstSeen, reconcile);
+      expect(outcome).toMatchObject({ kind: "unmatched", refundsBooked: { count: 1, cents: 12_345 } });
+      expect((await refundsOf(tx, outcome.paymentId)).map((r) => r.bank_refund_id)).toEqual(["DF4"]);
+    });
+  });
+
+  it("books the same devolução id on two Pix, each once (review V2)", async () => {
+    await inWorld(async (tx) => {
+      const one = strayPix();
+      const two = strayPix();
+      const a = await bookPix(tx, ctx, one, webhook);
+      const b = await bookPix(tx, ctx, two, webhook);
+      for (const [pix, id] of [
+        [one, a.paymentId],
+        [two, b.paymentId],
+      ] as const) {
+        expect(
+          await bookPix(tx, ctx, { ...pix, refunds: [devolvido("SAME1", 1_000)] }, webhook),
+        ).toMatchObject({
+          refundsBooked: { count: 1, cents: 1_000 },
+        });
+        expect((await refundsOf(tx, id)).map((r) => r.bank_refund_id)).toEqual(["SAME1"]);
+      }
     });
   });
 

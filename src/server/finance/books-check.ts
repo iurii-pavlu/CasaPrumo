@@ -50,6 +50,9 @@
  *    owner has not decided for 7 days (no order action yet; the server's own
  *    `none` on a refund with nothing to decide counts as decided). (An overpayment open for 30 days is
  *    added with S1c, which brings overpayments.)
+ * 10. `refund_clash` (S1d): a bank refund that did not fit its payment and
+ *    still waits 7 days after it was seen (`payment_refund_clashes`): the
+ *    owner was told once, at once; this tells again.
  *
  * It reads only and writes nothing but the result's journal line; it never
  * corrects anything, because a difference is for the owner to look at.
@@ -67,7 +70,8 @@ export type BooksCheckKind =
   | "orphan_expense"
   | "commission_amount"
   | "commission_missing"
-  | "refund_undecided";
+  | "refund_undecided"
+  | "refund_clash";
 
 export interface BooksIssue {
   kind: BooksCheckKind;
@@ -227,6 +231,11 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
            where r.source = 'bank' and r.order_action is null and r.reversed_at is null
              and r.refunded_at < now() - interval '7 days'`,
     )),
+    ...(await ids(
+      "refund_clash",
+      sql`select c.id from payment_refund_clashes c
+           where c.resolved_at is null and c.detected_at < now() - interval '7 days'`,
+    )),
   ];
 
   const [counts] = await rowsOf<Record<string, string>>(
@@ -268,6 +277,7 @@ const kindRu: Record<BooksCheckKind, string> = {
   commission_amount: "комиссия партнёру не равна ставке от полученных денег",
   commission_missing: "заказ партнёра оплачен, а комиссии нет и причины в журнале нет",
   refund_undecided: "банк вернул деньги клиенту, а решения по заказу нет 7 дней",
+  refund_clash: "возврат банка не сходится с возвратами платежа и ждёт проверки 7 дней",
 };
 
 /** The journal line: what was checked, or how many differences of each kind. */
