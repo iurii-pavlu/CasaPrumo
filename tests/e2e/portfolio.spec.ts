@@ -30,7 +30,8 @@ test("Marketing opens the portfolio: consenting works, the count for the goal, d
   await expect(page.getByTestId("portfolio-without-consent")).toHaveText("4");
   await expect(works.first()).toContainText("ТВ и полка");
   // «Без имени и адреса»: the client of #0131 is not named here.
-  await expect(page.getByText("Fernanda")).toHaveCount(0);
+  // The marketing screen stays in the page, hidden, after the click, so only visible text counts.
+  await expect(page.getByText("Fernanda").filter({ visible: true })).toHaveCount(0);
   await shoot(page, "portfolio");
 
   await works.first().getByRole("button", { name: "Скачать фото 1, заказ #0131" }).click();
@@ -64,8 +65,18 @@ test("the order shows the client's answer, and «Изменить» asks what an
   await field.getByLabel("Нет", { exact: true }).check();
   await expect(save).toBeDisabled();
   await field.getByLabel("Как ответил").selectOption("phone");
-  await field.scrollIntoViewIfNeeded();
-  await shoot(page, "order-answer");
+  await expect(save).toBeEnabled();
+
+  // A taller window (a rotated phone, a resized browser) keeps the unsaved answer.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height * 2 });
+  await expect(save).toBeEnabled();
+  await page.setViewportSize(size);
+
+  // The window as the person sees it: a full-page picture of the desktop board is slow to paint.
+  await save.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/screens/c03-order-answer-${size.width}.png` });
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(page.getByText("В прототипе ответ не сохраняется")).toBeVisible();
 
