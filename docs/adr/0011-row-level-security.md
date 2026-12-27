@@ -1,6 +1,6 @@
 # ADR 0011 — Row-level access: repository filter and Postgres RLS
 
-Status: accepted · 15/12/2026 · task B-11
+Status: accepted · 15/12/2026 · task B-11 · amended 27/12/2026 (C-05: OKR tables)
 
 ## Context
 
@@ -34,6 +34,15 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - Contractor campaign figures (BACKEND §11.1 `v_leads`, `v_orders`: "contractor own campaigns, aggregated"): a contractor reads no lead, order or quote row, so a `security_invoker` view returns nothing for them. Phase C1 (campaign tables) and B-41a must give them through `SECURITY DEFINER` aggregate functions keyed by the campaign's contractor, returning sums only.
 - Partner commissions for the manager (§11.1 `v_partners`: commission due without contract terms): the manager reads no book table now; B-42 adds a narrow read (a definer function or view) without the terms.
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
-- `files` (photos, documents) gets its policy with B-21b; `metric_events` and objectives stay without RLS (no personal rows; staff-only modules).
+- `files` (photos, documents) gets its policy with B-21b; `metric_events` stays without RLS (no personal rows; staff-only modules). The OKR tables have it since C-05 (below).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
 - Contractor campaigns: Marketing has no tables yet (Phase C1); the contractor panel keeps its demo campaigns until then.
+
+## Amendment, C-05: the OKR tables (27/12/2026)
+
+B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0042_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read and a write policy like the other tables:
+
+- **Read:** every role that may open Goals (owner, manager, contractor) and `system`; the objectives stay shared between them. `sprints` also the accountant, because the Finance calendar shows the current sprint's days. An installer opens neither and reads none.
+- **Write:** `owner` and `system` only. A check-in is still never changed or deleted by the app (migration 0008 took the right away).
+- The services keep checking that the owner is **active**. The policies name the roles only: `app_scope_is_owner()` (migration 0034) reads `users`, which an agent's role may not, and a write policy (`FOR ALL`) is also weighed when a row is read, so an agent's query on `v_okr_progress` would end in «permission denied».
+- `v_tasks` names a task's key result only to the roles that read key results: for an installer or an accountant `kr_ru` is empty.
