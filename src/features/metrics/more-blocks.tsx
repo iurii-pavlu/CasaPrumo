@@ -13,6 +13,7 @@ import { formatClock, formatDate, formatDayMonth } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CacFigure } from "./data";
+import { How, type HowMetric } from "./how-counted";
 import { cacCents, marginToCac, MIN_N, pct } from "./logic";
 import { useMetricsData } from "./metrics-context";
 
@@ -34,6 +35,7 @@ export function AiVisibilityCard() {
         <div className="flex items-baseline gap-2">
           <span className="text-4xl font-bold">{pct(mentions, total)}%</span>
           <span className="text-sm text-muted-foreground">{t("answers", { n: mentions, d: total })}</span>
+          <How of="ai_mention_rate" place="ai" />
         </div>
         <p className="text-sm">
           {t("scope", {
@@ -188,6 +190,7 @@ export function ExperimentCard({
 
 interface UnitRow {
   label: string;
+  how: HowMetric | readonly HowMetric[];
   sub?: string;
   value: string;
   /** `few`: grey, on fewer than MIN_N orders; `bad`: past the owner's limit or norm. */
@@ -215,6 +218,7 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
     const cac = cacCents(c);
     return {
       label,
+      how: "cac",
       sub: join(
         c.spendCents === null
           ? t("noSpend")
@@ -234,6 +238,7 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
     return [
       {
         label,
+        how: "margin_to_cac",
         value: t("ratio", {
           ratio: ratio.toLocaleString(locale, { maximumFractionDigits: 1 }),
           norm: u.marginToCacNorm,
@@ -246,6 +251,7 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
   const rows: UnitRow[] = [
     {
       label: t("avgTicket"),
+      how: "avg_ticket",
       sub: join(t("target", { value: formatMoneyWhole(company.targetTicketCents) }), orders(u.paidOrders)),
       value: u.avgTicketCents === null ? dash : formatMoneyWhole(u.avgTicketCents),
       tone: u.avgTicketCents === null ? undefined : few(u.paidOrders),
@@ -254,11 +260,20 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
       ? [
           {
             label: t("installer", { percent: pct(margin.installerCents, margin.revenueCents) ?? 0 }),
+            how: "order_margin" as const,
             value: `−${formatMoneyWhole(margin.installerCents)}`,
           },
-          { label: t("consumables"), value: `−${formatMoneyWhole(margin.consumablesCents)}` },
-          { label: t("travel"), value: `−${formatMoneyWhole(margin.travelCents)}` },
-          { label: t("tax"), value: `−${formatMoneyWhole(margin.taxCents)}` },
+          {
+            label: t("consumables"),
+            how: "order_margin" as const,
+            value: `−${formatMoneyWhole(margin.consumablesCents)}`,
+          },
+          {
+            label: t("travel"),
+            how: "order_margin" as const,
+            value: `−${formatMoneyWhole(margin.travelCents)}`,
+          },
+          { label: t("tax"), how: "order_margin" as const, value: `−${formatMoneyWhole(margin.taxCents)}` },
         ]
       : []),
     ...(u.margin === "hidden"
@@ -266,6 +281,7 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
       : [
           {
             label: t("margin"),
+            how: ["order_margin", "order_margin_rate"] as const,
             sub: join(!detailed && t("marginSub"), margin && orders(margin.orders)),
             value: margin
               ? join(
@@ -289,7 +305,10 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
       {rows.map((r) => (
         <div key={r.label} className="flex items-start justify-between gap-3 border-t border-border py-2.5">
           <div className="flex flex-col">
-            <span className="text-sm">{r.label}</span>
+            <span className="flex items-center gap-2 text-sm">
+              {r.label}
+              <How of={r.how} place="unit" />
+            </span>
             {r.sub && <span className="text-xs text-muted-foreground">{r.sub}</span>}
           </div>
           <b

@@ -6,12 +6,13 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { useChat } from "@/components/shell/chat-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import type { MetricsChannel } from "@/demo/metrics";
+import type { LeadingId, MetricsChannel } from "@/demo/metrics";
 import { formatDayMonth } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { How, type HowMetric } from "./how-counted";
 import { useMetricsData } from "./metrics-context";
-import { biggestLoss, cacCents, funnelRows, MIN_N, pct } from "./logic";
+import { biggestLoss, cacCents, funnelRows, MIN_N, pct, type FunnelStep } from "./logic";
 
 const dash = "—";
 
@@ -74,6 +75,16 @@ export function AlertsCard({ onCreateExperiment }: { onCreateExperiment: () => v
 
 const barColours = ["#C9B1D9", "#B58BCB", "#A56BBD", "#94479F", "#7E2F84", "#5E1F63"];
 
+/** What each step and its share are counted as (C-11). */
+const howStep: Record<FunnelStep, readonly HowMetric[]> = {
+  dialogs: ["dialogs_started"],
+  leads: ["leads", "dialog_to_lead_rate"],
+  quotes: ["quotes_sent", "lead_to_quote_rate"],
+  agreed: ["quotes_agreed", "lead_to_agreed_quote"],
+  paid: ["orders_paid", "agreed_to_paid_rate"],
+  reviews: ["reviews_5star", "review_rate"],
+};
+
 /** 7-day funnel from the first message to the review, with the biggest loss. */
 export function FunnelCard() {
   const t = useTranslations("metrics.funnel");
@@ -92,7 +103,10 @@ export function FunnelCard() {
             key={r.step}
             className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-1 text-sm md:grid-cols-[13rem_minmax(0,1fr)_2.5rem_9rem]"
           >
-            <span className="md:order-1">{t(`steps.${r.step}`)}</span>
+            <span className="flex items-center gap-2 md:order-1">
+              {t(`steps.${r.step}`)}
+              <How of={howStep[r.step]} place="funnel" />
+            </span>
             <span className="text-right font-semibold tabular-nums md:order-3">{r.value}</span>
             <span className="col-span-2 h-4 rounded-full bg-[#EEF1F4] md:order-2 md:col-span-1">
               <span
@@ -120,6 +134,15 @@ export function FunnelCard() {
   );
 }
 
+const howLeading: Record<LeadingId, HowMetric> = {
+  firstReply: "first_reply_minutes",
+  quoteWithinHour: "quote_within_hour_rate",
+  botToWhatsapp: "bot_completion_rate",
+  installerLoad: "installer_load_rate",
+  punctuality: "jobs_on_time_rate",
+  warrantyRedo: "rework_rate",
+};
+
 /** Six leading indicators. */
 export function LeadingCard() {
   const t = useTranslations("metrics.leading");
@@ -130,7 +153,10 @@ export function LeadingCard() {
       {leadingIndicators.map((l) => (
         <div key={l.id} className="flex items-start justify-between gap-3 border-t border-border py-2.5">
           <div className="flex flex-col">
-            <span className="text-sm">{t(`${l.id}.label`)}</span>
+            <span className="flex items-center gap-2 text-sm">
+              {t(`${l.id}.label`)}
+              <How of={howLeading[l.id]} place="leading" />
+            </span>
             <span className="text-xs text-muted-foreground">{t(`${l.id}.sub`, l.values)}</span>
           </div>
           <b className={cn("text-sm tabular-nums", l.tone === "good" ? "text-success" : "text-warning")}>
@@ -184,6 +210,8 @@ export function ChannelsCard() {
     return p === null ? dash : <span className={cn(leads < MIN_N && grey)}>{p}%</span>;
   };
 
+  const how = (of: HowMetric) => <How of={of} place="channels" dense />;
+
   const columns: Column<MetricsChannel>[] = [
     {
       id: "channel",
@@ -195,6 +223,7 @@ export function ChannelsCard() {
     {
       id: "spend",
       header: t("spend"),
+      headerAction: how("ad_spend"),
       align: "right",
       sortValue: (c) => c.spendCents,
       cell: (c) => (
@@ -211,23 +240,47 @@ export function ChannelsCard() {
     {
       id: "dialogs",
       header: t("dialogs"),
+      headerAction: how("dialogs_started"),
       align: "right",
       sortValue: (c) => c.dialogs,
       cell: (c) => c.dialogs,
     },
-    { id: "leads", header: t("leads"), align: "right", sortValue: (c) => c.leads, cell: (c) => c.leads },
-    { id: "agreed", header: t("agreed"), align: "right", sortValue: (c) => c.agreed, cell: (c) => c.agreed },
+    {
+      id: "leads",
+      header: t("leads"),
+      headerAction: how("leads"),
+      align: "right",
+      sortValue: (c) => c.leads,
+      cell: (c) => c.leads,
+    },
+    {
+      id: "agreed",
+      header: t("agreed"),
+      headerAction: how("quotes_agreed"),
+      align: "right",
+      sortValue: (c) => c.agreed,
+      cell: (c) => c.agreed,
+    },
     {
       id: "share",
       header: t("share"),
+      headerAction: how("lead_to_agreed_quote"),
       align: "right",
       sortValue: (c) => pct(c.agreed, c.leads),
       cell: (c) => share(c.agreed, c.leads),
     },
-    { id: "paid", header: t("paid"), align: "right", sortValue: (c) => c.paid, cell: (c) => c.paid },
+    {
+      id: "paid",
+      header: t("paid"),
+      headerAction: how("orders_paid"),
+      align: "right",
+      sortValue: (c) => c.paid,
+      cell: (c) => c.paid,
+    },
     {
       id: "revenue",
       header: t("revenue"),
+      headerAction: how("revenue"),
       align: "right",
       sortValue: (c) => c.revenueCents,
       cell: (c) => money(c.revenueCents),
@@ -235,6 +288,7 @@ export function ChannelsCard() {
     {
       id: "cac",
       header: "CAC",
+      headerAction: how("cac"),
       align: "right",
       sortValue: (c) => cacCents(c),
       cell: (c) => cac(c, cacLimitsCents[c.channel]),
