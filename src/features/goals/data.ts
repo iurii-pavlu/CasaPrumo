@@ -23,8 +23,8 @@ export interface GoalsOverview {
   sprintProfitCents: number | null;
   /** Income and costs of the last full week; null for roles that do not see Finance. */
   financeWeek: FinanceWeek | null;
-  /** Contacts and agreed quotes since the sprint started (line under the funnel objective). */
-  sprintFunnel: { contacts: number; agreedQuotes: number };
+  /** Leads and agreed quotes since the sprint started (line under the funnel objective). */
+  sprintFunnel: { leads: number; agreedQuotes: number };
   /** The objective the funnel line goes under; null hides the line. */
   funnelObjectiveId: string | null;
 }

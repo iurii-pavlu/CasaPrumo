@@ -8,9 +8,10 @@
  * - `paid_orders`: orders paid since the sprint's first day (São Paulo
  *   midnight), as the Orders KPI «Оплачено за спринт».
  * - `average_ticket`: their average final amount, centavos, rounded.
- * - `lead_to_agreed_quote`: agreed quotes per contact from `metric_events`
+ * - `lead_to_agreed_quote`: agreed quotes per lead from `metric_events`
  *   since the sprint started, basis points (2500 = 25%), the same counts as
- *   the funnel line under its objective; 0 with no contact yet.
+ *   the funnel line under its objective; 0 with no lead yet. A dialog that never became a lead (the
+ *   bot) does not count, as on Metrics (BACKEND §20.1).
  * - `five_star_reviews`: 5★ reviews received since the sprint started.
  * - `active_partners`: partners whose status is active now.
  */
@@ -79,7 +80,7 @@ export async function boundMetricValues(
     );
     values.set(
       LEAD_TO_AGREED_QUOTE_METRIC,
-      funnel.dialogs > 0 ? Math.round((funnel.agreed * 10_000) / funnel.dialogs) : 0,
+      funnel.leads > 0 ? Math.round((funnel.agreed * 10_000) / funnel.leads) : 0,
     );
   }
   if (want.has(FIVE_STAR_REVIEWS_METRIC)) {
