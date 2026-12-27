@@ -388,7 +388,7 @@ export async function loadFinanceData(
  * S1e-2f: the overpayments open for the owner's decision, then those he withheld or waived in the
  * last 90 days, newest first (closed ones are owed again and need nothing).
  */
-async function loadOverpayments(db: DbExecutor, now: Date): Promise<Overpayment[]> {
+export async function loadOverpayments(db: DbExecutor, now: Date): Promise<Overpayment[]> {
   const since = new Date(now.getTime() - 90 * 86_400_000);
   const found = await db
     .select({

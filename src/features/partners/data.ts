@@ -8,6 +8,7 @@ import type { LedgerEntry } from "@/demo/finance";
 import type { Partner } from "@/demo/partners";
 import type { Client, Order } from "@/demo/types";
 import type { PartnerCommission } from "./commissions";
+import type { Overpayment } from "@/features/finance/data";
 
 export interface PartnersData {
   partners: readonly Partner[];
@@ -24,6 +25,11 @@ export interface PartnersData {
    * (row security gives anyone else none), so a manager's card shows none.
    */
   commissions: readonly PartnerCommission[];
+  /**
+   * S1e-2f: the partners' overpayments (open, then decided in the last 90 days): the owner's alone,
+   * from the database.
+   */
+  overpayments?: readonly Overpayment[];
   /** True when partners, terms and commissions are saved on the server (B-42b). */
   onServer: boolean;
   /** São Paulo today (the demo's own calendar day in the demo): the latest payout or terms day. */
