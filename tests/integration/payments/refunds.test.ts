@@ -1,4 +1,7 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import { setRowScope, systemScope } from "@/server/access/rows";
+import { ensureOrderCharge } from "@/server/payments/charges";
 import { describe, expect, it } from "vitest";
 import type { ManualPaymentDraft } from "@/features/finance/manual-payment";
 import { systemContext, withAudit, type DbExecutor } from "@/server/audit";
@@ -7,11 +10,19 @@ import { bookPix } from "@/server/payments/booking";
 import { recordManualPayment } from "@/server/payments/manual";
 import { matchUnmatchedPix, PixMatchError } from "@/server/payments/match";
 import { reversePayment, ReversalError } from "@/server/payments/reverse";
-import { cancelRefund, recordRefund, RefundError, type RefundRequest } from "@/server/payments/refunds";
+import {
+  cancelRefund,
+  decideRefund,
+  recordRefund,
+  RefundError,
+  type DecideRefundRequest,
+  type RefundRequest,
+} from "@/server/payments/refunds";
 import { runSqlReadonly } from "@/server/reporting/run-sql";
 import { checkBooks } from "@/server/finance/books-check";
 import { loadFinanceData } from "@/server/repositories/db/finance";
 import { deleteLedgerEntry, LedgerError, updateLedgerEntry } from "@/server/finance/ledger";
+import { correctPartnerCommission } from "@/server/partners/commissions";
 import { receivedOf } from "@/server/payments/received";
 import type { ReceivedPix } from "@/server/payments/types";
 import { moveOrder, MoveError } from "@/server/orders/moves";
@@ -450,7 +461,13 @@ describe("money given back to a client (S1b-2)", () => {
       const owner = await ownerOf(tx);
       const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
       const base = { paymentId: adv.paymentId, amountCents: 1_000, expectedRefundableCents: 10_000 };
-      expect(await refundCode(refund(tx, owner, { ...base, orderAction: "reduce_amount" }))).toBe("NOT_YET");
+      // «Закрыть заказ» needs the reason it is lost, and all of its money back.
+      expect(await refundCode(refund(tx, owner, { ...base, orderAction: "close_order" }))).toBe("INVALID");
+      expect(
+        await refundCode(
+          refund(tx, owner, { ...base, orderAction: "close_order", lostReason: "too_expensive" }),
+        ),
+      ).toBe("ACTION");
       expect(await refundCode(refund(tx, owner, { ...base, orderAction: "none" }))).toBe("ACTION");
       expect(await refundCode(refund(tx, owner, { ...base, refundedOn: "2020-01-01" }))).toBe("INVALID");
       // A day that does not exist is refused before the database sees it.
@@ -664,6 +681,817 @@ describe("money given back to a client (S1b-2)", () => {
       ).toBe("PIX_PAID");
       expect(await count()).toEqual(counted);
       expect(await qr()).toEqual(fresh);
+    });
+  });
+
+  it("Finance → Операции names what the owner's money actions need on each row (S1e)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const stray = await strayPix(tx, 20_000);
+      const rowsOf = async () =>
+        (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+      const incomeOf = (ledger: Awaited<ReturnType<typeof rowsOf>>, paymentId: string) =>
+        ledger.find((e) => e.payment?.id === paymentId);
+      let ledger = await rowsOf();
+      expect(incomeOf(ledger, adv.paymentId)?.payment).toEqual({
+        id: adv.paymentId,
+        amountCents: 10_000,
+        refundableCents: 10_000,
+        paidOn: localDate(new Date()),
+        onOrder: true,
+        surplusCents: 0,
+        reversible: true,
+      });
+      expect(incomeOf(ledger, stray.paymentId)?.payment).toMatchObject({
+        onOrder: false,
+        surplusCents: null,
+        reversible: false,
+      });
+
+      const back = await refund(tx, owner, {
+        paymentId: adv.paymentId,
+        amountCents: 3_000,
+        expectedRefundableCents: 10_000,
+      });
+      ledger = await rowsOf();
+      // The payment holds less and cannot be cancelled while its refund lives; the minus line can be.
+      expect(incomeOf(ledger, adv.paymentId)?.payment).toMatchObject({
+        refundableCents: 7_000,
+        reversible: false,
+      });
+      const line = ledger.find((e) => e.refund?.id === back.refundId);
+      expect(line).toMatchObject({ amountCents: -3_000, refund: { amountCents: 3_000, cancellable: true } });
+      // Without the owner's flag (the accountant's view) no row carries them.
+      const plain = (await asOwner(tx, () => loadFinanceData(tx, new Date()))).ledger;
+      expect(plain.some((e) => e.payment || e.refund)).toBe(false);
+    });
+  });
+});
+
+describe("a refund that lowers the order's amount or closes it (S1b-2b)", () => {
+  const accrualsOf = (tx: DbExecutor, orderId: string) =>
+    rows<{ amount_cents: string; base_cents: string; payout_cents: string }>(
+      tx,
+      sql`select a.amount_cents, a.base_cents, p.amount_cents as payout_cents
+            from payout_accruals a join payouts p on p.id = a.payout_id where a.order_id = ${orderId}`,
+    );
+  const commissionsOf = (tx: DbExecutor, orderId: string) =>
+    rows<{ kind: string; amount_cents: string; refund_id: string | null; status: string }>(
+      tx,
+      sql`select kind, amount_cents, refund_id, status from partner_commissions
+           where order_id = ${orderId} order by created_at, kind`,
+    );
+
+  it("a discount on a paid order lowers its amount, the installer's pay, the partner's commission and the margin", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const books = await booksDiff(tx);
+      expect(await accrualsOf(tx, w.orderA)).toMatchObject([{ amount_cents: "18000", base_cents: "45000" }]);
+      const payoutBefore = Number((await accrualsOf(tx, w.orderA))[0]!.payout_cents);
+
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: paid.paymentId,
+          amountCents: 5_000,
+          expectedRefundableCents: 45_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "paid", receivedCents: 40_000, dueCents: 0, unpaid: null });
+      const [order] = await rows<{ status: string; final_amount_cents: string }>(
+        tx,
+        sql`select status, final_amount_cents from orders where id = ${w.orderA}`,
+      );
+      expect(order).toEqual({ status: "paid", final_amount_cents: "40000" });
+      // 40 % of R$ 400,00, and the payout R$ 20,00 lower.
+      const [accrual] = await accrualsOf(tx, w.orderA);
+      expect(accrual).toMatchObject({ amount_cents: "16000", base_cents: "40000" });
+      expect(Number(accrual!.payout_cents)).toBe(payoutBefore - 2_000);
+      // 10 % of R$ 450,00 was R$ 45,00; of R$ 400,00 it is R$ 40,00: one correction naming the refund.
+      expect(await commissionsOf(tx, w.orderA)).toEqual([
+        { kind: "accrual", amount_cents: "4500", refund_id: null, status: "accrued" },
+        { kind: "correction", amount_cents: "-500", refund_id: back.refundId, status: "accrued" },
+      ]);
+      const [margin] = await rows<{ revenue_cents: string }>(
+        tx,
+        sql`select revenue_cents from order_margins where order_id = ${w.orderA}`,
+      );
+      expect(margin!.revenue_cents).toBe("40000");
+      // One test transaction gives every row the same now(); on the server the refund comes in a
+      // later transaction than the accrual, which is how the books check reads «received then».
+      await rows(
+        tx,
+        sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
+      );
+      expect(await booksDiff(tx)).toEqual(books);
+      // It changed the order: not cancelled as a mistake here.
+      expect(await refundCode(unrefund(tx, owner, back.refundId, 5_000, pix))).toBe("NOT_CANCELLABLE");
+    });
+  });
+
+  it("a discount on an advance lowers what Finish will ask for; the order stays scheduled", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      expect(
+        await refund(tx, owner, {
+          paymentId: adv.paymentId,
+          amountCents: 2_000,
+          expectedRefundableCents: 10_000,
+          orderAction: "reduce_amount",
+        }),
+      ).toMatchObject({ orderStatus: "job_scheduled", receivedCents: 8_000, dueCents: 35_000 });
+      // An order left with no amount is closed instead.
+      expect(
+        await refundCode(
+          refund(tx, owner, {
+            paymentId: adv.paymentId,
+            amountCents: 8_000,
+            expectedRefundableCents: 8_000,
+            orderAction: "reduce_amount",
+          }),
+        ),
+      ).toBe("saved");
+      expect(
+        await refundCode(
+          refund(tx, owner, {
+            paymentId: (await pay(tx, owner, w.orderB, "10,00", 35_000)).paymentId,
+            amountCents: 1_000,
+            expectedRefundableCents: 1_000,
+            orderAction: "reduce_amount",
+          }),
+        ),
+      ).toBe("saved");
+    });
+  });
+
+  it("an advance given back in full closes the order as lost, with its other waiting refunds", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const first = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const second = await pay(tx, owner, w.orderB, "50,00", 35_000);
+      const waiting = await refund(tx, owner, {
+        paymentId: first.paymentId,
+        amountCents: 10_000,
+        expectedRefundableCents: 10_000,
+      });
+      const books = await booksDiff(tx);
+      const closed = await refund(tx, owner, {
+        paymentId: second.paymentId,
+        amountCents: 5_000,
+        expectedRefundableCents: 5_000,
+        orderAction: "close_order",
+        lostReason: "chose_another",
+      });
+      expect(closed).toMatchObject({ orderStatus: "lost", receivedCents: 0, dueCents: 0 });
+      expect(await orderOf(tx, w.orderB)).toMatchObject({ status: "lost", paid_at: null });
+      const decided = await rows<{ id: string; order_action: string }>(
+        tx,
+        sql`select id, order_action from payment_refunds where order_id = ${w.orderB} order by created_at`,
+      );
+      expect(decided).toEqual([
+        { id: waiting.refundId, order_action: "close_order" },
+        { id: closed.refundId, order_action: "close_order" },
+      ]);
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("a paid order given back in full is closed and loses its unpaid shares; paid-out shares stop a discount or a close", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const whole = { paymentId: paid.paymentId, amountCents: 45_000, expectedRefundableCents: 45_000 };
+
+      // The installer's payout was paid meanwhile: that pay would be an overpayment (S1c).
+      const [payout] = await rows<{ id: string; status: string }>(
+        tx,
+        sql`select p.id, p.status from payouts p join payout_accruals a on a.payout_id = p.id where a.order_id = ${w.orderA}`,
+      );
+      await rows(
+        tx,
+        sql`update payouts set status = 'paid', paid_at = now(), method = 'pix' where id = ${payout!.id}`,
+      );
+      expect(
+        await refundCode(
+          refund(tx, owner, { ...whole, orderAction: "close_order", lostReason: "too_expensive" }, pix),
+        ),
+      ).toBe("PAID_SHARES");
+      expect(
+        await refundCode(
+          refund(tx, owner, { ...whole, amountCents: 5_000, orderAction: "reduce_amount" }, pix),
+        ),
+      ).toBe("PAID_SHARES");
+      await rows(
+        tx,
+        sql`update payouts set status = ${payout!.status}::payout_status, paid_at = null, method = null where id = ${payout!.id}`,
+      );
+
+      const books = await booksDiff(tx);
+      const closed = await refund(
+        tx,
+        owner,
+        { ...whole, orderAction: "close_order", lostReason: "too_expensive" },
+        pix,
+      );
+      expect(closed).toMatchObject({ orderStatus: "lost" });
+      expect(await orderOf(tx, w.orderA)).toMatchObject({ status: "lost", paid_at: null });
+      expect(await moneyOf(tx, w.orderA)).toEqual({ accruals: "0", live_commissions: "0", margins: "0" });
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("an order waiting for its money, all of it given back, is closed although the board would refuse it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      const closed = await refund(
+        tx,
+        owner,
+        {
+          paymentId: advance.paymentId,
+          amountCents: 30_000,
+          expectedRefundableCents: 30_000,
+          orderAction: "close_order",
+          lostReason: "postponed",
+        },
+        pix,
+      );
+      expect(closed.orderStatus).toBe("lost");
+      expect(closed.closedChargeTxid).not.toBeNull();
+    });
+  });
+
+  it("a discount never takes the amount below what the client keeps paid", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      // R$ 550,00 on an order of R$ 450,00: an advance refunded by mistake, paid again, the
+      // refund cancelled. Finish then finds the order paid.
+      const first = await pay(tx, owner, w.orderA, "100,00", 45_000, pix);
+      const mistake = await refund(
+        tx,
+        owner,
+        { paymentId: first.paymentId, amountCents: 10_000, expectedRefundableCents: 10_000 },
+        pix,
+      );
+      const second = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      await unrefund(tx, owner, mistake.refundId, 10_000, pix);
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+
+      // R$ 150,00 back as a discount: the client keeps R$ 400,00 paid, so the amount is 400, not 300.
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: second.paymentId,
+          amountCents: 15_000,
+          expectedRefundableCents: 45_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "paid", receivedCents: 40_000, dueCents: 0 });
+      const [order] = await rows<{ final_amount_cents: string }>(
+        tx,
+        sql`select final_amount_cents from orders where id = ${w.orderA}`,
+      );
+      expect(order!.final_amount_cents).toBe("40000");
+      // 40 % and 10 % of R$ 400,00.
+      expect(await accrualsOf(tx, w.orderA)).toMatchObject([{ amount_cents: "16000", base_cents: "40000" }]);
+      expect(await commissionsOf(tx, w.orderA)).toEqual([
+        { kind: "accrual", amount_cents: "4500", refund_id: null, status: "accrued" },
+        { kind: "correction", amount_cents: "-500", refund_id: back.refundId, status: "accrued" },
+      ]);
+    });
+  });
+
+  it("a discount of a few centavos that leaves the commission as it was writes no correction and the books agree", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const books = await booksDiff(tx);
+      // 10 % of R$ 449,96 rounds to R$ 45,00 again.
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: paid.paymentId,
+          amountCents: 4,
+          expectedRefundableCents: 45_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back.orderStatus).toBe("paid");
+      expect((await commissionsOf(tx, w.orderA)).map((c) => c.kind)).toEqual(["accrual"]);
+      await rows(
+        tx,
+        sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
+      );
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("a discount of all the money a partly paid order had makes it wait for its money again", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "100,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("partially_paid");
+      const back = await refund(
+        tx,
+        owner,
+        {
+          paymentId: advance.paymentId,
+          amountCents: 10_000,
+          expectedRefundableCents: 10_000,
+          orderAction: "reduce_amount",
+        },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "awaiting_payment", receivedCents: 0, dueCents: 35_000 });
+      // The order's deferred checks hold now, not only at the commit of this test's transaction.
+      await rows(tx, sql`set constraints all immediate`);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("awaiting_payment");
+    });
+  });
+
+  it("a discount that would take the partner's total below zero is refused; a refund's own correction goes with its accrual", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const [accrual] = await rows<{ id: string }>(
+        tx,
+        sql`select id from partner_commissions where order_id = ${w.orderA} and kind = 'accrual'`,
+      );
+      await withAudit(tx, ctxOf(owner), (i, a) =>
+        correctPartnerCommission(i, a, owner, {
+          commissionId: accrual!.id,
+          amountCents: -4_200,
+          reason: "Acordo com o parceiro",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+      const discount = {
+        paymentId: paid.paymentId,
+        amountCents: 5_000,
+        expectedRefundableCents: 45_000,
+        orderAction: "reduce_amount" as const,
+      };
+      // R$ 45,00 − R$ 42,00 leaves R$ 3,00; a discount of R$ 50,00 takes R$ 5,00 off.
+      expect(await refundCode(refund(tx, owner, discount, pix))).toBe("PARTNER_BELOW_ZERO");
+      // A smaller one takes R$ 2,00 off and is written.
+      const small = await refund(tx, owner, { ...discount, amountCents: 2_000 }, pix);
+      expect(small.orderStatus).toBe("paid");
+
+      // The rest goes back and the order waits for it: the owner's correction is listed to enter
+      // again, the refund's own one is cancelled without being listed.
+      await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 43_000, expectedRefundableCents: 43_000 },
+        pix,
+      );
+      expect((await commissionsOf(tx, w.orderA)).map((c) => [c.kind, c.amount_cents, c.status])).toEqual([
+        ["accrual", "4500", "cancelled"],
+        ["correction", "-4200", "cancelled"],
+        ["correction", "-200", "cancelled"],
+      ]);
+      const [listed] = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events
+             where entity_type = 'order' and entity_id = ${w.orderA} and summary_ru like '%внесите их снова%'`,
+      );
+      expect(listed!.summary_ru).toContain("−R$ 42,00");
+      expect(listed!.summary_ru).not.toContain("R$ 2,00");
+    });
+  });
+
+  it("a stray Pix sent back in full leaves the inbox; cancelling that refund puts it back", async () => {
+    await inWorld(async (tx, w) => {
+      void w;
+      const owner = await ownerOf(tx);
+      const stray = await strayPix(tx, 20_000);
+      const inbox = () =>
+        rows<{ resolved: boolean; note: string | null }>(
+          tx,
+          sql`select resolved_at is not null as resolved, resolution_note as note
+                from unmatched_payments where id = ${stray.unmatchedId}`,
+        ).then((r) => r[0]!);
+      const part = await refund(tx, owner, {
+        paymentId: stray.paymentId,
+        amountCents: 5_000,
+        expectedRefundableCents: 20_000,
+        method: "pix",
+        orderAction: "none",
+      });
+      expect(await inbox()).toMatchObject({ resolved: false });
+      const rest = await refund(tx, owner, {
+        paymentId: stray.paymentId,
+        amountCents: 15_000,
+        expectedRefundableCents: 15_000,
+        method: "pix",
+        orderAction: "none",
+      });
+      expect(await inbox()).toMatchObject({ resolved: true });
+      expect((await inbox()).note).toMatch(/^возвращён клиенту целиком/);
+      await unrefund(tx, owner, rest.refundId, 15_000);
+      expect(await inbox()).toEqual({ resolved: false, note: null });
+      void part;
+    });
+  });
+});
+
+describe("a later decision on a refund: an order that waits is lowered or closed (S1b-2c)", () => {
+  const decide = (
+    tx: DbExecutor,
+    actor: string,
+    request: Partial<DecideRefundRequest> & Pick<DecideRefundRequest, "refundId" | "orderAction">,
+    provider = bank(),
+  ) =>
+    withAudit(tx, ctxOf(actor), (inner, audit) =>
+      decideRefund(inner, audit, provider, actor, {
+        reason: "Cliente não vai pagar de novo",
+        expectedOrderAction: "await_payment",
+        ...request,
+      }),
+    );
+  const sharesOf = (tx: DbExecutor, orderId: string) =>
+    rows<{ installer: string | null; partner: string | null }>(
+      tx,
+      sql`select (select sum(amount_cents) from payout_accruals where order_id = ${orderId})::text as installer,
+                 (select sum(amount_cents) from partner_commissions
+                   where order_id = ${orderId} and status <> 'cancelled')::text as partner`,
+    ).then((r) => r[0]!);
+  const pixCharge = (tx: DbExecutor, owner: string, orderId: string, provider: InterMockAdapter) =>
+    withAudit(tx, ctxOf(owner), async (inner, audit) => {
+      await setRowScope(inner, systemScope);
+      const [order] = await inner.select().from(schema.orders).where(eq(schema.orders.id, orderId));
+      return ensureOrderCharge(inner, audit, provider, order!, new Date());
+    });
+  const finalOf = (tx: DbExecutor, orderId: string) =>
+    rows<{ final_amount_cents: string }>(
+      tx,
+      sql`select final_amount_cents from orders where id = ${orderId}`,
+    ).then((r) => Number(r[0]!.final_amount_cents));
+
+  it("a paid order given back in full, then waiting, is closed later; nothing is taken twice", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 45_000, expectedRefundableCents: 45_000 },
+        pix,
+      );
+      expect(back.orderStatus).toBe("awaiting_payment");
+      expect(await sharesOf(tx, w.orderA)).toEqual({ installer: null, partner: null });
+      const books = await booksDiff(tx);
+
+      const closed = await decide(
+        tx,
+        owner,
+        { refundId: back.refundId, orderAction: "close_order", lostReason: "chose_another" },
+        pix,
+      );
+      expect(closed).toMatchObject({ orderStatus: "lost", receivedCents: 0, dueCents: 0, paid: null });
+      expect(await orderOf(tx, w.orderA)).toEqual({ status: "lost", paid_at: null });
+      expect(await sharesOf(tx, w.orderA)).toEqual({ installer: null, partner: null });
+      const [decided] = await rows<{ order_action: string; decided_by: string; reason: string }>(
+        tx,
+        sql`select order_action, decided_by, reason from payment_refunds where id = ${back.refundId}`,
+      );
+      // The refund keeps the reason it was recorded with; the decision's own is in the journal.
+      expect(decided).toEqual({
+        order_action: "close_order",
+        decided_by: owner,
+        reason: "Cliente pediu de volta",
+      });
+      expect(await booksDiff(tx)).toEqual(books);
+      // Decided once: a second decision, and a cancel, are refused.
+      expect(
+        await refundCode(decide(tx, owner, { refundId: back.refundId, orderAction: "reduce_amount" }, pix)),
+      ).toBe("STALE");
+      expect(await refundCode(unrefund(tx, owner, back.refundId, 45_000, pix))).toBe("NOT_CANCELLABLE");
+    });
+  });
+
+  it("a part given back and waiting becomes a discount: the order is paid on its new amount and accrues once", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 10_000, expectedRefundableCents: 45_000 },
+        pix,
+      );
+      expect(back).toMatchObject({ orderStatus: "partially_paid", receivedCents: 35_000 });
+      const books = await booksDiff(tx);
+
+      const lowered = await decide(tx, owner, { refundId: back.refundId, orderAction: "reduce_amount" }, pix);
+      expect(lowered).toMatchObject({ orderStatus: "paid", receivedCents: 35_000, dueCents: 0 });
+      expect(lowered.paid).not.toBeNull();
+      expect(await finalOf(tx, w.orderA)).toBe(35_000);
+      // A fresh accrual on R$ 350,00: 40 % and 10 %, once.
+      expect(await sharesOf(tx, w.orderA)).toEqual({ installer: "14000", partner: "3500" });
+      const [margin] = await rows<{ revenue_cents: string }>(
+        tx,
+        sql`select revenue_cents from order_margins where order_id = ${w.orderA}`,
+      );
+      expect(margin!.revenue_cents).toBe("35000");
+      expect(await booksDiff(tx)).toEqual(books);
+      expect(await refundCode(unrefund(tx, owner, back.refundId, 10_000, pix))).toBe("NOT_CANCELLABLE");
+    });
+  });
+
+  it("an advance given back lowers the agreed amount later; the order stays scheduled", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const adv = await pay(tx, owner, w.orderB, "100,00", 45_000);
+      const back = await refund(tx, owner, {
+        paymentId: adv.paymentId,
+        amountCents: 10_000,
+        expectedRefundableCents: 10_000,
+      });
+      expect(
+        await decide(tx, owner, { refundId: back.refundId, orderAction: "reduce_amount" }),
+      ).toMatchObject({
+        orderStatus: "job_scheduled",
+        receivedCents: 0,
+        dueCents: 35_000,
+        closedChargeTxid: null,
+      });
+      expect(await finalOf(tx, w.orderB)).toBe(35_000);
+    });
+  });
+
+  it("a bank refund not decided yet takes any of the three; the order's QR with the old amount is withdrawn", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: advance.paymentId, amountCents: 10_000, expectedRefundableCents: 30_000 },
+        pix,
+      );
+      // As S1d books a devolução that waits for the owner: the bank's row, no decision yet.
+      await rows(
+        tx,
+        sql`update payment_refunds set source = 'bank', bank_refund_id = 'D00000000TESTE01', method = null,
+              recorded_by = null, order_action = null, decided_by = null, decided_at = null, reason = null
+            where id = ${back.refundId}`,
+      );
+      await pixCharge(tx, owner, w.orderA, pix);
+      const waits = await decide(
+        tx,
+        owner,
+        { refundId: back.refundId, orderAction: "await_payment", expectedOrderAction: null },
+        pix,
+      );
+      expect(waits).toMatchObject({ orderStatus: "partially_paid", receivedCents: 20_000, dueCents: 25_000 });
+      // The QR already asks for the R$ 250,00 due: it stays for the client to pay.
+      expect(waits.closedChargeTxid).toBeNull();
+      const [decided] = await rows<{ order_action: string; reason: string }>(
+        tx,
+        sql`select order_action, reason from payment_refunds where id = ${back.refundId}`,
+      );
+      expect(decided).toEqual({ order_action: "await_payment", reason: "Cliente não vai pagar de novo" });
+      // «Ждать доплату» can still become a discount.
+      expect(
+        await decide(tx, owner, { refundId: back.refundId, orderAction: "reduce_amount" }, pix),
+      ).toMatchObject({
+        orderStatus: "partially_paid",
+        dueCents: 15_000,
+        closedChargeTxid: expect.any(String),
+      });
+    });
+  });
+
+  it("a bank refund on an order paid again before the owner decided takes «ждать доплату» and leaves the nightly list", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await finishA(tx, w, pix);
+      const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const back = await refund(
+        tx,
+        owner,
+        { paymentId: paid.paymentId, amountCents: 10_000, expectedRefundableCents: 45_000 },
+        pix,
+      );
+      await rows(
+        tx,
+        sql`update payment_refunds set source = 'bank', bank_refund_id = 'D00000000TESTE02', method = null,
+              recorded_by = null, order_action = null, decided_by = null, decided_at = null, reason = null,
+              refunded_at = now() - interval '8 days'
+            where id = ${back.refundId}`,
+      );
+      // The client pays the R$ 100,00 again before the owner looks.
+      await pay(tx, owner, w.orderA, "100,00", 10_000, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      const ask = { refundId: back.refundId, expectedOrderAction: null };
+      expect(await refundCode(decide(tx, owner, { ...ask, orderAction: "reduce_amount" }, pix))).toBe(
+        "NOT_DECIDABLE",
+      );
+      expect(
+        await refundCode(
+          decide(tx, owner, { ...ask, orderAction: "close_order", lostReason: "postponed" }, pix),
+        ),
+      ).toBe("NOT_DECIDABLE");
+      expect(await decide(tx, owner, { ...ask, orderAction: "await_payment" }, pix)).toMatchObject({
+        orderStatus: "paid",
+        receivedCents: 45_000,
+        dueCents: 0,
+        closedChargeTxid: null,
+        paid: null,
+      });
+      expect((await checkBooks(tx)).byKind.refund_undecided ?? 0).toBe(0);
+    });
+  });
+
+  it("two bank refunds not decided yet: closing the order on one closes the other with it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const ids: string[] = [];
+      for (const [cents, holds] of [
+        [10_000, 30_000],
+        [20_000, 20_000],
+      ] as const)
+        ids.push(
+          (
+            await refund(
+              tx,
+              owner,
+              { paymentId: advance.paymentId, amountCents: cents, expectedRefundableCents: holds },
+              pix,
+            )
+          ).refundId,
+        );
+      await rows(
+        tx,
+        sql`update payment_refunds set source = 'bank', bank_refund_id = 'D' || left(replace(id::text, '-', ''), 15),
+              method = null, recorded_by = null, order_action = null, decided_by = null, decided_at = null, reason = null
+            where order_id = ${w.orderA}`,
+      );
+      expect(
+        await decide(
+          tx,
+          owner,
+          {
+            refundId: ids[0]!,
+            orderAction: "close_order",
+            lostReason: "chose_another",
+            expectedOrderAction: null,
+          },
+          pix,
+        ),
+      ).toMatchObject({ orderStatus: "lost" });
+      expect(
+        await rows<{ order_action: string; decided: boolean }>(
+          tx,
+          sql`select order_action, decided_by is not null as decided from payment_refunds
+               where order_id = ${w.orderA} order by amount_cents`,
+        ),
+      ).toEqual([
+        { order_action: "close_order", decided: true },
+        { order_action: "close_order", decided: true },
+      ]);
+    });
+  });
+
+  it("refuses a final decision, a closed refund, an order that still holds money, no amount left and anyone but the owner", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const [manager] = await rows<{ id: string }>(
+        tx,
+        sql`insert into users (name, email, role, status) values ('Gerente', 'gerente.s1b2c@test.example', 'manager', 'active') returning id`,
+      );
+      const pix = bank();
+      const advance = await pay(tx, owner, w.orderA, "300,00", 45_000, pix);
+      await finishA(tx, w, pix);
+      const part = await refund(
+        tx,
+        owner,
+        { paymentId: advance.paymentId, amountCents: 10_000, expectedRefundableCents: 30_000 },
+        pix,
+      );
+      const ask = {
+        refundId: part.refundId,
+        orderAction: "close_order" as const,
+        lostReason: "postponed" as const,
+      };
+      expect(await refundCode(decide(tx, manager!.id, ask, pix))).toBe("FORBIDDEN");
+      expect(await refundCode(decide(tx, owner, { ...ask, lostReason: undefined }, pix))).toBe("INVALID");
+      expect(await refundCode(decide(tx, owner, { ...ask, reason: "não" }, pix))).toBe("INVALID");
+      // R$ 200,00 are still held: closing waits for them to go back.
+      expect(await refundCode(decide(tx, owner, ask, pix))).toBe("ACTION");
+      // A refund shown with another decision is stale.
+      expect(
+        await refundCode(
+          decide(tx, owner, { ...ask, orderAction: "reduce_amount", expectedOrderAction: null }, pix),
+        ),
+      ).toBe("STALE");
+
+      // One decided as «ничего» (money above the amount given back) is final.
+      const extra = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      const mistake = await refund(tx, owner, {
+        paymentId: extra.paymentId,
+        amountCents: 45_000,
+        expectedRefundableCents: 45_000,
+      });
+      const again = await pay(tx, owner, w.orderB, "450,00", 45_000);
+      await unrefund(tx, owner, mistake.refundId, 45_000);
+      const nothing = await refund(tx, owner, {
+        paymentId: again.paymentId,
+        amountCents: 45_000,
+        expectedRefundableCents: 45_000,
+        orderAction: "none",
+      });
+      expect(
+        await refundCode(
+          decide(tx, owner, {
+            refundId: nothing.refundId,
+            orderAction: "reduce_amount",
+            expectedOrderAction: "none" as never,
+          }),
+        ),
+      ).toBe("NOT_DECIDABLE");
+
+      // All of it back with «ждать доплату»: lowering the amount by it would leave nothing.
+      const rest = await refund(
+        tx,
+        owner,
+        { paymentId: advance.paymentId, amountCents: 20_000, expectedRefundableCents: 20_000 },
+        pix,
+      );
+      const first = await refund(
+        tx,
+        owner,
+        {
+          paymentId: (await pay(tx, owner, w.orderA, "450,00", 45_000, pix)).paymentId,
+          amountCents: 45_000,
+          expectedRefundableCents: 45_000,
+        },
+        pix,
+      );
+      expect(
+        await refundCode(decide(tx, owner, { refundId: first.refundId, orderAction: "reduce_amount" }, pix)),
+      ).toBe("ACTION");
+
+      // Once the client paid the order again, the earlier decisions are final.
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      expect(
+        await refundCode(decide(tx, owner, { refundId: rest.refundId, orderAction: "reduce_amount" }, pix)),
+      ).toBe("NOT_DECIDABLE");
+      // A refund cancelled as a mistake has no decision to change.
+      await unrefund(tx, owner, part.refundId, 10_000, pix);
+      expect(
+        await refundCode(decide(tx, owner, { refundId: part.refundId, orderAction: "reduce_amount" }, pix)),
+      ).toBe("STALE");
     });
   });
 });

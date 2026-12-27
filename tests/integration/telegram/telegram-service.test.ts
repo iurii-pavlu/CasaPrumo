@@ -24,6 +24,7 @@ import {
 import { FAKE_BOT_TOKEN, fakeBotApi, startUpdate } from "@/server/telegram/testing";
 import { SecretError } from "@/server/secrets";
 import { appDatabaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-30, docs/BACKEND.md §16.2, on a real PostgreSQL as the app's own login. Every test runs in
 // a transaction that is rolled back; Telegram is the mock or a fake Bot API, never the network.
@@ -60,6 +61,8 @@ async function codeOf(promise: Promise<unknown>): Promise<string | null> {
 
 async function people(tx: DbExecutor) {
   const tag = randomBytes(4).toString("hex");
+  // The test marks its fixture rows as the server's (S5b: unmarked app writes to users are refused).
+  await setRowScope(tx, systemScope);
   const add = async (
     name: string,
     role: "owner" | "installer" | "manager",
