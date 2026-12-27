@@ -20,8 +20,9 @@ import { asAgent, ReportingError, type AgentDb } from "./run-sql";
 /** Below this many cases in the denominator a rate is marked `fewData` (BACKEND §20.1 `min_n`). */
 export const MIN_N = 10;
 
-export type MetricUnit = "count" | "cents" | "percent";
-export type MetricGroupBy = "city" | "day" | "week" | "month";
+export type MetricUnit = "count" | "cents" | "percent" | "ratio";
+const GROUPS = ["city", "day", "week", "month", "channel", "campaign"] as const;
+export type MetricGroupBy = (typeof GROUPS)[number];
 
 /** One aggregate over one view: COUNT(*) or SUM(column) of the rows that match. */
 interface Part {
@@ -35,6 +36,8 @@ interface Part {
   period: { column: string; type: "instant" | "date" | "month" } | null;
   /** The view has a `city` column (slug). */
   city: boolean;
+  /** The view has the columns `channel` (lead source) and `campaign_code`. */
+  channel?: boolean;
 }
 
 export interface MetricDefinition {
@@ -43,12 +46,30 @@ export interface MetricDefinition {
   unit: MetricUnit;
   /** The value, or the numerator of a ratio. */
   value: Part;
-  /** The denominator: a percent (`percent`) or an average (`cents`). */
+  /** The denominator: a percent (`percent`), an average (`cents`) or a multiple (`ratio`). */
   per?: Part;
+  /** The cases behind the number (`n`) when the denominator is money, not cases. */
+  cases?: Part;
+  /** No row in the numerator means it is not known: the ratio is null, not 0. */
+  unknownWithoutRows?: boolean;
 }
 
 const paid = "status = 'paid'";
 const paidAt = { column: "paid_at", type: "instant" } as const;
+
+/**
+ * A column of `v_channel_performance` added up (C-07). By channel or campaign, not by city: the
+ * spend of a campaign shown in every city belongs to none, so a city's CAC would come out too low.
+ */
+const channelSum = (column: "spend_cents" | "paid" | "revenue_cents"): Part => ({
+  view: "v_channel_performance",
+  agg: "sum",
+  column,
+  where: `${column} > 0`,
+  period: { column: "day", type: "date" },
+  city: false,
+  channel: true,
+});
 
 export const metricDefinitions: readonly MetricDefinition[] = [
   {
@@ -214,6 +235,30 @@ export const metricDefinitions: readonly MetricDefinition[] = [
     },
   },
   {
+    key: "ad_spend",
+    description: "Ad spend entered or imported per campaign and day, centavos; not the ledger's card charges",
+    unit: "cents",
+    value: channelSum("spend_cents"),
+  },
+  {
+    key: "cac",
+    description:
+      "Customer acquisition cost: ad spend per order paid, centavos; over all channels it is the blended CAC, group by channel or campaign for each one's own; null when no spend was entered or no order was paid",
+    unit: "cents",
+    value: channelSum("spend_cents"),
+    per: channelSum("paid"),
+    unknownWithoutRows: true,
+  },
+  {
+    key: "roas",
+    description:
+      "Return on ad spend: agreed amount of the orders paid ÷ ad spend; over all channels the revenue is every channel's, group by channel or campaign for each one's own; null when no spend was entered",
+    unit: "ratio",
+    value: channelSum("revenue_cents"),
+    per: channelSum("spend_cents"),
+    cases: channelSum("paid"),
+  },
+  {
     key: "open_cases",
     description: "Service cases not resolved now",
     unit: "count",
@@ -230,11 +275,11 @@ export interface MetricRequest {
 }
 
 export interface MetricValue {
-  /** Rounded: a percent to 0,1, centavos and counts whole; null without a denominator. */
+  /** Rounded: a percent and a ratio to 0,1, centavos and counts whole; null without a denominator. */
   value: number | null;
   /** The numerator and denominator (or the value alone). */
   counts: { value: number; per?: number };
-  /** Cases behind the number: the denominator, or the rows counted. */
+  /** Cases behind the number: the denominator, the orders of a ratio of money, or the rows counted. */
   n: number;
   /** A rate or average on fewer than `MIN_N` cases. */
   fewData: boolean;
@@ -281,7 +326,7 @@ export function metricOf(key: string): MetricDefinition {
 
 /** Roles that may read every view a metric uses. */
 export function metricRoles(def: MetricDefinition): Role[] {
-  const views = [def.value.view, ...(def.per ? [def.per.view] : [])];
+  const views = [def.value, def.per, def.cases].flatMap((part) => (part ? [part.view] : []));
   const of = (name: string) => reportingViews.find((v) => v.name === name)?.roles ?? [];
   return of(views[0]).filter((r) => views.every((v) => of(v).includes(r)));
 }
@@ -291,6 +336,10 @@ function groupExpr(part: Part, groupBy: MetricGroupBy | undefined): SQL {
   if (groupBy === "city") {
     if (!part.city) throw new ReportingError("INVALID", "This metric has no city");
     return sql`coalesce(city, '')`;
+  }
+  if (groupBy === "channel" || groupBy === "campaign") {
+    if (!part.channel) throw new ReportingError("INVALID", "This metric has no channel");
+    return groupBy === "channel" ? sql`coalesce(channel, '')` : sql`coalesce(campaign_code, '')`;
   }
   if (!part.period) throw new ReportingError("INVALID", "A metric of now cannot be grouped by time");
   const col = sql.raw(part.period.column);
@@ -333,18 +382,30 @@ async function runPart(
   return new Map(rows.map((r) => [r.g, { v: Number(r.v), n: Number(r.n) }]));
 }
 
-function valueOf(def: MetricDefinition, value: { v: number; n: number }, per?: { v: number }): MetricValue {
+function valueOf(
+  def: MetricDefinition,
+  value: { v: number; n: number },
+  per?: { v: number },
+  cases?: { v: number },
+): MetricValue {
   if (!def.per) {
     const v = def.unit === "cents" || def.unit === "count" ? Math.round(value.v) : value.v;
     return { value: v, counts: { value: v }, n: value.n, fewData: false };
   }
   const d = per?.v ?? 0;
-  const ratio = d > 0 ? value.v / d : null;
+  const ratio = d > 0 && !(def.unknownWithoutRows && value.n === 0) ? value.v / d : null;
+  const n = def.cases ? (cases?.v ?? 0) : d;
+  const rounded = (r: number) =>
+    def.unit === "percent"
+      ? Math.round(r * 1000) / 10
+      : def.unit === "ratio"
+        ? Math.round(r * 10) / 10
+        : Math.round(r);
   return {
-    value: ratio === null ? null : def.unit === "percent" ? Math.round(ratio * 1000) / 10 : Math.round(ratio),
+    value: ratio === null ? null : rounded(ratio),
     counts: { value: value.v, per: d },
-    n: d,
-    fewData: d < MIN_N,
+    n,
+    fewData: n < MIN_N,
   };
 }
 
@@ -368,30 +429,33 @@ export async function queryMetrics(
   const city = request.filters?.city;
   if (city !== undefined && !CITY.test(city)) throw new ReportingError("INVALID", "Unknown city");
   const groupBy = request.groupBy;
-  if (groupBy !== undefined && !["city", "day", "week", "month"].includes(groupBy))
-    throw new ReportingError("INVALID", "group_by is city, day, week or month");
+  if (groupBy !== undefined && !GROUPS.includes(groupBy))
+    throw new ReportingError("INVALID", "group_by is city, day, week, month, channel or campaign");
 
   return asAgent(db, personId, 5000, async (tx, role) => {
     if (!metricRoles(def).includes(role))
       throw new ReportingError("NOT_ALLOWED", `The metric "${def.key}" is not available to this role`);
     const values = await runPart(tx, def.value, counted, city, groupBy);
     const pers = def.per ? await runPart(tx, def.per, counted, city, groupBy) : undefined;
+    const cases = def.cases ? await runPart(tx, def.cases, counted, city, groupBy) : undefined;
     const total = (m: Map<string, { v: number; n: number }>) =>
       [...m.values()].reduce((a, b) => ({ v: a.v + b.v, n: a.n + b.n }), { v: 0, n: 0 });
     const answer: MetricAnswer = {
       metric: def.key,
       unit: def.unit,
       period: def.value.period ? counted : null,
-      ...valueOf(def, total(values), pers ? total(pers) : undefined),
+      ...valueOf(def, total(values), pers && total(pers), cases && total(cases)),
     };
     if (groupBy) {
-      const keys = [...new Set([...values.keys(), ...(pers?.keys() ?? [])])].sort();
+      const none = { v: 0, n: 0 };
+      const keys = [...new Set([...values.keys(), ...(pers?.keys() ?? []), ...(cases?.keys() ?? [])])].sort();
       answer.groups = keys.map((group) => ({
         group,
         ...valueOf(
           def,
-          values.get(group) ?? { v: 0, n: 0 },
-          pers ? (pers.get(group) ?? { v: 0, n: 0 }) : undefined,
+          values.get(group) ?? none,
+          pers && (pers.get(group) ?? none),
+          cases && (cases.get(group) ?? none),
         ),
       }));
     }

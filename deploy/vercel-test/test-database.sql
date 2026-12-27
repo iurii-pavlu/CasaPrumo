@@ -3161,6 +3161,77 @@ CREATE VIEW "reporting"."v_cases" WITH ("security_barrier"='true') AS
 
 
 --
+-- Name: v_channel_performance; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true') AS
+ WITH "steps" AS (
+         SELECT "a"."date" AS "day",
+                CASE "ca"."channel"
+                    WHEN 'meta'::"public"."campaign_channel" THEN 'ig_ads'::"text"
+                    ELSE ("ca"."channel")::"text"
+                END AS "channel",
+            "ca"."code" AS "campaign_code",
+            "ca"."city_id",
+            "a"."spend_cents",
+            NULL::"public"."funnel_stage" AS "stage",
+            0 AS "paid",
+            (0)::bigint AS "revenue_cents"
+           FROM ("public"."ad_spend_daily" "a"
+             JOIN "public"."campaigns" "ca" ON (("ca"."id" = "a"."campaign_id")))
+        UNION ALL
+         SELECT (("e"."ts" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            ("e"."channel")::"text" AS "channel",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "e"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "e"."city_id",
+            NULL::bigint,
+            "e"."stage",
+            0,
+            0
+           FROM ("public"."metric_events" "e"
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "e"."lead_id")))
+          WHERE ("e"."stage" = ANY (ARRAY['dialog_started'::"public"."funnel_stage", 'lead_qualified'::"public"."funnel_stage", 'quote_sent'::"public"."funnel_stage", 'quote_accepted'::"public"."funnel_stage"]))
+        UNION ALL
+         SELECT (("o"."paid_at" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            (
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."source"
+                    ELSE "l"."source"
+                END)::"text" AS "source",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "o"."city_id",
+            NULL::bigint,
+            NULL::"public"."funnel_stage",
+            1,
+            COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
+           FROM (("public"."orders" "o"
+             JOIN "public"."clients" "c" ON (("c"."id" = "o"."client_id")))
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "o"."lead_id")))
+          WHERE (("o"."status" = 'paid'::"public"."order_status") AND ("o"."deleted_at" IS NULL))
+        )
+ SELECT "s"."day",
+    "s"."channel",
+    "s"."campaign_code",
+    "ci"."slug" AS "city",
+    ("sum"("s"."spend_cents"))::bigint AS "spend_cents",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'dialog_started'::"public"."funnel_stage")))::integer AS "dialogs",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'lead_qualified'::"public"."funnel_stage")))::integer AS "leads",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_sent'::"public"."funnel_stage")))::integer AS "quotes",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_accepted'::"public"."funnel_stage")))::integer AS "agreed",
+    ("sum"("s"."paid"))::integer AS "paid",
+    ("sum"("s"."revenue_cents"))::bigint AS "revenue_cents"
+   FROM ("steps" "s"
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = "s"."city_id")))
+  GROUP BY "s"."day", "s"."channel", "s"."campaign_code", "ci"."slug";
+
+
+--
 -- Name: v_clients_agg; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -3786,7 +3857,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(35, '35f6255177de7d4f5c4beac5a19b0020b21966d46dd3a0acd0b2ad294a99b633', 1798026838155),
 	(36, '8a20bdc587afd9187c9d3c347a7cfd67e44d4eac905b8c0024bae7855bf9e5ce', 1798043895678),
 	(37, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798381854844),
-	(38, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798387422524);
+	(38, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798387422524),
+	(39, 'a2379b79897d41c63d7929e98ea5f92330a244ead4909e93eb0ca362313f7b83', 1798390379486);
 
 
 --
@@ -4772,7 +4844,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 38, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 39, true);
 
 
 --
@@ -9001,6 +9073,14 @@ GRANT SELECT ON TABLE "reporting"."v_broadcasts" TO "casaprumo_agent_manager";
 
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_owner";
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_manager";
+
+
+--
+-- Name: TABLE "v_channel_performance"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_owner";
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_manager";
 
 
 --

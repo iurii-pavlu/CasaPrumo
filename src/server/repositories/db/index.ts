@@ -84,7 +84,11 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
         read("partners", (tx) => loadPartnersData(tx, new Date(), { rates: scope.role === "owner" })),
     },
     mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
-    metrics: { load: () => read("metrics", (tx) => loadMetricsData(tx)) },
+    // The average margin is the owner's alone, as an order's margin (BACKEND §4.5).
+    metrics: {
+      load: () =>
+        read("metrics", (tx) => loadMetricsData(tx, new Date(), { margin: scope.role === "owner" })),
+    },
     // The campaigns and their spend are real (C-01, C-04); channels, events and the site keep the
     // demo set until C-12 and C-24.
     marketing: {

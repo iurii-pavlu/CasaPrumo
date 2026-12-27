@@ -39,7 +39,8 @@
       "googleMaps": "Google Maps",
       "referrals": "Indicações",
       "aiAssistants": "Assistentes de IA",
-      "partnersB2b": "Parceiros B2B"
+      "partnersB2b": "Parceiros B2B",
+      "other": "Site e outros"
     },
     "channelsLong": {
       "metaWhatsapp": "Meta Ads → WhatsApp",
@@ -48,7 +49,8 @@
       "googleMaps": "Google Maps",
       "referrals": "Indicações",
       "aiAssistants": "Assistentes de IA (ChatGPT, Gemini…)",
-      "partnersB2b": "Parceiros B2B"
+      "partnersB2b": "Parceiros B2B",
+      "other": "Site e outras origens"
     },
     "alerts": {
       "title": "Alertas · {count} abertos",
@@ -133,7 +135,9 @@
       "share": "Pedido → orçamento",
       "paid": "Pagos",
       "revenue": "Receita",
-      "total": "Total"
+      "total": "Total",
+      "spendLate": "lançado até {date}",
+      "fewData": "Em cinza: poucos dados, menos de {min} pedidos para a taxa ou menos de {min} pedidos pagos para o CAC. CAC total: todo o gasto ÷ todos os pedidos pagos."
     },
     "ai": {
       "title": "Visibilidade em IA · checagem seg {date} {time}",
@@ -213,18 +217,35 @@
       "title": "Economia unitária · sprint",
       "avgTicket": "Ticket médio",
       "target": "meta {value}",
-      "installer": "Montador, 40%",
+      "installer": "Montador, {percent}%",
       "consumables": "Materiais",
       "travel": "Deslocamento",
       "tax": "Imposto",
       "margin": "Margem do pedido",
-      "marginSub": "depois do montador, materiais, deslocamento e imposto",
+      "marginSub": "depois do montador, materiais, deslocamento e imposto, antes dos anúncios",
       "cacBlended": "CAC geral, todos os canais",
-      "cacMeta": "CAC Meta Ads",
       "limit": "limite {value}",
-      "marginToCac": "Margem de um pedido ÷ CAC Meta",
+      "marginToCac": "Margem de um pedido ÷ CAC {channel}",
       "ratio": "{ratio}×, normal a partir de {norm}×",
-      "ltvNote": "Pedidos repetidos e indicações ainda não entram no LTV: menos de 90 dias de dados."
+      "ltvNote": "Pedidos repetidos e indicações ainda não entram no LTV: menos de 90 dias de dados.",
+      "cacChannel": "CAC {channel}",
+      "cacOf": "{spend} ÷ {orders}",
+      "noSpend": "gasto com anúncios não lançado",
+      "orders": "{count, plural, one {# pedido pago} other {# pedidos pagos}}",
+      "fewData": "poucos dados",
+      "spendLate": "gasto lançado até {date}",
+      "marginToCacBlended": "Margem de um pedido ÷ CAC geral",
+      "marginHidden": "Só o dono vê a margem do pedido.",
+      "adChannel": {
+        "metaWhatsapp": "Meta Ads",
+        "instagramBot": "Instagram Direct",
+        "googleAds": "Google Ads",
+        "googleMaps": "Google Maps",
+        "referrals": "indicações",
+        "aiAssistants": "assistentes de IA",
+        "partnersB2b": "parceiros B2B",
+        "other": "outras campanhas"
+      }
     },
     "sources": {
       "title": "Fontes de dados",
