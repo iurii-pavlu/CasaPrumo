@@ -1,0 +1,49 @@
+name: Probe (temporary)
+on:
+  push:
+    branches: [fix/order-deep-link-hang]
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: base-trace-1, variant: base, trace: "1" }
+          - { name: base-trace-2, variant: base, trace: "1" }
+          - { name: base-gdb, variant: base, gdb: "1" }
+          - { name: nosw, variant: nosw }
+          - { name: keepurl, variant: keepurl }
+          - { name: desktop, variant: desktop }
+          - { name: newheadless, variant: newheadless }
+          - { name: nomotion, variant: nomotion }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.gdb == '1'
+        run: sudo apt-get install -y gdb
+      - run: npm run build
+        env: { CP_DEV_PAGES: "1", CP_AUTH_MODE: demo, CP_DATA_SOURCE: demo }
+      - run: |
+          (npm run start -- --port 3100 > /tmp/server.log 2>&1 &)
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3100/goals && break; sleep 1; done
+          node probe/probe.mjs
+        env:
+          CP_DEV_PAGES: "1"
+          CP_AUTH_MODE: demo
+          CP_DATA_SOURCE: demo
+          VARIANT: ${{ matrix.variant }}
+          TRACE: ${{ matrix.trace }}
+          GDB: ${{ matrix.gdb }}
