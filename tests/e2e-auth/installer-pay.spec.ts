@@ -186,6 +186,8 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
   // S1e-2f: an overpayment of this installer on an order that waits for its money shows in
   // «Переплаты» with «Удержать» and «Простить»; the drawer names the amount and is closed untouched.
   await withOwnerDb(async (db) => {
+    // One transaction: the order's state is checked against its money at COMMIT.
+    await db.query("begin");
     const { rows: waiting } = await db.query<{ id: string }>(
       `insert into orders (client_id, city_id, title, status, final_amount_cents)
        select c.id, c.city_id, 'Cortina devolvida', 'partially_paid', 45000
@@ -202,6 +204,7 @@ test("owner: sets a pay model, pays an installer's month and undoes it on the se
        values ($1, 'installer', $2, $3, 18000, 6000)`,
       [waiting[0].id, userId, money[0].id],
     );
+    await db.query("commit");
   });
   await page.reload();
   const over = page.getByTestId("overpayment-open").filter({ hasText: name });
