@@ -8,7 +8,7 @@
  * Values are saved between Start («У клиента») and Finish. The phone may save one field at a time
  * or the whole form: a save adds the fields it names or changes them, and a repeated save writes
  * nothing. After Finish the record is closed; a correction by the owner or the manager, with a
- * reason, is C-10. The phone's form and its routes are C-08.
+ * reason, is C-10. The phone's form is `src/features/installer/measure-sheet.tsx` (C-08).
  *
  * The journal keeps the values (what was measured, before and after), never the place or a note's
  * words: they are free text about a client's home and must not outlive an LGPD erasure.
@@ -23,8 +23,7 @@ import {
   MEASUREMENT_LIMITS,
   measurementJobTypes,
   measurementUnits,
-  type MeasurementJobType,
-  type MeasurementUnit,
+  type MeasurementSet,
 } from "@/lib/measurements";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { withAudit } from "@/server/audit/journal";
@@ -76,34 +75,12 @@ export const measurementInput = z
 
 export type MeasurementInput = z.input<typeof measurementInput>;
 
-export interface MeasurementValue {
-  field: string;
-  labelRu: string;
-  labelPt: string;
-  valueMm: number;
-  unit: MeasurementUnit;
-  note: string | null;
-  photoFileId: string | null;
-}
-
-/** One set as the phone, the order (C-10) and the client's history (C-10) show it. */
-export interface MeasurementSet {
-  id: string;
-  orderId: string;
-  jobId: string | null;
-  jobType: MeasurementJobType;
-  place: string | null;
-  takenBy: { id: string; name: string };
-  takenAt: string;
-  values: MeasurementValue[];
-}
-
 type SetRow = typeof schema.measurementSets.$inferSelect;
 
 /** The sets matching `where`, oldest first, read with the rows the current scope may see. */
 async function readSets(
   tx: DbExecutor,
-  where: { orderId: string } | { setId: string },
+  where: { orderIds: string[] } | { setId: string },
 ): Promise<MeasurementSet[]> {
   const sets = await tx
     .select({ set: schema.measurementSets, name: schema.users.name })
@@ -111,8 +88,8 @@ async function readSets(
     .innerJoin(schema.users, eq(schema.users.id, schema.measurementSets.takenBy))
     .where(
       and(
-        "orderId" in where
-          ? eq(schema.measurementSets.orderId, where.orderId)
+        "orderIds" in where
+          ? inArray(schema.measurementSets.orderId, where.orderIds)
           : eq(schema.measurementSets.id, where.setId),
         isNull(schema.measurementSets.deletedAt),
       ),
@@ -172,8 +149,33 @@ export async function readOrderMeasurements(
         );
       if (!own) return [];
     }
-    return readSets(tx, { orderId });
+    return readSets(tx, { orderIds: [orderId] });
   });
+}
+
+/**
+ * The sets of the orders on a person's phone (C-08), by order, read in the row scope `tx` already
+ * has. Only orders the person is on, said here too (invariant 6): someone taken off an order no
+ * longer gets its measurements, even while the visit still names them.
+ */
+export async function phoneMeasurementsOf(
+  tx: DbExecutor,
+  personId: string,
+  orderIds: readonly string[],
+): Promise<Map<string, MeasurementSet[]>> {
+  if (orderIds.length === 0) return new Map();
+  const own = await tx
+    .select({ orderId: schema.orderInstallers.orderId })
+    .from(schema.orderInstallers)
+    .where(
+      and(
+        inArray(schema.orderInstallers.orderId, [...orderIds]),
+        eq(schema.orderInstallers.userId, personId),
+      ),
+    );
+  if (own.length === 0) return new Map();
+  const sets = await readSets(tx, { orderIds: own.map((o) => o.orderId) });
+  return Map.groupBy(sets, (s) => s.orderId);
 }
 
 /** The job is being worked on: started, not finished, its order open. */

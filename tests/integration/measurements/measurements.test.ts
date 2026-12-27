@@ -3,8 +3,9 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Role } from "@/demo/types";
 import { defaultMeasurementTemplates } from "@/lib/measurements";
-import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
+import { rowScopeOf, setRowScope, systemScope, withRowScope, type RowScope } from "@/server/access/rows";
 import type { AuditContext, DbExecutor } from "@/server/audit";
+import { loadInstallerDay } from "@/server/installer/day";
 import { JobFlowError } from "@/server/installer/errors";
 import { MeasurementError } from "@/server/measurements/errors";
 import {
@@ -364,6 +365,43 @@ describe("measurements on a job (C-06)", () => {
       );
       expect(await seen("installer", w.installerB)).toEqual([]);
       expect(await rows("installer", w.installerB)).toEqual([0, 0]);
+    });
+  });
+
+  it("puts the sets of today's orders on the phone, and takes them away with the order (C-08)", async () => {
+    await inWorld(async (tx, w) => {
+      const phone = (personId: string) =>
+        withRowScope(tx, rowScopeOf({ role: "installer", personId }), (scoped) =>
+          loadInstallerDay(scoped, { personId, name: "Mestre" }, new Date()),
+        ).then((day) => day.measurements);
+      expect((await phone(w.installerA)).templates).toEqual(defaultMeasurementTemplates);
+      expect((await phone(w.installerA)).byJob[w.jobA]).toEqual([]);
+
+      await run(tx, w.installerA, w.jobA, { type: "start" });
+      const input = curtain();
+      const set = await save(tx, w.installerA, w.jobA, input);
+      const { byJob } = await phone(w.installerA);
+      expect(byJob[w.jobA]).toEqual([{ ...set, mine: true }]);
+      expect(JSON.stringify(await phone(w.installerB))).not.toContain(input.setId);
+
+      // A second visit of the same order by B: A's set is there to read, not to continue.
+      await asOwner(tx, async () => {
+        await tx.execute(sql`update order_installers set share_bp = 6000 where order_id = ${w.orderA}`);
+        await tx.execute(
+          sql`insert into order_installers (order_id, user_id, share_bp) values (${w.orderA}, ${w.installerB}, 4000)`,
+        );
+      });
+      const visit = await asOwner(tx, () => w.addJob({ installer: w.installerB, orderId: w.orderA }));
+      expect((await phone(w.installerB)).byJob[visit.jobId]).toEqual([{ ...set, mine: false }]);
+      expect(await codeOf(save(tx, w.installerB, visit.jobId, input))).toBe("NOT_STARTED");
+
+      // Taken off the order, B gets none of it, although the visit still names them.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`delete from order_installers where order_id = ${w.orderA} and user_id = ${w.installerB}`,
+        ),
+      );
+      expect(JSON.stringify(await phone(w.installerB))).not.toContain(input.setId);
     });
   });
 
