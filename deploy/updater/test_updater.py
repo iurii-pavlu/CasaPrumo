@@ -467,7 +467,8 @@ class AgentTest(unittest.TestCase):
 
     def test_masking_keeps_plain_values_and_hides_commented_secrets(self) -> None:  # M10
         with open(os.path.join(self.panel, "deploy", ".env"), "a") as f:
-            f.write('POSTGRES_USER=casaprumo\nSMTP_PASSWORD="quoted-secret-1" # mail\nINTER_CLIENT_SECRET=plain-secret-2 # bank\n')
+            f.write('POSTGRES_USER=casaprumo\nS3_ACCESS_KEY_ID=casaprumo\nS3_BUCKET=casa-prumo-files\n'
+                    'SMTP_PASSWORD="quoted-secret-1" # mail\nINTER_CLIENT_SECRET=plain-secret-2 # bank\n')
         masked = self.agent.mask(f"ghcr.io/iurii-pavlu/casaprumo-app user casaprumo quoted-secret-1 plain-secret-2 {ENV_SECRET}")
         self.assertIn("casaprumo-app user casaprumo", masked)
         for secret in ("quoted-secret-1", "plain-secret-2", ENV_SECRET):
@@ -935,6 +936,22 @@ class PureTest(unittest.TestCase):
         bad = release("1.2.3")
         bad["body"] = bad["body"].replace(digest("app1.2.3"), "sha256:abc")
         self.assertNotIn("CP_APP_IMAGE", updater.Agent.release_info(self.agent(), bad)["images"])
+
+    def test_compose_files(self) -> None:  # B-43c: CI's rehearsal adds its override; the server has the default
+        panel = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, panel)
+        os.makedirs(os.path.join(panel, "deploy"))
+        open(os.path.join(panel, "deploy", "compose.yml"), "w").close()
+        base = {"PANEL_DIR": panel, "SHARED_SECRET": "x" * 32}
+        self.assertEqual(updater.Config(base).compose_files, "deploy/compose.yml")
+        updater.Config({**base, "COMPOSE_FILES": "deploy/compose.yml:/home/runner/ci-install.yml"}).check()
+        for bad in ("/tmp/other.yml", "deploy/compose.yml:../x.yml", "deploy/compose.yml:a.yml;rm", "deploy/compose.yml:"):
+            with self.assertRaises(SystemExit, msg=bad):
+                updater.Config({**base, "COMPOSE_FILES": bad}).check()
+        agent = updater.Agent.__new__(updater.Agent)
+        agent.c = updater.Config({**base, "COMPOSE_FILES": "deploy/compose.yml:ci.yml"})
+        out = updater.Agent.run(agent, ["env"]).stdout
+        self.assertIn("COMPOSE_FILE=deploy/compose.yml:ci.yml\n", out)
 
     def test_certificate_date(self) -> None:
         self.assertEqual(updater.cert_not_after(b"\x17\x0d261201000000Z\x17\x0d270301120000Z"), "2027-03-01T12:00:00+00:00")

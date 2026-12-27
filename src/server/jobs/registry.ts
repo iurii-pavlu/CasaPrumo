@@ -1,4 +1,5 @@
 import { auditChainCheck } from "./audit-chain-check";
+import { booksCheck } from "./books-check";
 import { auditDailyExport } from "./journal-file";
 import {
   backupFiles,
@@ -10,6 +11,7 @@ import {
   backupWalCheck,
   restoreTest,
 } from "./backups";
+import { jobsMissedCheck } from "./job-alerts";
 import { marginRecalc } from "./margin";
 import { metricEventsSync } from "./metric-events";
 import { morningDigest } from "./morning-digest";
@@ -35,6 +37,7 @@ export const jobs: readonly JobDefinition[] = [
   backupRetention,
   restoreTest,
   marginRecalc,
+  booksCheck,
   pixReconcile,
   notificationDispatch,
   reviewRequestDispatch,
@@ -44,6 +47,7 @@ export const jobs: readonly JobDefinition[] = [
   serverMetricsRollup,
   updaterSync,
   updaterDailyCheck,
+  jobsMissedCheck(() => jobs),
 ];
 
 const JOB_NAME = /^[a-z][a-z0-9_]*$/;

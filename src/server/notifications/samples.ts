@@ -4,10 +4,12 @@
  * his own bot exactly what each event looks like. Invented data only (LGPD). Each sample is marked
  * «[Образец]» / «[Exemplo]» so it is never taken for a real event.
  */
+import { booksAlertTexts } from "@/server/finance/books-check";
 import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
 import { morningDigestText } from "@/server/digest/morning";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
+import { jobProblemTexts } from "@/server/jobs/job-alerts";
 import { newLeadText } from "@/server/leads/lead-alert";
 import { pixReceivedText, pixRefundText } from "@/server/payments/pix-alert";
 import { alertTexts as serverAlertTexts, type ServerMetricsRow } from "@/server/server-health/metrics";
@@ -163,6 +165,7 @@ export function notificationSamples(): NotificationSample[] {
       ),
     },
     { event: "auditChainBroken", label: "журнал действий нарушен (срочно)", text: chainBreakTexts(1234) },
+    { event: "booksMismatch", label: "сверка книг нашла расхождение", text: booksAlertTexts(2) },
     {
       event: "morningDigest",
       label: "утренняя сводка",
@@ -201,6 +204,13 @@ export function notificationSamples(): NotificationSample[] {
           l,
         ),
       ),
+    },
+    {
+      event: "jobProblem",
+      label: "фоновая задача не сработала",
+      text: jobProblemTexts([
+        { kind: "missed", job: "margin_recalc", dueAt: new Date("2026-12-21T05:30:00Z") },
+      ]),
     },
   ];
   return samples.map((s) => ({

@@ -24,6 +24,7 @@ import { assertAppRole } from "@/server/db";
 import { auditChainCheckJob } from "@/server/jobs/audit-chain-check";
 import type { Database } from "@/db/client";
 import { appDatabaseUrl, databaseUrl } from "../db/helpers";
+import { setRowScope, systemScope } from "@/server/access/rows";
 
 // B-03, docs/BACKEND.md §3 invariant 7 and §8.1, on a real PostgreSQL, as the app's own login.
 // Every test runs in a transaction that is rolled back, except the concurrency test, which
@@ -117,6 +118,8 @@ describe("withAudit", () => {
     rolledBack(appDb, async (tx) => {
       const before = await journalRows(tx);
       const setting = await withAudit(tx, ownerRequest(), async (inner, audit) => {
+        // `settings` is the sample table: the write is marked as the server's (S5b).
+        await setRowScope(inner, systemScope);
         const [row] = await inner
           .insert(schema.settings)
           .values({ key: "quote.validity_days", value: 7 })
@@ -162,6 +165,7 @@ describe("withAudit", () => {
       const before = (await journalRows(tx)).length;
       await expect(
         withAudit(tx, ownerRequest(), async (inner, audit) => {
+          await setRowScope(inner, systemScope);
           await inner.insert(schema.settings).values({ key: "b03.rollback", value: 1 });
           audit.record({ section: "settings", action: "create", summaryRu: "Не будет записано" });
           throw new Error("validation failed");
@@ -177,6 +181,7 @@ describe("withAudit", () => {
     rolledBack(appDb, async (tx) => {
       await expect(
         withAudit(tx, ownerRequest(), async (inner) => {
+          await setRowScope(inner, systemScope);
           await inner.insert(schema.settings).values({ key: "b03.silent", value: 1 });
         }),
       ).rejects.toThrow(/recorded no journal entry/);
@@ -488,6 +493,7 @@ describe("concurrent appends", () => {
               summaryRu: `Параллельно ${n}`,
             })
           : withAudit(db, ownerRequest(), async (tx, audit) => {
+              await setRowScope(tx, systemScope);
               await tx.insert(schema.settings).values({ key: `b03.parallel.${n}`, value: n });
               audit.record({ section: "settings", action: "create", summaryRu: `Параллельно ${n}` });
               audit.record({ section: "settings", action: "update", summaryRu: `Параллельно ${n}, вторая` });
