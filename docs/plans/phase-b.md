@@ -132,7 +132,7 @@ Moved out of Phase B (unchanged from the roadmap): accountant package e-mail and
 3. Panel reachable over HTTPS on the owner's domain; nightly backups and offsite copy run there.
 4. Every user signs in with login + password + Google Authenticator code; every role is denied what it may not do (server-side tests, RLS e2e).
 5. Install runbook rehearsed green on a clean machine (B-46) and followed word for word on the VPS (B-38b).
-6. Money-path review closed with no open blockers (B-47).
+6. Money-path review closed with no open blockers (B-47), and the refund screens complete: before the owner confirms a discount or a close of an order, the screen shows the shares that go down and what of them is already paid (S1e-2b, docs/plans/s1-refunds.md).
 7. `docs/acceptance/phase-b.md` signed by the owner. No ClickUp migration (Q12).
 
 ## 4. Owner decisions (prices checked 15/12/2026; USD at ≈ R$ 5,74, close of 11/12/2026)

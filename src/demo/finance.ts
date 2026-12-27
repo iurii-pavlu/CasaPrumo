@@ -88,6 +88,10 @@ export interface LedgerPayment {
   onOrder: boolean;
   /** Its order's received money above the order's amount (0 or more), or null with no order. */
   surplusCents: number | null;
+  /** The money its order holds now, this payment included; null with no order. */
+  orderReceivedCents: number | null;
+  /** Its order's amount; null with no order. */
+  orderFinalCents: number | null;
   /** «Отменить запись» may be offered: typed by the owner or matched from the inbox, no live refund. */
   reversible: boolean;
 }

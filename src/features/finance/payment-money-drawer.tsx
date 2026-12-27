@@ -17,17 +17,21 @@ import {
   reversePaymentAction,
   type MoneyActionResult,
 } from "./refund-actions";
+import { refusalReasons } from "@/demo/orders-board";
 import {
-  defaultAction,
+  allowedActions,
+  fittingAction,
   parseReason,
   parseRefund,
   REASON_MAX,
+  reducedAmount,
   refundMethods,
   type RefundDraft,
   type RefundErrors,
+  type RefundTarget,
 } from "./refund-form";
 
-const ORDER_STATUSES = ["job_scheduled", "awaiting_payment", "partially_paid", "paid"] as const;
+const ORDER_STATUSES = ["job_scheduled", "awaiting_payment", "partially_paid", "paid", "lost"] as const;
 
 const fieldClass = "min-h-11 rounded-md border border-input bg-card px-2 text-base";
 
@@ -147,28 +151,49 @@ function RefundForm({
 }) {
   const t = useTranslations("finance.money");
   const outcome = useOutcome();
-  const target = {
+  const tOrders = useTranslations("orders");
+  const target: RefundTarget = {
     refundableCents: payment.refundableCents,
     paidOn: payment.paidOn,
     onOrder: payment.onOrder,
     surplusCents: payment.surplusCents,
+    orderReceivedCents: payment.orderReceivedCents,
+    orderFinalCents: payment.orderFinalCents,
   };
   const [draft, setDraft] = useState<RefundDraft>({
     amount: amountField(payment.refundableCents),
     method: payment.onOrder ? "cash" : "pix",
     date: today,
     reason: "",
-    action: defaultAction(target, payment.refundableCents),
+    action: fittingAction(target, payment.refundableCents, "await_payment"),
+    lostReason: "",
   });
   const [errors, setErrors] = useState<RefundErrors>({});
   const [busy, setBusy] = useState(false);
-  // The order's choice follows the amount: «ничего» only while the order keeps its amount.
-  const set = (patch: Partial<RefundDraft>) =>
+  // The order's choices follow the amount: «ничего» only while the order keeps its amount,
+  // «закрыть» only once all of its money goes back; a choice that still fits stays.
+  // The owner's own choice is kept apart from the one that applies now, so a half-typed amount
+  // ("", "50,") never drops it: it comes back as soon as it fits the amount again.
+  const [chosen, setChosen] = useState<string>(draft.action);
+  const set = (patch: Partial<RefundDraft>) => {
+    const wanted = patch.action ?? chosen;
+    if (patch.action) setChosen(patch.action);
     setDraft((prev) => {
       const next = { ...prev, ...patch };
-      return { ...next, action: defaultAction(target, parseOpeningCashAmount(next.amount)) };
+      return { ...next, action: fittingAction(target, parseOpeningCashAmount(next.amount), wanted) };
     });
+  };
   const cents = parseOpeningCashAmount(draft.amount);
+  const choices = allowedActions(target, cents);
+  const lower = cents !== null && cents > 0 ? reducedAmount(target, cents) : null;
+  const hintOf = (action: string) =>
+    action === "none"
+      ? t("actionNoneHint")
+      : action === "reduce_amount"
+        ? t("actionReduceHint", { amount: formatMoney(lower ?? 0) })
+        : action === "close_order"
+          ? t("actionCloseHint")
+          : t("actionAwaitHint");
 
   const save = async () => {
     const parsed = parseRefund(draft, today, target);
@@ -242,23 +267,69 @@ function RefundForm({
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="mb-1">{t("action")}</legend>
         {payment.onOrder ? (
-          <>
+          choices.length === 1 ? (
             <p className="rounded-md bg-surface p-2" data-testid="refund-action">
-              <span className="font-medium">
-                {t(draft.action === "none" ? "actions.none" : "actions.await_payment")}
-              </span>
+              <span className="font-medium">{t(`actions.${choices[0]!}`)}</span>
               <br />
-              <span className="text-xs text-muted-foreground">
-                {t(draft.action === "none" ? "actionNoneHint" : "actionAwaitHint")}
-              </span>
+              <span className="text-xs text-muted-foreground">{hintOf(choices[0]!)}</span>
             </p>
-            <span className="text-xs text-muted-foreground">{t("actionLater")}</span>
-          </>
+          ) : (
+            <div className="flex flex-col gap-1" data-testid="refund-action">
+              {choices.map((action) => (
+                <label key={action} className="flex min-h-11 items-start gap-2.5 rounded-md bg-surface p-2">
+                  <input
+                    type="radio"
+                    name="refund-action"
+                    value={action}
+                    checked={draft.action === action}
+                    onChange={() => set({ action })}
+                    className="mt-1 size-4 accent-primary"
+                  />
+                  <span>
+                    <span className="font-medium">{t(`actions.${action}`)}</span>
+                    {draft.action === action && (
+                      <>
+                        <br />
+                        <span className="text-xs text-muted-foreground">{hintOf(action)}</span>
+                      </>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )
         ) : (
           <p className="rounded-md bg-surface p-2 text-xs text-muted-foreground">{t("actionNoOrder")}</p>
         )}
         {errors.action && <span className="text-xs text-destructive">{t("errors.action")}</span>}
       </fieldset>
+      {(draft.action === "reduce_amount" || draft.action === "close_order") && (
+        // Such a refund is not cancelled later (`NOT_CANCELLABLE`): the owner reads that first.
+        <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="refund-irreversible">
+          {t("irreversible")}
+        </p>
+      )}
+      {draft.action === "close_order" && (
+        <label className="flex flex-col gap-1 text-sm">
+          {t("lostReason")}
+          <select
+            value={draft.lostReason}
+            onChange={(e) => set({ lostReason: e.target.value })}
+            className={fieldClass}
+            data-testid="refund-lost-reason"
+          >
+            <option value="" disabled>
+              —
+            </option>
+            {refusalReasons.map((r) => (
+              <option key={r} value={r}>
+                {tOrders(`refusal.${r}`)}
+              </option>
+            ))}
+          </select>
+          {errors.lostReason && <span className="text-xs text-destructive">{t("errors.lostReason")}</span>}
+        </label>
+      )}
       <ReasonField
         value={draft.reason}
         onChange={(reason) => set({ reason })}
