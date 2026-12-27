@@ -50,12 +50,12 @@ export async function unpayOrder(
     whyRu,
     now,
   );
-  const over = [
-    ...pay.paid.map((p) => `${p.name} ${formatMoney(p.amountCents)}`),
-    ...(commissions.paidCents > 0
-      ? [`партнёр «${commissions.partnerName}» ${formatMoney(commissions.paidCents)}`]
-      : []),
-  ];
+  // Said from the overpayments written, so the line and the rows agree (a kept correction counts).
+  const over = overpayments.map((o) =>
+    o.kind === "installer"
+      ? `${o.name ?? "монтажник"} ${formatMoney(o.amountCents)}`
+      : `партнёр «${o.name ?? "?"}» ${formatMoney(o.amountCents)}`,
+  );
   if (over.length > 0)
     audit.record({
       section: "finance",
