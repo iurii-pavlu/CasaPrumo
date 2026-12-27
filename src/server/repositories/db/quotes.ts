@@ -111,10 +111,9 @@ export async function loadQuoteSource(
         (draft.stepTo !== null && draft.stepTo.getTime() <= now.getTime()),
     };
   } else if (newest?.quote.sentAt && newest.quote.validUntil) {
-    // The chat prepared when it was sent (B-17b): the quote's own message in the log. The screen
-    // asks the server for its link when it opens (C-29), so no phone goes to the browser before.
+    // The chat prepared when it was sent (B-17b): the quote's own message in the log.
     const [chat] = await db
-      .select({ id: schema.messageQueue.id })
+      .select({ waLink: schema.messageQueue.waLink })
       .from(schema.messageQueue)
       .where(
         and(
@@ -126,11 +125,10 @@ export async function loadQuoteSource(
       .orderBy(asc(schema.messageQueue.createdAt))
       .limit(1);
     serverSent = {
-      quoteId: newest.quote.id,
       sentAt: newest.quote.sentAt.toISOString(),
       validUntil: newest.quote.validUntil.toISOString(),
       totalCents: newest.quote.totalCents,
-      hasChat: chat !== undefined,
+      waLink: chat?.waLink ?? null,
     };
   }
   if (newest) {

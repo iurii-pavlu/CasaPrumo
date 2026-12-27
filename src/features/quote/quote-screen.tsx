@@ -19,7 +19,7 @@ import { AddItemSheet } from "./add-item-sheet";
 import { AreaInput } from "./area-input";
 import { ClientCard, MarginCard } from "./side-cards";
 import { useQuote, weekdayName, type QuoteSaveResult } from "./use-quote";
-import { openSentQuoteChatAction, type OpenQuoteChatResult, type QuoteSendActionResult } from "./actions";
+import type { QuoteSendActionResult } from "./actions";
 import type { QuoteSource } from "./data";
 import { whatsappLink } from "./model";
 import { findServiceIn } from "./price-list";
@@ -60,7 +60,7 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const q = useQuote(source);
-  const { ctx, settings, locale, draft, totals, update, sent } = q;
+  const { ctx, settings, locale, draft, totals, update } = q;
   const { client, order, seed } = ctx;
   const isB2B = client.channel === "B2B";
   const money = formatMoneyWhole;
@@ -183,32 +183,11 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
       return;
     }
     tab?.close();
-    notOpened(result);
-  };
-
-  /** Why no chat opened, in words. */
-  const notOpened = (result: QuoteSendActionResult | OpenQuoteChatResult | null) => {
     if (result?.status === "refused") refused(result.code, result.details);
     else if (result?.status === "forbidden") toast.error(t("saveForbidden"));
     else if (result?.status === "signed_out") toast.error(t("saveSignedOut"));
     else if (result?.status === "storage_off") toast.error(t("sendStorageOff"));
     else toast.error(t("sendFailed"));
-  };
-
-  /** The sent quote's chat again (C-29): the server builds the link for the client's phone of this moment. */
-  const openSentChat = async (quoteId: string) => {
-    // Opened now, while the tap still counts, so the browser does not block it after the answer.
-    const tab = window.open("about:blank", "_blank");
-    setSaving(true);
-    const result = await openSentQuoteChatAction(id, quoteId).catch(() => null);
-    setSaving(false);
-    if (result?.status === "ok") {
-      if (tab) tab.location.href = result.waLink;
-      else window.open(result.waLink, "_self");
-      return;
-    }
-    tab?.close();
-    notOpened(result);
   };
 
   const sendWhatsApp = async () => {
@@ -294,7 +273,7 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
               </span>
             </div>
 
-            {sent && (
+            {q.sent && (
               <div
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-accent-soft px-4 py-3 text-[13px] text-ink"
                 role="status"
@@ -302,21 +281,21 @@ export function QuoteScreen({ source }: { source: QuoteSource }) {
               >
                 <span>
                   {t("sentState", {
-                    total: formatMoney(sent.totalCents),
-                    sent: formatDate(localDateOf(sent.sentAt)),
-                    until: formatDate(localDateOf(sent.validUntil)),
+                    total: formatMoney(q.sent.totalCents),
+                    sent: formatDate(localDateOf(q.sent.sentAt)),
+                    until: formatDate(localDateOf(q.sent.validUntil)),
                   })}
                 </span>
-                {sent.hasChat && canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => void openSentChat(sent.quoteId)}
-                    disabled={saving}
+                {q.sent.waLink && (
+                  <a
+                    href={q.sent.waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="font-semibold text-primary underline-offset-2 hover:underline"
                     data-testid="quote-sent-chat"
                   >
                     {t("sentOpenChat")}
-                  </button>
+                  </a>
                 )}
               </div>
             )}

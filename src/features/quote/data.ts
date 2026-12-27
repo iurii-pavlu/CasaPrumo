@@ -39,14 +39,12 @@ export interface QuoteSource {
 
 /** The order's newest quote when it was sent (B-17b): the screen shows it and its chat. */
 export interface ServerSentState {
-  /** Named back to the server when its chat is opened again. */
-  quoteId: string;
   /** ISO instants. */
   sentAt: string;
   validUntil: string;
   totalCents: number;
-  /** Its chat can be opened again; the server builds the link then, for the client's phone of that moment. */
-  hasChat: boolean;
+  /** The wa.me chat prepared when it was sent; null if the log has none. */
+  waLink: string | null;
 }
 
 export interface ServerDraftState {

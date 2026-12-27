@@ -98,32 +98,6 @@
         "failed": "Não foi possível salvar. Tente de novo."
       }
     },
-    "clientPhone": {
-      "change": "Alterar",
-      "changeLabel": "Alterar telefone",
-      "title": "Telefone do cliente: {name}",
-      "current": "Agora: {phone}",
-      "label": "Novo telefone",
-      "note": "As novas conversas, o reenvio do orçamento e o pedido de avaliação vão abrir no número novo. Um pedido vindo do número antigo cria um novo cliente.",
-      "save": "Salvar",
-      "cancel": "Cancelar",
-      "saved": "Telefone alterado: {name}",
-      "savedDemo": "Na demonstração o número muda só nesta página",
-      "errors": {
-        "required": "Informe o novo número",
-        "invalid": "Informe um número brasileiro, ex.: (47) 99123-4567"
-      },
-      "failed": {
-        "taken": "Este número já é do cliente «{name}». Confira: dois clientes não podem ter o mesmo telefone.",
-        "erased": "Este número pertencia a um cliente apagado (LGPD). Não é possível usá-lo.",
-        "stale": "Outra pessoa acabou de alterar os dados do cliente. Confira o número acima e salve de novo.",
-        "unchanged": "É o mesmo número de agora.",
-        "not_found": "Cliente não encontrado. Atualize a página.",
-        "signed_out": "A sessão terminou: entre de novo.",
-        "forbidden": "Só o dono e o gerente alteram o telefone do cliente.",
-        "error": "Não foi possível salvar. Tente de novo."
-      }
-    },
     "dialog": {
       "cancel": "Cancelar",
       "ok": "Entendi"

@@ -8,13 +8,10 @@
  * or the `orcamento` text, then the PDF link) and its wa.me link, and keeps
  * both in `message_queue` as the message log, and plans the +24 h / +72 h
  * follow-ups inside the working hours when the quote asks for them (B-18).
- * Sending again a quote already sent writes nothing and returns the text
- * prepared the first time, in a chat with the client's phone as it is now
- * (C-29): a number that changed since may belong to someone else. The message
- * log keeps the link of the first send. «Открыть чат WhatsApp» on a sent quote
- * (`openSentQuoteChat`) opens the same chat and writes its journal entry only.
+ * Sending again a quote already sent writes nothing and returns the chat
+ * prepared the first time.
  */
-import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { clients, messageQueue, orders, quoteItems, quotes, services } from "@/db/schema";
 import {
   DEFAULT_SLOTS_PT,
@@ -63,7 +60,7 @@ class AlreadySent extends Error {
 /** The chat prepared when the quote was sent (its `message_queue` row, B-17b); none once the client is erased. */
 async function chatOf(tx: QuoteDb, quoteId: string) {
   const [row] = await tx
-    .select({ id: messageQueue.id, text: messageQueue.renderedText })
+    .select({ id: messageQueue.id, text: messageQueue.renderedText, waLink: messageQueue.waLink })
     .from(messageQueue)
     .where(
       and(
@@ -144,7 +141,7 @@ export async function sendQuote(
           sentAt: quote.sentAt,
           validUntil: quote.validUntil,
           text: chat.text,
-          waLink: waMeLink(order.phone, chat.text),
+          waLink: chat.waLink,
           messageId: chat.id,
           alreadySent: true,
         });
@@ -265,51 +262,4 @@ export async function sendQuote(
     if (error instanceof AlreadySent) return error.sent;
     throw error;
   }
-}
-
-/**
- * «Открыть чат WhatsApp» on a quote already sent (C-29): the text prepared
- * when it was sent, in a chat with the client's phone as it is now. Writes
- * only its journal entry. Throws QuoteError: FORBIDDEN, ORDER_NOT_FOUND (also
- * when the client was erased), QUOTE_CHANGED (the quote is not this order's
- * sent one, or has no chat).
- */
-export async function openSentQuoteChat(
-  db: QuoteDb,
-  context: AuditContext,
-  actorId: string,
-  orderNumber: number,
-  quoteId: string,
-): Promise<{ waLink: string }> {
-  return withAudit(db, context, async (tx, audit) => {
-    await assertCanIssue(tx, actorId);
-    const [order] = await tx
-      .select({ id: orders.id, phone: clients.phoneE164 })
-      .from(orders)
-      .innerJoin(clients, eq(clients.id, orders.clientId))
-      .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt), isNull(clients.deletedAt)));
-    if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
-    const [quote] = await tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(
-        and(
-          eq(quotes.id, quoteId),
-          eq(quotes.orderId, order.id),
-          isNotNull(quotes.sentAt),
-          isNull(quotes.deletedAt),
-        ),
-      );
-    const chat = quote ? await chatOf(tx, quote.id) : null;
-    if (!chat) throw new QuoteError("QUOTE_CHANGED", "This sent quote has no chat to open", { quoteId });
-    audit.record({
-      section: "orders",
-      action: "send_prepared",
-      entityType: "quote",
-      entityId: quoteId,
-      summaryRu: `Чат со сметой заказа ${orderLabel(orderNumber)} снова открыт в WhatsApp`,
-      diff: { after: { messageId: chat.id, repeated: true } },
-    });
-    return { waLink: waMeLink(order.phone, chat.text) };
-  });
 }

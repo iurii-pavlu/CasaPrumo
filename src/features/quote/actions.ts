@@ -22,7 +22,7 @@ import {
   type QuoteErrorCode,
 } from "@/server/quotes";
 import { quotePdfRuntime } from "@/server/quotes/pdf/runtime";
-import { openSentQuoteChat, sendQuote } from "@/server/quotes/send";
+import { sendQuote } from "@/server/quotes/send";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type QuoteSaveActionResult =
@@ -159,40 +159,6 @@ export async function sendQuoteAction(id: string, expected: unknown): Promise<Qu
       return { status: "refused", code: error.code, details: error.details };
     }
     console.error("[quote] send failed:", errorLabel(error));
-    return { status: "error" };
-  }
-}
-
-export type OpenQuoteChatResult =
-  | { status: "ok"; waLink: string }
-  | { status: "refused"; code: QuoteErrorCode; details: Record<string, unknown> }
-  | { status: "demo" | "signed_out" | "forbidden" | "error" };
-
-/**
- * «Открыть чат WhatsApp» on a quote already sent (C-29): the text of that
- * send, in a chat with the client's phone of this moment.
- */
-export async function openSentQuoteChatAction(id: string, quoteId: string): Promise<OpenQuoteChatResult> {
-  if (dataSource() !== "db") return { status: "demo" };
-  let viewer;
-  try {
-    viewer = await authorize("orders", "edit");
-  } catch (error) {
-    if (error instanceof AccessDenied) return { status: error.status === 401 ? "signed_out" : "forbidden" };
-    throw error;
-  }
-  if (!viewer) return { status: "signed_out" };
-  if (!/^\d{1,9}$/.test(id) || !z.uuid().safeParse(quoteId).success) return { status: "error" };
-  try {
-    const context = auditContextFromRequest(await headers(), routeActor(viewer));
-    const chat = await openSentQuoteChat(await appDb(), context, viewer.personId, Number(id), quoteId);
-    return { status: "ok", waLink: chat.waLink };
-  } catch (error) {
-    if (error instanceof QuoteError) {
-      if (error.code === "FORBIDDEN") return { status: "forbidden" };
-      return { status: "refused", code: error.code, details: error.details };
-    }
-    console.error("[quote] opening the sent chat failed:", errorLabel(error));
     return { status: "error" };
   }
 }

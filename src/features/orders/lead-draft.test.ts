@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formErrorsOf,
-  leadDraftOf,
-  parseLeadDraft,
-  parsePhone,
-  validateLead,
-  type LeadDraft,
-} from "./new-lead";
+import { formErrorsOf, leadDraftOf, parseLeadDraft, validateLead, type LeadDraft } from "./new-lead";
 
 const draft = (patch: Partial<LeadDraft> = {}): LeadDraft => ({
   phone: "(47) 99123-4567",
@@ -18,20 +11,6 @@ const draft = (patch: Partial<LeadDraft> = {}): LeadDraft => ({
   campaignCode: "(ig03)",
   consent: true,
   ...patch,
-});
-
-describe("a phone typed in a form (B-13, C-29)", () => {
-  it("becomes E.164 with «+», however it is typed", () => {
-    for (const typed of ["(47) 99123-4567", "47991234567", "+55 47 99123-4567", "047 99123-4567"])
-      expect(parsePhone(typed)).toEqual({ ok: true, phoneE164: "+5547991234567" });
-    expect(parsePhone("(47) 3322-1100")).toEqual({ ok: true, phoneE164: "+554733221100" });
-  });
-
-  it("is refused when empty or not Brazilian", () => {
-    expect(parsePhone("  ")).toEqual({ ok: false, error: "required" });
-    for (const typed of ["99123-4567", "+1 202 555 0100", "+34 612 345 678", "abc"])
-      expect(parsePhone(typed)).toEqual({ ok: false, error: "invalid" });
-  });
 });
 
 describe("lead form on the server (B-13)", () => {
