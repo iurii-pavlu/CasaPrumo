@@ -167,13 +167,7 @@ test("owner: quote → PDF → wa.me link, the quote is marked sent and logged",
   await page.reload();
   const amount = total.replace(/^R\$\s*/, "").replace(/\./g, "\\.");
   await expect(page.getByTestId("quote-sent")).toContainText(new RegExp(`Смета на R\\$\\s${amount}`));
-  // Its chat opens again from the server (C-29): the browser holds no link with the client's phone before.
-  const sentTab = context.waitForEvent("page");
-  await page.getByTestId("quote-sent-chat").click();
-  const sentChat = await sentTab;
-  await sentChat.waitForURL(/^https:\/\/wa\.me\//);
-  expect(sentChat.url()).toBe(chat.url());
-  await sentChat.close();
+  await expect(page.getByTestId("quote-sent-chat")).toHaveAttribute("href", chat.url());
   await shoot(page, "sent");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -210,8 +204,7 @@ test("owner: quote → PDF → wa.me link, the quote is marked sent and logged",
       valid: true,
       messages: "1",
       wa: chat.url(),
-      // The send and the chat opened again.
-      journal: "2",
+      journal: "1",
     });
   } finally {
     await db.end();

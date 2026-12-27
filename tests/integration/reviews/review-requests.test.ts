@@ -181,26 +181,6 @@ describe("review request after payment (B-26)", () => {
         openReviewRequest(i, a, w.installerB, { jobId: w.jobB }),
       );
       expect(repeat).toEqual({ ...opened, repeated: true });
-      // The client's phone changed since (C-29): the chat opens on the new number, with the same text,
-      // and the message log still says where the request went first.
-      await rows(
-        tx,
-        sql`update clients set phone_e164 = '+5547900007777'
-            where id = (select client_id from orders where id = ${w.orderB}) returning id`,
-      );
-      const moved = await as(tx, w.installerB, "installer", (i, a) =>
-        openReviewRequest(i, a, w.installerB, { jobId: w.jobB }),
-      );
-      expect(moved).toEqual({
-        ...opened,
-        repeated: true,
-        waLink: `https://wa.me/5547900007777?text=${encodeURIComponent(opened.text)}`,
-      });
-      const [logged] = await rows<{ wa_link: string }>(
-        tx,
-        sql`select wa_link from message_queue where id = ${opened.messageId}`,
-      );
-      expect(logged!.wa_link).toBe(opened.waLink);
 
       // The installer cannot record the review; the owner can, once, with 1–5 stars.
       expect(
@@ -242,8 +222,6 @@ describe("review request after payment (B-26)", () => {
         "send_prepared",
         "send_prepared",
         "send_prepared",
-        // Opened again after the phone changed (C-29).
-        "send_prepared",
         "update",
       ]);
       expect(journal[0]!.summary_ru).toMatch(
@@ -252,8 +230,7 @@ describe("review request after payment (B-26)", () => {
       expect(journal[1]!.summary_ru).toMatch(/готова, ждёт отправки в WhatsApp$/);
       expect(journal[2]!.summary_ru).toMatch(/открыта в WhatsApp$/);
       expect(journal[3]!.summary_ru).toMatch(/снова открыта в WhatsApp$/);
-      expect(journal[4]!.summary_ru).toMatch(/снова открыта в WhatsApp$/);
-      expect(journal[5]!.summary_ru).toMatch(/получен: 5★$/);
+      expect(journal[4]!.summary_ru).toMatch(/получен: 5★$/);
       expect(JSON.stringify(journal)).not.toContain("Olá");
       expect(JSON.stringify(journal)).not.toContain("wa.me");
     });

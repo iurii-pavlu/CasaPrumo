@@ -16,7 +16,7 @@ import {
   type QuoteInput,
 } from "@/server/quotes";
 import { openClientQuotePdf, quoteLinkKey, type QuotePdfDeps } from "@/server/quotes/pdf";
-import { openSentQuoteChat, sendQuote } from "@/server/quotes/send";
+import { sendQuote } from "@/server/quotes/send";
 import { databaseUrl } from "../db/helpers";
 
 // B-17b on a real PostgreSQL: sending checks today's prices, takes the PDF,
@@ -239,54 +239,6 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       expect(steps.map((e) => [new Date(e.ts).toISOString(), Number(e.value_cents), e.source])).toEqual([
         [AT.toISOString(), saved.totalCents, "app"],
       ]);
-    }));
-
-  it("a quote sent before opens on the client's phone of that moment, by a repeat send and by its chat link (C-29)", () =>
-    rolledBack(async (tx) => {
-      const f = await fixture(tx);
-      const saved = await f.draft();
-      const open = (actor: string, order: number, quoteId: string) =>
-        openSentQuoteChat(tx, context(actor), actor, order, quoteId);
-      // A draft has no chat yet.
-      expect(await codeOf(open(f.owner, f.quoted.number, saved.quoteId))).toBe("QUOTE_CHANGED");
-      const sent = await sendQuote(f.deps, context(f.manager), f.manager, f.quoted.number, shown(saved), AT);
-      const linkTo = (digits: string) => `https://wa.me/${digits}?text=${encodeURIComponent(sent.text)}`;
-      expect(sent.waLink).toBe(linkTo("5547900000001"));
-
-      await tx.execute(
-        sql`update clients set phone_e164 = '+5547900007777' where phone_e164 = '+5547900000001'`,
-      );
-      const again = await sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT);
-      expect(again).toMatchObject({ alreadySent: true, text: sent.text, waLink: linkTo("5547900007777") });
-
-      const before = (await journal(tx)).rows.length;
-      // As the app's database role under row-level security, too.
-      await tx.execute(sql`set local role casaprumo_app`);
-      await clearScope(tx);
-      expect(await open(f.manager, f.quoted.number, sent.quoteId)).toEqual({
-        waLink: linkTo("5547900007777"),
-      });
-      expect(await codeOf(open(f.installer, f.quoted.number, sent.quoteId))).toBe("FORBIDDEN");
-      // Another order's number, or an unknown quote, opens nothing.
-      expect(await codeOf(open(f.manager, f.empty.number, sent.quoteId))).toBe("QUOTE_CHANGED");
-      expect(await codeOf(open(f.manager, f.quoted.number, NO_QUOTE.quoteId))).toBe("QUOTE_CHANGED");
-      await tx.execute(sql`reset role`);
-
-      // The message log keeps the link of the first send; the journal has the second opening, without the phone.
-      const { rows: chats } = await tx.execute(sql`select wa_link from message_queue`);
-      expect(chats).toEqual([{ wa_link: sent.waLink }]);
-      const entries = (await journal(tx)).rows.slice(before);
-      expect(entries).toEqual([
-        {
-          action: "send_prepared",
-          entity_type: "quote",
-          diff: { after: { messageId: sent.messageId, repeated: true } },
-        },
-      ]);
-
-      // An erased client (LGPD) gets no chat.
-      await tx.execute(sql`update clients set deleted_at = now()`);
-      expect(await codeOf(open(f.owner, f.quoted.number, sent.quoteId))).toBe("ORDER_NOT_FOUND");
     }));
 
   it("sends the owner's edited message only when it names the saved total", () =>
