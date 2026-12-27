@@ -20,6 +20,12 @@ import {
   undoInstallerPayout,
   type PayoutErrorCode,
 } from "@/server/payouts/payouts";
+import {
+  OverpaymentError,
+  waiveOverpayment,
+  withholdOverpayment,
+  type OverpaymentErrorCode,
+} from "@/server/payments/overpayments";
 import { appDb, dataSource } from "@/server/repositories";
 
 export type PayoutActionResult = {
@@ -37,6 +43,8 @@ export type PayoutActionResult = {
     | "monthly_pay"
     | "given_back_paid"
     | "given_back_short"
+    | "not_open"
+    | "payout_too_small"
     | "demo"
     | "signed_out"
     | "error";
@@ -55,6 +63,15 @@ const codeStatus: Record<PayoutErrorCode, PayoutActionResult["status"]> = {
   MONTHLY_PAY: "monthly_pay",
   GIVEN_BACK_PAID: "given_back_paid",
   GIVEN_BACK_SHORT: "given_back_short",
+};
+
+const overpaymentStatus: Record<OverpaymentErrorCode, PayoutActionResult["status"]> = {
+  FORBIDDEN: "forbidden",
+  NOT_FOUND: "not_found",
+  INVALID: "invalid",
+  STALE: "stale",
+  NOT_OPEN: "not_open",
+  PAYOUT_TOO_SMALL: "payout_too_small",
 };
 
 const id = z.string().max(64);
@@ -84,6 +101,7 @@ async function asOwner(
     return { status: "ok" };
   } catch (error) {
     if (error instanceof PayoutError) return { status: codeStatus[error.code] };
+    if (error instanceof OverpaymentError) return { status: overpaymentStatus[error.code] };
     console.error("[finance] payout failed:", errorLabel(error));
     return { status: "error" };
   }
@@ -158,5 +176,34 @@ export async function accrueLateInstallerPayAction(
   return asOwner(
     (viewer) => (db, context) =>
       withAudit(db, context, (tx, audit) => accrueLateInstallerPay(tx, audit, viewer.personId, parsed.data)),
+  );
+}
+
+/**
+ * S1e-2f: the owner's decision on the open overpayment `overpaymentId` (`withholdOverpayment` /
+ * `waiveOverpayment`): withheld from the installer's next payout that holds it, or from the
+ * partner by a correction, or waived. `expectedAmountCents` is what the screen showed.
+ */
+export async function decideOverpaymentAction(
+  overpaymentId: string,
+  decision: "withhold" | "waive",
+  expectedAmountCents: number,
+  reason: string,
+): Promise<PayoutActionResult> {
+  const parsed = z
+    .object({
+      overpaymentId: id,
+      decision: z.enum(["withhold", "waive"]),
+      expectedAmountCents: cents,
+      reason: z.string().max(400),
+    })
+    .strict()
+    .safeParse({ overpaymentId, decision, expectedAmountCents, reason });
+  if (!parsed.success) return { status: "invalid" };
+  const { decision: which, ...request } = parsed.data;
+  const decide = which === "withhold" ? withholdOverpayment : waiveOverpayment;
+  return asOwner(
+    (viewer) => (db, context) =>
+      withAudit(db, context, (tx, audit) => decide(tx, audit, viewer.personId, request)),
   );
 }

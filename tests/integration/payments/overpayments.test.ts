@@ -23,6 +23,7 @@ import { OverpaymentError, waiveOverpayment, withholdOverpayment } from "@/serve
 import { previewRefund } from "@/server/payments/refund-preview";
 import { decideRefund, recordRefund } from "@/server/payments/refunds";
 import { checkBooks } from "@/server/finance/books-check";
+import { loadFinanceData } from "@/server/repositories/db/finance";
 
 async function rows<T extends Record<string, unknown>>(tx: DbExecutor, query: ReturnType<typeof sql>) {
   return asOwner(tx, async () => (await tx.execute<T>(query)).rows);
@@ -822,6 +823,45 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
         { kind: "installer", status: "waived", reason: "Combinado com o montador" },
         { kind: "partner", status: "open" },
       ]);
+    });
+  });
+
+  it("Finance → Выплаты lists the open overpayments, then the decided ones; the payout shows its withholding (S1e-2f)", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      const load = () => asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }));
+      let data = await load();
+      expect(data.overpayments).toEqual([
+        expect.objectContaining({ id: expect.any(String), status: "open", reason: null }),
+        expect.objectContaining({ status: "open" }),
+      ]);
+      expect(data.overpayments!.map((o) => [o.kind, o.personId, o.amountCents, o.paidCents]).sort()).toEqual([
+        ["installer", w.installerA, 18_000, 18_000],
+        ["partner", expect.any(String), 4_500, 4_500],
+      ]);
+      expect(data.overpayments!.find((o) => o.kind === "partner")?.partnerName).toEqual(expect.any(String));
+
+      const payoutId = await payForB(tx, w, owner);
+      await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+      await decideOn(tx, owner, "waive", ids.partner, 4_500, "Combinado com o parceiro");
+      data = await load();
+      // Nothing open is left; both decisions show with their reasons, the payout its minus line.
+      expect(data.overpayments!.map((o) => [o.kind, o.status, o.reason]).sort()).toEqual([
+        ["installer", "withheld", "Combinado com o montador"],
+        ["partner", "waived", "Combinado com o parceiro"],
+      ]);
+      expect(data.payouts.find((p) => p.id === payoutId)).toMatchObject({
+        accruedCents: 2_000,
+        adjustments: [
+          { amountCents: -18_000, reason: "Combinado com o montador", orderNumber: expect.any(String) },
+        ],
+      });
+      // Without the owner's flag (the accountant's view) the overpayments are not loaded.
+      expect((await asOwner(tx, () => loadFinanceData(tx, new Date()))).overpayments).toBeUndefined();
     });
   });
 

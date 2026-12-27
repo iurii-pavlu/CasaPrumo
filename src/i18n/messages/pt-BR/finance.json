@@ -284,7 +284,9 @@
           "no_model": "O instalador ainda não tem modelo de pagamento.",
           "monthly_pay": "O instalador recebe mensalmente: isso vai pela folha.",
           "given_back_paid": "A retenção deste pagamento já foi devolvida em um pagamento posterior. Desfaça aquele pagamento primeiro.",
-          "given_back_short": "A retenção deste pagamento já foi devolvida em um pagamento posterior, que agora não tem valor suficiente para trazê-la de volta."
+          "given_back_short": "A retenção deste pagamento já foi devolvida em um pagamento posterior, que agora não tem valor suficiente para trazê-la de volta.",
+          "not_open": "Já há uma decisão sobre este pagamento a mais. A página foi atualizada.",
+          "payout_too_small": "O montador não tem pagamento pendente com valor suficiente para este desconto. Desconte depois, quando houver mais a receber, ou perdoe o valor."
         },
         "accrue": "Calcular {amount}",
         "accrueMonthly": "pagamento mensal: pela folha",
@@ -292,8 +294,32 @@
         "accrueTitle": "Calcular para {name} o pedido {order}",
         "accrueDescription": "Serão calculados {amount}: {share}% pelo modelo desde {from}. O valor entra no repasse deste mês, e o histórico mostra que o cálculo foi posterior. Confira que este pedido não foi pago ao instalador fora do painel.",
         "accrueConfirm": "Calcular {amount}",
-        "accrued": "Calculado {amount} para {name}"
-      }
+        "accrued": "Calculado {amount} para {name}",
+        "overTitle": "Pagamentos a mais",
+        "overLead": "Dinheiro já pago ao montador ou ao parceiro por um pedido que não deve mais esse valor (depois de um estorno ao cliente ou do cancelamento de um pagamento). Decida em cada um: descontar ou perdoar.",
+        "overNone": "Nenhum pagamento a mais em aberto.",
+        "overInstaller": "montador",
+        "overPartner": "parceiro",
+        "overRow": "{name} · {who} · pedido {order}",
+        "overAmounts": "pago {paid}, a mais {amount}",
+        "withhold": "Descontar",
+        "waive": "Perdoar",
+        "withholdTitle": "Descontar {amount} pago a mais",
+        "waiveTitle": "Perdoar {amount} pago a mais",
+        "withholdInstaller": "O valor sai do próximo pagamento pendente do montador {name} que tenha saldo suficiente. O desconto não pode ser desfeito; se o pedido for pago de novo, ele volta sozinho no pagamento seguinte.",
+        "withholdPartner": "A comissão do parceiro {name} no pedido {order} diminui nesse valor por um ajuste, descontado do próximo pagamento ao parceiro. O desconto não pode ser desfeito; se o pedido for pago de novo, o valor volta sozinho.",
+        "waiveDescription": "O dinheiro fica com {name}, e o painel não pede mais decisão sobre ele. A decisão é definitiva.",
+        "withholdConfirm": "Descontar {amount}",
+        "waiveConfirm": "Perdoar {amount}",
+        "withheld": "Desconto registrado",
+        "waived": "Valor perdoado",
+        "overStale": "O valor pago a mais mudou. A página foi atualizada, confira o valor.",
+        "decidedTitle": "Decididos nos últimos 90 dias",
+        "decidedWithheld": "descontado em {date}",
+        "decidedWaived": "perdoado em {date}"
+      },
+      "adjustments": "Descontos e devoluções",
+      "adjustment": "{amount} · pedido {order}: {reason}"
     },
     "taxes": {
       "banner": "Todos os valores desta aba são estimativas, confirmar com o contador. Alíquotas e prazos vêm das configurações do regime tributário.",
