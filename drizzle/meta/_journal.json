@@ -260,6 +260,13 @@
       "when": 1798381854844,
       "tag": "0036_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798387422524,
+      "tag": "0037_ad_spend",
+      "breakpoints": true
     }
   ]
 }

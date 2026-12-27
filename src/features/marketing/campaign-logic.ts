@@ -7,6 +7,7 @@
 import { extraSourceCodes, type LeadSource } from "@/demo/leads";
 import type { ChannelId } from "@/demo/marketing";
 import type { CityId, LocalizedText } from "@/demo/types";
+import type { SpendFreshness } from "./ad-spend";
 
 /** `campaigns.channel`, in the order of the form. */
 export const campaignChannels = ["meta", "google_ads", "google_maps", "other"] as const;
@@ -28,8 +29,10 @@ export interface CampaignRow extends CampaignRef {
   active: boolean;
   /** Leads that carry the code: all of them with the database, the shown week's in the demo. */
   leads: number;
-  /** The shown week's ad spend; null while there is none to show (C-04). */
+  /** Ad spend over the same time as `leads`; null while none was entered (C-04). */
   spendCents: number | null;
+  /** The latest day with spend and when it was entered; null while none was. */
+  lastSpend: SpendFreshness | null;
 }
 
 /** A contractor a campaign may name; an inactive one is only shown on old campaigns. */

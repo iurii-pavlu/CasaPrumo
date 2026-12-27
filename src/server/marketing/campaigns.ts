@@ -9,6 +9,8 @@
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import type { CsvColumns } from "@/features/marketing/ad-csv";
+import type { CsvChannel, SpendDay } from "@/features/marketing/ad-spend";
 import {
   parseCampaignForm,
   type CampaignChannel,
@@ -23,6 +25,7 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { citySlugs, typed } from "@/server/repositories/db/shared";
 import { loadCompanyLegal } from "@/server/settings/legal";
+import { loadCsvColumns, loadSpendDays, loadSpendTotals } from "./ad-spend-read";
 
 export type CampaignErrorCode = "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "UNCHANGED";
 
@@ -39,9 +42,9 @@ export class CampaignError extends Error {
   }
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const CHANNEL_RU: Record<CampaignChannel, string> = {
+export const CHANNEL_RU: Record<CampaignChannel, string> = {
   meta: "Meta Ads",
   google_ads: "Google Ads",
   google_maps: "Google Maps",
@@ -49,7 +52,7 @@ const CHANNEL_RU: Record<CampaignChannel, string> = {
 };
 
 /** An active owner or manager; their row scope is set for the rest of the transaction. */
-async function assertStaff(tx: DbExecutor, actorId: string): Promise<void> {
+export async function assertStaff(tx: DbExecutor, actorId: string): Promise<void> {
   const [actor] = UUID.test(actorId)
     ? await tx
         .select({ role: schema.users.role, status: schema.users.status })
@@ -159,9 +162,13 @@ export interface CampaignsData {
   contractors: CampaignContractor[];
   /** The company's WhatsApp number (Settings → «Реквизиты» → phone) as wa.me digits; null while not set. */
   whatsappDigits: string | null;
+  /** The latest days of spend of each campaign, newest first (C-04). */
+  spendDays: SpendDay[];
+  /** The columns of the last CSV of each platform, so they are matched once. */
+  csvColumns: Partial<Record<CsvChannel, CsvColumns>>;
 }
 
-/** Marketing → «Кампании»: the campaigns with the leads of their codes, and what their links need. */
+/** Marketing → «Кампании»: the campaigns with the leads of their codes, their spend, and what their links need. */
 export async function loadCampaigns(db: DbExecutor, now: Date): Promise<CampaignsData> {
   const slugs = await citySlugs(db);
   const rows = await db.select().from(schema.campaigns).orderBy(asc(schema.campaigns.code));
@@ -182,6 +189,7 @@ export async function loadCampaigns(db: DbExecutor, now: Date): Promise<Campaign
     .where(eq(schema.users.role, "contractor"))
     .orderBy(asc(schema.users.name));
   const { phone } = await loadCompanyLegal(db, now);
+  const spend = await loadSpendTotals(db);
   return {
     campaigns: rows.map((c) => ({
       id: c.id,
@@ -192,9 +200,12 @@ export async function loadCampaigns(db: DbExecutor, now: Date): Promise<Campaign
       contractorId: c.contractorId,
       active: c.active,
       leads: leads.get(c.code) ?? 0,
-      spendCents: null,
+      spendCents: spend.get(c.id)?.spendCents ?? null,
+      lastSpend: spend.get(c.id)?.last ?? null,
     })),
     contractors: contractorRows.map((c) => ({ id: c.id, name: typed(c.name), active: c.active })),
     whatsappDigits: phone ? normalisePhone(phone) : null,
+    spendDays: await loadSpendDays(db),
+    csvColumns: await loadCsvColumns(db),
   };
 }

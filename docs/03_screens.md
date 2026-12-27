@@ -280,8 +280,9 @@ Period chip "Прошлая неделя · 30/11–06/12".
 - *Centre — События:* the five events (new lead Marcos IG03; Pix R$ 980 Beatriz; risk KR reviews 4/15; 5★ Fernanda; complaint Rafael) each with one action.
 - *Right — tabs Каналы · Кампании · Соцсети:* channel table (spend, leads, в смету, orders, revenue, CAC, ROAS) with total row for Blumenau; footnote with the CAC formula and attribution rule.
 Actions: event button opens the related record; channel row → campaign drill-down; period selector (week / sprint / 30 days).
-Built in C-01: tab «Кампании» with real campaigns (with the database): "+ Кампания" (name, channel, suggested code, city, contractor), and a sheet per campaign with the ready WhatsApp link, a UTM link for a page of the site, "Закрыть кампанию" / "Открыть снова" (docs/UTM.md). The lead count is of all time there; spend and price per lead show in the demo only, until C-04.
-Roles: owner, manager (both create and close campaigns, C-01; no spend? `ASSUMPTION`: manager sees spend); contractor → S-25 instead.
+Built in C-01: tab «Кампании» with real campaigns (with the database): "+ Кампания" (name, channel, suggested code, city, contractor), and a sheet per campaign with the ready WhatsApp link, a UTM link for a page of the site, "Закрыть кампанию" / "Открыть снова" (docs/UTM.md). The lead count is of all time there.
+Built in C-04: on the same tab "Внести расход" (campaign, day, amount, optional views, clicks and conversations; goes on to the next running campaign) and "Загрузить CSV" (Meta Ads Manager or Google Ads: columns, campaigns, check, then load); columns "Расход, всего" and "Цена лида"; a freshness line per channel; the last 14 days of spend in the campaign's sheet, each open to correction.
+Roles: owner, manager (both create and close campaigns, C-01, and enter spend, C-04); contractor → S-25 instead.
 
 ### S-17 Metrics — Lean Metrics · MOCKUP: Metrics · PHASE A
 **Tabs:** Воронка и главная метрика · Каналы · Юнит-экономика · Тревоги и пороги · Эксперименты. **Period:** Сегодня · 7 дней · Спринт · 30 дней · Период….

@@ -4,6 +4,7 @@
  * (the prototype, the e2e tests, a PC without Docker), so every screen reads
  * one shape whatever the source.
  */
+import { adSpendDays } from "@/demo/ad-spend";
 import { serviceCases } from "@/demo/cases";
 import { clientRecords, orderServices } from "@/demo/clients";
 import { company, people } from "@/demo/company";
@@ -61,6 +62,7 @@ import { orderKrWeekValues } from "@/features/goals/planner-logic";
 import { demoOrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
+import type { SpendDay } from "@/features/marketing/ad-spend";
 import { campaignChannelOf, type CampaignRow } from "@/features/marketing/campaign-logic";
 import type { MarketingData } from "@/features/marketing/data";
 import type { MetricsData } from "@/features/metrics/data";
@@ -216,11 +218,26 @@ const demoCampaignRows: CampaignRow[] = campaigns.map((c) => ({
   active: c.status === "active",
   leads: c.leads,
   spendCents: c.spendCents,
+  lastSpend: {
+    date: marketingPeriod.to,
+    savedAt: new Date(`${marketingPeriod.to}T20:00:00-03:00`).toISOString(),
+    source: "manual",
+  },
 }));
 
+const demoSpendDays: SpendDay[] = adSpendDays
+  .map(({ code, ...d }) => ({
+    ...d,
+    campaignId: code,
+    conversations: null,
+    source: "manual" as const,
+    version: 1,
+  }))
+  .sort((a, b) => b.date.localeCompare(a.date));
+
 /**
- * Ad spend, channels, site visits and social reach: no tables yet, so both sources serve these.
- * With the database the campaigns are the real ones (`dbRepositories`, C-01).
+ * Channels, site visits and social reach: no tables yet, so both sources serve these. With the
+ * database the campaigns and their spend are the real ones (`dbRepositories`, C-01, C-04).
  */
 export const demoMarketingData: MarketingData = {
   period: marketingPeriod,
@@ -228,6 +245,8 @@ export const demoMarketingData: MarketingData = {
   siteWeeks,
   events: marketingEvents,
   campaigns: demoCampaignRows,
+  spendDays: demoSpendDays,
+  csvColumns: {},
   contractors: people
     .filter((p) => p.role === "contractor" && p.work?.includes("ads"))
     .map((p) => ({ id: p.id, name: p.displayName, active: true })),

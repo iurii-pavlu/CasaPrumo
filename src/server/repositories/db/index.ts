@@ -85,8 +85,8 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     },
     mailing: { load: () => read("mailing", (tx) => loadMailingData(tx)) },
     metrics: { load: () => read("metrics", (tx) => loadMetricsData(tx)) },
-    // The campaigns are real (C-01); spend, channels, events and the site keep the demo set until
-    // C-04, C-12 and C-24.
+    // The campaigns and their spend are real (C-01, C-04); channels, events and the site keep the
+    // demo set until C-12 and C-24.
     marketing: {
       load: () =>
         read("marketing", async (tx) => ({
