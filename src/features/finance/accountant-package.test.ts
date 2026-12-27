@@ -148,4 +148,15 @@ describe("ledger CSV", () => {
       "27/11/2026;expense;consumables;Дюбели Fischer и шурупы;card;-160,00;;да",
     ]);
   });
+
+  it("a refund's minus line lowers income and needs no NFS-e of its own (S1)", () => {
+    const base = content("2026-12");
+    const order = ledgerEntries.find(
+      (e) => e.type === "income" && e.orderNumber && e.date.startsWith("2026-12"),
+    )!;
+    const minus = { ...order, id: "refund-line", amountCents: -5_000, receipt: false };
+    const dec = content("2026-12", [...ledgerEntries, minus]);
+    expect(dec.totals.incomeCents).toBe(base.totals.incomeCents - 5_000);
+    expect(dec.issues.incomeWithoutNfse).toBe(base.issues.incomeWithoutNfse);
+  });
 });

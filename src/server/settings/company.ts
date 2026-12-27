@@ -2,7 +2,7 @@
  * Settings → «Компания» on the server (B-06c, S-24, docs/BACKEND.md §1, §4.2):
  * the target ticket, the quote modifiers, the validity and the travel fee and
  * cost per city. They are the same `settings` rows the quote engine reads
- * (`quote.rules`, `quote.travel_by_city`, src/server/quotes/rules.ts), so the
+ * (`quote.rules`, `quote.washing`, `quote.travel_by_city`, src/server/quotes/rules.ts), so the
  * quote screen, its PDF and a saved quote all use what the owner saved. The
  * installer's minimum after-photos before Finish is the `jobs.rules` row the
  * job steps read (src/server/installer/rules.ts, B-21b); the answer times
@@ -17,6 +17,7 @@
  * Every save writes one journal entry with each change, in the same transaction.
  */
 import { eq, sql } from "drizzle-orm";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { settings, users } from "@/db/schema";
 import {
   diffCompanySettings,
@@ -36,6 +37,8 @@ import {
   settingAt,
   TRAVEL_KEY,
   travelValue,
+  WASHING_KEY,
+  washingValue,
 } from "@/server/quotes/rules";
 
 export type CompanySettingsErrorCode = "FORBIDDEN" | "INVALID" | "UNCHANGED";
@@ -67,6 +70,7 @@ export async function loadCompanySettings(db: DbExecutor, at: Date): Promise<Com
     highCeilingBp: rules.highCeilingBp,
     porcelainPerPointCents: rules.porcelainPerPointCents,
     urgentBp: rules.urgentBp,
+    washingMinimumCents: rules.washingMinimumCents,
     validityDays: rules.validityDays,
     travel: Object.fromEntries(travelCities.map((city) => [city, travel[city] ?? noTravel])),
     minPhotosAfter: jobRules.minPhotosAfter,
@@ -104,6 +108,7 @@ function changeRu(c: SettingChange): string {
     highCeiling: "потолок выше 3,2 м",
     porcelain: "керамогранит за узел",
     urgent: "срочно",
+    washingMinimum: "минимальный заказ с мойкой",
     validityDays: "срок сметы",
     travelFee: "выезд для клиента",
     travelCost: "наш расход на выезд",
@@ -143,6 +148,8 @@ export async function saveCompanySettings(
   at: Date = new Date(),
 ): Promise<SavedCompanySettings> {
   await assertOwner(tx, actorId);
+  // The database checks again that this transaction is the active owner's (migration 0034).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
 
   const rules = rulesValue.safeParse({
     targetTicketCents: next.targetTicketCents,
@@ -151,13 +158,14 @@ export async function saveCompanySettings(
     urgentBp: next.urgentBp,
     validityDays: next.validityDays,
   });
+  const washing = washingValue.safeParse({ minimumCents: next.washingMinimumCents });
   const cityTravel = travelValue.safeParse(next.travel);
   const jobRules = jobRulesValue.safeParse({ minPhotosAfter: next.minPhotosAfter });
   const caseRules = parseCaseRules({
     complaintHours: next.complaintHours,
     warrantyHours: next.warrantyHours,
   });
-  if (!rules.success || !cityTravel.success || !jobRules.success || !caseRules)
+  if (!rules.success || !washing.success || !cityTravel.success || !jobRules.success || !caseRules)
     throw new CompanySettingsError("INVALID", "A company setting is outside its limits");
 
   // Two saves at once would take the same next version; one waits for the other.
@@ -186,6 +194,7 @@ export async function saveCompanySettings(
     "validityDays",
   ]);
   if (changes.some((c) => quoteFields.has(c.field))) await add(QUOTE_RULES_KEY, rules.data);
+  if (changes.some((c) => c.field === "washingMinimum")) await add(WASHING_KEY, washing.data);
   if (changes.some((c) => c.field === "minPhotosAfter")) await add(JOB_RULES_KEY, jobRules.data);
   if (changes.some((c) => c.field === "complaintHours" || c.field === "warrantyHours"))
     await add(CASE_RULES_KEY, caseRules);

@@ -34,6 +34,8 @@ export interface CompanySettings {
   highCeilingBp: number;
   porcelainPerPointCents: number;
   urgentBp: number;
+  /** Smallest order with washing in it, before the travel fee; 0 = none (`quote.washing`, B-50). */
+  washingMinimumCents: number;
   validityDays: number;
   travel: Partial<Record<CityId, TravelSetting>>;
   /** Photos after the work the installer needs before Finish (`jobs.rules`). */
@@ -53,6 +55,7 @@ export const defaultCompanySettings: CompanySettings = deepFreeze({
   highCeilingBp: pricingSettings.highCeilingBp,
   porcelainPerPointCents: pricingSettings.porcelainPerPointCents,
   urgentBp: pricingSettings.urgentBp,
+  washingMinimumCents: pricingSettings.washingMinimumCents,
   validityDays: pricingSettings.validityDays,
   travel: Object.fromEntries(
     travelCities.map((city) => {
@@ -70,6 +73,7 @@ export const limits = {
   targetTicketCents: { min: 1, max: 10_000_000 },
   modifierBp: { min: 0, max: 10_000 },
   porcelainPerPointCents: { min: 0, max: 100_000 },
+  washingMinimumCents: { min: 0, max: 1_000_000 },
   validityDays: { min: 1, max: 30 },
   travelCents: { min: 0, max: 100_000 },
   minPhotosAfter: { min: 0, max: 20 },
@@ -85,6 +89,7 @@ export function toPricingSettings(settings: CompanySettings): PricingSettings {
     highCeilingBp: settings.highCeilingBp,
     porcelainPerPointCents: settings.porcelainPerPointCents,
     urgentBp: settings.urgentBp,
+    washingMinimumCents: settings.washingMinimumCents,
     validityDays: settings.validityDays,
   };
 }
@@ -127,6 +132,7 @@ export interface CompanyDraft {
   highCeiling: string;
   porcelain: string;
   urgent: string;
+  washingMinimum: string;
   validityDays: string;
   travel: Partial<Record<CityId, { fee: string; cost: string }>>;
   minPhotosAfter: string;
@@ -140,6 +146,7 @@ export function draftFrom(settings: CompanySettings): CompanyDraft {
     highCeiling: formatBp(settings.highCeilingBp),
     porcelain: moneyField(settings.porcelainPerPointCents),
     urgent: formatBp(settings.urgentBp),
+    washingMinimum: moneyField(settings.washingMinimumCents),
     validityDays: String(settings.validityDays),
     travel: Object.fromEntries(
       travelCities.map((city) => {
@@ -157,7 +164,7 @@ export function draftFrom(settings: CompanySettings): CompanyDraft {
 export type FieldError = "amount" | "percent" | "days" | "count" | "hours" | "range";
 
 /**
- * Field ids: target, highCeiling, porcelain, urgent, validityDays,
+ * Field ids: target, highCeiling, porcelain, urgent, washingMinimum, validityDays,
  * minPhotosAfter, complaintHours, warrantyHours, travel.<city>.fee|cost.
  */
 export type CompanyErrors = Record<string, FieldError>;
@@ -194,6 +201,10 @@ export function parseCompanyDraft(draft: CompanyDraft): ParseResult {
       checked(parseMoneyField(draft.porcelain, true), limits.porcelainPerPointCents, "amount"),
     ),
     urgentBp: take("urgent", checked(parsePercentBp(draft.urgent), limits.modifierBp, "percent")),
+    washingMinimumCents: take(
+      "washingMinimum",
+      checked(parseMoneyField(draft.washingMinimum, true), limits.washingMinimumCents, "amount"),
+    ),
     validityDays: take("validityDays", checked(days, limits.validityDays, "days")),
     travel: Object.fromEntries(
       travelCities.map((city) => {
@@ -230,6 +241,7 @@ export interface SettingChange {
     | "highCeiling"
     | "porcelain"
     | "urgent"
+    | "washingMinimum"
     | "validityDays"
     | "travelFee"
     | "travelCost"
@@ -257,6 +269,7 @@ export function diffCompanySettings(before: CompanySettings, after: CompanySetti
   add("highCeiling", "percent", before.highCeilingBp, after.highCeilingBp);
   add("porcelain", "money", before.porcelainPerPointCents, after.porcelainPerPointCents);
   add("urgent", "percent", before.urgentBp, after.urgentBp);
+  add("washingMinimum", "money", before.washingMinimumCents, after.washingMinimumCents);
   add("validityDays", "days", before.validityDays, after.validityDays);
   for (const city of travelCities) {
     const b = before.travel[city] ?? defaultCompanySettings.travel[city]!;
@@ -318,6 +331,7 @@ export function readStoredSettings(raw: unknown): CompanySettings {
       d.porcelainPerPointCents,
     ),
     urgentBp: intIn(o.urgentBp, limits.modifierBp, d.urgentBp),
+    washingMinimumCents: intIn(o.washingMinimumCents, limits.washingMinimumCents, d.washingMinimumCents),
     validityDays: intIn(o.validityDays, limits.validityDays, d.validityDays),
     travel: Object.fromEntries(
       travelCities.map((city) => {

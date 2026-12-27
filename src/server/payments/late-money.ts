@@ -24,6 +24,7 @@ import { formatMoney } from "@/lib/format";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { topUpPartnerCommission, type TopUpOutcome } from "@/server/partners/commissions";
 import { orderNumber } from "@/server/repositories/db/shared";
+import { recomputeOverpayments } from "./overpayments";
 
 export interface LateMoneyOrder {
   id: string;
@@ -57,6 +58,9 @@ export async function afterLateMoney(
   now: Date,
 ): Promise<LateMoneyResult> {
   const topUp = await topUpPartnerCommission(tx, audit, order, payment, confirmedCents);
+  // Money after a hand mark: shares paid out while the order was not paid owe their target again
+  // (S1c), as `onOrderPaid` does when an order turns paid.
+  await recomputeOverpayments(tx, audit, order, now);
   if (confirmedCents < order.finalAmountCents) return { topUp, overrideCleared: false };
 
   const [marker] = await tx

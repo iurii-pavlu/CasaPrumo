@@ -1,6 +1,6 @@
 {
-  "id": "6dda5126-4cd4-46fc-acc7-d9ca56514ab9",
-  "prevId": "7a9813a2-ccea-48c1-bc1b-ec5d074e3c88",
+  "id": "c0377c19-f470-4025-b2da-2a3f64455a99",
+  "prevId": "e138461c-c9a2-472d-ac4a-3ae9e34992a4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3540,6 +3540,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "travel_distance_m": {
+          "name": "travel_distance_m",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "final_amount_cents": {
           "name": "final_amount_cents",
           "type": "bigint",
@@ -3788,6 +3794,10 @@
         "orders_final_amount": {
           "name": "orders_final_amount",
           "value": "\"orders\".\"final_amount_cents\" is null or \"orders\".\"final_amount_cents\" >= 0"
+        },
+        "orders_travel_distance": {
+          "name": "orders_travel_distance",
+          "value": "\"orders\".\"travel_distance_m\" is null or \"orders\".\"travel_distance_m\" between 0 and 2000000"
         },
         "orders_amount_when_billed": {
           "name": "orders_amount_when_billed",
@@ -4581,162 +4591,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.payment_refund_clashes": {
-      "name": "payment_refund_clashes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "e2e_id": {
-          "name": "e2e_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bank_refund_id": {
-          "name": "bank_refund_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "live_refunds_cents": {
-          "name": "live_refunds_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "detected_at": {
-          "name": "detected_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolved_refund_id": {
-          "name": "resolved_refund_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "payment_refund_clashes_bank_refund_key": {
-          "name": "payment_refund_clashes_bank_refund_key",
-          "columns": [
-            {
-              "expression": "payment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "bank_refund_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "payment_refund_clashes_open_idx": {
-          "name": "payment_refund_clashes_open_idx",
-          "columns": [
-            {
-              "expression": "payment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"payment_refund_clashes\".\"resolved_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "payment_refund_clashes_payment_id_payments_id_fk": {
-          "name": "payment_refund_clashes_payment_id_payments_id_fk",
-          "tableFrom": "payment_refund_clashes",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "payment_refund_clashes_resolved_refund_id_payment_refunds_id_fk": {
-          "name": "payment_refund_clashes_resolved_refund_id_payment_refunds_id_fk",
-          "tableFrom": "payment_refund_clashes",
-          "tableTo": "payment_refunds",
-          "columnsFrom": [
-            "resolved_refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "payment_refund_clashes_amount_positive": {
-          "name": "payment_refund_clashes_amount_positive",
-          "value": "\"payment_refund_clashes\".\"amount_cents\" > 0 and \"payment_refund_clashes\".\"live_refunds_cents\" >= 0"
-        },
-        "payment_refund_clashes_resolved": {
-          "name": "payment_refund_clashes_resolved",
-          "value": "(\"payment_refund_clashes\".\"resolved_at\" is null) = (\"payment_refund_clashes\".\"resolved_refund_id\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.payment_refunds": {
       "name": "payment_refunds",
       "schema": "",
@@ -4890,12 +4744,6 @@
         "payment_refunds_bank_refund_key": {
           "name": "payment_refunds_bank_refund_key",
           "columns": [
-            {
-              "expression": "payment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
             {
               "expression": "bank_refund_id",
               "isExpression": false,

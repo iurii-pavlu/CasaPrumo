@@ -22,10 +22,11 @@ export type ServerEvent =
   | NotificationEvent
   | "auditChainBroken"
   | "serverHealth"
-  | "booksMismatch"
   | "pixAttention"
   | "serverUpdate"
-  | "serverUpdateFailed";
+  | "serverUpdateFailed"
+  | "booksMismatch"
+  | "jobProblem";
 
 export interface Rule {
   event: ServerEvent;
@@ -56,15 +57,6 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
-  // S4 (B-47): the nightly books check found a difference; the owner's, not urgent (morning).
-  {
-    event: "booksMismatch",
-    enabled: true,
-    recipients: "owner",
-    delivery: "instant",
-    at: null,
-    urgent: false,
-  },
   // B-47 S2: money the owner must look at now: a Pix the bank reports refunded, a Pix the reconcile
   // could not book, a reconcile window cut at 7 days. The owner's, urgent, cannot be switched off.
   {
@@ -93,6 +85,25 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: true,
   },
+  // S4 (B-47): the nightly books check found a difference; the owner's, not urgent (morning).
+  {
+    event: "booksMismatch",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
+  // BACKEND §5 (S6): a background job failed its last retry or missed its run; the owner's, not
+  // urgent (it waits out the quiet hours). The backup jobs' problems go as `backupFailed`.
+  {
+    event: "jobProblem",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -107,6 +118,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "serverUpdate",
   "serverUpdateFailed",
   "booksMismatch",
+  "jobProblem",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;

@@ -181,6 +181,16 @@ export function canSeeFridayReview(role: Role): boolean {
   return role === "owner";
 }
 
+/** «Первые шаги», the whole launch plan: the owner's, and a manager reads it (docs/03_screens.md S-03a). */
+export function canSeeFirstSteps(role: Role): boolean {
+  return role === "owner" || role === "manager";
+}
+
+/** Sprints, objectives and key results are the owner's to change and to mark (BACKEND §4.13). */
+export function canEditOkrs(role: Role): boolean {
+  return role === "owner";
+}
+
 /**
  * Roles that must use TOTP 2FA (authenticator app, e.g. Google Authenticator)
  * at every sign-in: all of them (owner decision 13/12/2026, docs/BACKEND.md §7).
