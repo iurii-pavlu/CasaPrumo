@@ -309,3 +309,9 @@ export const funnelStage = pgEnum("funnel_stage", [
 
 /** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
 export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);
+
+/** The client's answer about job photos in marketing (`photoConsentAnswers`, C-03). No row means «no». */
+export const photoConsentAnswer = pgEnum("photo_consent_answer", ["no", "anonymous"]);
+
+/** How the client answered (`photoConsentVias`, C-03): `on_site` is the installer's phone before Finish. */
+export const photoConsentVia = pgEnum("photo_consent_via", ["on_site", "whatsapp", "phone", "in_person"]);

@@ -15,6 +15,8 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import type { OrderAgreement, OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
+import type { PhotoConsent } from "@/features/photo-consent/consent";
+import { PhotoConsentField } from "./photo-consent-field";
 import { TravelDistanceField } from "./travel-distance-field";
 
 interface Props {
@@ -38,6 +40,8 @@ interface Props {
   lgpd?: { onExport: () => void; onErase: () => void };
   /** The order's distance for the fuel (B-49b, owner and manager, database only). */
   travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
+  /** The client's answer about job photos in marketing (C-03, owner and manager); null: not asked. */
+  photoConsent?: { consent: PhotoConsent | null; readOnly: boolean };
   /** What the client agreed to (B1b); with the database, for the owner and a manager. */
   agreement?: OrderAgreement;
   /** «Клиент согласился». */
@@ -62,6 +66,7 @@ export function ClientPanel({
   onClose,
   lgpd,
   travel,
+  photoConsent,
   agreement,
   onAgree,
   onChangeAmount,
@@ -202,6 +207,15 @@ export function ClientPanel({
           metres={travel.metres}
           destination={travel.destination}
           readOnly={travel.readOnly}
+        />
+      )}
+
+      {photoConsent && (
+        <PhotoConsentField
+          key={`photo-consent-${order.number}`}
+          orderNumber={order.number}
+          consent={photoConsent.consent}
+          readOnly={photoConsent.readOnly}
         />
       )}
 

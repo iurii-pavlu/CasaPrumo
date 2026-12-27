@@ -568,6 +568,28 @@ CREATE TYPE "public"."payout_status" AS ENUM (
 
 
 --
+-- Name: photo_consent_answer; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."photo_consent_answer" AS ENUM (
+    'no',
+    'anonymous'
+);
+
+
+--
+-- Name: photo_consent_via; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."photo_consent_via" AS ENUM (
+    'on_site',
+    'whatsapp',
+    'phone',
+    'in_person'
+);
+
+
+--
 -- Name: pix_charge_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -2540,6 +2562,21 @@ CREATE TABLE "public"."order_margins" (
 
 
 --
+-- Name: order_photo_consents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."order_photo_consents" (
+    "order_id" "uuid" NOT NULL,
+    "answer" "public"."photo_consent_answer" NOT NULL,
+    "via" "public"."photo_consent_via" NOT NULL,
+    "answered_at" timestamp with time zone NOT NULL,
+    "recorded_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+--
 -- Name: orders; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4190,7 +4227,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(46, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798407435098),
 	(47, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798408610667),
 	(48, 'c98adf2515a93e5c264dadecce1660363799571b65285a2118ee6dc22bf0240d', 1798409576577),
-	(49, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798410623652);
+	(49, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798410623652),
+	(50, '0815be503ecdde6aaa647d24895f1c3c11750102aadb2bb2496b63721de775b7', 1798411680972);
 
 
 --
@@ -4783,6 +4821,12 @@ INSERT INTO "public"."order_installers" ("order_id", "user_id", "share_bp", "cre
 
 
 --
+-- Data for Name: order_photo_consents; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: orders; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -5215,7 +5259,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 49, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 50, true);
 
 
 --
@@ -5630,6 +5674,14 @@ ALTER TABLE ONLY "public"."order_installers"
 
 ALTER TABLE ONLY "public"."order_margins"
     ADD CONSTRAINT "order_margins_pkey" PRIMARY KEY ("order_id");
+
+
+--
+-- Name: order_photo_consents order_photo_consents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_pkey" PRIMARY KEY ("order_id");
 
 
 --
@@ -7596,6 +7648,22 @@ ALTER TABLE ONLY "public"."order_margins"
 
 
 --
+-- Name: order_photo_consents order_photo_consents_order_id_orders_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: order_photo_consents order_photo_consents_recorded_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_recorded_by_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: orders orders_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8529,6 +8597,28 @@ CREATE POLICY "order_margins_read" ON "public"."order_margins" FOR SELECT TO "ca
 --
 
 CREATE POLICY "order_margins_write" ON "public"."order_margins" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: order_photo_consents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."order_photo_consents" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: order_photo_consents order_photo_consents_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "order_photo_consents_read" ON "public"."order_photo_consents" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."order_installers" "oi"
+  WHERE (("oi"."order_id" = "order_photo_consents"."order_id") AND ("oi"."user_id" = "public"."app_scope_user"())))))));
+
+
+--
+-- Name: order_photo_consents order_photo_consents_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "order_photo_consents_write" ON "public"."order_photo_consents" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ((("public"."app_scope_role"() = 'system'::"text") OR ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text"]) AND ("recorded_by" = "public"."app_scope_user"()))));
 
 
 --
@@ -9577,6 +9667,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."order_installers" TO "casap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."order_margins" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "order_photo_consents"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."order_photo_consents" TO "casaprumo_app";
 
 
 --

@@ -16,6 +16,7 @@ import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
 import { loadCampaignRefs } from "@/server/marketing/campaigns";
 import { receivedByOrder } from "@/server/payments/received";
+import { loadPhotoConsents } from "@/server/photo-consent/service";
 import { DEFAULT_FUEL_ORIGIN, loadFuelSettings } from "@/server/settings/fuel";
 import {
   citySlugs,
@@ -61,7 +62,7 @@ const isClientTag = (tag: string): tag is ClientTag => (clientTags as readonly s
  */
 export async function loadOrdersData(
   db: DbExecutor,
-  options: { payments?: boolean; agreements?: boolean } = {},
+  options: { payments?: boolean; agreements?: boolean; photoConsents?: boolean } = {},
 ): Promise<OrdersData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
   const cityNames = new Map(
@@ -323,6 +324,7 @@ export async function loadOrdersData(
     travel: { origin: await fuelOriginOf(db), orders: travelOrders },
     agreements,
     visitPeople,
+    ...(options.photoConsents && { photoConsents: await loadPhotoConsents(db) }),
   };
 }
 

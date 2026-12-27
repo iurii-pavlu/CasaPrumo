@@ -9,6 +9,7 @@ export * from "./marketing";
 export * from "./pricing";
 export * from "./orders";
 export * from "./measurements";
+export * from "./photo-consent";
 export * from "./money";
 export * from "./service";
 export * from "./messaging";
