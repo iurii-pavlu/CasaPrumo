@@ -1128,4 +1128,45 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
         expect(await linesOf(tx, ids.installer)).toEqual({ payout: 0, partner: 0 });
       });
     });
+  for (const state of ["open", "withheld", "waived"] as const)
+    it(`a discount on a paid order whose payout was undone keeps the R$ 20,00 ${state}: the accrual is the new target plus it`, async () => {
+      await inWorld(async (tx, w) => {
+        const owner = await ownerOf(tx);
+        const pix = bank();
+        const { paid } = await paidOut(tx, w, owner, pix);
+        await reverse(tx, owner, paid.paymentId, 45_000);
+        const payout = await paidPayoutOf(tx, w.orderA);
+        if (state === "withheld") await payForB(tx, w, owner);
+        await rows(tx, sql`update orders set final_amount_cents = 40000 where id = ${w.orderA}`);
+        const again = await pay(tx, owner, w.orderA, "400,00", 40_000, pix);
+        const ids = await idsOf(tx, w.orderA);
+        if (state === "withheld") await decideOn(tx, owner, "withhold", ids.installer, 2_000);
+        if (state === "waived") await decideOn(tx, owner, "waive", ids.installer, 2_000);
+        // Both payouts undone (the order is paid, so its shares stay payable): the discount is allowed.
+        await undoPayouts(tx, owner, w.orderA);
+        const books = await booksDiff(tx);
+        const before = await amountOfPayout(tx, payout);
+        // R$ 50,00 off: A's target is 40 % of R$ 350,00 = R$ 140,00, and R$ 20,00 is still overpaid.
+        await refundOf(tx, owner, pix, again.paymentId, 5_000, 40_000, "reduce_amount");
+        const [accrual] = await rows<{ amount_cents: string }>(
+          tx,
+          sql`select amount_cents from payout_accruals where order_id = ${w.orderA} and user_id = ${w.installerA}`,
+        );
+        expect(accrual!.amount_cents).toBe("16000");
+        expect(await amountOfPayout(tx, payout)).toBe(before - 2_000);
+        expect(await live(tx, w.orderA)).toEqual([
+          { kind: "installer", status: state, amount_cents: "2000" },
+          { kind: "partner", status: "open", amount_cents: "500" },
+        ]);
+        expect(await linesOf(tx, ids.installer)).toEqual({
+          payout: state === "withheld" ? -2_000 : 0,
+          partner: 0,
+        });
+        await rows(
+          tx,
+          sql`update payment_refunds set created_at = created_at + interval '1 second' where order_id = ${w.orderA}`,
+        );
+        expect(await booksDiff(tx)).toEqual(books);
+      });
+    });
 });

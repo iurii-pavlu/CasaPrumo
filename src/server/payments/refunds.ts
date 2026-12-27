@@ -53,7 +53,7 @@
  * An order marked paid by hand (now or before its money was complete) waits
  * for S1b-2b (`OVERRIDE_ORDER`), as for a cancelled payment.
  */
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { refusalReasons, type RefusalReason } from "@/demo/orders-board";
 import { formatMoney } from "@/lib/format";
@@ -501,7 +501,20 @@ async function reduceOrderAmount(
     // A paid order's installer has its team row; without it the share is unknown, never the whole.
     if (row.orderShareBp === null)
       throw new RefundError("PAID_SHARES", `The order's team has no row for ${row.name}`);
-    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp);
+    // What is still overpaid on this share (open, withheld or waived, S1c) stays paid: the accrual
+    // is the new target plus it, so the rows, the lines and a waiver all stay true (S1c-3).
+    const [over] = await tx
+      .select({ cents: sql<string>`coalesce(sum(${schema.overpayments.amountCents}), 0)` })
+      .from(schema.overpayments)
+      .where(
+        and(
+          eq(schema.overpayments.orderId, order.id),
+          eq(schema.overpayments.kind, "installer"),
+          eq(schema.overpayments.userId, row.userId),
+          inArray(schema.overpayments.status, ["open", "withheld", "waived"]),
+        ),
+      );
+    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp) + Number(over?.cents ?? 0);
     const [payout] = await tx
       .select({ status: schema.payouts.status, amountCents: schema.payouts.amountCents })
       .from(schema.payouts)

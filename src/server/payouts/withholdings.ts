@@ -196,8 +196,9 @@ export async function releaseWithholdings(
  * A payout just undone (due again, S1c-3): for each overpayment it withholds, more than what still
  * stays withheld may sit on it, when the overpayment was given back meanwhile on another payout
  * (this one was paid out then). The excess moves: a plus line here, a minus line on the due payout
- * that holds the give-back. When the give-back was paid out, or that payout holds too little, the
- * undo is refused (`given_back_paid`), so a later refund never meets a payout below 0.
+ * that holds the give-back. When the give-back was paid out the undo is refused
+ * (`given_back_paid`: undo that later payout first), and when that payout holds too little now
+ * (`given_back_short`), so a later refund never meets a payout below 0.
  */
 export async function rebalanceUndonePayout(
   tx: DbExecutor,
