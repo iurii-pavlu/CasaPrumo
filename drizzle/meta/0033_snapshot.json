@@ -1,5 +1,5 @@
 {
-  "id": "7fa3b46f-fa7b-4728-a4c0-268c91a6cf5e",
+  "id": "015b7070-eae0-4fbe-9aa0-45538120554c",
   "prevId": "c90ac3da-6c34-4d05-810e-7fb4ed4007b9",
   "version": "7",
   "dialect": "postgresql",
@@ -3540,6 +3540,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "travel_distance_m": {
+          "name": "travel_distance_m",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "final_amount_cents": {
           "name": "final_amount_cents",
           "type": "bigint",
@@ -3789,6 +3795,10 @@
           "name": "orders_final_amount",
           "value": "\"orders\".\"final_amount_cents\" is null or \"orders\".\"final_amount_cents\" >= 0"
         },
+        "orders_travel_distance": {
+          "name": "orders_travel_distance",
+          "value": "\"orders\".\"travel_distance_m\" is null or \"orders\".\"travel_distance_m\" between 0 and 2000000"
+        },
         "orders_amount_when_billed": {
           "name": "orders_amount_when_billed",
           "value": "\"orders\".\"status\" not in ('awaiting_payment', 'partially_paid', 'paid') or \"orders\".\"final_amount_cents\" is not null"
@@ -3876,12 +3886,6 @@
         },
         "payout_id": {
           "name": "payout_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refund_id": {
-          "name": "refund_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -3999,22 +4003,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "ledger_entries_refund_key": {
-          "name": "ledger_entries_refund_key",
-          "columns": [
-            {
-              "expression": "refund_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ledger_entries\".\"deleted_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -4050,19 +4038,6 @@
           "tableTo": "payouts",
           "columnsFrom": [
             "payout_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "ledger_entries_refund_id_payment_refunds_id_fk": {
-          "name": "ledger_entries_refund_id_payment_refunds_id_fk",
-          "tableFrom": "ledger_entries",
-          "tableTo": "payment_refunds",
-          "columnsFrom": [
-            "refund_id"
           ],
           "columnsTo": [
             "id"
@@ -4129,7 +4104,7 @@
       "checkConstraints": {
         "ledger_entries_amount_positive": {
           "name": "ledger_entries_amount_positive",
-          "value": "case when \"ledger_entries\".\"refund_id\" is null then \"ledger_entries\".\"amount_cents\" > 0\n        else \"ledger_entries\".\"amount_cents\" < 0 and \"ledger_entries\".\"type\" = 'income' and \"ledger_entries\".\"payment_id\" is null end"
+          "value": "\"ledger_entries\".\"amount_cents\" > 0"
         },
         "ledger_entries_category_type": {
           "name": "ledger_entries_category_type",
@@ -4211,18 +4186,6 @@
         },
         "payment_id": {
           "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled_by_payment_id": {
-          "name": "cancelled_by_payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refund_id": {
-          "name": "refund_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -4331,7 +4294,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"partner_commissions\".\"cancelled_by_payment_id\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4377,32 +4339,6 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "partner_commissions_cancelled_by_payment_id_payments_id_fk": {
-          "name": "partner_commissions_cancelled_by_payment_id_payments_id_fk",
-          "tableFrom": "partner_commissions",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "cancelled_by_payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "partner_commissions_refund_id_payment_refunds_id_fk": {
-          "name": "partner_commissions_refund_id_payment_refunds_id_fk",
-          "tableFrom": "partner_commissions",
-          "tableTo": "payment_refunds",
-          "columnsFrom": [
-            "refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
         "partner_commissions_proof_file_id_files_id_fk": {
           "name": "partner_commissions_proof_file_id_files_id_fk",
           "tableFrom": "partner_commissions",
@@ -4437,14 +4373,6 @@
         "partner_commissions_paid_ledger": {
           "name": "partner_commissions_paid_ledger",
           "value": "(\"partner_commissions\".\"status\" = 'paid') = (\"partner_commissions\".\"ledger_entry_id\" is not null)"
-        },
-        "partner_commissions_cancelled_by_payment": {
-          "name": "partner_commissions_cancelled_by_payment",
-          "value": "\"partner_commissions\".\"cancelled_by_payment_id\" is null or \"partner_commissions\".\"status\" = 'cancelled'"
-        },
-        "partner_commissions_refund": {
-          "name": "partner_commissions_refund",
-          "value": "\"partner_commissions\".\"refund_id\" is null or \"partner_commissions\".\"kind\" = 'correction'"
         },
         "partner_commissions_top_up_payment": {
           "name": "partner_commissions_top_up_payment",
@@ -4581,268 +4509,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.payment_refunds": {
-      "name": "payment_refunds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "refunded_at": {
-          "name": "refunded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "refund_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "method": {
-          "name": "method",
-          "type": "payment_method",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_refund_id": {
-          "name": "bank_refund_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "order_action": {
-          "name": "order_action",
-          "type": "refund_order_action",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversed_at": {
-          "name": "reversed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversed_by": {
-          "name": "reversed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversal_reason": {
-          "name": "reversal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "payment_refunds_payment_idx": {
-          "name": "payment_refunds_payment_idx",
-          "columns": [
-            {
-              "expression": "payment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "payment_refunds_order_idx": {
-          "name": "payment_refunds_order_idx",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "payment_refunds_bank_refund_key": {
-          "name": "payment_refunds_bank_refund_key",
-          "columns": [
-            {
-              "expression": "bank_refund_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "payment_refunds_payment_id_payments_id_fk": {
-          "name": "payment_refunds_payment_id_payments_id_fk",
-          "tableFrom": "payment_refunds",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "payment_refunds_decided_by_users_id_fk": {
-          "name": "payment_refunds_decided_by_users_id_fk",
-          "tableFrom": "payment_refunds",
-          "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "payment_refunds_recorded_by_users_id_fk": {
-          "name": "payment_refunds_recorded_by_users_id_fk",
-          "tableFrom": "payment_refunds",
-          "tableTo": "users",
-          "columnsFrom": [
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "payment_refunds_reversed_by_users_id_fk": {
-          "name": "payment_refunds_reversed_by_users_id_fk",
-          "tableFrom": "payment_refunds",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reversed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "payment_refunds_payment_fk": {
-          "name": "payment_refunds_payment_fk",
-          "tableFrom": "payment_refunds",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id",
-            "order_id"
-          ],
-          "columnsTo": [
-            "id",
-            "order_id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "payment_refunds_amount_positive": {
-          "name": "payment_refunds_amount_positive",
-          "value": "\"payment_refunds\".\"amount_cents\" > 0"
-        },
-        "payment_refunds_source": {
-          "name": "payment_refunds_source",
-          "value": "case \"payment_refunds\".\"source\"\n        when 'bank' then \"payment_refunds\".\"bank_refund_id\" is not null and \"payment_refunds\".\"method\" is null\n        else \"payment_refunds\".\"bank_refund_id\" is null and \"payment_refunds\".\"method\" is not null and \"payment_refunds\".\"recorded_by\" is not null\n      end"
-        },
-        "payment_refunds_reversed": {
-          "name": "payment_refunds_reversed",
-          "value": "(\"payment_refunds\".\"reversed_at\" is null) = (\"payment_refunds\".\"reversed_by\" is null)\n        and (\"payment_refunds\".\"reversed_at\" is null) = (\"payment_refunds\".\"reversal_reason\" is null)\n        and (\"payment_refunds\".\"reversal_reason\" is null or length(trim(\"payment_refunds\".\"reversal_reason\")) between 5 and 300)\n        and (\"payment_refunds\".\"reversed_at\" is null or \"payment_refunds\".\"source\" = 'owner')"
-        },
-        "payment_refunds_decided": {
-          "name": "payment_refunds_decided",
-          "value": "(\"payment_refunds\".\"decided_by\" is null) = (\"payment_refunds\".\"decided_at\" is null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"order_action\" is not null)\n        and (\"payment_refunds\".\"decided_by\" is null or \"payment_refunds\".\"reason\" is not null)\n        and (\"payment_refunds\".\"order_action\" is null or \"payment_refunds\".\"order_action\" = 'none' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"source\" = 'bank' or \"payment_refunds\".\"decided_by\" is not null)\n        and (\"payment_refunds\".\"order_id\" is not null or \"payment_refunds\".\"order_action\" is not distinct from 'none' or \"payment_refunds\".\"reversed_at\" is not null)"
-        },
-        "payment_refunds_reason": {
-          "name": "payment_refunds_reason",
-          "value": "\"payment_refunds\".\"reason\" is null or length(trim(\"payment_refunds\".\"reason\")) between 5 and 300"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.payments": {
       "name": "payments",
       "schema": "",
@@ -4920,24 +4586,6 @@
         "recorded_by": {
           "name": "recorded_by",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversed_at": {
-          "name": "reversed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversed_by": {
-          "name": "reversed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversal_reason": {
-          "name": "reversal_reason",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -5045,19 +4693,6 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "payments_reversed_by_users_id_fk": {
-          "name": "payments_reversed_by_users_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reversed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
         "payments_pix_charge_fk": {
           "name": "payments_pix_charge_fk",
           "tableFrom": "payments",
@@ -5077,16 +4712,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "payments_id_order_key": {
-          "name": "payments_id_order_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "order_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "payments_amount_positive": {
@@ -5112,10 +4738,6 @@
         "payments_order_unless_pix": {
           "name": "payments_order_unless_pix",
           "value": "\"payments\".\"order_id\" is not null or \"payments\".\"method\" = 'pix'"
-        },
-        "payments_reversed": {
-          "name": "payments_reversed",
-          "value": "(\"payments\".\"status\" = 'reversed') = (\"payments\".\"reversed_at\" is not null)\n        and (\"payments\".\"reversed_at\" is null) = (\"payments\".\"reversed_by\" is null)\n        and (\"payments\".\"reversed_at\" is null) = (\"payments\".\"reversal_reason\" is null)\n        and (\"payments\".\"reversal_reason\" is null or length(trim(\"payments\".\"reversal_reason\")) between 5 and 300)"
         }
       },
       "isRLSEnabled": false
@@ -9899,24 +9521,6 @@
       "values": [
         "accepted",
         "refused"
-      ]
-    },
-    "public.refund_order_action": {
-      "name": "refund_order_action",
-      "schema": "public",
-      "values": [
-        "reduce_amount",
-        "await_payment",
-        "close_order",
-        "none"
-      ]
-    },
-    "public.refund_source": {
-      "name": "refund_source",
-      "schema": "public",
-      "values": [
-        "bank",
-        "owner"
       ]
     },
     "public.refusal_reason": {
