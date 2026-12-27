@@ -27,7 +27,8 @@
  * 7. `commission_amount`, before the owner pays it: each live accrual is its
  *    rate of its base, rounded once (half away from zero, as `percentOf`),
  *    and its base is at most the money the order had received when it was
- *    accrued, or holds now, whichever is more (capped at its amount; S1f: a
+ *    accrued, or holds now, whichever is more (capped at its amount unless a
+ *    live «Уменьшить сумму» refund lowered it since; S1f: a
  *    later refund does not make an old accrual wrong, and a paid accrual whose
  *    payment was cancelled and typed again is clean once the order is paid); and each order with a live accrual carries, in
  *    accrual, top-ups (B-42e) and the automatic corrections made for a
@@ -48,9 +49,12 @@
  *    are none on the live books.
  * 9. `refund_undecided` (S1f): a refund the bank reported (S1d) that the
  *    owner has not decided for 7 days (no order action yet; the server's own
- *    `none` on a refund with nothing to decide counts as decided). (An overpayment open for 30 days is
- *    added with S1c, which brings overpayments.)
- * 10. `refund_clash` (S1d): a bank refund that did not fit its payment and
+ *    `none` on a refund with nothing to decide counts as decided).
+ * 10. `overpayment_open` (S1c): pay or commission paid out for an order that
+ *    no longer owes it (`overpayments`) that the owner has not decided for 30
+ *    days. A partner's share with such a row (open, withheld or waived) is the
+ *    owner's to settle, so `commission_amount` leaves that order's total out.
+ * 11. `refund_clash` (S1d): a bank refund that did not fit its payment and
  *    still waits 7 days after it was seen (`payment_refund_clashes`): the
  *    owner was told once, at once; this tells again.
  *
@@ -71,6 +75,7 @@ export type BooksCheckKind =
   | "commission_amount"
   | "commission_missing"
   | "refund_undecided"
+  | "overpayment_open"
   | "refund_clash";
 
 export interface BooksIssue {
@@ -190,15 +195,18 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
                     - (select coalesce(sum(rf.amount_cents), 0) from payment_refunds rf
                         where rf.order_id = o.id and rf.created_at <= c.created_at
                           and (rf.reversed_at is null or rf.reversed_at > c.created_at)))
-               -- capped at the order's amount, unless a refund reduced that amount since (S1b, its correction)
+               -- capped at the order's amount, unless a live refund lowered that amount since (S1b-2b;
+               -- its correction may round to nothing, so the refund itself is read, not the correction)
                or (c.base_cents > coalesce(o.final_amount_cents, 0)
-                   and not exists (select 1 from partner_commissions k
-                                    where k.order_id = o.id and k.kind = 'correction'
-                                      and k.refund_id is not null and k.status <> 'cancelled')))
+                   and not exists (select 1 from payment_refunds k
+                                    where k.order_id = o.id and k.order_action = 'reduce_amount'
+                                      and k.reversed_at is null)))
           union all
           select r.id from received r
             join partner_commissions a on a.order_id = r.id and a.kind = 'accrual' and a.status <> 'cancelled'
-           where (select coalesce(sum(c.amount_cents), 0) from partner_commissions c
+           where not exists (select 1 from overpayments op
+                              where op.order_id = r.id and op.kind = 'partner' and op.status <> 'closed')
+             and (select coalesce(sum(c.amount_cents), 0) from partner_commissions c
                    where c.order_id = r.id
                      and ((c.kind = 'top_up' and c.cancelled_by_payment_id is null)
                        or (c.kind = 'accrual' and c.status <> 'cancelled')
@@ -230,6 +238,11 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
       sql`select r.id from payment_refunds r
            where r.source = 'bank' and r.order_action is null and r.reversed_at is null
              and r.refunded_at < now() - interval '7 days'`,
+    )),
+    ...(await ids(
+      "overpayment_open",
+      sql`select o.id from overpayments o
+           where o.status = 'open' and o.created_at < now() - interval '30 days'`,
     )),
     ...(await ids(
       "refund_clash",
@@ -277,6 +290,7 @@ const kindRu: Record<BooksCheckKind, string> = {
   commission_amount: "комиссия партнёру не равна ставке от полученных денег",
   commission_missing: "заказ партнёра оплачен, а комиссии нет и причины в журнале нет",
   refund_undecided: "банк вернул деньги клиенту, а решения по заказу нет 7 дней",
+  overpayment_open: "переплата мастеру или партнёру ждёт решения 30 дней",
   refund_clash: "возврат банка не сходится с возвратами платежа и ждёт проверки 7 дней",
 };
 

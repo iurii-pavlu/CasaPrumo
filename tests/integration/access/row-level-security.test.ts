@@ -33,6 +33,7 @@ const RLS_TABLES = [
   "order_installers",
   "order_margins",
   "orders",
+  "overpayments",
   "partner_commissions",
   "partners",
   "pay_models",

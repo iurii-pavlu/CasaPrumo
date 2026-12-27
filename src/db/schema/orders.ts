@@ -44,6 +44,12 @@ export const orders = pgTable(
     title: text("title").notNull(),
     /** The visit or the job, whichever is next. */
     scheduledAt: instant("scheduled_at"),
+    /**
+     * Distance one way from where the fuel settings measure (Blumenau city hall) to the client,
+     * in metres, as the manager read it on Google Maps (B-49); null until entered. The fuel cost
+     * counts the round trip (`src/lib/fuel.ts`).
+     */
+    travelDistanceM: integer("travel_distance_m"),
     /** Amount the client pays (the Pix charge); null until a quote is agreed. */
     finalAmountCents: bigint("final_amount_cents", { mode: "number" }),
     paymentMethod: paymentMethod("payment_method"),
@@ -77,6 +83,10 @@ export const orders = pgTable(
     index("orders_paid_idx").on(t.paidAt),
     check("orders_number_positive", sql`${t.number} > 0`),
     check("orders_final_amount", sql`${t.finalAmountCents} is null or ${t.finalAmountCents} >= 0`),
+    check(
+      "orders_travel_distance",
+      sql`${t.travelDistanceM} is null or ${t.travelDistanceM} between 0 and 2000000`,
+    ),
     // Money is owed from the finished job on, so the amount must be known.
     check(
       "orders_amount_when_billed",

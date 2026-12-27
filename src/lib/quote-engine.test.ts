@@ -16,6 +16,7 @@ const rules: QuoteRules = {
   highCeilingBp: 3_000,
   porcelainPerPointCents: 8_000,
   urgentBp: 2_500,
+  washingMinimumCents: 25_000,
 };
 
 const list: PricedService[] = [
@@ -24,6 +25,8 @@ const list: PricedService[] = [
   { id: "odd", basePriceCents: 1_002, b2bPriceCents: 1_001 },
   { id: "shelves", basePriceCents: 25_000, b2bPriceCents: 20_000, upsell: true },
   { id: "small-addon", basePriceCents: 30_000, b2bPriceCents: 25_000, upsell: true },
+  { id: "wall", basePriceCents: 600, b2bPriceCents: 500, washing: true },
+  { id: "facade", basePriceCents: 1_200, b2bPriceCents: 1_200, washing: true },
   { id: "combo", basePriceCents: 119_000, b2bPriceCents: 99_000, upsell: true, combo: true },
 ];
 
@@ -229,6 +232,114 @@ describe("quote engine: modifiers and travel fee", () => {
   it("prices an empty quote at its travel fee", () => {
     const q = computeQuote({ ...input, items: [], travelFeeCents: 4_000 }, list, rules);
     expect(q).toMatchObject({ itemsSubtotalCents: 0, modifiersCents: 0, totalCents: 4_000, targetOk: false });
+  });
+});
+
+describe("quote engine: washing (B-50, owner decision 22/12/2026)", () => {
+  const all = { highCeiling: true, porcelainPoints: 2, urgent: false };
+  const wall = (qty: number, extra: Partial<QuoteEngineInput> = {}) =>
+    computeQuote({ ...input, items: [{ serviceId: "wall", qty }], ...extra }, list, rules);
+
+  it("takes no high ceiling and no porcelain on washing, but keeps urgent", () => {
+    const items = [{ serviceId: "facade", qty: 100 }];
+    const q = computeQuote({ ...input, items, modifiers: { ...all, urgent: true } }, list, rules);
+    // R$ 1.200 + 25 % urgent.
+    expect(q).toMatchObject({
+      highCeilingCents: 0,
+      porcelainCents: 0,
+      urgentCents: 30_000,
+      modifiersCents: 30_000,
+      totalCents: 150_000,
+    });
+  });
+
+  it("in a mixed quote takes them on the installation lines only", () => {
+    const items = [...input.items, { serviceId: "facade", qty: 100 }];
+    const q = computeQuote({ ...input, items, modifiers: { ...all, urgent: true } }, list, rules);
+    // 30 % of R$ 530 = R$ 159, 2 × R$ 80, 25 % of all R$ 1.730 = R$ 432,50.
+    expect(q).toMatchObject({
+      itemsSubtotalCents: 173_000,
+      highCeilingCents: 15_900,
+      porcelainCents: 16_000,
+      urgentCents: 43_250,
+      minimumTopUpCents: 0,
+      totalCents: 173_000 + 75_150,
+    });
+  });
+
+  it("tops a washing order up to R$ 250, before the travel fee", () => {
+    // 30 m² × R$ 6 = R$ 180.
+    expect(wall(30)).toMatchObject({
+      itemsSubtotalCents: 18_000,
+      modifiersCents: 0,
+      minimumTopUpCents: 7_000,
+      totalCents: 25_000,
+    });
+    // The visit is paid on top of the minimum, not inside it.
+    expect(wall(30, { travelFeeCents: 5_000 })).toMatchObject({
+      minimumTopUpCents: 7_000,
+      totalCents: 30_000,
+    });
+  });
+
+  it("adds nothing at exactly R$ 250 or above, one centavo short adds one", () => {
+    const at = (cents: number) =>
+      computeQuote(
+        { ...input, items: [{ serviceId: "x", qty: 1 }] },
+        [{ id: "x", basePriceCents: cents, b2bPriceCents: cents, washing: true }],
+        rules,
+      );
+    expect(at(25_000)).toMatchObject({ minimumTopUpCents: 0, totalCents: 25_000 });
+    expect(at(24_999)).toMatchObject({ minimumTopUpCents: 1, totalCents: 25_000 });
+    expect(at(25_001)).toMatchObject({ minimumTopUpCents: 0, totalCents: 25_001 });
+  });
+
+  it("counts urgent, the price step and the B2B price before the minimum", () => {
+    const urgent = { ...noModifiers, urgent: true };
+    // R$ 180 + 25 % = R$ 225; at 40 m² R$ 240 + 25 % = R$ 300.
+    expect(wall(30, { modifiers: urgent })).toMatchObject({ urgentCents: 4_500, minimumTopUpCents: 2_500 });
+    expect(wall(40, { modifiers: urgent })).toMatchObject({ minimumTopUpCents: 0, totalCents: 30_000 });
+    // +20 %: 30 × R$ 7,20 = R$ 216. The minimum itself does not grow with the step.
+    expect(wall(30, { step: plus20 })).toMatchObject({ minimumTopUpCents: 3_400, totalCents: 25_000 });
+    // B2B: 30 × R$ 5 = R$ 150.
+    expect(wall(30, { channel: "B2B", step: { code: B2B_STEP, multiplierBp: 10_000 } })).toMatchObject({
+      minimumTopUpCents: 10_000,
+      totalCents: 25_000,
+    });
+  });
+
+  it("counts the installation lines of the same order towards the minimum", () => {
+    const mixed = (qty: number) =>
+      computeQuote(
+        {
+          ...input,
+          items: [
+            { serviceId: "blind", qty: 1 },
+            { serviceId: "wall", qty },
+          ],
+        },
+        list,
+        rules,
+      );
+    // R$ 150 + R$ 60 = R$ 210; R$ 150 + R$ 120 = R$ 270.
+    expect(mixed(10)).toMatchObject({ minimumTopUpCents: 4_000, totalCents: 25_000 });
+    expect(mixed(20)).toMatchObject({ minimumTopUpCents: 0, totalCents: 27_000 });
+  });
+
+  it("leaves a quote without washing, an empty one and a minimum of R$ 0 alone", () => {
+    const blind = computeQuote({ ...input, items: [{ serviceId: "blind", qty: 1 }] }, list, rules);
+    expect(blind).toMatchObject({ minimumTopUpCents: 0, totalCents: 15_000 });
+    expect(computeQuote({ ...input, items: [] }, list, rules)).toMatchObject({
+      minimumTopUpCents: 0,
+      totalCents: 0,
+    });
+    const off = { ...rules, washingMinimumCents: 0 };
+    expect(computeQuote({ ...input, items: [{ serviceId: "wall", qty: 1 }] }, list, off).totalCents).toBe(
+      600,
+    );
+    expect(codeOf(() => computeQuote(input, list, { ...rules, washingMinimumCents: 250.5 }))).toBe(
+      "INVALID_AMOUNT",
+    );
   });
 });
 

@@ -25,6 +25,7 @@
  * the snapshot say the margin leaves the road out instead of showing R$ 0. Tax: revenue × `taxBp` of `margin.rules`, an
  * estimate until the regime table (`tax_rules`, Phase D).
  */
+import type { FuelCost } from "./fuel";
 import { roundCents, sumCents } from "./money";
 
 export type PayModelTerms =
@@ -53,12 +54,17 @@ export interface MarginInput {
   installers: readonly MarginInstaller[];
   /** Stock used by the order's jobs (`actual`) or the services' estimates. */
   consumables: { source: "actual" | "estimate"; cents: number };
-  /** Travel cost of the order's city; null when the city has no tariff. */
+  /** Travel cost: the fuel by distance, else the city's tariff; null when the city has no tariff. */
   travelCostCents: number | null;
+  /** Where the travel cost came from (B-49); the city tariff when not given. */
+  travelSource?: TravelSource;
   /** CAC of the lead's channel for the month; null while ad spend is not tracked. */
   adCostCents: number | null;
   rules: MarginRules;
 }
+
+/** `distance`: fuel by the order's distance and car (B-49); `city_tariff`: the city's estimate. */
+export type TravelSource = "distance" | "city_tariff";
 
 export type InstallerSource = "default_share" | "pay_model";
 
@@ -78,8 +84,12 @@ export interface MarginBreakdown {
     consumables: "actual" | "estimate";
     /** `none` while ad spend is not tracked: the ad cost is counted as 0. */
     adCost: "cac" | "none";
-    /** `missing` when the city has no travel tariff: the travel cost is counted as 0. */
-    travel: "city_tariff" | "missing";
+    /**
+     * `distance` when the fuel was priced by the order's distance and car (B-49); `city_tariff`
+     * when the city's tariff stood in, an estimate; `missing` when the city has no tariff either:
+     * the travel cost is counted as 0.
+     */
+    travel: TravelSource | "missing";
   };
   /** The single installer share shown on the screen ("40%"), null when pay is not one share. */
   installerShareBp: number | null;
@@ -203,7 +213,7 @@ export function computeMargin(input: MarginInput): MarginBreakdown {
       installer: installer.source,
       consumables: input.consumables.source,
       adCost: input.adCostCents === null ? "none" : "cac",
-      travel: input.travelCostCents === null ? "missing" : "city_tariff",
+      travel: input.travelCostCents === null ? "missing" : (input.travelSource ?? "city_tariff"),
     },
     installerShareBp: installer.shareBp,
   };
@@ -219,8 +229,15 @@ export interface MarginContext {
   installers: MarginInstaller[];
   /** What the order's jobs took from stock, net of returns; null when nothing was recorded. */
   consumablesActualCents: number | null;
-  /** Travel cost of the order's city (`quote.travel_by_city` → `costCents`); null when the city has none. */
+  /**
+   * Travel cost: the fuel by distance when the order has one, a car and a litre price (B-49),
+   * else the city's tariff (`quote.travel_by_city` → `costCents`); null when the city has none.
+   */
   travelCostCents: number | null;
+  /** Where `travelCostCents` came from; the city tariff when not given. */
+  travelSource?: TravelSource;
+  /** The fuel by distance, or why the trip could not be priced by it (B-49; the screen says which). */
+  fuel?: FuelCost;
   /** CAC of the lead's channel for the month: null until ad spend is tracked (Phase C, C1). */
   adCostCents: number | null;
   rules: MarginRules;
@@ -240,6 +257,7 @@ export function marginInContext(
         ? { source: "actual", cents: context.consumablesActualCents }
         : { source: "estimate", cents: consumablesEstimateCents },
     travelCostCents: context.travelCostCents,
+    ...(context.travelSource && { travelSource: context.travelSource }),
     adCostCents: context.adCostCents,
     rules: context.rules,
   });

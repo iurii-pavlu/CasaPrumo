@@ -37,6 +37,8 @@ import {
   commissionStatus,
   ledgerCategory,
   ledgerType,
+  overpaymentKind,
+  overpaymentStatus,
   paymentMethod,
   paymentStatus,
   payModelType,
@@ -614,6 +616,63 @@ export const ledgerEntries = pgTable(
     check(
       "ledger_entries_payout_expense",
       sql`${t.payoutId} is null or (${t.type} = 'expense' and ${t.category} = 'payouts')`,
+    ),
+  ],
+);
+
+/**
+ * S1c: what was paid out for an order's share that is no longer owed (docs/plans/s1-refunds.md
+ * § "Overpayments"). One row per share (an installer, or the order's partner) while it is open or
+ * withheld; `paid_cents` is what was paid for the share (a partner's paid rows plus the owner's
+ * corrections kept with them), `amount_cents` what of it is not owed now. Written by the server
+ * when an order stops being paid with shares already paid out; recomputed when the order is paid
+ * again, and closed once nothing of it is overpaid. Read by the owner and the accountant (an
+ * installer his own); written by the owner and the server; never deleted.
+ */
+export const overpayments = pgTable(
+  "overpayments",
+  {
+    id: id(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "restrict" }),
+    kind: overpaymentKind("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "restrict" }),
+    partnerId: uuid("partner_id").references(() => partners.id, { onDelete: "restrict" }),
+    /** The payment that stopped paying the order: cancelled as a mistake, or refunded. */
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    /** The refund that did it, when it was a refund. */
+    refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
+    paidCents: bigint("paid_cents", { mode: "number" }).notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    status: overpaymentStatus("status").notNull().default("open"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "restrict" }),
+    decidedAt: instant("decided_at"),
+    /** The owner's reason (withheld, waived), or why it closed. */
+    reason: text("reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("overpayments_live_share")
+      .on(t.orderId, t.kind, sql`coalesce(${t.userId}, ${t.partnerId})`)
+      .where(sql`${t.status} in ('open', 'withheld')`),
+    index("overpayments_status_idx").on(t.status, t.createdAt),
+    check(
+      "overpayments_share",
+      sql`case ${t.kind} when 'installer' then ${t.userId} is not null and ${t.partnerId} is null
+        else ${t.partnerId} is not null and ${t.userId} is null end`,
+    ),
+    check("overpayments_amount", sql`${t.amountCents} > 0 and ${t.amountCents} <= ${t.paidCents}`),
+    check(
+      "overpayments_decided",
+      sql`(${t.decidedBy} is null) = (${t.decidedAt} is null)
+        and (${t.status} not in ('withheld', 'waived') or ${t.decidedBy} is not null)
+        and (${t.status} <> 'open' or (${t.decidedBy} is null and ${t.reason} is null))
+        and (${t.status} = 'open' or ${t.reason} is not null)
+        and (${t.reason} is null or length(trim(${t.reason})) between 5 and 300)`,
     ),
   ],
 );

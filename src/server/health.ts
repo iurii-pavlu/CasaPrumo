@@ -45,3 +45,49 @@ export async function checkHealth(
     clearTimeout(timer);
   }
 }
+
+/** The worker records a run every minute (`server_metrics_collect`); silence this long means it is down. */
+export const JOBS_STALE_MINUTES = 5;
+
+export type JobsHealth = {
+  ok: boolean;
+  /** `skipped` in the demo, which runs no worker. */
+  jobs: "ok" | "stale" | "down" | "skipped";
+};
+
+/**
+ * `/api/health?jobs=1` (S6): whether the background worker is alive, for the outside uptime
+ * monitor, since the worker cannot report its own absence. Healthy when `server_metrics_collect`
+ * (every minute) started within the last 5 minutes (`job_runs`, read by its job-and-time index,
+ * which the app's login may read). Never throws.
+ */
+export async function checkJobsHealth(
+  source: DataSource,
+  database: () => Promise<DbExecutor>,
+  now: () => Date = () => new Date(),
+  timeoutMs: number = HEALTH_TIMEOUT_MS,
+): Promise<JobsHealth> {
+  if (source !== "db") return { ok: true, jobs: "skipped" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer within ${timeoutMs} ms`)), timeoutMs);
+    });
+    const read = (async () => {
+      const db = await database();
+      const { rows } = await db.execute<{ last: Date | string | null }>(
+        sql`select max(started_at) as last from job_runs where job = 'server_metrics_collect'`,
+      );
+      return rows[0]?.last ? new Date(rows[0].last) : null;
+    })();
+    read.catch(() => {});
+    const last = await Promise.race([read, timeout]);
+    const fresh = last !== null && now().getTime() - last.getTime() <= JOBS_STALE_MINUTES * 60_000;
+    return fresh ? { ok: true, jobs: "ok" } : { ok: false, jobs: "stale" };
+  } catch (error) {
+    console.error("[health] jobs check failed:", error instanceof Error ? error.message : String(error));
+    return { ok: false, jobs: "down" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
