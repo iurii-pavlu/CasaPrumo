@@ -1380,14 +1380,16 @@ export interface MatchedClash {
 
 /**
  * The owner says that a bank refund kept as a clash (S1d-1: it did not fit beside the payment's
- * live refunds) is the same money as a refund they typed: the clash closes naming the typed
- * refund, nothing else changes (the money went back once, as typed; the order and the books stay),
- * and the devolução is never booked or kept again (`bookBankRefunds` counts a closed clash as
- * done). Only the active owner (checked here), inside the caller's `withAudit`; the writes are the
- * server's. The typed refund must be on the same payment, live, typed as Pix, of the same amount,
- * and not matched to another clash. A refund decided «закрыть заказ» or «уменьшить сумму» cannot
- * be cancelled, so this is the only way to clear such a clash; one that can be cancelled may be
- * matched too. Cancelling the matched refund later opens the clash again (`cancelRefund`).
+ * live refunds; S1d-5: it was held for a typed refund it may be) is the same money as a refund they
+ * typed, whole or a part of it: the clash closes naming the typed refund and the devolução is never
+ * booked or kept again (`bookBankRefunds` counts a closed clash as done). The money went back once,
+ * as typed: the order and the amounts in the books stay; only a refund typed with another method
+ * becomes Pix, with its books line, when the owner says so (`wasPix`). Only the active owner
+ * (checked here), inside the caller's `withAudit`; the writes are the server's. The typed refund
+ * must be on the same payment, live and from the owner, and the clash's amount must fit in what of
+ * it no clash is matched to yet. A refund decided «закрыть заказ» or «уменьшить сумму» cannot be
+ * cancelled, so this is the only way to clear such a clash; one that can be cancelled may be
+ * matched too. Cancelling the matched refund later opens its clashes again (`cancelRefund`).
  */
 export async function matchClash(
   tx: DbExecutor,

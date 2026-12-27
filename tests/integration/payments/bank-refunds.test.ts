@@ -238,14 +238,14 @@ describe("bank refunds (S1d, rule 5)", () => {
       const { pix, txid } = await finishB(tx, w);
       const { pix: paid } = pix.simulatePayment({ txid, payerName: "Joana Silva" });
       const first = await bookPix(tx, ctx, paid, webhook);
-      // The owner types the bank's refund by hand first (rule 2), as R$ 300,00 by Pix.
+      // The owner types R$ 100,00 back by Pix by hand first (rule 2).
       await withAudit(
         tx,
         { actorType: "user", actorId: owner, actorRole: "owner", channel: "web" },
         (inner, audit) =>
           recordRefund(inner, audit, pix, owner, {
             paymentId: first.paymentId,
-            amountCents: 30_000,
+            amountCents: 10_000,
             expectedRefundableCents: 45_000,
             method: "pix",
             refundedOn: localDate(new Date()),
@@ -253,10 +253,11 @@ describe("bank refunds (S1d, rule 5)", () => {
             orderAction: "await_payment",
           }),
       );
-      // The bank then reports it (R$ 300,00, no room left) and another of R$ 100,00 (room left).
-      const both = { ...paid, refunds: [devolvido("D8", 30_000), devolvido("D9", 10_000)] };
+      // The bank then reports R$ 400,00 (no room left beside the typed R$ 100,00) and R$ 150,00, more
+      // than the typed refund, so other money (room left).
+      const both = { ...paid, refunds: [devolvido("D8", 40_000), devolvido("D9", 15_000)] };
       expect(await bookPix(tx, ctx, both, webhook)).toMatchObject({
-        refundsBooked: { count: 1, cents: 10_000, clashes: 1 },
+        refundsBooked: { count: 1, cents: 15_000, clashes: 1 },
       });
       expect(await bookPix(tx, ctx, both, webhook)).toEqual({
         kind: "duplicate",
@@ -279,7 +280,7 @@ describe("bank refunds (S1d, rule 5)", () => {
             where payment_id = ${first.paymentId}`,
       );
       expect(clashes).toEqual([
-        { bank_refund_id: "D8", amount_cents: "30000", live_refunds_cents: "30000", resolved_at: null },
+        { bank_refund_id: "D8", amount_cents: "40000", live_refunds_cents: "10000", resolved_at: null },
       ]);
       const journal = await rows<{ summary_ru: string }>(
         tx,
@@ -287,7 +288,7 @@ describe("bank refunds (S1d, rule 5)", () => {
             where action = 'refund_reported' and entity_id = ${first.paymentId} and diff->'after'->>'clash' = 'true'`,
       );
       expect(journal).toHaveLength(1);
-      expect(journal[0]!.summary_ru).toContain("возвраты по этому платежу уже R$ 300,00");
+      expect(journal[0]!.summary_ru).toContain("возвраты по этому платежу уже R$ 100,00");
       const [order] = await rows<{ number: number }>(
         tx,
         sql`select number from orders where id = ${w.orderB}`,
@@ -300,7 +301,7 @@ describe("bank refunds (S1d, rule 5)", () => {
       );
       expect(alerts).toEqual([
         {
-          text: `Casa Prumo: банк вернул R$ 300,00 по Pix на R$ 450,00, заказ ${label}, а возвраты по этому платежу уже R$ 300,00: проверьте. Если вы уже записали этот возврат вручную, отметьте в возврате, что это он: второй раз он не запишется. Если ваша запись ошибочная, отмените её: панель сразу запишет возврат банка.`,
+          text: `Casa Prumo: банк вернул R$ 400,00 по Pix на R$ 450,00, заказ ${label}, а возвраты по этому платежу уже R$ 100,00: проверьте. Если вы уже записали этот возврат вручную, отметьте в возврате, что это он: второй раз он не запишется. Если ваша запись ошибочная, отмените её: панель сразу запишет возврат банка.`,
           urgent: true,
         },
       ]);
@@ -819,11 +820,31 @@ describe("bank refunds (S1d, rule 5)", () => {
                 where event_type = 'pixAttention' and entity_id like ${`${paymentId}:clash:%`}`,
           );
           expect(notes).toHaveLength(1);
-          expect(notes[0]!.text).toContain("записали вручную возврат на ту же сумму");
+          expect(notes[0]!.text).toContain("записали вручную возврат на R$ 50,00");
           expect(await matchCode(match(tx, ownerId, held!.id, typedId, 5_000))).toBe("ok");
           await bookPix(tx, ctx, refunded, reconcile);
           expect((await refundsOf(tx, paymentId)).map((r) => r.source)).toEqual(["owner"]);
           expect(await clashRowsOf(tx, paymentId)).toHaveLength(1);
+          await tx.execute(sql`set constraints all immediate`);
+        });
+      });
+
+      it("holds two devoluções that are parts of the typed refund, and both are matched to it (review G3)", async () => {
+        await inWorld(async (tx, w) => {
+          const { refunded, ownerId, paymentId, typedId } = await reduced(tx, w);
+          const parts = { ...refunded, refunds: [devolvido("D51", 2_000), devolvido("D52", 3_000)] };
+          expect(await bookPix(tx, ctx, parts, webhook)).toMatchObject({ refundsBooked: { clashes: 2 } });
+          expect((await refundsOf(tx, paymentId)).map((r) => r.source)).toEqual(["owner"]);
+          const byId = new Map((await clashRowsOf(tx, paymentId)).map((c) => [c.bank_refund_id, c.id]));
+          expect(await matchCode(match(tx, ownerId, byId.get("D51")!, typedId, 2_000))).toBe("ok");
+          expect(await matchCode(match(tx, ownerId, byId.get("D52")!, typedId, 3_000))).toBe("ok");
+          await bookPix(tx, ctx, parts, reconcile);
+          expect((await refundsOf(tx, paymentId)).map((r) => r.source)).toEqual(["owner"]);
+          expect(await orderStatusOf(tx, w.orderB)).toBe("paid");
+          // The typed R$ 50,00 is used up: a third devolução is other money and is booked.
+          const more = { ...parts, refunds: [...parts.refunds, devolvido("D53", 1_000)] };
+          await bookPix(tx, ctx, more, webhook);
+          expect((await refundsOf(tx, paymentId)).filter((r) => r.source === "bank")).toHaveLength(1);
           await tx.execute(sql`set constraints all immediate`);
         });
       });
