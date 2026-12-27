@@ -30,13 +30,16 @@ const PUBLIC_ACTION_FILES = new Set(["features/auth/actions.ts", "i18n/actions.t
  * client opens (B-16); the token is an HMAC-signed, expiring capability.
  * `api/webhooks/inter/[secret]/pix`: Banco Inter's Pix notice (B-24b); the
  * shared secret in the path, the proxy's mTLS check and the bank's own record
- * of each Pix decide, never a session. `api/health`: the container check, the
+ * of each Pix decide, never a session. `api/webhooks/manychat`: the Instagram
+ * bot's steps (C-09); the shared secret in the Authorization header decides.
+ * `api/health`: the container check, the
  * reverse proxy and the uptime monitor (B-38a); it answers one word, ok or
  * unavailable, and reads nothing but `select 1`.
  */
 const PUBLIC_ROUTES = new Set([
   "q/[token]/route.ts",
   "api/webhooks/inter/[secret]/pix/route.ts",
+  "api/webhooks/manychat/route.ts",
   "api/health/route.ts",
 ]);
 

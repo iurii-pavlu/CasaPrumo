@@ -351,6 +351,13 @@
       "when": 1798411680972,
       "tag": "0049_photo_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798412810610,
+      "tag": "0050_instagram_bot",
+      "breakpoints": true
     }
   ]
 }
