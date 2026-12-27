@@ -229,6 +229,14 @@ export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", 
  */
 export const commissionKind = pgEnum("commission_kind", ["accrual", "correction", "top_up"]);
 
+/**
+ * S1c (docs/plans/s1-refunds.md § "Overpayments"): an installer's pay or a partner's commission
+ * already paid out for an order that is no longer paid (or no longer owes that much).
+ */
+export const overpaymentKind = pgEnum("overpayment_kind", ["installer", "partner"]);
+/** `open` waits for the owner; `withheld` / `waived` are the owner's decision (S1c-2); `closed`: owed again. */
+export const overpaymentStatus = pgEnum("overpayment_status", ["open", "withheld", "waived", "closed"]);
+
 // ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
 // Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.
 

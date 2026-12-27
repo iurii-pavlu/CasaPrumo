@@ -1038,6 +1038,7 @@ export interface DroppedCommissions {
   keptCorrections: { id: string; amountCents: number }[];
   /** What the partner was already paid for the order: an overpayment the owner decides on (S1c). */
   paidCents: number;
+  partnerId: string | null;
   partnerName: string | null;
 }
 
@@ -1071,6 +1072,7 @@ export async function dropOrderCommissions(
     droppedCorrections: [],
     keptCorrections: [],
     paidCents: 0,
+    partnerId: null,
     partnerName: null,
   };
   const live = await liveRowsOf(tx, order.id);
@@ -1081,6 +1083,7 @@ export async function dropOrderCommissions(
       kind: schema.partnerCommissions.kind,
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
+      partnerId: schema.partnerCommissions.partnerId,
       refundId: schema.partnerCommissions.refundId,
       partnerName: schema.partners.name,
     })
@@ -1100,7 +1103,11 @@ export async function dropOrderCommissions(
   const accrued = rows
     .filter((r) => r.status === "accrued" && !keep(r))
     .sort((a, b) => Number(a.kind === "accrual") - Number(b.kind === "accrual"));
-  const result: DroppedCommissions = { ...none, partnerName: rows[0].partnerName };
+  const result: DroppedCommissions = {
+    ...none,
+    partnerId: rows[0].partnerId,
+    partnerName: rows[0].partnerName,
+  };
   for (const row of accrued) {
     const amountCents = Number(row.amountCents);
     await tx

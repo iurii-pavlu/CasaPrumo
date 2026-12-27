@@ -801,7 +801,8 @@ export async function recordRefund(
     };
 
   if (request.orderAction === "close_order") {
-    const unpaid = status === "paid" ? await unpayOrder(tx, audit, order, payment.id, whyRu, now) : null;
+    const unpaid =
+      status === "paid" ? await unpayOrder(tx, audit, order, payment.id, whyRu, now, refund.id) : null;
     // `hasPaidShares` read without locks; a payout paid since then is refused here, under them.
     if (unpaid && unpaid.pay.paid.length > 0)
       throw new RefundError(
@@ -853,7 +854,7 @@ export async function recordRefund(
         after: { status: next, paidAt: null, receivedCents: receivedAfter, finalAmountCents: finalCents },
       },
     });
-    if (status === "paid") unpaid = await unpayOrder(tx, audit, order, payment.id, whyRu, now);
+    if (status === "paid") unpaid = await unpayOrder(tx, audit, order, payment.id, whyRu, now, refund.id);
   }
   return {
     refundId: refund.id,
