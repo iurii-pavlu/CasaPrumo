@@ -112,7 +112,10 @@ export const partnerType = pgEnum("partner_type", [
 export const partnerStatus = pgEnum("partner_status", ["active", "prospect", "paused"]);
 
 /** What one `qty` of a service is. */
-export const serviceUnit = pgEnum("service_unit", ["piece", "meter", "point", "job"]);
+export const serviceUnit = pgEnum("service_unit", ["piece", "meter", "point", "job", "square_meter"]);
+
+/** What is done: decides the verb of the PT-BR client message and the payment line of the PDF (B-50). */
+export const serviceWork = pgEnum("service_work", ["installation", "washing"]);
 
 /** The price test steps (`priceTestSteps` in src/demo/price-test.ts). */
 export const priceStepCode = pgEnum("price_step_code", ["base", "plus20", "plus40", "plus60", "b2b"]);

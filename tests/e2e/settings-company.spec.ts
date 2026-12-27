@@ -47,6 +47,7 @@ test("Settings opens on «Компания» with the target, travel, stages and
   await expect(form.getByLabel("Потолок выше 3,2 м")).toHaveValue("30");
   await expect(form.getByLabel("Срочно")).toHaveValue("25");
   await expect(form.getByLabel("Керамогранит, за узел")).toHaveValue("80");
+  await expect(form.getByLabel("Минимальный заказ с мойкой")).toHaveValue("250");
   await expect(form.getByLabel("Наш расход на выезд, Балнеариу-Камбориу")).toHaveValue("35");
   await expect(form.getByLabel("Мин. фото после работы")).toHaveValue("2");
 
