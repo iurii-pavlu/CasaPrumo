@@ -10,6 +10,7 @@ import type { FollowUp } from "@/demo/leads";
 import type { CardLine, ClientProfile, RefusalReason } from "@/demo/orders-board";
 import type { PriceStepId } from "@/demo/pricing";
 import type { Client, Order, Person } from "@/demo/types";
+import type { CampaignRef } from "@/features/marketing/campaign-logic";
 
 /**
  * Money an order may still take (B-27c): an accepted order not yet paid in
@@ -75,6 +76,8 @@ export interface OrdersData {
   refusalReasons: Readonly<Record<string, RefusalReason>>;
   /** "Next step" line under a card, by order number. */
   cardLines: Readonly<Record<string, CardLine>>;
+  /** Ad campaigns, closed ones too: the lead form names the source of a code (C-01). */
+  campaigns: readonly CampaignRef[];
   /** People named on the screen (case owners). */
   people: readonly Person[];
   /** True with the database: «Оплата получена» saves on the server (B-27c); false in the demo. */

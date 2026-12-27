@@ -5,6 +5,7 @@ export * from "./auth";
 export * from "./geography";
 export * from "./platform";
 export * from "./sales";
+export * from "./marketing";
 export * from "./pricing";
 export * from "./orders";
 export * from "./money";

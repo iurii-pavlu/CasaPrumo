@@ -66,3 +66,49 @@ test("the chat opens with the marketing question", async ({ page }) => {
   const chat = page.getByRole("region", { name: "ИИ-помощник" });
   await expect(chat).toContainText("Почему у Google Ads ROAS 0?");
 });
+
+/** Saved under test-results/screens for the PR (CI uploads the folder). */
+async function shoot(page: Page, name: string) {
+  const width = page.viewportSize()?.width ?? 0;
+  await page.screenshot({ path: `test-results/screens/c01-${name}-${width}.png`, fullPage: true });
+}
+
+test("a new campaign gets its code and both links, then closes (C-01)", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const errors = collectErrors(page);
+  await openMarketing(page);
+  await page.getByRole("tab", { name: "Кампании" }).click();
+  await shoot(page, "list");
+
+  await page.getByTestId("add-campaign").click();
+  const form = page.getByTestId("new-campaign-form");
+  // The next free code of the channel, closed campaigns included.
+  await expect(form.getByLabel("Код")).toHaveValue("IG05");
+  await form.getByLabel("Канал").selectOption("google_ads");
+  await expect(form.getByLabel("Код")).toHaveValue("GA03");
+  await form.getByRole("button", { name: "Создать кампанию" }).click();
+  await expect(form.getByText("Укажите название")).toBeVisible();
+  await form.getByLabel("Название").fill("Suporte de TV · Pesquisa");
+  await form.getByLabel("Подрядчик").selectOption({ label: "Фрилансер по рекламе" });
+  await shoot(page, "form");
+  await form.getByRole("button", { name: "Создать кампанию" }).click();
+
+  const sheet = page.getByTestId("campaign-sheet");
+  const wa = "https://wa.me/5547900000000?text=Ol%C3%A1!%20Quero%20um%20or%C3%A7amento%20%28GA03%29";
+  await expect(sheet.getByTestId("campaign-wa-link")).toHaveText(wa);
+  await sheet.getByRole("button", { name: "Скопировать" }).click();
+  await expect(page.getByText("Ссылка скопирована")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(wa);
+  await sheet.getByLabel("Адрес страницы сайта").fill("casaprumo.example/tv");
+  await expect(sheet.getByTestId("campaign-utm-link")).toHaveText(
+    "https://casaprumo.example/tv?utm_source=google&utm_medium=cpc&utm_campaign=GA03",
+  );
+  await shoot(page, "links");
+
+  await sheet.getByRole("button", { name: "Закрыть кампанию" }).click();
+  await expect(sheet.getByRole("button", { name: "Открыть снова" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const row = page.getByTestId("campaigns-table").getByRole("row").filter({ hasText: "GA03" });
+  await expect(row).toContainText("Закрыта");
+  expect(errors).toEqual([]);
+});
