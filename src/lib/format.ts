@@ -28,6 +28,11 @@ export function formatMoneyWhole(cents: number): string {
   return tidy(brlWhole.format(cents < 0 && reais !== 0 ? -reais : reais));
 }
 
+/** 1200 → "R$ 12", 1440 → "R$ 14,40": whole reais only when there are no centavos to hide. */
+export function formatMoneyShort(cents: number): string {
+  return cents % 100 === 0 ? formatMoneyWhole(cents) : formatMoney(cents);
+}
+
 /** 98000 → "+R$ 980", -5000 → "−R$ 50" */
 export function formatMoneyChange(cents: number): string {
   const sign = cents < 0 ? "−" : "+";

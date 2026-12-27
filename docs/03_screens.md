@@ -56,6 +56,7 @@ flowchart LR
   subgraph Shell[Desktop / mobile shell]
     G[Goals /goals] --> G2[Weekly review /goals/review]
     G --> G3[Plan draft /goals/plan]
+    G --> G4[First steps /goals/first-steps]
     O[Orders /orders] --> O1[Pipeline]
     O --> O2[Clients]
     O --> O3[Cases]
@@ -113,6 +114,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 | S-01 | `/goals` | Goals — OKRs and weekly tasks (owner home) | MOCKUP: Main |
 | S-02 | `/goals/plan` | Planner weekly plan draft (approve tasks) | GUESS |
 | S-03 | `/goals/review` | Friday review | GUESS |
+| S-03a | `/goals/first-steps` | First steps: the launch plan as OKRs | GUESS (owner, 23/12/2026) |
 | S-04 | `/orders` | Orders — KPI strip, pipeline, client drawer | MOCKUP: Market |
 | S-05 | `/orders?tab=clients` | Clients table + segments builder | GUESS |
 | S-06 | `/orders?tab=cases` | Cases (complaints, warranty) | GUESS |
@@ -203,7 +205,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 **Actions:** click KR → check-in sheet (value, confidence 1–10, comment) `GUESS`; click task → toggle status / edit; "+ задача" per person `GUESS`; Planner button → S-02; "Карта городов" → launch-rules sheet (stages, thresholds, editable by owner) `GUESS`; "Discuss" on any KR.
 **Mobile order:** Sprint card → objectives → tasks → finance week.
-**Empty:** no active sprint → "Спринт не настроен · Создать спринт" (owner). **Error:** per card.
+**Empty:** no sprint → "Спринт не настроен · Создать спринт" (owner; opens S-03a), the tasks stay. **Error:** per card.
 **Roles:** owner full; manager sees objectives and own tasks, no finance card; installer/contractor/accountant: no access.
 
 ### S-02 Planner plan draft · GUESS · PHASE A (static)
@@ -213,6 +215,11 @@ Built in A-33: rows also show city and effort (PLANNER_AGENT §8); ✎ edits tit
 ### S-03 Friday review · GUESS · PHASE A (static)
 KR deltas for the week, 3 insights, one proposed experiment (links to S-17 Experiments), check-in form per KR in one list. Owner only.
 Built in A-33: deltas show start → end of the reviewed week and the target; paid orders and average ticket are counted from orders, other KRs end at their Goals values. Insights follow PLANNER_AGENT §4.2 (fact → cause → action → KR). The experiment is the Metrics "experiment of the week" record. Check-ins: value and confidence 1–10 per KR plus one comment for the week (Phase B: `create_okr_checkin_draft`). Phase A keeps no check-in values, so the Goals bars do not move (the S-01 check-in sheet does not save either); Phase B writes `checkins` rows with their audit events and recomputes KR progress.
+
+### S-03a First steps · GUESS · PHASE B (B-51c)
+The launch plan (`docs/OKR.md`) as the owner asked for it: global objectives and key results only, no tasks. One section per sprint, the one under way first, then what is ahead, then the finished ones: name, state (идёт / впереди / завершён), dates, "Выполнено 3 из 7" and the progress in percent (the average of its objectives, the OKR score of S-01). Under it one card per objective: title, percent, and its key results with a done mark, value / target and a bar. A key result that waits for a third party reads "позже", takes no mark and counts nowhere; an objective made only of such ones stands last.
+**Actions (owner):** tap a key result → the S-01 check-in sheet; "Изменить" shows the pencils and the "+" buttons (sprint, objective, key result: text in RU and PT-BR, who counts it, unit, target, "позже"); removing asks once more. **Empty:** the owner loads the ready plan from the first day of the sprint (10/01/2027 suggested) or creates a sprint of their own; a manager reads "Плана ещё нет". **Mobile:** one column.
+**Roles:** owner full; manager reads; nobody else (a contractor's Goals keeps the current sprint only).
 
 ### S-04 Orders — pipeline and client drawer · MOCKUP: Market · PHASE A
 
@@ -366,6 +373,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 | Screen | Owner | Manager | Installer | Contractor | Accountant |
 |---|---|---|---|---|---|
 | Goals S-01–03 | ✓ | own tasks | — | own tasks | — |
+| First steps S-03a | ✓ | view | — | — | — |
 | Orders S-04–09 | ✓ | ✓ (no margin) | — | — | — |
 | Quote S-10 | ✓ | ✓ (no margin) | — | — | — |
 | Jobs S-11–13 | ✓ | ✓ | own via /m | — | — |
