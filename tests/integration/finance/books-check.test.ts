@@ -577,6 +577,31 @@ describe("nightly books check (B-47 S4)", () => {
       expect(await issues()).toEqual([{ kind: "commission_amount", id: c }]);
     }));
 
+  it("lists an overpayment the owner has not decided for 30 days (S1c)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const overpaid = async (days: number) =>
+        one(
+          tx,
+          sql`insert into overpayments (order_id, kind, user_id, payment_id, paid_cents, amount_cents, created_at)
+              values (${b.a}, 'installer', ${b.installer}, ${b.payment}, 30000, 30000, now() - make_interval(days => ${days}))
+              returning id`,
+        );
+      const old = await overpaid(31);
+      // A closed one is settled: a newer open one for the same share may follow it.
+      await tx.execute(
+        sql`update overpayments set status = 'closed', reason = 'заказ оплачен снова' where id = ${old}`,
+      );
+      const recent = await overpaid(29);
+      expect((await checkBooks(tx)).byKind.overpayment_open ?? 0).toBe(0);
+      await tx.execute(
+        sql`update overpayments set created_at = now() - interval '31 days' where id = ${recent}`,
+      );
+      const check = await checkBooks(tx);
+      expect(check.byKind.overpayment_open).toBe(1);
+      expect(check.issues).toContainEqual({ kind: "overpayment_open", id: recent });
+    }));
+
   it("lists a bank refund the owner has not decided for 7 days (S1f)", () =>
     rolledBack(async (tx) => {
       const b = await books(tx);

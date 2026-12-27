@@ -5,8 +5,8 @@
  * no unpaid shares. Unpaid installer pay leaves its payout (`dropOrderPay`),
  * unpaid partner commission is cancelled with the payment that paid the order
  * (`dropOrderCommissions`), the margin snapshot goes. What was already paid
- * out stays, is returned, and is said once on the order: an overpayment the
- * owner decides on (S1c). Call with the order row locked `FOR UPDATE` and the
+ * out stays, is returned, is said once on the order and becomes an
+ * overpayment the owner decides on (S1c, `recordOverpayments`). Call with the order row locked `FOR UPDATE` and the
  * `system` row scope.
  */
 import { and, eq, sql } from "drizzle-orm";
@@ -16,11 +16,14 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { dropOrderCommissions, type DroppedCommissions } from "@/server/partners/commissions";
 import { dropOrderPay, type DroppedPay } from "@/server/payouts/accrual";
 import { orderNumber } from "@/server/repositories/db/shared";
+import { recordOverpayments, type OverpaymentLine } from "./overpayments";
 
 export interface UnpaidOrder {
   pay: DroppedPay;
   commissions: DroppedCommissions;
   marginRemoved: boolean;
+  /** Shares already paid out, now overpayments the owner decides on (S1c). */
+  overpayments: OverpaymentLine[];
 }
 
 export async function unpayOrder(
@@ -31,11 +34,22 @@ export async function unpayOrder(
   paymentId: string,
   whyRu: string,
   now: Date,
+  /** The refund that did it, when it was a refund. */
+  refundId: string | null = null,
 ): Promise<UnpaidOrder> {
   const label = orderNumber(order.number);
   const pay = await dropOrderPay(tx, audit, order, whyRu);
   const commissions = await dropOrderCommissions(tx, audit, order, paymentId, whyRu, now);
   const marginRemoved = await dropOrderMargin(tx, audit, order, whyRu);
+  const overpayments = await recordOverpayments(
+    tx,
+    audit,
+    order,
+    { pay, commissions },
+    { paymentId, refundId },
+    whyRu,
+    now,
+  );
   const over = [
     ...pay.paid.map((p) => `${p.name} ${formatMoney(p.amountCents)}`),
     ...(commissions.paidCents > 0
@@ -48,7 +62,7 @@ export async function unpayOrder(
       action: "update",
       entityType: "order",
       entityId: order.id,
-      summaryRu: `Заказ ${label} больше не оплачен, но уже выплачено по нему: ${over.join(", ")}. Переплата ждёт решения владельца`,
+      summaryRu: `Заказ ${label} больше не оплачен, но уже выплачено по нему: ${over.join(", ")}. Переплата записана и ждёт решения владельца`,
       diff: {
         after: {
           overpaidPay: pay.paid.map((p) => ({
@@ -60,7 +74,7 @@ export async function unpayOrder(
         },
       },
     });
-  return { pay, commissions, marginRemoved };
+  return { pay, commissions, marginRemoved, overpayments };
 }
 
 /** An order that is no longer paid has no margin: its snapshot row goes, journalled with its figures. */
