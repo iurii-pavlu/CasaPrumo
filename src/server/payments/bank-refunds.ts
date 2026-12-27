@@ -28,7 +28,11 @@
  * waits until it fits: every later read of the Pix tries it again (S1d-2:
  * `cancelRefund` reads the Pix from the bank by its EndToEndId when the owner
  * cancels the typed refund, and the reconcile run reads the Pix of waiting
- * clashes), and the one that fits is booked and its clash row closed.
+ * clashes), and the one that fits is booked and its clash row closed. When the
+ * typed refund is the same money (S1d-5), the owner matches the clash to it
+ * (`matchClash` in `refunds.ts`): the clash closes naming the typed refund, and
+ * that devolução is never booked again; cancelling the typed refund later opens
+ * the clash again and reads the Pix.
  *
  * The order's state (`applyBankRefunds`) follows its received money, as for an
  * undecided refund: a paid order that no longer holds its amount waits for the
@@ -124,10 +128,10 @@ const clashText = (
   locale === "ru"
     ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
         c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
-      }, а возвраты по этому платежу уже ${formatMoney(c.liveCents)}: проверьте. Если вы записали этот возврат вручную, отмените свою запись: панель сразу запишет возврат банка.`
+      }, а возвраты по этому платежу уже ${formatMoney(c.liveCents)}: проверьте. Если вы уже записали этот возврат вручную, отметьте в возврате, что это он: второй раз он не запишется. Если ваша запись ошибочная, отмените её: панель сразу запишет возврат банка.`
     : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
         c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
-      }, mas as devoluções deste pagamento já somam ${formatMoney(c.liveCents)}: confira. Se você registrou esta devolução à mão, cancele o seu registro: o painel registra a do banco na hora.`;
+      }, mas as devoluções deste pagamento já somam ${formatMoney(c.liveCents)}: confira. Se você já registrou esta devolução à mão, marque no registro que é ela: ela não será lançada duas vezes. Se o seu registro está errado, cancele-o: o painel registra a do banco na hora.`;
 
 /**
  * Writes the rows of the `DEVOLVIDO` refunds of `pix` that have none yet (and
@@ -156,19 +160,26 @@ export async function bookBankRefunds(
     .where(
       and(eq(schema.paymentRefunds.paymentId, payment.id), inArray(schema.paymentRefunds.bankRefundId, ids)),
     );
-  const waiting = await tx
-    .select({ id: schema.paymentRefundClashes.id, bankRefundId: schema.paymentRefundClashes.bankRefundId })
+  const clashed = await tx
+    .select({
+      id: schema.paymentRefundClashes.id,
+      bankRefundId: schema.paymentRefundClashes.bankRefundId,
+      resolvedAt: schema.paymentRefundClashes.resolvedAt,
+    })
     .from(schema.paymentRefundClashes)
     .where(
       and(
         eq(schema.paymentRefundClashes.paymentId, payment.id),
         inArray(schema.paymentRefundClashes.bankRefundId, ids),
-        isNull(schema.paymentRefundClashes.resolvedAt),
       ),
     );
-  const done = new Set(rows.map((r) => r.bankRefundId));
+  // Booked as a bank refund, or a clash the owner matched to the refund typed for it (S1d-5).
+  const done = new Set([
+    ...rows.map((r) => r.bankRefundId),
+    ...clashed.filter((c) => c.resolvedAt !== null).map((c) => c.bankRefundId),
+  ]);
   // A waiting clash is tried again each time the Pix is read (S1d-2): it is booked once it fits.
-  const open = new Map(waiting.map((c) => [c.bankRefundId, c.id]));
+  const open = new Map(clashed.filter((c) => c.resolvedAt === null).map((c) => [c.bankRefundId, c.id]));
   const fresh = refunded.filter((r) => !done.has(r.id));
   if (fresh.length === 0) return result;
 

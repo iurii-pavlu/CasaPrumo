@@ -4,7 +4,8 @@ import type { DbExecutor } from "@/server/audit";
 import { systemContext, withAudit } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { bookPix } from "@/server/payments/booking";
-import { cancelRefund, recordRefund } from "@/server/payments/refunds";
+import { cancelRefund, matchClash, recordRefund, RefundError } from "@/server/payments/refunds";
+import { checkBooks } from "@/server/finance/books-check";
 import { recordManualPayment } from "@/server/payments/manual";
 import { payInstallerPayout } from "@/server/payouts/payouts";
 import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconcile";
@@ -293,7 +294,7 @@ describe("bank refunds (S1d, rule 5)", () => {
       );
       expect(alerts).toEqual([
         {
-          text: `Casa Prumo: банк вернул R$ 300,00 по Pix на R$ 450,00, заказ ${label}, а возвраты по этому платежу уже R$ 300,00: проверьте. Если вы записали этот возврат вручную, отмените свою запись: панель сразу запишет возврат банка.`,
+          text: `Casa Prumo: банк вернул R$ 300,00 по Pix на R$ 450,00, заказ ${label}, а возвраты по этому платежу уже R$ 300,00: проверьте. Если вы уже записали этот возврат вручную, отметьте в возврате, что это он: второй раз он не запишется. Если ваша запись ошибочная, отмените её: панель сразу запишет возврат банка.`,
           urgent: true,
         },
       ]);
@@ -521,6 +522,155 @@ describe("bank refunds (S1d, rule 5)", () => {
           sql`select kind, refund_id from overpayments where order_id = ${w.orderB} and status = 'open'`,
         );
         expect(over).toEqual([{ kind: "installer", refund_id: bank.id }]);
+      });
+    });
+
+    const match = (tx: DbExecutor, actorId: string, clashId: string, refundId: string, cents: number) =>
+      withAudit(tx, asOwnerCtx(actorId), (inner, audit) =>
+        matchClash(inner, audit, actorId, { clashId, refundId, expectedAmountCents: cents }),
+      );
+    const matchCode = (attempt: Promise<unknown>) =>
+      attempt.then(
+        () => "ok",
+        (error: unknown) => (error instanceof RefundError ? error.code : String(error)),
+      );
+    const clashRowsOf = (tx: DbExecutor, paymentId: string) =>
+      rows<{
+        id: string;
+        resolved_at: Date | null;
+        resolved_refund_id: string | null;
+        bank_refund_id: string;
+      }>(
+        tx,
+        sql`select id, resolved_at, resolved_refund_id, bank_refund_id from payment_refund_clashes
+            where payment_id = ${paymentId} order by detected_at, id`,
+      );
+
+    it("clears the clash of an order closed with the refund the owner typed for it, once (S1d-5)", async () => {
+      await inWorld(async (tx, w) => {
+        const store = createMemoryPixStore();
+        const ownerId = await owner(tx);
+        const { pix, txid } = await finishB(tx, w, store);
+        const { pix: paid } = pix.simulatePayment({ txid, payerName: "Joana Silva" });
+        const first = await bookPix(tx, ctx, paid, webhook);
+        const typed = await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          recordRefund(inner, audit, pix, ownerId, {
+            paymentId: first.paymentId,
+            amountCents: 45_000,
+            expectedRefundableCents: 45_000,
+            method: "pix",
+            refundedOn: localDate(new Date()),
+            reason: "Cliente desistiu do serviço",
+            orderAction: "close_order",
+            lostReason: "too_expensive",
+          }),
+        );
+        const refunded = { ...store.getPix(paid.e2eId)!, refunds: [devolvido("D30", 45_000)] };
+        store.putPix(refunded);
+        expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsBooked: { clashes: 1 } });
+        const [clash] = await clashRowsOf(tx, first.paymentId);
+        // The typed refund closed the order: it cannot be cancelled, so it is matched.
+        const cancelled = withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          cancelRefund(inner, audit, pix, ownerId, {
+            refundId: typed.refundId,
+            reason: "Devolução feita no app do banco",
+            expectedAmountCents: 45_000,
+          }),
+        );
+        expect(await matchCode(cancelled)).toBe("NOT_CANCELLABLE");
+        const status = await orderStatusOf(tx, w.orderB);
+        const books = (await checkBooks(tx)).byKind;
+        expect(await match(tx, ownerId, clash!.id, typed.refundId, 45_000)).toMatchObject({
+          clashId: clash!.id,
+          refundId: typed.refundId,
+          amountCents: 45_000,
+        });
+        expect((await clashRowsOf(tx, first.paymentId))[0]).toMatchObject({
+          resolved_refund_id: typed.refundId,
+        });
+        // Read again by the webhook and the reconcile run: nothing booked, no new clash, nothing changes.
+        expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ kind: "duplicate" });
+        await bookPix(tx, ctx, refunded, reconcile);
+        expect(await clashRowsOf(tx, first.paymentId)).toHaveLength(1);
+        expect((await refundsOf(tx, first.paymentId)).map((r) => r.source)).toEqual(["owner"]);
+        expect(await orderStatusOf(tx, w.orderB)).toBe(status);
+        expect((await checkBooks(tx)).byKind).toEqual(books);
+        // Seven days later the nightly check lists no clash.
+        await asOwner(tx, () =>
+          tx.execute(sql`update payment_refund_clashes set detected_at = now() - interval '8 days'`),
+        );
+        expect((await checkBooks(tx)).byKind.refund_clash ?? 0).toBe(0);
+        const journal = await rows<{ summary_ru: string; actor_id: string | null }>(
+          tx,
+          sql`select summary_ru, actor_id from audit_events
+              where entity_type = 'payment_refund_clash' and entity_id = ${clash!.id}`,
+        );
+        expect(journal).toEqual([
+          { summary_ru: expect.stringContaining("записанный вручную"), actor_id: ownerId },
+        ]);
+        // Done once: the clash is no longer open.
+        expect(await matchCode(match(tx, ownerId, clash!.id, typed.refundId, 45_000))).toBe("STALE");
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("opens a matched clash again when its typed refund is cancelled, and books the bank's (S1d-5)", async () => {
+      await inWorld(async (tx, w) => {
+        const { pix, paymentId, cancel } = await clashed(tx, w);
+        const ownerId = await owner(tx);
+        const [clash] = await clashRowsOf(tx, paymentId);
+        const typed = (await refundsOf(tx, paymentId)).find((r) => r.source === "owner")!;
+        await match(tx, ownerId, clash!.id, typed.id, 30_000);
+        const cancelled = await cancel(pix);
+        expect(cancelled.clash).toMatchObject({ booked: 1, bookedCents: 30_000, stillWaiting: 0 });
+        const bank = (await refundsOf(tx, paymentId)).find((r) => r.source === "bank")!;
+        expect((await clashRowsOf(tx, paymentId))[0]).toMatchObject({ resolved_refund_id: bank.id });
+        expect(cancelled).toMatchObject({ orderStatus: "partially_paid", receivedCents: 15_000 });
+        const summaries = (
+          await rows<{ summary_ru: string }>(
+            tx,
+            sql`select summary_ru from audit_events where entity_type = 'payment_refund_clash'
+                and entity_id = ${clash!.id} order by occurred_at, id`,
+          )
+        ).map((r) => r.summary_ru);
+        expect(summaries).toEqual([
+          expect.stringContaining("записанный вручную"),
+          expect.stringContaining("снова ждёт"),
+          expect.stringContaining("теперь сходится"),
+        ]);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("matches only a live Pix refund the owner typed of the same amount, once, and only for the owner (S1d-5)", async () => {
+      await inWorld(async (tx, w) => {
+        const { pix, paymentId } = await clashed(tx, w);
+        const ownerId = await owner(tx);
+        const [clash] = await clashRowsOf(tx, paymentId);
+        const typed = (await refundsOf(tx, paymentId)).find((r) => r.source === "owner")!;
+        const [manager] = await rows<{ id: string }>(
+          tx,
+          sql`insert into users (name, email, role, status)
+              values ('Gerente', 'gerente.s1d5@test.example', 'manager', 'active') returning id`,
+        );
+        expect(await matchCode(match(tx, manager!.id, clash!.id, typed.id, 30_000))).toBe("FORBIDDEN");
+        expect(await matchCode(match(tx, ownerId, clash!.id, typed.id, 29_999))).toBe("STALE");
+        // A cash refund of the same amount is other money.
+        const cash = await withAudit(tx, asOwnerCtx(ownerId), (inner, audit) =>
+          recordRefund(inner, audit, pix, ownerId, {
+            paymentId,
+            amountCents: 5_000,
+            expectedRefundableCents: 15_000,
+            method: "cash",
+            refundedOn: localDate(new Date()),
+            reason: "Troco devolvido",
+            orderAction: "await_payment",
+          }),
+        );
+        expect(await matchCode(match(tx, ownerId, clash!.id, cash.refundId, 30_000))).toBe("NOT_MATCHABLE");
+        expect((await clashRowsOf(tx, paymentId))[0]).toMatchObject({ resolved_at: null });
+        expect(await matchCode(match(tx, ownerId, clash!.id, typed.id, 30_000))).toBe("ok");
+        await tx.execute(sql`set constraints all immediate`);
       });
     });
 
