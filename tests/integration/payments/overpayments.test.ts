@@ -1208,6 +1208,87 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
     });
   });
 
+  it("a discount on an order shared by two installers: A paid out is overpaid by it, B still due keeps its older R$ 10,00 and its cause, the partner gets a correction", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      await partnerOf(tx, w.orderA);
+      await payModel(tx, w.installerA);
+      await payModel(tx, w.installerB);
+      await rows(tx, sql`update order_installers set share_bp = 5000 where order_id = ${w.orderA}`);
+      await rows(
+        tx,
+        sql`insert into order_installers (order_id, user_id, share_bp) values (${w.orderA}, ${w.installerB}, 5000)`,
+      );
+      await finishA(tx, w, pix);
+      const first = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      const payoutOf = async (userId: string) =>
+        (
+          await rows<{ id: string; amount_cents: string }>(
+            tx,
+            sql`select p.id, p.amount_cents from payouts p join payout_accruals a on a.payout_id = p.id
+                 where a.order_id = ${w.orderA} and a.user_id = ${userId}`,
+          )
+        )[0]!;
+      // 40 % of half of R$ 450,00 each: R$ 90,00, both paid out; the partner's R$ 45,00 is not.
+      const payoutA = await payoutOf(w.installerA);
+      const payoutB = await payoutOf(w.installerB);
+      await payOut(tx, owner, payoutA.id, Number(payoutA.amount_cents));
+      await payOut(tx, owner, payoutB.id, Number(payoutB.amount_cents));
+      // Cancelled as a mistake and paid again on R$ 400,00: each is owed R$ 80,00, R$ 10,00 overpaid.
+      await reverse(tx, owner, first.paymentId, 45_000);
+      await rows(tx, sql`update orders set final_amount_cents = 40000 where id = ${w.orderA}`);
+      const again = await pay(tx, owner, w.orderA, "400,00", 40_000, pix);
+      // B's payout undone: due again with its R$ 90,00, the R$ 10,00 still open.
+      await undo(tx, owner, payoutB.id);
+      const older = (await overpaymentsOf(tx, w.orderA)).filter((r) => r.kind === "installer");
+      expect(older.map((r) => r.amount_cents)).toEqual(["1000", "1000"]);
+      const books = await booksDiff(tx);
+      const dueB = await amountOfPayout(tx, payoutB.id);
+
+      // R$ 50,00 off (R$ 350,00): each is owed R$ 70,00.
+      const back = await refundOf(tx, owner, pix, again.paymentId, 5_000, 40_000, "reduce_amount");
+      const byUser = await rows<{
+        user_id: string;
+        amount_cents: string;
+        refund_id: string | null;
+        payment_id: string;
+      }>(
+        tx,
+        sql`select user_id, amount_cents, refund_id, payment_id from overpayments
+             where order_id = ${w.orderA} and kind = 'installer' and status = 'open'`,
+      );
+      const rowOf = (userId: string) => byUser.find((r) => r.user_id === userId)!;
+      // A, paid out: R$ 90,00 paid, R$ 70,00 owed, overpaid by this discount.
+      expect(rowOf(w.installerA)).toMatchObject({ amount_cents: "2000", refund_id: back.refundId });
+      // B, due: its accrual is R$ 70,00 plus the R$ 10,00 still overpaid; the row keeps its cause.
+      const olderB = older.find((r) => r.payment_id === rowOf(w.installerB).payment_id)!;
+      expect(rowOf(w.installerB)).toMatchObject({
+        amount_cents: "1000",
+        refund_id: olderB.refund_id,
+        payment_id: first.paymentId,
+      });
+      const [accrualB] = await rows<{ amount_cents: string }>(
+        tx,
+        sql`select amount_cents from payout_accruals where order_id = ${w.orderA} and user_id = ${w.installerB}`,
+      );
+      expect(accrualB!.amount_cents).toBe("8000");
+      expect(await amountOfPayout(tx, payoutB.id)).toBe(dueB - 1_000);
+      // The partner's accrual was never paid: one automatic correction of −R$ 5,00 for the refund.
+      const partner = await commissionsOf(tx, w.orderA);
+      expect(partner.filter((c) => c.status !== "cancelled").map((c) => [c.kind, c.amount_cents])).toEqual([
+        ["accrual", "4000"],
+        ["correction", "-500"],
+      ]);
+      expect((await overpaymentsOf(tx, w.orderA)).filter((r) => r.kind === "partner")).toEqual([]);
+      await rows(
+        tx,
+        sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
+      );
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
   it("a second discount names only the overpayments it raises; one it leaves as it was keeps the first refund", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
@@ -1248,11 +1329,37 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
     });
   });
 
+  it("a second discount after the first R$ 20,00 was withheld opens only the new part; the withholding stays", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      const first = await refundOf(tx, owner, pix, paid.paymentId, 5_000, 45_000, "reduce_amount");
+      await payForB(tx, w, owner);
+      const ids = await idsOf(tx, w.orderA);
+      await decideOn(tx, owner, "withhold", ids.installer, 2_000);
+      const due = await payoutCentsOf(tx, w.installerA);
+      // R$ 50,00 more (R$ 350,00): A is owed R$ 140,00 of R$ 180,00 paid, R$ 20,00 of it withheld.
+      const second = await refundOf(tx, owner, pix, paid.paymentId, 5_000, 40_000, "reduce_amount");
+      const after = (await overpaymentsOf(tx, w.orderA)).sort((x, y) =>
+        `${x.kind}${x.status}`.localeCompare(`${y.kind}${y.status}`),
+      );
+      expect(after).toMatchObject([
+        { kind: "installer", status: "open", amount_cents: "2000", refund_id: second.refundId },
+        { kind: "installer", status: "withheld", amount_cents: "2000", refund_id: first.refundId },
+        { kind: "partner", status: "open", amount_cents: "1000", refund_id: second.refundId },
+      ]);
+      expect(await linesOf(tx, ids.installer)).toEqual({ payout: -2_000, partner: 0 });
+      expect(await payoutCentsOf(tx, w.installerA)).toEqual(due);
+    });
+  });
+
   it("a paid order with both shares paid out, given back in full and closed: all of both is overpaid", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       const pix = bank();
       const { paid } = await paidOut(tx, w, owner, pix);
+      const books = await booksDiff(tx);
       const back = await withAudit(tx, ctxOf(owner), (inner, audit) =>
         recordRefund(inner, audit, pix, owner, {
           paymentId: paid.paymentId,
@@ -1270,6 +1377,12 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
         { kind: "installer", status: "open", amount_cents: "18000", refund_id: back.refundId },
         { kind: "partner", status: "open", amount_cents: "4500", refund_id: back.refundId },
       ]);
+      // One transaction gives every row the same time; in real use the refund comes later.
+      await rows(
+        tx,
+        sql`update payment_refunds set created_at = created_at + interval '1 second' where id = ${back.refundId}`,
+      );
+      expect(await booksDiff(tx)).toEqual(books);
     });
   });
 
