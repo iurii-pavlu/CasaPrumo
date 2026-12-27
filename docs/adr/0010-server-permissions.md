@@ -36,4 +36,4 @@ PLANNER_DEV §4: permissions are enforced on the server, per module (view / edit
 
 ## Later changes to the defaults
 
-- C-01 (27/12/2026, Phase C plan approved by the owner): the manager may edit Marketing, to create and close ad campaigns. Migration `0035_campaigns.sql` sets `can_edit` on that row; a manager whose view of Marketing the owner took away stays without it. The owner can switch it off in Settings → «Пользователи и права».
+- C-01 (27/12/2026, Phase C plan approved by the owner): the manager may edit Marketing, to create and close ad campaigns. Migration `0036_campaigns.sql` sets `can_edit` on that row; a manager whose view of Marketing the owner took away stays without it. The owner can switch it off in Settings → «Пользователи и права».

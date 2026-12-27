@@ -1,5 +1,5 @@
 {
-  "id": "3ff725ca-c5db-4bba-8e4d-38387c11e0a1",
+  "id": "e138461c-c9a2-472d-ac4a-3ae9e34992a4",
   "prevId": "155d5fc4-d37d-4bbb-b610-4fd02e65e3f9",
   "version": "7",
   "dialect": "postgresql",
@@ -9136,174 +9136,6 @@
         }
       },
       "isRLSEnabled": false
-    },
-    "public.campaigns": {
-      "name": "campaigns",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel": {
-          "name": "channel",
-          "type": "campaign_channel",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "city_id": {
-          "name": "city_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "contractor_id": {
-          "name": "contractor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "campaigns_code_key": {
-          "name": "campaigns_code_key",
-          "columns": [
-            {
-              "expression": "code",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "campaigns_contractor_idx": {
-          "name": "campaigns_contractor_idx",
-          "columns": [
-            {
-              "expression": "contractor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "campaigns_city_id_cities_id_fk": {
-          "name": "campaigns_city_id_cities_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "city_id"
-          ],
-          "tableTo": "cities",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "campaigns_contractor_id_users_id_fk": {
-          "name": "campaigns_contractor_id_users_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "contractor_id"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "campaigns_created_by_users_id_fk": {
-          "name": "campaigns_created_by_users_id_fk",
-          "tableFrom": "campaigns",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "campaigns_code_format": {
-          "name": "campaigns_code_format",
-          "value": "\"campaigns\".\"code\" ~ '^[A-Z]{2,5}[0-9]{0,3}$'"
-        },
-        "campaigns_name_length": {
-          "name": "campaigns_name_length",
-          "value": "char_length(\"campaigns\".\"name\") between 1 and 80"
-        },
-        "campaigns_closed": {
-          "name": "campaigns_closed",
-          "value": "\"campaigns\".\"active\" = (\"campaigns\".\"closed_at\" is null)"
-        }
-      },
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -9394,16 +9226,6 @@
         "verify",
         "restore_test",
         "offsite"
-      ]
-    },
-    "public.campaign_channel": {
-      "name": "campaign_channel",
-      "schema": "public",
-      "values": [
-        "meta",
-        "google_ads",
-        "google_maps",
-        "other"
       ]
     },
     "public.case_status": {

@@ -4,7 +4,7 @@
  * `clients.campaign_code` and `metric_events.campaign_code` hold the same
  * text, also for a lead that came before its campaign was entered. So a code
  * is unique for good: the app's login may neither change a code nor delete a
- * campaign (migration 0035); an ended campaign is closed (`active = false`).
+ * campaign (migration 0036); an ended campaign is closed (`active = false`).
  */
 import { sql } from "drizzle-orm";
 import { boolean, check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";

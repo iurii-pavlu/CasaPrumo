@@ -5,7 +5,7 @@
  * the person again from `users`, and every change has its journal entry in the
  * same transaction (invariant 7). A campaign's code is the link to its leads
  * (`leads.campaign_code`), so it never changes and no campaign is deleted:
- * the database refuses both to the app's login (migration 0035).
+ * the database refuses both to the app's login (migration 0036).
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
