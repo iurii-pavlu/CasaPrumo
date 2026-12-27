@@ -34,6 +34,10 @@ const init = ({ id, variant }) => {
   const send = (k) => void fetch(`http://localhost:3999/?id=${id}&k=${k}`, { mode: "no-cors" }).catch(() => {});
   setInterval(() => send("timer"), 700);
   const mark = (m) => performance.mark(`P:${m}`);
+  if (variant === "nosheet") {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = (q) => mm(q.includes("1024px") ? "(min-width: 1px)" : q);
+  }
   const orig = history.replaceState.bind(history);
   history.replaceState = (s, t, u) => {
     if (variant === "keepurl" && location.search.includes("order=") && u && !String(u).includes("order=")) return;
@@ -84,12 +88,15 @@ async function endTrace(cdp, pid) {
   say(`trace: ${text.length} bytes, ${ev.length} events of ${pid}`);
   const names = new Map(ev.filter((e) => e.name === "thread_name").map((e) => [e.tid, e.args.name]));
   for (const [tid, name] of names) {
-    if (!/CrRendererMain|Compositor|ServiceWorker|IOThread|Dedicated/.test(name)) continue;
-    const list = ev.filter((e) => e.tid === tid && e.ph !== "M").sort((a, b) => a.ts - b.ts);
-    say(`trace thread ${name} (${tid}): ${list.length} events, last ones:`);
-    const t0 = list.at(-1)?.ts ?? 0;
-    for (const e of list.slice(/Main/.test(name) ? -90 : -12))
-      console.log(`  T ${((e.ts - t0) / 1000).toFixed(2)}ms ${e.ph} ${e.dur ?? ""} ${e.cat}:${e.name} ${JSON.stringify(e.args).slice(0, 220)}`);
+    if (!/CrRendererMain|Compositor/.test(name)) continue;
+    const list = ev
+      .filter((e) => e.tid === tid && /Commit|Activat|PendingTree|BeginMainFrame|DrawLayers|Defer|RequiredTo|ReadyTo|ViewTransition|Raster|Invalidat|NavigationCommit|DidCommit|replaceState|setItem|DidNotSubmit|ImageDecode|ScheduledAction|Synchron/i.test(e.name))
+      .sort((a, b) => a.ts - b.ts);
+    const t0 = Math.max(...ev.filter((e) => /WaitForCommitCompletion/.test(e.name) && e.ph === "B").map((e) => e.ts), 0) || list.at(-1)?.ts;
+    const near = list.filter((e) => e.ts > t0 - 700_000);
+    say(`trace thread ${name} (${tid}): ${list.length} events, those of the last 700 ms:`);
+    for (const e of near.slice(-130))
+      console.log(`  T ${((e.ts - t0) / 1000).toFixed(2)}ms ${e.ph} ${e.dur ?? ""} ${e.name.slice(0, 90)} ${JSON.stringify(e.args).slice(0, 260)}`);
   }
 }
 
@@ -98,25 +105,39 @@ const startTrace = (cdp) =>
     transferMode: "ReturnAsStream",
     traceConfig: {
       recordMode: "recordContinuously",
-      includedCategories: [
-        "toplevel", "blink", "blink.user_timing", "cc", "navigation", "ServiceWorker", "ipc", "mojom", "loading",
-        "devtools.timeline", "v8.execute", "disabled-by-default-mojom", "toplevel.flow", "sequence_manager",
-      ],
+      includedCategories: ["cc", "blink", "blink.user_timing", "navigation", "viz", "disabled-by-default-cc.debug.scheduler"],
     },
   });
+
+/** The switches Playwright itself uses, except PaintHolding, which it turns off and real Chrome has on. */
+async function launchOptions() {
+  if (V !== "painthold") return {};
+  const { readFileSync } = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const core = createRequire(createRequire(import.meta.url).resolve("@playwright/test")).resolve("playwright-core/package.json");
+  const src = readFileSync(core.replace("package.json", "lib/coreBundle.js"), "utf8");
+  const list = [...src.split("disabledFeatures = [")[1].split("]")[0].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const old = `--disable-features=${list.join(",")}`;
+  return {
+    ignoreDefaultArgs: [old],
+    args: [`--disable-features=${list.filter((f) => f !== "PaintHolding").join(",")}`, "--enable-features=PaintHolding"],
+  };
+}
 
 let loads = 0;
 let stalls = 0;
 const until = Date.now() + MINUTES * 60_000;
 
 async function browserLoop(b) {
-  while (Date.now() < until && stalls < 4) {
-    const browser = await chromium.launch(V === "newheadless" ? { channel: "chromium" } : {});
+  while (Date.now() < until && stalls < 9) {
+    const browser = await chromium.launch(await launchOptions());
     const bc = await browser.newBrowserCDPSession();
+    if (loads < 9)
+      say(`features: ${sh("ps -eo args | grep -m1 -oE '(en|dis)able-features=[^ ]*PaintHolding[^ ]*' | cut -c1-90")}`);
     if (TRACE) await startTrace(bc);
     let bad = false;
     // A fresh browser every 40 rounds, so a trace stays small.
-    let left = 40;
+    let left = TRACE ? 24 : 60;
     const lane = async (l) => {
       while (left-- > 0 && !bad && Date.now() < until) {
         const id = `${b}.${l}.${loads++}`;
@@ -165,6 +186,10 @@ async function browserLoop(b) {
     await race(browser.close(), 5000);
   }
 }
+setTimeout(() => {
+  say(`RESULT ${loads} rounds, ${stalls} hangs (cut)`);
+  process.exit(0);
+}, (MINUTES + 1.5) * 60_000);
 await Promise.all(Array.from({ length: BROWSERS }, (_, b) => browserLoop(b)));
 say(`RESULT ${loads} rounds, ${stalls} hangs`);
 process.exit(0);

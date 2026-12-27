@@ -16,14 +16,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: base-1, variant: base }
+          - { name: base-2, variant: base }
+          - { name: base-3, variant: base }
+          - { name: painthold-1, variant: painthold }
+          - { name: painthold-2, variant: painthold }
+          - { name: painthold-3, variant: painthold }
+          - { name: painthold-4, variant: painthold }
+          - { name: keepurl-1, variant: keepurl }
+          - { name: keepurl-2, variant: keepurl }
+          - { name: nosheet-1, variant: nosheet }
+          - { name: nosheet-2, variant: nosheet }
           - { name: base-trace-1, variant: base, trace: "1" }
           - { name: base-trace-2, variant: base, trace: "1" }
-          - { name: base-gdb, variant: base, gdb: "1" }
-          - { name: nosw, variant: nosw }
-          - { name: keepurl, variant: keepurl }
-          - { name: desktop, variant: desktop }
-          - { name: newheadless, variant: newheadless }
-          - { name: nomotion, variant: nomotion }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
