@@ -86,6 +86,7 @@
         "none": "Ainda não há comissões: são calculadas quando o pedido de um cliente do parceiro é pago.",
         "pick": "Selecionar pedido {number}",
         "rateOf": "{rate} de {base}",
+        "topUpOf": "Complemento: {rate} do pagamento posterior de {base}",
         "cancel": "Cancelar",
         "cancelled": "cancelada",
         "paidOn": "paga em {date} · {method}",
@@ -114,13 +115,25 @@
         "undoBody": "{count, plural, one {O pedido {orders} volta a ficar a pagar} other {Os pedidos {orders} voltam a ficar a pagar}}, e a despesa em «Finanças» é removida. Por exemplo, o Pix voltou ou os pedidos errados foram marcados. O motivo fica no registro.",
         "undoConfirm": "Desfazer pagamento",
         "toastUndone": "Pagamento de {total} desfeito",
-        "limit": "Dá para pagar no máximo {max} pedidos de uma vez."
+        "limit": "Dá para pagar no máximo {max} pedidos de uma vez.",
+        "correct": "Ajuste",
+        "correctionOf": "Ajuste: {reason}",
+        "correctTitle": "Ajuste da comissão do pedido {number}",
+        "correctBody": "Hoje o pedido soma {total}. O ajuste fica numa linha própria e entra no próximo pagamento; o que já foi pago não muda. O motivo fica no registro.",
+        "direction": "Como ajustar",
+        "plus": "Acrescentar",
+        "minus": "Reduzir",
+        "amount": "Valor, R$",
+        "newTotal": "O pedido passa a somar: {total}",
+        "belowZero": "A comissão do pedido não pode ficar abaixo de zero.",
+        "correctConfirm": "Salvar ajuste",
+        "toastCorrected": "Ajuste do pedido {number} salvo"
       },
       "termsEdit": {
         "open": "Alterar condições",
         "add": "Definir condições",
         "title": "Condições do acordo",
-        "lead": "Comissão sobre o valor do pedido pago e preços para os clientes do parceiro. Só o proprietário altera, e a alteração fica no registro.",
+        "lead": "Comissão sobre o dinheiro recebido pelo pedido (até o valor dele) e preços para os clientes do parceiro. Só o proprietário altera, e a alteração fica no registro.",
         "commission": "Comissão, %",
         "commissionError": "Número de 0 a 50, por exemplo 10 ou 7,5",
         "b2b": "Os clientes do parceiro recebem a tabela B2B",
@@ -131,6 +144,35 @@
         "save": "Salvar",
         "saved": "Condições salvas",
         "unchanged": "As condições não mudaram"
+      },
+      "statusEdit": {
+        "label": "Status do parceiro",
+        "save": "Salvar status",
+        "saved": "Status salvo",
+        "unchanged": "O status não mudou",
+        "hint": {
+          "active": "Ativo: os pedidos pagos dos clientes dele geram comissão (se houver condições de contrato).",
+          "prospect": "Em negociação: não gera comissão até o parceiro ficar ativo.",
+          "paused": "Pausado: novos pagamentos não geram comissão; a já calculada continua."
+        }
+      },
+      "clientsEdit": {
+        "title": "Clientes do parceiro",
+        "none": "Ainda não há clientes deste parceiro.",
+        "unlink": "Desvincular",
+        "pick": "Vincular cliente",
+        "choose": "Escolha o cliente",
+        "ofPartner": "hoje com «{name}»",
+        "link": "Vincular",
+        "moves": "O cliente passa do parceiro «{name}» para este.",
+        "note": "De quem é o cliente decide quem recebe a comissão dos próximos pedidos pagos. Comissões já calculadas não mudam. Só o proprietário vê.",
+        "unlinkTitle": "Desvincular o cliente {name}?",
+        "unlinkBody": "Os próximos pedidos pagos do cliente não geram comissão para «{partner}». O que já foi calculado continua.",
+        "back": "Voltar",
+        "linked": "Cliente vinculado",
+        "unlinked": "Cliente desvinculado",
+        "unchanged": "Nada mudou",
+        "stale": "O cliente já foi movido em outro aparelho. A página foi atualizada: confira e tente de novo."
       }
     },
     "serverErrors": {

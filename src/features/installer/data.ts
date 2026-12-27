@@ -28,6 +28,26 @@ export interface InstallerProfileView {
   payout: { accruedCents: number; nextPayoutDate: string } | null;
 }
 
+/** A visit of another installer that the person helps on: what they need to get there. */
+export interface InstallerHelpVisit {
+  id: string;
+  orderNumber: string;
+  /** São Paulo date "2026-12-23". */
+  date: string;
+  /** Local time HH:mm. */
+  time: string;
+  clientFirstName: string;
+  place: string;
+  district: string;
+  cityId: InstallerJob["cityId"];
+  accessStatus: InstallerJob["accessStatus"];
+  summary: string;
+  /** The lead's name: the one who starts and finishes the visit. */
+  leadName: string;
+  /** The lead started it and has not finished. */
+  running: boolean;
+}
+
 export interface InstallerData {
   source: "demo" | "db";
   /** São Paulo date "2026-12-07". */
@@ -37,6 +57,11 @@ export interface InstallerData {
   progress: Record<string, JobProgress>;
   /** The next 7 days after today. */
   agenda: InstallerAgendaJob[];
+  /**
+   * Visits the person helps on (B1c, owner's decision of 22/12/2026): read-only, today and the
+   * next 7 days. Only the lead starts, finishes and shows the Pix. Empty in the demo.
+   */
+  helping?: InstallerHelpVisit[];
   /** Paid orders this month the person worked on. */
   doneThisMonth: number;
   /** Setting `jobs.rules` (BACKEND §4.4). */

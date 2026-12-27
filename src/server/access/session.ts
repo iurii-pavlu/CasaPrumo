@@ -12,7 +12,7 @@ import type { ContractorWork } from "@/demo/types";
 import type { Viewer } from "@/lib/viewer";
 import type { DbExecutor } from "../audit/types";
 import { authDeps, errorLabel, getCurrentSession } from "../auth";
-import { loadPermissionMatrix, matrixFromRows, pagesOf, type PermissionMatrix } from "./matrix";
+import { editsOf, loadPermissionMatrix, matrixFromRows, pagesOf, type PermissionMatrix } from "./matrix";
 
 /** The signed-in person as screens see them. */
 export interface SignedInViewer extends Viewer {
@@ -51,6 +51,7 @@ export const requestAccess = cache(async (): Promise<RequestAccess> => {
     loadPermissionMatrix(deps.db),
     session.role === "contractor" ? contractorWorkOf(deps.db, session.userId) : Promise.resolve([]),
   ]);
+  const pages = pagesOf(matrix, session.role, work);
   return {
     mode: "real",
     viewer: {
@@ -58,7 +59,8 @@ export const requestAccess = cache(async (): Promise<RequestAccess> => {
       personId: session.userId,
       work,
       name: session.name,
-      pages: pagesOf(matrix, session.role, work),
+      pages,
+      edits: editsOf(matrix, session.role, pages),
     },
     matrix,
   };

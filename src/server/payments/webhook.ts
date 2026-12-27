@@ -12,9 +12,16 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { cutText, sanitizeText } from "@/server/audit/mask";
 import { PixError } from "./errors";
 import { decimalToCents, isValidE2eId, isValidTxid, maskPayerName } from "./format";
-import type { PixWebhookBatch, PixWebhookDelivery, ReceivedPix, ReceivedPixPage } from "./types";
+import type {
+  PixWebhookBatch,
+  PixWebhookDelivery,
+  ReceivedPix,
+  ReceivedPixPage,
+  UnreadablePix,
+} from "./types";
 
 /** A delivery larger than this is refused before parsing. */
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -44,29 +51,62 @@ export function webhookSecretMatches(
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 
 const refundSchema = z.object({
-  id: z.string().min(1).max(35),
-  rtrId: z.string().max(32).optional(),
+  id: z.string().min(1),
   valor: z.string(),
-  status: z.string().max(40),
+  status: z.string().min(1),
 });
 
+/**
+ * B-47 S3: only what the panel books is required (EndToEndId, amount, time) and,
+ * when present, the refunds, because a refund the panel cannot read must not be
+ * booked as "no refund". Everything else (`chave`, `txid`, the payer's text and
+ * name) is optional and of any shape; an odd value is dropped, never a reason
+ * to refuse the record.
+ */
 const entrySchema = z.object({
   endToEndId: z.string(),
-  txid: z.string().nullish(),
   valor: z.string(),
-  chave: z.string().min(1).max(77),
   horario: z.string().regex(ISO_TIME),
-  infoPagador: z.string().max(140).nullish(),
-  pagador: z.object({ nome: z.string().max(200).nullish() }).nullish(),
+  txid: z.unknown().optional(),
+  chave: z.unknown().optional(),
+  infoPagador: z.unknown().optional(),
+  pagador: z.unknown().optional(),
   devolucoes: z.array(refundSchema).max(100).nullish(),
 });
 
-const bodySchema = z.object({ pix: z.array(entrySchema).min(1).max(MAX_WEBHOOK_ENTRIES) });
+const bodySchema = z.object({ pix: z.array(z.unknown()).min(1).max(MAX_WEBHOOK_ENTRIES) });
 
 const invalid = (message: string, details: Record<string, unknown> = {}) =>
   new PixError("WEBHOOK_INVALID", message, details);
 
 type PixEntry = z.infer<typeof entrySchema>;
+
+/** Kept from the payer's free text; it is never used for matching. */
+const MAX_PAYER_INFO = 140;
+/** Longest masked payer name kept ("Joana S."); a longer one is cut, never refused. */
+const MAX_PAYER_NAME = 80;
+/** Longest refund status kept (BCB statuses are short words). */
+const MAX_REFUND_STATUS = 40;
+
+/**
+ * A bank text as the database takes it: no NUL character (PostgreSQL refuses
+ * U+0000 in text, which would stop the whole booking run), no broken
+ * surrogate, cut without splitting a character (B-47 S3 review).
+ */
+const textOrNull = (value: unknown, max: number): string | null => {
+  if (typeof value !== "string") return null;
+  const clean = cutText(value, max);
+  return clean.trim().length > 0 ? clean : null;
+};
+
+const payerNameOf = (pagador: unknown): string | null => {
+  const nome = pagador !== null && typeof pagador === "object" ? (pagador as { nome?: unknown }).nome : null;
+  return typeof nome === "string" ? sanitizeText(nome) : null;
+};
+
+/** A Pix exists since November 2020; a time outside these years is not a Pix record (PostgreSQL refuses year 0). */
+const FIRST_PIX_YEAR = 2020;
+const LAST_PIX_YEAR = 2999;
 
 /** One BCB `Pix` object (webhook entry or `GET /pix/{e2eid}` answer) → ReceivedPix; throws WEBHOOK_INVALID. */
 function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
@@ -74,12 +114,20 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
   const amountCents = decimalToCents(entry.valor);
   if (amountCents === null || amountCents <= 0) throw invalid("amount has the wrong format", { index });
   const paidAt = new Date(entry.horario);
-  if (Number.isNaN(paidAt.getTime())) throw invalid("time has the wrong format", { index });
+  if (
+    Number.isNaN(paidAt.getTime()) ||
+    paidAt.getUTCFullYear() < FIRST_PIX_YEAR ||
+    paidAt.getUTCFullYear() > LAST_PIX_YEAR
+  )
+    throw invalid("time has the wrong format", { index });
   const refunds = (entry.devolucoes ?? []).map((r, refundIndex) => {
     const cents = decimalToCents(r.valor);
     if (cents === null || cents <= 0)
       throw invalid("refund amount has the wrong format", { index, refundIndex });
-    return { id: r.id, amountCents: cents, status: r.status };
+    const id = cutText(r.id, 100);
+    const status = cutText(r.status, MAX_REFUND_STATUS);
+    if (!id || !status) throw invalid("refund id or status has the wrong format", { index, refundIndex });
+    return { id, amountCents: cents, status };
   });
   const refunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
   if (refunded > amountCents) throw invalid("refunds exceed the amount paid", { index });
@@ -90,11 +138,25 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
     txid: isValidTxid(entry.txid) ? entry.txid : null,
     amountCents,
     paidAt,
-    pixKey: entry.chave,
-    payerInfo: entry.infoPagador ?? null,
-    payerNameMasked: maskPayerName(entry.pagador?.nome),
+    pixKey: textOrNull(entry.chave, 77),
+    payerInfo: textOrNull(entry.infoPagador, MAX_PAYER_INFO),
+    payerNameMasked: textOrNull(maskPayerName(payerNameOf(entry.pagador)), MAX_PAYER_NAME),
     refunds,
   };
+}
+
+/** The record's EndToEndId when readable, else a fingerprint of the record (see UnreadablePix.ref). */
+export function unreadableRef(entry: unknown): string {
+  const e2e =
+    entry !== null && typeof entry === "object" ? (entry as { endToEndId?: unknown }).endToEndId : null;
+  if (isValidE2eId(e2e)) return e2e;
+  let text: string;
+  try {
+    text = JSON.stringify(entry) ?? String(entry);
+  } catch {
+    text = String(entry);
+  }
+  return `raw:${createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16)}`;
 }
 
 /**
@@ -102,22 +164,18 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
  * webhook entry. Returns null when it is not one.
  */
 export function parseReceivedPix(json: unknown): ReceivedPix | null {
-  const parsed = entrySchema.safeParse(json);
-  if (!parsed.success) return null;
-  try {
-    return receivedPixOf(parsed.data, 0);
-  } catch {
-    return null;
-  }
+  return readEntry(json, 0);
 }
 
 /**
- * Parses a webhook body into received Pix. Refuses the whole delivery when
- * any entry is malformed (the bank retries; nothing is half-booked). A txid
- * outside the BCB charge format (Pix sent straight to the key, static QR
- * codes) becomes null, so it lands in the unmatched inbox as "no txid".
- * A repeat of the same EndToEndId inside one delivery is dropped; a repeat
- * with a different amount or txid refuses the delivery.
+ * Parses a webhook body into received Pix. An entry the panel cannot read is
+ * left out and counted (`unreadable`, B-47 S3), so the rest of the delivery is
+ * still booked; the whole delivery is refused only when it is not a Pix
+ * webhook at all, no entry can be read, or the same EndToEndId came twice with
+ * different data (the bank retries; nothing is half-booked). A txid outside
+ * the BCB charge format (Pix sent straight to the key, static QR codes)
+ * becomes null, so it lands in the unmatched inbox as "no txid". A repeat of
+ * the same EndToEndId inside one delivery is dropped.
  */
 export function parseWebhookBody(body: string): PixWebhookBatch {
   if (typeof body !== "string" || body.length === 0) throw invalid("empty body");
@@ -135,9 +193,14 @@ export function parseWebhookBody(body: string): PixWebhookBatch {
     });
 
   const byE2e = new Map<string, ReceivedPix>();
+  const unreadable: UnreadablePix[] = [];
   let duplicatesDropped = 0;
-  parsed.data.pix.forEach((entry, index) => {
-    const pix = receivedPixOf(entry, index);
+  parsed.data.pix.forEach((raw, index) => {
+    const pix = readEntry(raw, index);
+    if (!pix) {
+      unreadable.push({ ref: unreadableRef(raw), index });
+      return;
+    }
     const seen = byE2e.get(pix.e2eId);
     if (!seen) {
       byE2e.set(pix.e2eId, pix);
@@ -162,7 +225,20 @@ export function parseWebhookBody(body: string): PixWebhookBatch {
     byE2e.set(pix.e2eId, { ...seen, refunds: merged });
     if (!changed) duplicatesDropped += 1;
   });
-  return { payments: [...byE2e.values()], duplicatesDropped };
+  if (byE2e.size === 0) throw invalid("no Pix entry could be read", { unreadable: unreadable.length });
+  return { payments: [...byE2e.values()], duplicatesDropped, unreadable };
+}
+
+/** One entry → ReceivedPix, or null when the panel cannot read it. */
+function readEntry(raw: unknown, index: number): ReceivedPix | null {
+  const parsed = entrySchema.safeParse(raw);
+  if (!parsed.success) return null;
+  try {
+    return receivedPixOf(parsed.data, index);
+  } catch (error) {
+    if (error instanceof PixError) return null;
+    throw error;
+  }
 }
 
 /**
@@ -194,16 +270,21 @@ const listSchema = z.object({
   pix: z.array(z.unknown()).max(1000),
 });
 
-/** A BCB `GET /pix` answer → one page; null when it is not one or any entry is malformed. */
+/**
+ * A BCB `GET /pix` answer → one page; null when the answer itself is not one.
+ * An entry the panel cannot read is left out and listed in `unreadable`
+ * (B-47 S3), so one odd record never stops the reconcile of the others.
+ */
 export function parseReceivedPixList(json: unknown): ReceivedPixPage | null {
   const parsed = listSchema.safeParse(json);
   if (!parsed.success) return null;
   const payments: ReceivedPix[] = [];
-  for (const entry of parsed.data.pix) {
-    const pix = parseReceivedPix(entry);
-    if (!pix) return null;
-    payments.push(pix);
-  }
+  const unreadable: UnreadablePix[] = [];
+  parsed.data.pix.forEach((raw, index) => {
+    const pix = readEntry(raw, index);
+    if (pix) payments.push(pix);
+    else unreadable.push({ ref: unreadableRef(raw), index });
+  });
   const { paginaAtual, quantidadeDePaginas } = parsed.data.parametros.paginacao;
-  return { payments, page: paginaAtual, pageCount: quantidadeDePaginas };
+  return { payments, page: paginaAtual, pageCount: quantidadeDePaginas, unreadable };
 }

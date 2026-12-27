@@ -183,6 +183,12 @@
         "CHARGE_STALE": "O valor a pagar mudou. Avise o Iurii.",
         "FAILED": "Não foi possível gerar o QR. Tente de novo."
       }
+    },
+    "helping": {
+      "title": "Ajudando",
+      "when": "{day} às {time}",
+      "lead": "Quem conduz: {lead}. Ele inicia, conclui e mostra o Pix",
+      "running": "{lead} já iniciou o serviço"
     }
   },
   "installerChat": {

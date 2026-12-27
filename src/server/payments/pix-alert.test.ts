@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pixReceivedText } from "./pix-alert";
+import { countsAsRefunded, pixReceivedText, pixRefundText, reconcileAlertText } from "./pix-alert";
 import type { ReceivedPix } from "./types";
 import type { BookedPix } from "./webhook-intake";
 
@@ -67,7 +67,47 @@ describe("owner's Pix message (B-24b)", () => {
 
   it("stays silent on a repeat", () => {
     expect(
-      pixReceivedText(booked({ kind: "duplicate", paymentId: "p", refundsReported: 0 }), "ru"),
+      pixReceivedText(
+        booked({ kind: "duplicate", paymentId: "p", refundsReported: 0, refundCentsReported: 0 }),
+        "ru",
+      ),
     ).toBeNull();
+  });
+});
+
+describe("urgent Pix alerts for the owner (B-47 S2)", () => {
+  it("names each refund with its state, the payment and the order, never the payer", () => {
+    const report = {
+      refunds: [
+        { amountCents: 10_000, status: "DEVOLVIDO" },
+        { amountCents: 5_000, status: "EM_PROCESSAMENTO" },
+        { amountCents: 2_000, status: "NAO_REALIZADO" },
+        { amountCents: 1_000, status: "OUTRO" },
+      ],
+      paidCents: 45_000,
+      orderNumber: "#0142",
+    };
+    expect(pixRefundText(report, "ru")).toBe(
+      "Casa Prumo: банк сообщил о возврате по Pix на R$ 450,00, заказ #0142: R$ 100,00 (выполнен), R$ 50,00 (в обработке), R$ 20,00 (не выполнен), R$ 10,00 (статус неизвестен). Проверьте эту оплату в банке и в «Финансах».",
+    );
+    expect(
+      pixRefundText({ ...report, refunds: report.refunds.slice(0, 1), orderNumber: null }, "pt-BR"),
+    ).toBe(
+      "Casa Prumo: o banco informou uma devolução do Pix de R$ 450,00, Pix sem pedido: R$ 100,00 (devolvido). Confira este pagamento no banco e em «Finanças».",
+    );
+    expect(countsAsRefunded({ status: "NAO_REALIZADO" })).toBe(false);
+    expect(countsAsRefunded({ status: "DEVOLVIDO" })).toBe(true);
+  });
+
+  it("says what a reconcile run left out and when its window was cut", () => {
+    const alert = { notBookable: 1, unreadable: 2, retry: 0, cappedBefore: "2026-12-15" };
+    expect(reconcileAlertText(alert, "ru")).toBe(
+      "Casa Prumo: сверка Pix с банком требует проверки: не удалось записать Pix: 1; записи банка, которые не прочитать: 2; сверка не шла больше 7 дней, Pix до 15.12.2026 сверьте в банке. Подробности в журнале действий.",
+    );
+    expect(
+      reconcileAlertText({ ...alert, notBookable: 0, unreadable: 0, retry: 3, cappedBefore: null }, "pt-BR"),
+    ).toBe(
+      "Casa Prumo: a conciliação de Pix com o banco precisa de atenção: Pix aguardando a próxima conciliação (configuração de repasses): 3. Detalhes no histórico de ações.",
+    );
   });
 });

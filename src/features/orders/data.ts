@@ -14,17 +14,45 @@ import type { Client, Order, Person } from "@/demo/types";
 /**
  * Money an order may still take (B-27c): an accepted order not yet paid in
  * full. `advance` while its job is not finished (the money is an advance and
- * Finish bills only the rest); `due` once it waits for its payment.
+ * Finish bills only the rest); `due` once it waits for its payment; `late`
+ * for an order the owner marked paid by hand while money is still missing
+ * (B-42e: it stays paid and takes the rest).
  */
 export interface OrderPaymentState {
   /** The order's id, which the server action names. */
   orderId: string;
-  stage: "advance" | "due";
+  stage: "advance" | "due" | "late";
   finalCents: number;
   /** Confirmed payments so far (Pix and recorded by hand). */
   confirmedCents: number;
   /** Final amount less confirmed payments; what «Оплата получена» may take at most. */
   dueCents: number;
+}
+
+/**
+ * What the client agreed to (B1b, BACKEND §4.4 «Agreement»), for «Клиент
+ * согласился» and the changes after it. Only with the database, only for
+ * the owner and a manager, and only for open orders.
+ */
+export interface OrderAgreement {
+  /** The order's agreed amount; null until «Клиент согласился». */
+  agreedCents: number | null;
+  /** The newest sent quote: the default amount, named back to the server. */
+  quote: { id: string; totalCents: number } | null;
+  /** The order's open visit: the time the screen shows, named back to the server. */
+  visit: { jobId: string; at: string | null; started: boolean } | null;
+  /** The installers on the order, the lead (the visit's installer) first. */
+  team: { userId: string; shareBp: number }[];
+  /** The amount may still change: agreed, waiting for the work, no visit finished. */
+  amountChangeable: boolean;
+  /** «Клиент согласился» may be taken: no amount and no visit yet, the order still open. */
+  agreeable: boolean;
+}
+
+/** A person who can take a visit: an active installer or the owner. */
+export interface VisitPerson {
+  id: string;
+  name: string;
 }
 
 export interface OrdersData {
@@ -53,4 +81,22 @@ export interface OrdersData {
   onServer: boolean;
   /** Payable orders by number (B-27c); empty in the demo, where the screen works from the board. */
   payments: Readonly<Record<string, OrderPaymentState>>;
+  /** The fuel by distance (B-49): absent in the demo, which saves nothing. */
+  travel?: OrdersTravel;
+  /** Agreements by order number (B1b); empty in the demo and for roles that cannot edit orders. */
+  agreements?: Readonly<Record<string, OrderAgreement>>;
+  /** Who can take a visit (B1b); empty in the demo. */
+  visitPeople?: readonly VisitPerson[];
+}
+
+/** What the order's distance field needs (B-49b). */
+export interface OrdersTravel {
+  /** Where distances are measured from (`travel.fuel` → `origin`). */
+  origin: string;
+  /**
+   * By order number: the one-way distance in metres (null until entered), the
+   * client's address for the map, and whether the order is paid (then only the
+   * owner changes the distance).
+   */
+  orders: Readonly<Record<string, { metres: number | null; destination: string | null; paid: boolean }>>;
 }

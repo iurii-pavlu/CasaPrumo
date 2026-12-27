@@ -23,6 +23,8 @@ interface Props {
   onTemplateChange: (code: string) => void;
   queue: readonly QueueItem[];
   onPrepare: () => void;
+  /** False when the person may only look at Mailing: no prepare, open or mark buttons. */
+  canEdit?: boolean;
   /** The server is preparing the chats. */
   preparing?: boolean;
   onOpen: (item: QueueItem) => void;
@@ -54,6 +56,7 @@ export function QueueTab({
   onTemplateChange,
   queue,
   onPrepare,
+  canEdit = true,
   preparing = false,
   onOpen,
   onOpenNext,
@@ -133,14 +136,16 @@ export function QueueTab({
               ))}
             </select>
           </label>
-          <Button
-            onClick={onPrepare}
-            disabled={summary.recipients === 0 || preparing}
-            className="min-h-11 font-semibold md:min-h-9"
-          >
-            <Send aria-hidden="true" />
-            {t("prepare", { count: summary.recipients })}
-          </Button>
+          {canEdit && (
+            <Button
+              onClick={onPrepare}
+              disabled={summary.recipients === 0 || preparing}
+              className="min-h-11 font-semibold md:min-h-9"
+            >
+              <Send aria-hidden="true" />
+              {t("prepare", { count: summary.recipients })}
+            </Button>
+          )}
         </div>
         {summary.recipients === 0 && (
           <p className="text-[13px] text-muted-foreground" data-testid="queue-nobody">
@@ -157,15 +162,17 @@ export function QueueTab({
             <KpiTile label={t("counters.sent")} value={String(counters.sent)} />
           </div>
 
-          <Button
-            variant="whatsapp"
-            onClick={onOpenNext}
-            disabled={!next}
-            className="min-h-11 font-semibold md:self-start"
-          >
-            <MessageCircle aria-hidden="true" />
-            {next ? t("openNext", { name: next.firstName }) : t("allOpened")}
-          </Button>
+          {canEdit && (
+            <Button
+              variant="whatsapp"
+              onClick={onOpenNext}
+              disabled={!next}
+              className="min-h-11 font-semibold md:self-start"
+            >
+              <MessageCircle aria-hidden="true" />
+              {next ? t("openNext", { name: next.firstName }) : t("allOpened")}
+            </Button>
+          )}
 
           <div role="list" aria-label={t("listLabel")} className="flex flex-col gap-2">
             {queue.map((item) => (
@@ -186,7 +193,7 @@ export function QueueTab({
                 <p lang="pt-BR" className="rounded-lg bg-surface px-3 py-2 text-ink">
                   {item.text}
                 </p>
-                {item.status === "prepared" && (
+                {canEdit && item.status === "prepared" && (
                   <Button
                     variant="outline"
                     onClick={() => onOpen(item)}
@@ -195,7 +202,7 @@ export function QueueTab({
                     {t("openChat")}
                   </Button>
                 )}
-                {item.status === "opened" && (
+                {canEdit && item.status === "opened" && (
                   <Button
                     variant="success"
                     onClick={() => onSent(item)}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rolePermissionRows, roles, shellPages } from "@/lib/permissions";
 import { decidePage, homeOf } from "./decide";
-import { allows, matrixFromRows, pagesOf } from "./matrix";
+import { allows, editsOf, matrixFromRows, pagesOf } from "./matrix";
 
 const defaults = matrixFromRows(rolePermissionRows());
 const none = matrixFromRows([]);
@@ -152,5 +152,24 @@ describe("a person's pages from the stored matrix (B-12c)", () => {
     );
     expect(pagesOf(narrowed, "manager", [])).not.toContain("mailing");
     expect(pagesOf(narrowed, "manager", [])).toContain("orders");
+  });
+
+  it("edits: the modules the person may change; a module narrowed to view only stays a page but not an edit", () => {
+    const managerPages = pagesOf(defaults, "manager", []);
+    expect(editsOf(defaults, "manager", managerPages).sort()).toEqual(
+      ["goals", "jobs", "mailing", "orders", "partners"].sort(),
+    );
+    const viewOnly = matrixFromRows(
+      rolePermissionRows().map((r) =>
+        r.role === "manager" && r.module === "orders" ? { ...r, canEdit: false } : r,
+      ),
+    );
+    const pages = pagesOf(viewOnly, "manager", []);
+    expect(pages).toContain("orders");
+    expect(editsOf(viewOnly, "manager", pages)).not.toContain("orders");
+    expect(editsOf(viewOnly, "manager", pages)).toContain("jobs");
+    // A page the person cannot open is never an edit, whatever the row says.
+    expect(editsOf(defaults, "manager", ["finance"])).toEqual([]);
+    expect(editsOf(defaults, "accountant", pagesOf(defaults, "accountant", []))).toEqual([]);
   });
 });

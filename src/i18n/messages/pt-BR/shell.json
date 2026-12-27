@@ -61,7 +61,8 @@
     },
     "noAccessTitle": "Seção indisponível",
     "noAccessBody": "O perfil «{role}» não vê esta seção.",
-    "noAccessHome": "Ir para o início"
+    "noAccessHome": "Ir para o início",
+    "readOnly": "Somente leitura: o proprietário deixou esta seção sem permissão de alteração para você."
   },
   "cities": {
     "all": "Todas as cidades",

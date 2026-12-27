@@ -283,3 +283,83 @@ export async function changeOwnPassword(
     return { status: "ok", ended: ended.length } as const;
   });
 }
+
+/** The same as `useUpOwnCode`; named so React's hook rule does not mistake it for a hook. */
+const spendOwnCode = useUpOwnCode;
+
+export type ConfirmIdentityResult =
+  | {
+      status: "ok";
+      current: CurrentSession;
+      /** Use it up inside the transaction that does the confirmed step; false when used meanwhile. */
+      useUp: (tx: Parameters<typeof useUpOwnCode>[0]) => Promise<boolean>;
+    }
+  | { status: "signed_out" | "wrong_password" | "wrong_code" | "rate_limited" };
+
+/**
+ * Re-authentication before a dangerous step (B-43b: installing an update, going
+ * back to an earlier version, restarting the server; BACKEND §18.2): the
+ * person's password and a code from their authenticator app (or an unused
+ * backup code), as for a new password. Wrong tries count towards the same
+ * 10-in-15-minutes limits as the password form and the sign-in codes, and are
+ * journalled with `what` (never the typed values). The code is only matched
+ * here; the caller uses it up in its own transaction, so it works once.
+ */
+export async function confirmIdentity(
+  deps: AuthDeps,
+  incoming: Headers,
+  input: { password: unknown; code: unknown },
+  what: string,
+): Promise<ConfirmIdentityResult> {
+  const { db } = deps;
+  const current = await getCurrentSession(deps, incoming);
+  if (!current) return { status: "signed_out" };
+  const context = actor(current, incoming);
+  const key = passwordKey(current.userId);
+  const codeKey = accountFailures.key("2fa", current.userId);
+  const failed = (errorCode: string, why: string) =>
+    recordAuditEvent(db, context, {
+      section: "auth",
+      action: "step_up_failed",
+      entityType: "user",
+      entityId: current.userId,
+      summaryRu: `Подтверждение не пройдено (${what}): ${current.name}, ${why}`,
+      result: "error",
+      errorCode,
+    });
+  for (const [limitKey, why] of [
+    [key, "больше 10 неверных паролей за 15 минут"],
+    [codeKey, "больше 10 неверных кодов 2FA за 15 минут"],
+  ] as const) {
+    const limit = await accountFailures.over(db, limitKey);
+    if (!limit.over) continue;
+    if (limit.firstRefused) await failed("ACCOUNT_RATE_LIMITED", why);
+    return { status: "rate_limited" };
+  }
+  const typed = typeof input.password === "string" ? input.password : "";
+  const [account] = await db
+    .select({ password: authAccounts.password })
+    .from(authAccounts)
+    .where(and(eq(authAccounts.userId, current.userId), eq(authAccounts.providerId, "credential")));
+  const right =
+    typed.length > 0 &&
+    typed.length <= PASSWORD_MAX_LENGTH &&
+    !!account?.password &&
+    (await verifyPassword({ hash: account.password, password: typed }));
+  if (!right) {
+    await accountFailures.failed(db, key);
+    await failed("INVALID_CREDENTIALS", "неверный пароль");
+    return { status: "wrong_password" };
+  }
+  const code = await matchOwnCode(deps, current.userId, input.code);
+  if (!code) {
+    await accountFailures.failed(db, codeKey);
+    await failed("TWO_FACTOR_INVALID", "неверный код 2FA");
+    return { status: "wrong_code" };
+  }
+  return {
+    status: "ok",
+    current,
+    useUp: async (tx) => (await spendOwnCode(tx, current.userId, code)) !== null,
+  };
+}

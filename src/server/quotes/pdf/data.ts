@@ -6,38 +6,24 @@
  * PDF is made, the stored amounts must add up exactly, else it stops.
  */
 import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
-import { z } from "zod";
 import { cities, clients, orders, quoteItems, quotes, services, settings } from "@/db/schema";
 import { QuoteError } from "../errors";
 import type { QuoteDb } from "../types";
 import { quotePdfText as text } from "@/features/quote/pdf-text";
 import { modifiersOf } from "@/server/repositories/db/quotes";
+import {
+  COMPANY_LEGAL_KEY,
+  companyLegalValue,
+  defaultCompanyLegal,
+  type CompanyLegal,
+} from "@/features/settings/legal-logic";
 
-/** `settings.key` of the company facts printed on client documents. */
-export const COMPANY_LEGAL_KEY = "company.legal";
-
-const companyValue = z
-  .object({
-    tradeName: z.string().trim().min(1).max(80),
-    legalName: z.string().trim().min(1).max(160).optional(),
-    /** 14 digits, printed as 00.000.000/0000-00. */
-    cnpj: z
-      .string()
-      .regex(/^\d{14}$/)
-      .optional(),
-    phone: z.string().trim().min(1).max(40).optional(),
-    email: z.email().max(120).optional(),
-    city: z.string().trim().min(1).max(80).optional(),
-  })
-  .strict();
-
-export type CompanyFacts = z.infer<typeof companyValue>;
-
-/**
- * Until the owner saves the company's legal data in Settings: the trade name
- * and the base city only. A CNPJ is never printed from a placeholder.
- */
-export const defaultCompanyFacts: Readonly<CompanyFacts> = { tradeName: "Casa Prumo", city: "Blumenau, SC" };
+// The company facts printed on client documents: Settings → «Компания» → «Реквизиты» (B-48a).
+export { COMPANY_LEGAL_KEY } from "@/features/settings/legal-logic";
+const companyValue = companyLegalValue;
+export type CompanyFacts = CompanyLegal;
+/** Until the owner saves the legal data in Settings: the trade name and the base city only. */
+export const defaultCompanyFacts: Readonly<CompanyFacts> = defaultCompanyLegal;
 
 export interface QuotePdfLine {
   description: string;

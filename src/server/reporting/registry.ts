@@ -46,7 +46,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_orders",
-    row: "order: number, city, status, services of its latest quote, scheduled, amount, confirmed money, payment status, paid, review status, lost reason, installers",
+    row: "order: number, city, status, services of its latest quote, scheduled, amount, money received (confirmed payments less refunds), payment status, paid, review status, lost reason, installers",
     roles: ["owner", "manager", "installer"],
     period: "created_at",
     task: "B-41a",
@@ -67,7 +67,7 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_partners",
-    row: "partner: type, city, status, contract since, clients, orders, paid orders, paid revenue; commission rate for the owner only",
+    row: "partner: type, city, status, contract since, clients, orders, paid orders, paid revenue; commission rate and commission due (accrued, not yet paid, with corrections and top-ups) for the owner only",
     roles: ["owner", "manager"],
     period: "created_at",
     task: "B-41a",
@@ -144,14 +144,14 @@ export const reportingViews: readonly ReportingView[] = [
   },
   {
     name: "v_payments",
-    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it",
+    row: "payment: order number, city, method, amount, status, paid, day, matched to an order, payer name as the bank masks it, refunded (the part of the amount given back; amount less refunded is what the payment holds)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",
   },
   {
     name: "v_unmatched_payments",
-    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved",
+    row: "Pix not matched to an order: amount, paid, day, reason, resolved, order number once resolved, refunded (the part of the amount sent back)",
     roles: ["owner", "accountant"],
     period: "paid_at",
     task: "B-41b",

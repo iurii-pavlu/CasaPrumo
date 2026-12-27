@@ -18,6 +18,17 @@ describe("notification rules (B-32a)", () => {
     expect(DEFAULT_RULES.get("pixReceived")).toMatchObject({ delivery: "instant", urgent: false });
     expect(DEFAULT_RULES.get("unmatchedPayment")).toMatchObject({ urgent: true });
     expect(DEFAULT_RULES.get("auditChainBroken")).toMatchObject({ enabled: true, urgent: true });
+    // B-47 S2: a refund or a Pix left out reaches the owner at once, whatever is stored.
+    expect(DEFAULT_RULES.get("pixAttention")).toMatchObject({ recipients: "owner", urgent: true });
+    expect(
+      ruleFromRow("pixAttention", {
+        enabled: false,
+        recipients: "owner",
+        delivery: "daily",
+        at: "09:00",
+        urgent: false,
+      }),
+    ).toMatchObject({ enabled: true, delivery: "instant", urgent: true });
     // A stored row cannot switch the journal alert off.
     expect(
       ruleFromRow("auditChainBroken", {

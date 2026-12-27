@@ -21,7 +21,13 @@ import {
 } from "@/server/auth/service";
 import { base32Decode, totpCode, totpStep } from "@/server/auth/totp";
 import { resetTwoFactor, secondFactorState, submitSecondFactor } from "@/server/auth/two-factor";
-import { changeOwnPassword, endOtherSessions, endOwnSession, listOwnSessions } from "@/server/auth/account";
+import {
+  changeOwnPassword,
+  confirmIdentity,
+  endOtherSessions,
+  endOwnSession,
+  listOwnSessions,
+} from "@/server/auth/account";
 import { notifyNewDevice } from "@/server/auth/new-device-alert";
 import { clearMockOutbox, mockOutbox } from "@/server/mail";
 import { assertAppRole } from "@/server/db";
@@ -1056,5 +1062,54 @@ describe("password change in Settings (B-09b)", () => {
     expect(await submitSecondFactor(deps, { code: await phoneCode(user.id) }, request(half.cookies))).toEqual(
       { status: "rate_limited" },
     );
+  });
+});
+
+describe("re-authentication before a dangerous step (B-43b)", () => {
+  const STEP = "установка обновления";
+
+  it("passes with the password and a code, which works once", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    const code = await phoneCode(user.id);
+    const first = await confirmIdentity(deps, request(a.cookies), { password: PASSWORD, code }, STEP);
+    expect(first.status).toBe("ok");
+    if (first.status !== "ok") return;
+    expect(first.current.userId).toBe(user.id);
+    expect(await deps.db.transaction((tx) => first.useUp(tx))).toBe(true);
+    // The same code again: matched by nothing (the step moved on), or refused when used up.
+    const second = await confirmIdentity(deps, request(a.cookies), { password: PASSWORD, code }, STEP);
+    if (second.status === "ok") expect(await deps.db.transaction((tx) => second.useUp(tx))).toBe(false);
+    else expect(second.status).toBe("wrong_code");
+  });
+
+  it("refuses a wrong password or code, journals it without the typed values, and limits tries", async () => {
+    const user = await person();
+    const a = await signInFrom(user);
+    expect(
+      await confirmIdentity(deps, request(a.cookies), { password: "errada-errada", code: "" }, STEP),
+    ).toEqual({ status: "wrong_password" });
+    expect(
+      await confirmIdentity(deps, request(a.cookies), { password: PASSWORD, code: "000000" }, STEP),
+    ).toEqual({
+      status: "wrong_code",
+    });
+    expect(await confirmIdentity(deps, request(), { password: PASSWORD, code: "000000" }, STEP)).toEqual({
+      status: "signed_out",
+    });
+    const failed = await entriesFor(user.id, "step_up_failed");
+    expect(failed.map((e) => e.errorCode).sort()).toEqual(["INVALID_CREDENTIALS", "TWO_FACTOR_INVALID"]);
+    expect(failed[0].summaryRu).toContain(STEP);
+    expect(JSON.stringify(failed)).not.toContain("errada-errada");
+    for (let i = 0; i < 9; i += 1)
+      await confirmIdentity(deps, request(a.cookies), { password: `errada-${i}-xx`, code: "" }, STEP);
+    expect(
+      await confirmIdentity(
+        deps,
+        request(a.cookies),
+        { password: PASSWORD, code: await phoneCode(user.id) },
+        STEP,
+      ),
+    ).toEqual({ status: "rate_limited" });
   });
 });

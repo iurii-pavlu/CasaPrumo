@@ -268,6 +268,7 @@ describe("Notification queue and dispatch (B-32a)", () => {
               kind: "duplicate",
               paymentId: "00000000-0000-7000-8000-000000000003",
               refundsReported: 0,
+              refundCentsReported: 0,
             },
           },
         ],

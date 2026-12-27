@@ -19,6 +19,12 @@ export interface Viewer {
    * owner's edits. Absent in the demo, where §4's defaults apply.
    */
   pages?: readonly ShellPage[];
+  /**
+   * The modules this person may change, from the stored role matrix: a
+   * module the owner narrowed to view only is absent. Set by the server for
+   * a signed-in person; absent in the demo, where §4's defaults apply.
+   */
+  edits?: readonly ShellPage[];
 }
 
 /**

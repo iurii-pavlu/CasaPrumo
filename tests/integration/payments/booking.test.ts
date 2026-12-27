@@ -168,7 +168,12 @@ describe("Pix booking (B-24)", () => {
       // The bank sends it again: nothing new, nothing journalled.
       const before = await counts(tx);
       const again = await bookPix(tx, ctx, received, webhook);
-      expect(again).toEqual({ kind: "duplicate", paymentId: outcome.paymentId, refundsReported: 0 });
+      expect(again).toEqual({
+        kind: "duplicate",
+        paymentId: outcome.paymentId,
+        refundsReported: 0,
+        refundCentsReported: 0,
+      });
       expect(await counts(tx)).toEqual(before);
     });
   });
@@ -268,6 +273,7 @@ describe("Pix booking (B-24)", () => {
         kind: "duplicate",
         paymentId: booked.paymentId,
         refundsReported: 1,
+        refundCentsReported: 2_000,
       });
       expect(await bookPix(tx, ctx, refunded, webhook)).toMatchObject({ refundsReported: 0 });
       const journal = await rows<{ summary_ru: string }>(

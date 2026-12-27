@@ -166,8 +166,27 @@ export const pixChargeStatus = pgEnum("pix_charge_status", ["active", "paid", "e
 /** Who issued the charge: Banco Inter, or the mock adapter until the account exists. */
 export const pixProvider = pgEnum("pix_provider", ["inter", "mock"]);
 
-/** Only `confirmed` payments count towards an order (invariant 2); `reversed` = Pix devolução or chargeback. */
+/**
+ * Only `confirmed` payments count towards an order (invariant 2). `reversed` =
+ * cancelled by the owner as recorded by mistake (S1): it counts for nothing.
+ * Money given back is a refund (`payment_refunds`), not a reversed payment.
+ */
 export const paymentStatus = pgEnum("payment_status", ["pending", "confirmed", "reversed"]);
+
+/** Where a refund was read from (S1): a Pix devolução in the bank's record, or typed by the owner. */
+export const refundSource = pgEnum("refund_source", ["bank", "owner"]);
+
+/**
+ * What the owner decided for the order after a refund (S1, the owner's rule 2).
+ * `none`: the refund needs no decision on an order: a Pix on no order sent
+ * back, or money above the order's amount given back.
+ */
+export const refundOrderAction = pgEnum("refund_order_action", [
+  "reduce_amount",
+  "await_payment",
+  "close_order",
+  "none",
+]);
 
 /** Why a received Pix could not be matched to a charge (BACKEND §4.4). */
 export const unmatchedReason = pgEnum("unmatched_reason", [
@@ -201,6 +220,14 @@ export const payoutStatus = pgEnum("payout_status", ["due", "paid"]);
 
 /** Partner commission on a paid order (accrual logic in B-42). */
 export const commissionStatus = pgEnum("commission_status", ["accrued", "paid", "cancelled"]);
+/**
+ * What a `partner_commissions` row is (B-42d): the commission accrued when
+ * the order was paid, the owner's correction (plus or minus) on it, or a
+ * top-up when more of the order's money arrives later (B-42e; the value is
+ * here already because a value added by ALTER TYPE cannot be used in the
+ * same migration run).
+ */
+export const commissionKind = pgEnum("commission_kind", ["accrual", "correction", "top_up"]);
 
 // ── Core schema part 3b (B-05b): messaging, service, goals, operations, metrics ──
 // Values match the Phase A types where the panel has them (src/demo/*.ts); `enums.test.ts` keeps them equal.

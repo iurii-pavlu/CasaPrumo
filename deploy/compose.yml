@@ -15,6 +15,9 @@
 # published by .github/workflows/release.yml): `docker compose -f deploy/compose.yml pull`, then
 # `up -d --no-build --wait`. Updates: docs/RUNBOOK_UPDATE.md.
 #
+# Updates (B-43): the worker sends the owner's update commands to the updater agent, a service on the
+# host itself (deploy/updater), through a socket in /run/casaprumo-updater; no container gets Docker.
+#
 # Backups (B-38a-2): PostgreSQL archives WAL itself; the worker's backup jobs (nightly base backup,
 # offsite copy, retention, monthly restore test) run their commands through backup-agent, because
 # the worker has no Docker socket (docs/adr/0014-server-backups.md).
@@ -201,8 +204,15 @@ services:
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
       BACKUP_AGENT_SOCKET: /run/cp-backup/agent.sock
+      # The updater agent on the host (B-43, deploy/updater): its socket folder is mounted below; the
+      # secret is written to deploy/.env by `sudo sh deploy/updater/setup.sh`. Without it the panel
+      # says the updater is not set up and updates stay manual (docs/RUNBOOK_UPDATE.md).
+      UPDATER_SOCKET_PATH: /run/cp-updater/agent.sock
+      UPDATER_SHARED_SECRET: ${UPDATER_SHARED_SECRET:-}
     volumes:
       - backup-agent:/run/cp-backup
+      # Only the worker reaches the updater agent; the app, Caddy and the database do not.
+      - /run/casaprumo-updater:/run/cp-updater
     depends_on:
       migrate:
         condition: service_completed_successfully

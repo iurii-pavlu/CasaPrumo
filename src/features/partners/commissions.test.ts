@@ -5,8 +5,10 @@ import {
   cancelLocally,
   commissionsOf,
   commissionTotals,
+  correctLocally,
   demoCommissions,
   MAX_PER_PAYOUT,
+  orderTotal,
   payLocally,
   payoutOf,
   preselected,
@@ -26,6 +28,8 @@ const c = (patch: Partial<PartnerCommission>): PartnerCommission => ({
   paidOn: null,
   method: null,
   payoutId: null,
+  kind: "accrual",
+  reason: null,
   ...patch,
 });
 
@@ -97,5 +101,24 @@ describe("partner commissions on the card (B-42b)", () => {
     const many = Array.from({ length: MAX_PER_PAYOUT + 5 }, (_, i) => c({ id: `a${i}` }));
     expect(preselected(many).size).toBe(MAX_PER_PAYOUT);
     expect([...preselected([c({ id: "p", status: "paid" }), c({ id: "a" })])]).toEqual(["a"]);
+  });
+
+  it("a correction is a row of its own on the order; the order's total counts what is not cancelled", () => {
+    const accrual = c({ id: "a", status: "paid", paidOn: "2026-12-01", method: "pix", payoutId: "x" });
+    const list = correctLocally([accrual], accrual, -1_000, "  Desconto   combinado ", "k1");
+    expect(list[0]).toBe(accrual);
+    expect(list[1]).toMatchObject({
+      id: "k1",
+      kind: "correction",
+      amountCents: -1_000,
+      status: "accrued",
+      payoutId: null,
+      reason: "Desconto combinado",
+    });
+    expect(orderTotal(list, "#0100")).toBe(3_500);
+    expect(orderTotal([...list, c({ id: "z", status: "cancelled", amountCents: 9_000 })], "#0100")).toBe(
+      3_500,
+    );
+    expect(commissionTotals(list)).toEqual({ accruedCents: -1_000, paidCents: 4_500, accrued: 1 });
   });
 });

@@ -202,7 +202,12 @@ describe("Matching an unmatched Pix (B-25c)", () => {
         provider: "mock",
         source: "reconcile",
       });
-      expect(again).toEqual({ kind: "duplicate", paymentId: stray.paymentId, refundsReported: 0 });
+      expect(again).toEqual({
+        kind: "duplicate",
+        paymentId: stray.paymentId,
+        refundsReported: 0,
+        refundCentsReported: 0,
+      });
       expect(await snapshot(tx)).toEqual({ ...after, audit: after.audit });
     });
   });

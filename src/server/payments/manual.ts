@@ -33,8 +33,12 @@
  *   moves the order by it), `awaiting_payment` / `partially_paid` become
  *   `partially_paid` or `paid`. An order that turns paid runs `onOrderPaid`
  *   (payout accrual, margin snapshot) in the same transaction.
+ * - An order the owner marked paid by hand with money missing (B-42e) takes
+ *   the rest the same way: it stays `paid` with its `paid_at`, `onOrderPaid`
+ *   is not run again, the partner's commission is topped up and the mark is
+ *   cleared once the money is complete (`afterLateMoney`, `./late-money.ts`).
  */
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import {
   parseManualPayment,
@@ -47,7 +51,9 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { PixError } from "./errors";
+import { afterLateMoney, takesLateMoney, type LateMoneyResult } from "./late-money";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
+import { receivedOf } from "./received";
 import type { PixProvider } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,6 +91,8 @@ export interface RecordedManualPayment {
   /** The active Pix QR that was withdrawn, if there was one. */
   closedChargeTxid: string | null;
   paid: OrderPaidResult | null;
+  /** An order marked paid by hand taking the rest (B-42e): its top-up and whether the mark was cleared. */
+  late: LateMoneyResult | null;
 }
 
 /** Orders that may take money: accepted and not yet paid in full. */
@@ -189,26 +197,26 @@ export async function recordManualPayment(
       cityId: schema.orders.cityId,
       status: schema.orders.status,
       finalAmountCents: schema.orders.finalAmountCents,
+      paidAt: schema.orders.paidAt,
+      paidOverrideBy: schema.orders.paidOverrideBy,
+      paidOverrideReason: schema.orders.paidOverrideReason,
     })
     .from(schema.orders)
     .where(eq(schema.orders.id, request.orderId))
     .for("update");
   if (!order) throw new ManualPaymentError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
-  if (!(PAYABLE as readonly string[]).includes(order.status) || order.finalAmountCents === null)
-    throw new ManualPaymentError("NOT_PAYABLE", `Order ${label} takes no payment in status ${order.status}`);
 
+  // Received money (confirmed payments less their refunds, invariant 2).
   const confirmedOf = async () => {
-    const [sums] = await tx
-      .select({
-        confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)`,
-        lastAt: max(schema.payments.paidAt),
-      })
-      .from(schema.payments)
-      .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-    return { confirmed: Number(sums.confirmed), lastAt: sums.lastAt };
+    const money = await receivedOf(tx, order.id);
+    return { confirmed: money.receivedCents, lastAt: money.lastPaidAt };
   };
   const before = (await confirmedOf()).confirmed;
+  // A paid order takes money only when the owner marked it paid by hand with money missing (B-42e).
+  const late = takesLateMoney(order, before);
+  if ((!late && !(PAYABLE as readonly string[]).includes(order.status)) || order.finalAmountCents === null)
+    throw new ManualPaymentError("NOT_PAYABLE", `Order ${label} takes no payment in status ${order.status}`);
   const dueBefore = order.finalAmountCents - before;
   if (dueBefore !== request.expectedDueCents)
     throw new ManualPaymentError(
@@ -242,7 +250,7 @@ export async function recordManualPayment(
   const orderStatus =
     order.status === "job_scheduled"
       ? "job_scheduled"
-      : dueCents <= 0
+      : late || dueCents <= 0
         ? ("paid" as const)
         : ("partially_paid" as const);
   const orderPaidAt = orderStatus === "paid" ? (after.lastAt ?? paidAt) : null;
@@ -257,7 +265,7 @@ export async function recordManualPayment(
     action: "payment_received",
     entityType: "payment",
     entityId: payment.id,
-    summaryRu: `${order.status === "job_scheduled" ? "Аванс" : "Оплата"} по заказу ${label}: ${METHOD_RU[method]} ${formatMoney(cents)}, записал владелец`,
+    summaryRu: `${order.status === "job_scheduled" ? "Аванс" : late ? "Доплата" : "Оплата"} по заказу ${label}: ${METHOD_RU[method]} ${formatMoney(cents)}, записал владелец`,
     diff: {
       after: {
         method,
@@ -318,7 +326,18 @@ export async function recordManualPayment(
     diff: { after: income },
   });
 
-  const paid = orderStatus === "paid" ? await onOrderPaid(tx, audit, order.id, now) : null;
+  // An order marked paid by hand already ran `onOrderPaid` at the mark: never twice.
+  const paid = !late && orderStatus === "paid" ? await onOrderPaid(tx, audit, order.id, now) : null;
+  const lateResult = late
+    ? await afterLateMoney(
+        tx,
+        audit,
+        { ...order, finalAmountCents: order.finalAmountCents },
+        { id: payment.id, amountCents: cents },
+        after.confirmed,
+        now,
+      )
+    : null;
   return {
     paymentId: payment.id,
     orderNumber: label,
@@ -327,5 +346,6 @@ export async function recordManualPayment(
     dueCents,
     closedChargeTxid,
     paid,
+    late: lateResult,
   };
 }

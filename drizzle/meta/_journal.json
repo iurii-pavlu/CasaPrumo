@@ -194,15 +194,99 @@
     {
       "idx": 27,
       "version": "7",
-      "when": 1797988137319,
-      "tag": "0027_washing_services",
+      "when": 1797896301386,
+      "tag": "0027_partner_status_client_links",
       "breakpoints": true
     },
     {
       "idx": 28,
       "version": "7",
-      "when": 1797988138413,
-      "tag": "0028_reporting_quote_minimum",
+      "when": 1797911414996,
+      "tag": "0028_partner_commission_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797913777500,
+      "tag": "0029_partner_commission_top_ups",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797929012104,
+      "tag": "0030_reporting_partner_commission_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797986271288,
+      "tag": "0031_updater",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798023017155,
+      "tag": "0032_helpers_see_visit",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798025541544,
+      "tag": "0033_fuel_distance",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798026838155,
+      "tag": "0034_write_guard_roles_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798043895678,
+      "tag": "0035_write_guard_unmarked",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798381756550,
+      "tag": "0036_payment_reversal_and_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798383362663,
+      "tag": "0037_reporting_orders_received",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798385610241,
+      "tag": "0038_reporting_payment_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798388028013,
+      "tag": "0039_washing_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798388029219,
+      "tag": "0040_reporting_quote_minimum",
       "breakpoints": true
     }
   ]

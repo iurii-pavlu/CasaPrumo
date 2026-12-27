@@ -152,7 +152,6 @@ describe("webhook body: refused", () => {
     ["zero amount", body([{ ...entry, valor: "0.00" }])],
     ["amount as a number", body([{ ...entry, valor: 450 }])],
     ["bad time", body([{ ...entry, horario: "15/12/2026 14:32" }])],
-    ["no key", body([{ ...entry, chave: "" }])],
     ["same EndToEndId with another amount", body([entry, { ...entry, valor: "1.00" }])],
     ["bad refund amount", body([{ ...entry, devolucoes: [{ id: "D1", valor: "x", status: "DEVOLVIDO" }] }])],
     [
@@ -216,6 +215,73 @@ describe("webhook body: tolerated", () => {
       body([{ ...entry, componentesValor: { original: { valor: "450.00" } } }]),
     );
     expect(payments[0].amountCents).toBe(45_000);
+  });
+});
+
+describe("webhook body: one unreadable entry (B-47 S3)", () => {
+  it("needs only EndToEndId, amount and time: no key, odd payer fields and long texts are fine", () => {
+    const noKey: Record<string, unknown> = { ...entry };
+    delete noKey.chave;
+    const odd = {
+      ...noKey,
+      txid: 12,
+      infoPagador: "x".repeat(500),
+      pagador: { nome: `${"A".repeat(300)} Silva`, cpf: 1 },
+    };
+    const batch = parseWebhookBody(body([odd]));
+    expect(batch.unreadable).toEqual([]);
+    const [pix] = batch.payments;
+    expect(pix).toMatchObject({ e2eId: entry.endToEndId, amountCents: 45_000, pixKey: null, txid: null });
+    expect(pix.payerInfo).toHaveLength(140);
+    expect(pix.payerNameMasked).toBe(`A${"a".repeat(79)}`);
+    expect(parseWebhookBody(body([{ ...entry, chave: "", pagador: "Joana" }])).payments[0]).toMatchObject({
+      pixKey: null,
+      payerNameMasked: null,
+    });
+  });
+
+  it("drops NUL characters and broken surrogates the database would refuse, and a time outside the Pix years", () => {
+    const [pix] = parseWebhookBody(
+      body([
+        {
+          ...entry,
+          chave: "chave\u0000",
+          infoPagador: "obrigado\u0000\uD800",
+          pagador: { nome: "JO\u0000ANA SILVA" },
+          devolucoes: [{ id: "D1\u0000", valor: "1.00", status: "DEVOLVIDO\u0000" }],
+        },
+      ]),
+    ).payments;
+    expect(pix).toMatchObject({ pixKey: "chave", payerInfo: "obrigado\uFFFD", payerNameMasked: "Joana S." });
+    expect(pix!.refunds).toEqual([{ id: "D1", amountCents: 100, status: "DEVOLVIDO" }]);
+    const year0 = parseWebhookBody(body([{ ...entry, horario: "0000-01-01T00:00:00Z" }, entry]));
+    expect(year0.unreadable).toEqual([{ ref: entry.endToEndId, index: 0 }]);
+    expect(year0.payments).toHaveLength(1);
+  });
+
+  it("leaves the unreadable entry out and books the rest", () => {
+    const second = { ...entry, endToEndId: entry.endToEndId.replace(/.$/, "Z"), valor: "10.00" };
+    const batch = parseWebhookBody(
+      body([{ ...entry, valor: "450" }, second, { endToEndId: "E1", valor: "1.00" }, "text"]),
+    );
+    expect(batch.payments.map((p) => p.amountCents)).toEqual([1_000]);
+    // A readable EndToEndId names the record; otherwise a fingerprint does, the same every time.
+    expect(batch.unreadable).toEqual([
+      { ref: entry.endToEndId, index: 0 },
+      { ref: expect.stringMatching(/^raw:[0-9a-f]{16}$/), index: 2 },
+      { ref: expect.stringMatching(/^raw:[0-9a-f]{16}$/), index: 3 },
+    ]);
+    const again = parseWebhookBody(body([second, { endToEndId: "E1", valor: "1.00" }]));
+    expect(again.unreadable?.[0].ref).toBe(batch.unreadable?.[1].ref);
+  });
+
+  it("leaves out an entry whose refund cannot be read, never books it as unrefunded", () => {
+    const second = { ...entry, endToEndId: entry.endToEndId.replace(/.$/, "Z") };
+    const batch = parseWebhookBody(
+      body([{ ...entry, devolucoes: [{ id: "D1", valor: "x", status: "DEVOLVIDO" }] }, second]),
+    );
+    expect(batch.payments.map((p) => p.e2eId)).toEqual([second.endToEndId]);
+    expect(batch.unreadable).toEqual([{ ref: entry.endToEndId, index: 0 }]);
   });
 });
 

@@ -1,0 +1,4 @@
+ALTER TABLE "partner_commissions" ADD COLUMN "payment_id" uuid;--> statement-breakpoint
+ALTER TABLE "partner_commissions" ADD CONSTRAINT "partner_commissions_payment_id_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."payments"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "partner_commissions_top_up_payment" ON "partner_commissions" USING btree ("payment_id");--> statement-breakpoint
+ALTER TABLE "partner_commissions" ADD CONSTRAINT "partner_commissions_top_up_payment" CHECK (("partner_commissions"."kind" = 'top_up') = ("partner_commissions"."payment_id" is not null));

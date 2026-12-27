@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { TriangleAlert } from "lucide-react";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { inCity, useCityFilter } from "@/components/shell/city-filter";
+import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { company } from "@/demo/company";
@@ -64,6 +65,7 @@ export function MailingScreen({ data }: { data: MailingData }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const [city] = useCityFilter();
+  const canEdit = useCanEdit("mailing");
 
   const fromClients = segmentKeys.some((k) => params.has(k));
   const segment = useMemo(() => segmentFromParams(new URLSearchParams(params.toString())), [params]);
@@ -260,6 +262,7 @@ export function MailingScreen({ data }: { data: MailingData }) {
           </p>
           <p className="text-xs text-muted-foreground">{t("consentRule")}</p>
         </Card>
+        <ReadOnlyNote page="mailing" />
 
         <Tabs value={tab} onValueChange={setTab} className="gap-3">
           <div className="overflow-x-auto">
@@ -276,10 +279,12 @@ export function MailingScreen({ data }: { data: MailingData }) {
               templates={templates}
               archived={archived}
               onUse={pickTemplate}
-              onNew={() => setEditing("new")}
-              onEdit={setEditing}
-              onArchive={(tpl) => void setActive(tpl, false)}
-              onRestore={(tpl) => void setActive(tpl, true)}
+              {...(canEdit && {
+                onNew: () => setEditing("new"),
+                onEdit: setEditing,
+                onArchive: (tpl: MailingTemplate) => void setActive(tpl, false),
+                onRestore: (tpl: MailingTemplate) => void setActive(tpl, true),
+              })}
             />
           </TabsContent>
           <TabsContent value="queue">
@@ -292,6 +297,7 @@ export function MailingScreen({ data }: { data: MailingData }) {
               onTemplateChange={setTemplateCode}
               queue={queue}
               onPrepare={() => void prepare()}
+              canEdit={canEdit}
               preparing={busy}
               onOpen={(item) => void open(item)}
               onOpenNext={openNext}

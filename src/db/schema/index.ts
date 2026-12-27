@@ -16,3 +16,4 @@ export * from "./metrics";
 export * from "./telegram";
 export * from "./notifications";
 export * from "./server-health";
+export * from "./updater";

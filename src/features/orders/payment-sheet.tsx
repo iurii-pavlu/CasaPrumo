@@ -21,6 +21,8 @@ export interface RecordedPayment {
   cents: number;
   /** The order's state after it, as the server says (the demo works it out). */
   orderStatus: "job_scheduled" | "partially_paid" | "paid";
+  /** The rest of an order marked paid by hand (B-42e): it was paid before this payment. */
+  late?: boolean;
 }
 
 interface Props {
@@ -66,7 +68,13 @@ export function PaymentSheet({ orderNumber, state, today, onServer, onClose, onD
       onDone(
         {
           cents,
-          orderStatus: state.stage === "advance" ? "job_scheduled" : covered ? "paid" : "partially_paid",
+          orderStatus:
+            state.stage === "advance"
+              ? "job_scheduled"
+              : state.stage === "late" || covered
+                ? "paid"
+                : "partially_paid",
+          late: state.stage === "late",
         },
         false,
       );
@@ -80,7 +88,8 @@ export function PaymentSheet({ orderNumber, state, today, onServer, onClose, onD
       result = { status: "error" };
     }
     setBusy(false);
-    if (result.status === "ok") onDone({ cents, orderStatus: result.orderStatus }, true);
+    if (result.status === "ok")
+      onDone({ cents, orderStatus: result.orderStatus, late: state.stage === "late" }, true);
     else if (result.status === "invalid") setErrors(result.errors);
     else setFailure(t(`payment.status.${result.status}`));
   };
@@ -93,7 +102,13 @@ export function PaymentSheet({ orderNumber, state, today, onServer, onClose, onD
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("payment.title", { number: orderNumber })}
-      description={t(state.stage === "advance" ? "payment.descriptionAdvance" : "payment.descriptionDue")}
+      description={t(
+        state.stage === "advance"
+          ? "payment.descriptionAdvance"
+          : state.stage === "late"
+            ? "payment.descriptionLate"
+            : "payment.descriptionDue",
+      )}
     >
       <form
         className="flex flex-col gap-4"
