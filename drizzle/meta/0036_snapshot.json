@@ -1,5 +1,5 @@
 {
-  "id": "1aaa3e56-2dfa-41bb-b55e-c6f3f8e82831",
+  "id": "6dda5126-4cd4-46fc-acc7-d9ca56514ab9",
   "prevId": "7a9813a2-ccea-48c1-bc1b-ec5d074e3c88",
   "version": "7",
   "dialect": "postgresql",
@@ -4660,6 +4660,12 @@
           "name": "payment_refund_clashes_bank_refund_key",
           "columns": [
             {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "bank_refund_id",
               "isExpression": false,
               "asc": true,
@@ -4884,6 +4890,12 @@
         "payment_refunds_bank_refund_key": {
           "name": "payment_refunds_bank_refund_key",
           "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "bank_refund_id",
               "isExpression": false,

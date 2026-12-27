@@ -572,7 +572,11 @@ export async function cancelRefund(
       action: "update",
       entityType: "order",
       entityId: order.id,
-      summaryRu: `Заказ ${label}: ${STATUS_RU[status]} → ${STATUS_RU[next]}, получено ${formatMoney(money.receivedCents)} из ${formatMoney(finalCents)} (возврат ${formatMoney(cents)} отменён)`,
+      summaryRu: `Заказ ${label}: ${STATUS_RU[status]} → ${STATUS_RU[next]}, получено ${formatMoney(money.receivedCents)} из ${formatMoney(finalCents)} (возврат ${formatMoney(cents)} отменён${
+        clash && clash.bookedCents > 0
+          ? `, вместо него записан возврат банка ${formatMoney(clash.bookedCents)}`
+          : ""
+      })`,
       diff: {
         before: { status },
         after: {

@@ -598,6 +598,23 @@ describe("nightly books check (B-47 S4)", () => {
       expect(check.issues).not.toContainEqual({ kind: "refund_undecided", id: settled });
     }));
 
+  it("lists a bank refund that waits as a clash for 7 days (S1d)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const clash = async (key: string, days: number) =>
+        one(
+          tx,
+          sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+              values (${b.payment}, 'E00000000202612271500CLASH00001', ${key}, 1000, 45000, now() - make_interval(days => ${days}))
+              returning id`,
+        );
+      await clash("D-recent", 6);
+      const old = await clash("D-old", 8);
+      const check = await checkBooks(tx);
+      expect(check.byKind.refund_clash).toBe(1);
+      expect(check.issues).toContainEqual({ kind: "refund_clash", id: old });
+    }));
+
   it("a paid commission whose payment was cancelled and recorded again is clean once the order is paid again (S1f)", () =>
     rolledBack(async (tx) => {
       const b = await books(tx);

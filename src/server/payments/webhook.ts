@@ -118,6 +118,10 @@ const pixTimeOf = (value: unknown): Date | null => {
   return Number.isNaN(at.getTime()) || year < FIRST_PIX_YEAR || year > LAST_PIX_YEAR ? null : at;
 };
 
+/** What the devoluções gave back: all but those the bank says it did not make (`NAO_REALIZADO`). */
+const sumOfMade = (refunds: readonly { amountCents: number; status: string }[]) =>
+  refunds.reduce((sum, r) => (r.status === "NAO_REALIZADO" ? sum : sum + r.amountCents), 0);
+
 /** A devolução's time (BCB `horario`: `liquidacao`, else `solicitacao`), or null when there is none to read. */
 const refundTimeOf = (horario: unknown): Date | null => {
   if (horario === null || typeof horario !== "object") return null;
@@ -147,7 +151,9 @@ function receivedPixOf(entry: PixEntry, index: number): ReceivedPix {
     const refundedAt = refundTimeOf(r.horario);
     return { id, amountCents: cents, status, ...(refundedAt && { refundedAt }) };
   });
-  const refunded = refunds.reduce((sum, r) => sum + r.amountCents, 0);
+  // A devolução the bank did not make (`NAO_REALIZADO`) gave nothing back: a failed one and the
+  // one that then went through, each of the whole Pix, are a record the panel must read.
+  const refunded = sumOfMade(refunds);
   if (refunded > amountCents) throw invalid("refunds exceed the amount paid", { index });
   if (new Set(refunds.map((r) => r.id)).size !== refunds.length)
     throw invalid("refund id repeated", { index });
@@ -236,8 +242,7 @@ export function parseWebhookBody(body: string): PixWebhookBatch {
       refunds.set(r.id, r);
     }
     const merged = [...refunds.values()];
-    if (merged.reduce((sum, r) => sum + r.amountCents, 0) > seen.amountCents)
-      throw invalid("refunds exceed the amount paid", { index });
+    if (sumOfMade(merged) > seen.amountCents) throw invalid("refunds exceed the amount paid", { index });
     const changed =
       merged.length !== seen.refunds.length || merged.some((r, i) => r.status !== seen.refunds[i]?.status);
     byE2e.set(pix.e2eId, { ...seen, refunds: merged });

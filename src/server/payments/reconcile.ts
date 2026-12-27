@@ -26,7 +26,8 @@
  * S1d-2: a bank refund that waits as a clash (`payment_refund_clashes`) is
  * usually on a Pix older than the window, so each run also reads the Pix of
  * waiting clashes from the bank by their EndToEndId (`getReceivedPix`, at most
- * `CLASH_REREAD_MAX` a run, oldest first) and books them again: a refund that
+ * `CLASH_REREAD_MAX` a run, the least recently tried first, one older than 7
+ * days once a day) and books them again: a refund that
  * fits now is booked and its clash closed. A bank that does not answer, or a
  * Pix it no longer returns, leaves the clash for the next run; it never fails
  * the run.
@@ -117,17 +118,33 @@ export interface ReconcileResult {
   clashesReread: { read: number; unanswered: number };
 }
 
-/** EndToEndIds of Pix with a waiting refund clash, oldest first, outside `listed`. */
-async function waitingClashPix(db: DbExecutor, listed: ReadonlySet<string>): Promise<string[]> {
+/**
+ * EndToEndIds of Pix with a waiting refund clash, outside `listed`, the least recently tried
+ * first (`updated_at`, set at each try), so clashes that never fit do not keep newer ones from
+ * being read; one waiting more than 7 days is tried once a day at most.
+ */
+async function waitingClashPix(db: DbExecutor, listed: ReadonlySet<string>, now: Date): Promise<string[]> {
   return db.transaction(async (tx) => {
     await setRowScope(tx, systemScope);
     const { rows } = await tx.execute<{ e2e_id: string }>(sql`
-      select e2e_id from payment_refund_clashes where resolved_at is null
-      group by e2e_id order by min(detected_at), e2e_id limit ${CLASH_REREAD_MAX + listed.size}`);
+      select e2e_id from payment_refund_clashes
+      where resolved_at is null
+        and (detected_at > ${now}::timestamptz - interval '7 days'
+             or updated_at < ${now}::timestamptz - interval '1 day')
+      group by e2e_id order by min(updated_at), e2e_id limit ${CLASH_REREAD_MAX + listed.size}`);
     return rows
       .map((r) => r.e2e_id)
       .filter((id) => !listed.has(id))
       .slice(0, CLASH_REREAD_MAX);
+  });
+}
+
+/** Marks the waiting clashes of a Pix as tried now (see `waitingClashPix`). */
+async function triedClashes(db: DbExecutor, e2eId: string, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    await setRowScope(tx, systemScope);
+    await tx.execute(sql`update payment_refund_clashes set updated_at = ${now}
+                         where e2e_id = ${e2eId} and resolved_at is null`);
   });
 }
 
@@ -219,7 +236,8 @@ export async function reconcileReceivedPix(
 
   // S1d-2: the Pix of waiting refund clashes, read again by their EndToEndId.
   const clashesReread = { read: 0, unanswered: 0 };
-  for (const e2eId of await waitingClashPix(db, new Set(listed.map((p) => p.e2eId)))) {
+  for (const e2eId of await waitingClashPix(db, new Set(listed.map((p) => p.e2eId)), now)) {
+    await triedClashes(db, e2eId, now);
     let pix: ReceivedPix | null = null;
     try {
       pix = await provider.getReceivedPix(e2eId);

@@ -14,10 +14,13 @@ CREATE TABLE "payment_refund_clashes" (
 	CONSTRAINT "payment_refund_clashes_resolved" CHECK (("payment_refund_clashes"."resolved_at" is null) = ("payment_refund_clashes"."resolved_refund_id" is null))
 );
 --> statement-breakpoint
+DROP INDEX "payment_refunds_bank_refund_key";--> statement-breakpoint
 ALTER TABLE "payment_refund_clashes" ADD CONSTRAINT "payment_refund_clashes_payment_id_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."payments"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payment_refund_clashes" ADD CONSTRAINT "payment_refund_clashes_resolved_refund_id_payment_refunds_id_fk" FOREIGN KEY ("resolved_refund_id") REFERENCES "public"."payment_refunds"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "payment_refund_clashes_bank_refund_key" ON "payment_refund_clashes" USING btree ("bank_refund_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "payment_refund_clashes_bank_refund_key" ON "payment_refund_clashes" USING btree ("payment_id","bank_refund_id");--> statement-breakpoint
 CREATE INDEX "payment_refund_clashes_open_idx" ON "payment_refund_clashes" USING btree ("payment_id") WHERE "payment_refund_clashes"."resolved_at" is null;--> statement-breakpoint
+CREATE UNIQUE INDEX "payment_refunds_bank_refund_key" ON "payment_refunds" USING btree ("payment_id","bank_refund_id");
+--> statement-breakpoint
 -- S1d: a devolução that does not fit its Pix waits here. Read by those who see payments (the owner,
 -- the manager, the accountant, the server); written by the server alone, never removed.
 ALTER TABLE payment_refund_clashes ENABLE ROW LEVEL SECURITY;
