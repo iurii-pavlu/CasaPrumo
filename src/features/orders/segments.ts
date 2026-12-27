@@ -13,6 +13,7 @@ import {
   type ServiceKind,
 } from "@/demo/clients";
 import type { CityId, Client, LocalizedText, Order } from "@/demo/types";
+import { consentAnswer, type PhotoConsent } from "@/features/photo-consent/consent";
 
 export interface ClientRow {
   client: Client;
@@ -205,11 +206,23 @@ export function drawerOrderFor<T extends Order>(clientId: string, orders: readon
   return own.find((o) => o.status !== "paid" && o.status !== "lost") ?? own[0];
 }
 
+const photoConsentOf = (consent: PhotoConsent | undefined) => ({
+  given: consentAnswer(consent) === "anonymous",
+  answeredOn: consent?.answeredOn ?? null,
+  via: consent?.via ?? null,
+});
+
 /** LGPD data export of one client (Phase A: the demo record as JSON). */
 export function clientExport(
   row: ClientRow,
   orders: readonly Order[],
-  extra: { address?: string; exportedAt: string; demo?: boolean },
+  extra: {
+    address?: string;
+    exportedAt: string;
+    demo?: boolean;
+    /** The answers about job photos by order number (C-03). */
+    photoConsents?: Readonly<Record<string, PhotoConsent>>;
+  },
 ): string {
   const { client } = row;
   return JSON.stringify(
@@ -235,6 +248,8 @@ export function clientExport(
           job: o.title["pt-BR"],
           amountCents: o.amountCents,
           paidAt: o.paidAt ?? null,
+          // May the photos of this job be shown, without name and address (C-03).
+          photoConsent: photoConsentOf(extra.photoConsents?.[o.number]),
         })),
     },
     null,

@@ -65,6 +65,8 @@ export default defineConfig({
         MAIL_MOCK_DIR: "test-results/mail-outbox",
         CP_AUTH_MODE: "real",
         CP_DATA_SOURCE: "db",
+        // The Instagram bot's webhook (C-09, bot-webhook.spec.ts).
+        MANYCHAT_WEBHOOK_SECRET: "e2e-manychat-secret-0123456789abcdef",
         // As Vercel sets it on the test deployment (docs/VERCEL_TEST.md): Settings shows its notice.
         VERCEL: "1",
       },

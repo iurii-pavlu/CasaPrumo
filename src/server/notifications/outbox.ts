@@ -27,6 +27,8 @@ export interface NotificationEventInput {
   texts: NotificationTexts;
   /** Installers concerned (their own job or order), told when the rule says `ownerAndInstaller`. */
   installerIds?: readonly string[];
+  /** Replaces the rule's urgent mark for this one message (C-09: urgent only inside working hours). */
+  urgent?: boolean;
 }
 
 export interface QueuedResult {
@@ -49,7 +51,8 @@ export async function loadRule(tx: DbExecutor, event: ServerEvent): Promise<Rule
 
 async function queueIn(tx: DbExecutor, input: NotificationEventInput, now: Date): Promise<QueuedResult> {
   await setRowScope(tx, systemScope);
-  const rule = await loadRule(tx, input.event);
+  const stored = await loadRule(tx, input.event);
+  const rule = { ...stored, urgent: input.urgent ?? stored.urgent };
   if (!rule.enabled) return { queued: 0, deduped: 0, disabled: true };
 
   const owners = await tx

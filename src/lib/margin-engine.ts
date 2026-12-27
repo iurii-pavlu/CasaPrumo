@@ -238,7 +238,7 @@ export interface MarginContext {
   travelSource?: TravelSource;
   /** The fuel by distance, or why the trip could not be priced by it (B-49; the screen says which). */
   fuel?: FuelCost;
-  /** CAC of the lead's channel for the month: null until ad spend is tracked (Phase C, C1). */
+  /** CAC of the lead's channel for the month: null until CAC per channel exists (C-07). */
   adCostCents: number | null;
   rules: MarginRules;
 }

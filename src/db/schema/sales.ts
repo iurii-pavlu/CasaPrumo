@@ -126,9 +126,11 @@ export const leads = pgTable(
   "leads",
   {
     id: id(),
-    clientId: uuid("client_id")
-      .notNull()
-      .references(() => clients.id, { onDelete: "restrict" }),
+    /**
+     * Null only for a lead of the Instagram Direct bot (C-09): the bot knows no phone, so there is
+     * no client until the person writes in WhatsApp and the lead is linked (C-14).
+     */
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "restrict" }),
     source: leadSource("source").notNull(),
     campaignCode: text("campaign_code"),
     /** utm_source, utm_medium, utm_campaign… as received. */
@@ -147,6 +149,7 @@ export const leads = pgTable(
       "leads_campaign_code_format",
       sql`${t.campaignCode} is null or ${t.campaignCode} ~ '${sql.raw(campaignCodeFormat)}'`,
     ),
+    check("leads_client_known", sql`${t.clientId} is not null or ${t.source} = 'instagram_dm'`),
     check("leads_utm_object", sql`jsonb_typeof(${t.utm}) = 'object'`),
   ],
 );

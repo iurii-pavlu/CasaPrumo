@@ -15,6 +15,7 @@ export type JobFlowErrorCode =
   | "ORDER_NOT_READY"
   | "AMOUNT_MISSING"
   | "UNCHANGED"
+  | "PHOTO_CONSENT_DECLINED"
   | "SETTINGS_INVALID";
 
 const statusOf: Record<JobFlowErrorCode, number> = {
@@ -35,6 +36,8 @@ const statusOf: Record<JobFlowErrorCode, number> = {
   AMOUNT_MISSING: 409,
   // A checklist tap that changes nothing; the service answers it as a repeat, never as an error.
   UNCHANGED: 409,
+  // The client said «no» to the office: only the owner or a manager changes that answer (C-03).
+  PHOTO_CONSENT_DECLINED: 409,
   SETTINGS_INVALID: 500,
 };
 

@@ -28,8 +28,7 @@ import type { FileStorage } from "@/server/files";
 import type { PreparedImage } from "@/server/files/images";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { JobFlowError } from "./errors";
-import { jobPhotosOf } from "./photo-list";
-import { assertWorkable, lockOwnJob, MAX_PHOTOS, progressOf, UUID } from "./service";
+import { assertWorkable, lockOwnJob, MAX_PHOTOS, photosAndConsent, progressOf, UUID } from "./service";
 
 export const PHOTO_KINDS: readonly PhotoKind[] = ["before", "after"];
 
@@ -99,8 +98,10 @@ export async function addJobPhoto(
       summaryRu: `${actorName} добавил(а) фото ${kind === "after" ? "после" : "до"} работы по заказу ${orderNumber(order.number)} (${count + 1})`,
       diff: { before: { [field]: count }, after: { [field]: count + 1, fileId, kind } },
     });
-    const photos = (await jobPhotosOf(tx, [job.id])).get(job.id) ?? [];
-    return { job: { ...progressOf(updated, order), photos }, fileId };
+    return {
+      job: { ...progressOf(updated, order), ...(await photosAndConsent(tx, job.id, order.id)) },
+      fileId,
+    };
   });
 }
 

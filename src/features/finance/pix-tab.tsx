@@ -102,7 +102,9 @@ export function PixTab({ pix, ledger, onMatch }: Props) {
               return (
                 <li key={p.id} className="flex flex-wrap justify-between gap-2">
                   <span>
-                    {t("pix.payer", { payer: p.payerMasked })} → {entry?.orderNumber}
+                    {t("pix.payer", { payer: p.payerMasked })} →{" "}
+                    {/* A Pix on no order sent back in full (S1) is settled with no order. */}
+                    {entry?.orderNumber ?? t("pix.returned")}
                   </span>
                   <span className="text-muted-foreground tabular-nums">
                     {entry ? formatMoney(entry.amountCents) : "—"} ·{" "}

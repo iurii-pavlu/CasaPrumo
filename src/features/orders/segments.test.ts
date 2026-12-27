@@ -99,12 +99,32 @@ describe("drawer and LGPD export", () => {
 
   it("exports the client's data with consent and orders", () => {
     const row = rows.find((r) => r.client.id === "c-fernanda")!;
-    const data = JSON.parse(clientExport(row, orders, { exportedAt: "2026-12-07" }));
+    const data = JSON.parse(
+      clientExport(row, orders, {
+        exportedAt: "2026-12-07",
+        photoConsents: {
+          "#0131": { answer: "anonymous", via: "on_site", answeredOn: "2026-12-05", recordedBy: "Mestre" },
+        },
+      }),
+    );
     expect(data.client.name).toBe("Fernanda");
     expect(data.marketingConsent).toEqual({ given: true, since: "2026-12-05" });
     expect(data.orders).toEqual([
-      { number: "#0131", status: "paid", job: "TV e prateleira", amountCents: 69_000, paidAt: "2026-12-05" },
+      {
+        number: "#0131",
+        status: "paid",
+        job: "TV e prateleira",
+        amountCents: 69_000,
+        paidAt: "2026-12-05",
+        photoConsent: { given: true, answeredOn: "2026-12-05", via: "on_site" },
+      },
     ]);
+  });
+
+  it("exports an order whose client was not asked about the photos as no consent", () => {
+    const row = rows.find((r) => r.client.id === "c-fernanda")!;
+    const data = JSON.parse(clientExport(row, orders, { exportedAt: "2026-12-07" }));
+    expect(data.orders[0].photoConsent).toEqual({ given: false, answeredOn: null, via: null });
   });
 });
 

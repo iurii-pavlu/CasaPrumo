@@ -20,17 +20,12 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { followUpText, type FollowUpKind } from "@/demo/leads";
-import {
-  DEFAULT_WORKING_HOURS,
-  followUpDueAt,
-  parseWorkingHours,
-  WORKING_HOURS_KEY,
-  type WorkingHours,
-} from "@/features/orders/follow-up-schedule";
+import { followUpDueAt } from "@/features/orders/follow-up-schedule";
 import { waMeLink } from "@/features/quote/message";
+import type { WorkCalendar } from "@/lib/working-time";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
-import { settingAt } from "@/server/quotes/rules";
+import { loadWorkCalendar, WorkCalendarError } from "@/server/calendar";
 import { localInstant, orderNumber } from "@/server/repositories/db/shared";
 
 export type FollowUpErrorCode =
@@ -57,18 +52,25 @@ const shortLocal = (at: Date) => {
   return `${s.slice(8, 10)}.${s.slice(5, 7)} ${s.slice(11, 16)}`;
 };
 
-/** The working hours in force at `at`: the setting, or the default when none is stored. */
-export async function loadWorkingHours(db: DbExecutor, at: Date): Promise<WorkingHours> {
-  const value = await settingAt(db, WORKING_HOURS_KEY, at);
-  if (value === undefined) return DEFAULT_WORKING_HOURS;
-  const hours = parseWorkingHours(value);
-  if (!hours) throw new FollowUpError("SETTINGS_INVALID", `Setting "${WORKING_HOURS_KEY}" is not valid`);
-  return hours;
+/** The work calendar of the order's city in force at `at` (its municipal holidays count there). */
+async function calendarOfOrder(db: DbExecutor, orderId: string, at: Date): Promise<WorkCalendar> {
+  const [order] = await db
+    .select({ city: schema.cities.slug })
+    .from(schema.orders)
+    .innerJoin(schema.cities, eq(schema.cities.id, schema.orders.cityId))
+    .where(eq(schema.orders.id, orderId));
+  try {
+    return await loadWorkCalendar(db, order?.city ?? null, at);
+  } catch (error) {
+    if (error instanceof WorkCalendarError) throw new FollowUpError("SETTINGS_INVALID", error.message);
+    throw error;
+  }
 }
 
 /**
  * Plans the +24 h and +72 h follow-ups of a quote just sent, inside the
- * working hours, in the sender's open transaction (the order row locked). A
+ * working hours and never on a closed day of the order's city (C-02), in the
+ * sender's open transaction (the order row locked). A
  * follow-up already planned for the quote stays as it is (unique per quote and
  * kind); pending follow-ups of the order's earlier quotes are cancelled, so the
  * client is reminded of the newest quote only, once.
@@ -79,7 +81,7 @@ export async function planFollowUps(
   quote: { id: string; orderId: string; orderNumber: number },
   sentAt: Date,
 ): Promise<{ kind: FollowUpKind; dueAt: Date }[]> {
-  const hours = await loadWorkingHours(tx, sentAt);
+  const calendar = await calendarOfOrder(tx, quote.orderId, sentAt);
   await cancelPendingFollowUps(
     tx,
     audit,
@@ -91,7 +93,7 @@ export async function planFollowUps(
   const kinds: FollowUpKind[] = ["retorno_24h", "ultimo_72h"];
   const planned = await tx
     .insert(schema.followUps)
-    .values(kinds.map((kind) => ({ quoteId: quote.id, kind, dueAt: followUpDueAt(sentAt, kind, hours) })))
+    .values(kinds.map((kind) => ({ quoteId: quote.id, kind, dueAt: followUpDueAt(sentAt, kind, calendar) })))
     .onConflictDoNothing({ target: [schema.followUps.quoteId, schema.followUps.kind] })
     .returning({ id: schema.followUps.id, kind: schema.followUps.kind, dueAt: schema.followUps.dueAt });
   const label = orderNumber(quote.orderNumber);

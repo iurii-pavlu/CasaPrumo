@@ -11,8 +11,9 @@
  * - Open: on an order whose work was done (waiting for its money, partly paid
  *   or paid); one open case per order and type, so a double tap opens one.
  *   The answer time is now + the hours of `cases.rules` (complaint 24 h,
- *   warranty 72 h by default) in force at that moment; a stored value that
- *   does not parse stops the open (`SETTINGS_INVALID`).
+ *   warranty 72 h by default) in force at that moment, without the closed days
+ *   of the order's city (C-02); a stored value that does not parse stops the
+ *   open (`SETTINGS_INVALID`).
  * - «Написать в WhatsApp»: the screen opens the prepared wa.me message (the
  *   app sends nothing); the server journals it (`send_prepared`) and moves an
  *   open case to `in_progress`, the overdue mark then goes.
@@ -35,8 +36,10 @@ import {
   type CaseErrors,
   type OpenCaseDraft,
 } from "@/features/orders/case-form";
+import { deadlineSkippingClosedDays } from "@/lib/working-time";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { loadWorkCalendar, WorkCalendarError } from "@/server/calendar";
 import { settingAt } from "@/server/quotes/rules";
 import { localInstant, orderNumber } from "@/server/repositories/db/shared";
 
@@ -117,6 +120,16 @@ export async function loadCaseRules(tx: DbExecutor, at: Date) {
   return rules;
 }
 
+/** When the client is answered at the latest: `hours` from `now`, closed days of `city` not counted. */
+async function answerBy(tx: DbExecutor, city: string, hours: number, now: Date): Promise<Date> {
+  try {
+    return deadlineSkippingClosedDays(now, hours, await loadWorkCalendar(tx, city, now));
+  } catch (error) {
+    if (error instanceof WorkCalendarError) throw new CaseError("SETTINGS_INVALID", error.message);
+    throw error;
+  }
+}
+
 /** Opens a case on the order `orderNumber` («#0142»). */
 export async function openCase(
   tx: DbExecutor,
@@ -135,10 +148,16 @@ export async function openCase(
     number === null
       ? []
       : await tx
-          .select({ id: schema.orders.id, number: schema.orders.number, status: schema.orders.status })
+          .select({
+            id: schema.orders.id,
+            number: schema.orders.number,
+            status: schema.orders.status,
+            city: schema.cities.slug,
+          })
           .from(schema.orders)
+          .innerJoin(schema.cities, eq(schema.cities.id, schema.orders.cityId))
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
-          .for("update");
+          .for("update", { of: schema.orders });
   if (!order) throw new CaseError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
   if (!(ELIGIBLE as readonly string[]).includes(order.status))
@@ -159,7 +178,7 @@ export async function openCase(
   if (open) throw new CaseError("ALREADY_OPEN", `Order ${label} already has an open ${type} case`);
 
   const hours = slaHoursOf(await loadCaseRules(tx, now), type);
-  const slaDueAt = new Date(now.getTime() + hours * 3_600_000);
+  const slaDueAt = await answerBy(tx, order.city, hours, now);
   const [saved] = await tx
     .insert(schema.cases)
     .values({

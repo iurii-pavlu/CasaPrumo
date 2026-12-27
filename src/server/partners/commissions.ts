@@ -51,11 +51,19 @@ import { formatMoney } from "@/lib/format";
 import { percentOf, sumCents } from "@/lib/money";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { recomputePartnerOverpayment } from "@/server/payments/overpayments";
 import { receivedOf } from "@/server/payments/received";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 
 export type CommissionErrorCode =
-  "FORBIDDEN" | "NOT_FOUND" | "INVALID" | "NOT_ACCRUED" | "STALE" | "NOTHING_TO_PAY" | "DUPLICATE";
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "INVALID"
+  | "NOT_ACCRUED"
+  | "STALE"
+  | "NOTHING_TO_PAY"
+  | "DUPLICATE"
+  | "OVERPAYMENT_LINE";
 
 /** The commission cannot be changed as asked; nothing was written. */
 export class CommissionError extends Error {
@@ -512,6 +520,7 @@ export async function cancelPartnerCommission(
       kind: schema.partnerCommissions.kind,
       orderId: schema.partnerCommissions.orderId,
       amountCents: schema.partnerCommissions.amountCents,
+      overpaymentId: schema.partnerCommissions.overpaymentId,
       partnerName: schema.partners.name,
       orderNumber: schema.orders.number,
     })
@@ -521,6 +530,9 @@ export async function cancelPartnerCommission(
     .where(eq(schema.partnerCommissions.id, request.commissionId))
     .for("update", { of: schema.partnerCommissions });
   if (!row) throw new CommissionError("NOT_FOUND", "No such commission");
+  // A line that withholds an overpayment or gives it back belongs to that decision (S1c-2).
+  if (row.overpaymentId)
+    throw new CommissionError("OVERPAYMENT_LINE", "This line belongs to an overpayment decision");
   if (row.status !== "accrued")
     throw new CommissionError("NOT_ACCRUED", "Only an accrued commission is cancelled");
   if (row.kind === "accrual" && live.some((r) => r.kind !== "accrual"))
@@ -539,6 +551,8 @@ export async function cancelPartnerCommission(
     summaryRu: `${KIND_RU[row.kind]} партнёру «${row.partnerName}» за заказ ${orderNumber(row.orderNumber)} (${signedMoney(row.amountCents, row.kind)}) отменена: ${reason}`,
     diff: { before: { status: "accrued" }, after: { status: "cancelled", reason } },
   });
+  // What the partner was paid or is owed changed: an open overpayment shows it before a decision.
+  await recomputePartnerOverpayment(tx, audit, row.orderId, now);
 }
 
 /**
@@ -796,6 +810,7 @@ export async function correctPartnerCommission(
       },
     },
   });
+  await recomputePartnerOverpayment(tx, audit, target.orderId, now);
   return { correctionId: inserted!.id, orderTotalCents: total };
 }
 
@@ -1028,7 +1043,8 @@ export interface DroppedCommissions {
   /** Rows that were still accrued and are now cancelled with the payment. */
   cancelled: { id: string; kind: "accrual" | "correction" | "top_up"; amountCents: number }[];
   /**
-   * The owner's corrections cancelled with an unpaid accrual: the new accrual,
+   * The owner's corrections cancelled with an unpaid accrual (not a refund's automatic one,
+   * which is cancelled too): the new accrual,
    * when the order is paid again, is the full amount, so the owner may enter
    * them again.
    */
@@ -1037,6 +1053,7 @@ export interface DroppedCommissions {
   keptCorrections: { id: string; amountCents: number }[];
   /** What the partner was already paid for the order: an overpayment the owner decides on (S1c). */
   paidCents: number;
+  partnerId: string | null;
   partnerName: string | null;
 }
 
@@ -1070,6 +1087,7 @@ export async function dropOrderCommissions(
     droppedCorrections: [],
     keptCorrections: [],
     paidCents: 0,
+    partnerId: null,
     partnerName: null,
   };
   const live = await liveRowsOf(tx, order.id);
@@ -1080,6 +1098,8 @@ export async function dropOrderCommissions(
       kind: schema.partnerCommissions.kind,
       status: schema.partnerCommissions.status,
       amountCents: schema.partnerCommissions.amountCents,
+      partnerId: schema.partnerCommissions.partnerId,
+      refundId: schema.partnerCommissions.refundId,
       partnerName: schema.partners.name,
     })
     .from(schema.partnerCommissions)
@@ -1098,7 +1118,11 @@ export async function dropOrderCommissions(
   const accrued = rows
     .filter((r) => r.status === "accrued" && !keep(r))
     .sort((a, b) => Number(a.kind === "accrual") - Number(b.kind === "accrual"));
-  const result: DroppedCommissions = { ...none, partnerName: rows[0].partnerName };
+  const result: DroppedCommissions = {
+    ...none,
+    partnerId: rows[0].partnerId,
+    partnerName: rows[0].partnerName,
+  };
   for (const row of accrued) {
     const amountCents = Number(row.amountCents);
     await tx
@@ -1117,7 +1141,10 @@ export async function dropOrderCommissions(
       },
     });
     result.cancelled.push({ id: row.id, kind: row.kind, amountCents });
-    if (row.kind === "correction") result.droppedCorrections.push({ id: row.id, amountCents });
+    // A refund's own correction (S1b-2b) is cancelled too, but it is not the owner's to enter
+    // again: the new accrual is taken from the money and the amount as they are then.
+    if (row.kind === "correction" && row.refundId === null)
+      result.droppedCorrections.push({ id: row.id, amountCents });
   }
   result.keptCorrections = rows
     .filter((r) => r.status === "accrued" && keep(r))

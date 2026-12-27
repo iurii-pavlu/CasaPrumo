@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
 import { notificationDispatch } from "./notifications";
+import { pixLateRefunds } from "./pix-late-refunds";
 import { pixReconcile } from "./pix-reconcile";
 import { assertValidJobs, jobs } from "./registry";
 import { errorText } from "./runner";
@@ -34,6 +35,12 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(pixReconcile);
     expect(pixReconcile.name).toBe("inter_pix_reconcile");
     expect(pixReconcile.schedule).toBe("*/15 * * * *");
+  });
+
+  it("has the late refunds read nightly at 02:10, before the books check (S1d-3)", () => {
+    expect(jobs).toContain(pixLateRefunds);
+    expect(pixLateRefunds.name).toBe("inter_pix_late_refunds");
+    expect(pixLateRefunds.schedule).toBe("10 2 * * *");
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {
