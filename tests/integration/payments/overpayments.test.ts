@@ -780,6 +780,30 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
     });
   });
 
+  it("a correction that takes all of it off an order still not paid closes the row, saying so", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const a = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, a.paid.paymentId, 45_000);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        correctPartnerCommission(inner, audit, owner, {
+          commissionId: a.accrualId,
+          amountCents: -4_500,
+          reason: "Parceiro devolveu a comissão",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+      expect(await overpaymentsOf(tx, w.orderA)).toContainEqual(
+        expect.objectContaining({
+          kind: "partner",
+          status: "closed",
+          reason: "выплаченное по заказу уменьшилось: ничего не переплачено",
+        }),
+      );
+    });
+  });
+
   it("waived with a reason; the owner only", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);

@@ -51,6 +51,23 @@ export async function lockDuePayouts(tx: DbExecutor, userIds: readonly string[])
     .for("update");
 }
 
+/**
+ * The due payouts of every installer of the order (its team, its accruals, its overpayments),
+ * locked as `lockDuePayouts` does: taken first by the paying and unpaying paths, before the
+ * accrual or the overpayments touch any of them, so two orders with the same installers queue.
+ */
+export async function lockOrderPayouts(tx: DbExecutor, orderId: string): Promise<void> {
+  const rows = await tx.execute<{ user_id: string }>(
+    sql`select user_id from order_installers where order_id = ${orderId}
+        union select user_id from payout_accruals where order_id = ${orderId}
+        union select user_id from overpayments where order_id = ${orderId} and user_id is not null`,
+  );
+  await lockDuePayouts(
+    tx,
+    rows.rows.map((r) => r.user_id),
+  );
+}
+
 /** The due payouts that still carry part of this overpayment's withholding, earliest first. */
 export async function withheldOn(tx: DbExecutor, overpaymentId: string) {
   const rows = await tx

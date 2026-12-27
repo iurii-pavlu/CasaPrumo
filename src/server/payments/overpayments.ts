@@ -360,7 +360,10 @@ async function settleShare(
   }
 
   if (open) {
-    const reason = "заказ оплачен снова: ничего не переплачено";
+    const reason =
+      order.status === "paid"
+        ? "заказ оплачен снова: ничего не переплачено"
+        : "выплаченное по заказу уменьшилось: ничего не переплачено";
     await tx
       .update(schema.overpayments)
       .set({ status: "closed", reason, updatedAt: now })

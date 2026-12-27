@@ -16,6 +16,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { dropOrderCommissions, type DroppedCommissions } from "@/server/partners/commissions";
 import { dropOrderPay, type DroppedPay } from "@/server/payouts/accrual";
 import { orderNumber } from "@/server/repositories/db/shared";
+import { lockOrderPayouts } from "@/server/payouts/withholdings";
 import { recordOverpayments, type OverpaymentLine } from "./overpayments";
 
 export interface UnpaidOrder {
@@ -38,6 +39,8 @@ export async function unpayOrder(
   refundId: string | null = null,
 ): Promise<UnpaidOrder> {
   const label = orderNumber(order.number);
+  // The installers' due payouts first, before the accrual or the overpayments lock any of them.
+  await lockOrderPayouts(tx, order.id);
   const pay = await dropOrderPay(tx, audit, order, whyRu);
   const commissions = await dropOrderCommissions(tx, audit, order, paymentId, whyRu, now);
   const marginRemoved = await dropOrderMargin(tx, audit, order, whyRu);
