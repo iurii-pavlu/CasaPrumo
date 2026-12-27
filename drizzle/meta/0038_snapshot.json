@@ -1,5 +1,5 @@
 {
-  "id": "1db5f795-a95e-48a3-ac08-225874b72660",
+  "id": "6066baad-7785-4aec-ab6e-d52b700e933d",
   "prevId": "1b39c17f-f3db-44fa-97e1-7f33b05fb221",
   "version": "7",
   "dialect": "postgresql",
@@ -9524,92 +9524,6 @@
         }
       },
       "isRLSEnabled": false
-    },
-    "public.order_photo_consents": {
-      "name": "order_photo_consents",
-      "schema": "",
-      "columns": {
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "answer": {
-          "name": "answer",
-          "type": "photo_consent_answer",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "via": {
-          "name": "via",
-          "type": "photo_consent_via",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "order_photo_consents_order_id_orders_id_fk": {
-          "name": "order_photo_consents_order_id_orders_id_fk",
-          "tableFrom": "order_photo_consents",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "order_photo_consents_recorded_by_users_id_fk": {
-          "name": "order_photo_consents_recorded_by_users_id_fk",
-          "tableFrom": "order_photo_consents",
-          "tableTo": "users",
-          "columnsFrom": [
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -9958,24 +9872,6 @@
       "values": [
         "due",
         "paid"
-      ]
-    },
-    "public.photo_consent_answer": {
-      "name": "photo_consent_answer",
-      "schema": "public",
-      "values": [
-        "no",
-        "anonymous"
-      ]
-    },
-    "public.photo_consent_via": {
-      "name": "photo_consent_via",
-      "schema": "public",
-      "values": [
-        "on_site",
-        "whatsapp",
-        "phone",
-        "in_person"
       ]
     },
     "public.pix_charge_status": {
