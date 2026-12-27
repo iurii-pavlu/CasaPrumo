@@ -9,7 +9,10 @@ import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { useDemoRole } from "@/components/shell/demo-role";
 import type { Locale } from "@/i18n/config";
+import { formatDate } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
 import { canEditSettings } from "@/lib/permissions";
+import type { SpendDay } from "./ad-spend";
 import {
   campaignMessage,
   campaignUtmLink,
@@ -22,6 +25,10 @@ interface Props {
   campaign: CampaignRow;
   contractors: readonly CampaignContractor[];
   whatsappDigits: string | null;
+  /** The campaign's latest days of spend, newest first (C-04). */
+  days: readonly SpendDay[];
+  /** Opens a day to correct its figures. */
+  onCorrect: (day: SpendDay) => void;
   canEdit: boolean;
   onClose: () => void;
   onSetActive: (campaign: CampaignRow, active: boolean) => Promise<void>;
@@ -54,11 +61,16 @@ function ReadyLink({ link, testId }: { link: string; testId: string }) {
   );
 }
 
-/** A campaign with its two links (C-01, docs/UTM.md): WhatsApp with the code, a site page with UTM. */
+/** Days of spend the sheet lists. */
+const DAYS_SHOWN = 14;
+
+/** A campaign with its two links (C-01, docs/UTM.md): WhatsApp with the code, a site page with UTM; and its latest days of spend. */
 export function CampaignSheet({
   campaign,
   contractors,
   whatsappDigits,
+  days,
+  onCorrect,
   canEdit,
   onClose,
   onSetActive,
@@ -136,6 +148,38 @@ export function CampaignSheet({
             />
           </label>
           {utm && <ReadyLink link={utm} testId="campaign-utm-link" />}
+        </section>
+
+        <section className="flex flex-col gap-2" data-testid="campaign-spend">
+          <h3 className="text-sm font-bold">{t("spend.daysTitle")}</h3>
+          {days.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("spend.none")}</p>
+          ) : (
+            <ul className="flex flex-col">
+              {days.slice(0, DAYS_SHOWN).map((d) => (
+                <li key={d.date} className="flex items-center justify-between gap-3 border-b border-border">
+                  <span>{formatDate(d.date)}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {t(`spend.source.${d.source}`)}
+                  </span>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => onCorrect(d)}
+                      className="min-h-11 font-medium text-primary underline underline-offset-2 md:min-h-9"
+                      aria-label={t("spend.correct", { date: formatDate(d.date) })}
+                    >
+                      {formatMoney(d.spendCents)}
+                    </button>
+                  ) : (
+                    <span className="flex min-h-11 items-center font-medium md:min-h-9">
+                      {formatMoney(d.spendCents)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {canEdit && (

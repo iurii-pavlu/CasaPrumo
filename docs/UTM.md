@@ -1,6 +1,6 @@
 # Campaign codes and links
 
-> **Кратко (RU).** У каждой рекламной кампании свой код, например `IG05`. Создай кампанию в «Маркетинг → Кампании», скопируй готовую ссылку WhatsApp и поставь её в рекламу. Клиент открывает чат с текстом «Olá! Quero um orçamento (IG05)». Вставь этот текст в «+ Новая заявка», и панель сама поймёт, откуда пришёл клиент. Код не меняй и не используй второй раз: закрытая кампания продолжает считать свои заявки. Если реклама ведёт на сайт, там же возьми ссылку с UTM-метками.
+> **Кратко (RU).** У каждой рекламной кампании свой код, например `IG05`. Создай кампанию в «Маркетинг → Кампании», скопируй готовую ссылку WhatsApp и поставь её в рекламу. Клиент открывает чат с текстом «Olá! Quero um orçamento (IG05)». Вставь этот текст в «+ Новая заявка», и панель сама поймёт, откуда пришёл клиент. Код не меняй и не используй второй раз: закрытая кампания продолжает считать свои заявки. Если реклама ведёт на сайт, там же возьми ссылку с UTM-метками. Расходы вноси за день вручную или загружай CSV из рекламного кабинета; начни название кампании там с её кода, и она найдётся сама.
 
 How an ad is tied to the client it brings (C-01). The panel builds both links in Marketing → «Кампании»; do not type them by hand. Code: `src/features/marketing/campaign-logic.ts`.
 
@@ -44,3 +44,11 @@ For an ad that opens a page of the site instead of WhatsApp: paste the page's ad
 - Never put UTM parameters on links inside the site: they would overwrite where the visitor came from.
 - When the site exists, its WhatsApp button must put the visitor's `utm_campaign` code in brackets at the end of the prefilled text, so the lead is tied to the campaign the same way.
 - ChatGPT Ads (docs/BACKEND.md §22) get their own channel if that test ever starts.
+
+## 5. The spend (C-04)
+
+- Put the code in the campaign's name on the platform: `IG05 Cortinas · Reels`. A CSV then finds its campaign by itself. A code without digits is found only in brackets: `Suporte (TV)`.
+- Meta Ads Manager: level «Campaigns», breakdown by day, export as CSV. Google Ads: report «Campaigns» with the segment «Day», download as CSV. Without the days the file is refused.
+- Marketing → «Кампании» → «Загрузить CSV». The check shows which days are new and which change; the same file twice changes nothing.
+- One file should hold everything a campaign spent on its days: a day imported again replaces what was there. Several platform campaigns with one code in one file are added up.
+- Spend here is for the price of a lead and of a client only. The money itself goes to Finance once, as the card charge (category «Реклама»).
