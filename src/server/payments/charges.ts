@@ -22,7 +22,7 @@
  * phones finishing the same order are served one after the other; the bank is
  * called inside that transaction, which is why only this one order waits.
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { PixView } from "@/features/installer/job-flow";
@@ -31,6 +31,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { settingAt } from "@/server/quotes/rules";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { PixError } from "./errors";
+import { receivedOf } from "./received";
 import type { PixCharge, PixProvider } from "./types";
 
 /** `settings.key`: `{ chargeExpiresMinutes }`, how long a QR made at Finish stays payable. */
@@ -131,16 +132,16 @@ export function pixViewOf(
   return null;
 }
 
-/** What is still due on the order: its final amount less the confirmed payments (invariant 2). */
+/**
+ * What is still due on the order: its final amount less its received money
+ * (confirmed payments less their refunds, invariant 2). `confirmedCents` is
+ * that received figure.
+ */
 export async function amountDue(tx: DbExecutor, order: Pick<OrderRow, "id" | "finalAmountCents">) {
   const totalCents = order.finalAmountCents;
   if (totalCents === null || totalCents <= 0)
     throw new ChargeError("AMOUNT_MISSING", "The order has no amount to charge", { orderId: order.id });
-  const [paid] = await tx
-    .select({ confirmed: sql<string>`coalesce(sum(${schema.payments.amountCents}), 0)::text` })
-    .from(schema.payments)
-    .where(and(eq(schema.payments.orderId, order.id), eq(schema.payments.status, "confirmed")));
-  const confirmedCents = Number(paid?.confirmed ?? 0);
+  const { receivedCents: confirmedCents } = await receivedOf(tx, order.id);
   return { totalCents, confirmedCents, dueCents: totalCents - confirmedCents };
 }
 

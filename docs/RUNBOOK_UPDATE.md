@@ -67,7 +67,7 @@ The server never builds anything: these images were built and checked by GitHub 
 
 ## The updater agent (once per server)
 
-The «Сервер и обновления» button (B-43b) works through a small service on the server, the updater agent (`deploy/updater`, docs/adr/0015-updater-agent.md). Install it once, after the panel itself (`RUNBOOK_INSTALL.md`), from the panel's folder:
+The «Сервер и обновления» button (B-43b) works through a small service on the server, the updater agent (`deploy/updater`, docs/adr/0015-updater-agent.md). Install it once, after the panel itself (`RUNBOOK_INSTALL.md` step 35), from the panel's folder:
 
 ```
 sudo sh deploy/updater/setup.sh

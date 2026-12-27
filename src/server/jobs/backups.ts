@@ -40,6 +40,10 @@ export function backupNightlyJob(deps: BackupJobDeps = {}): JobDefinition {
   const retryLimit = JOB_DEFAULTS.retryLimit;
   return {
     name: "backup_nightly",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
+    // `backup_overdue_check` tells the owner at 04:00 when no backup went well today.
+    ownMissedAlert: true,
     description:
       "Base backup of PostgreSQL with WAL-G every night; alerts the owner on the last failed attempt",
     schedule: "0 3 * * *",
@@ -96,6 +100,8 @@ let offWarned = false;
 export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
   return {
     name: "backup_offsite",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
     description:
       "Copies new backup files, encrypted with the owner's age key, to the offsite bucket every 5 minutes",
     schedule: "*/5 * * * *",
@@ -141,6 +147,8 @@ export function backupOffsiteJob(deps: BackupJobDeps = {}): JobDefinition {
 export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
   return {
     name: "backup_verify",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
     description:
       "At 03:40 checks the newest base backup: recent, unchanged files, plausible size, complete offsite copy",
     schedule: "40 3 * * *",
@@ -166,6 +174,8 @@ export function backupVerifyJob(deps: BackupJobDeps = {}): JobDefinition {
 export function backupRetentionJob(deps: BackupJobDeps = {}): JobDefinition {
   return {
     name: "backup_retention",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
     description:
       "At 03:52, after a passed daily check, deletes base backups and WAL beyond 7 daily, 4 weekly and 12 monthly, here and offsite",
     schedule: "52 3 * * *",
@@ -194,6 +204,8 @@ let filesOffWarned = false;
 export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
   return {
     name: "backup_files",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
     description:
       "At 03:20 copies new files of the storage (photos, PDFs), encrypted with the owner's age key, to the offsite bucket",
     schedule: "20 3 * * *",
@@ -244,6 +256,8 @@ export function backupFilesJob(deps: BackupJobDeps = {}): JobDefinition {
 export function restoreTestJob(deps: BackupJobDeps & { now?: () => Date } = {}): JobDefinition {
   return {
     name: "restore_test",
+    // It tells the owner itself on its last failed attempt (S6: no second message).
+    ownFailureAlert: true,
     description:
       "First Sunday of the month at 04:00: restores the newest backup into a scratch database and compares it",
     schedule: "0 4 * * 0",
