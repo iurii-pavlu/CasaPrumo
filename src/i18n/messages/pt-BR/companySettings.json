@@ -192,6 +192,47 @@
         "sun": "Domingo"
       },
       "note": "Os lembretes de orçamento são agendados só no horário de trabalho, no horário de São Paulo."
+    },
+    "fuel": {
+      "title": "Combustível e carros",
+      "note": "Combustível da visita = km de ida e volta ÷ consumo do carro × preço do litro. A distância só de ida é informada no cartão do pedido.",
+      "notSaved": "Ainda não salvo: por enquanto a margem usa o custo de deslocamento da cidade.",
+      "origin": "Ponto de partida",
+      "litreTitle": "Preço do litro",
+      "litreHint": "Campo vazio quer dizer que não usamos esse combustível.",
+      "fuels": {
+        "gasolina_comum": "Gasolina comum",
+        "gasolina_aditivada": "Gasolina aditivada",
+        "etanol": "Etanol",
+        "diesel": "Diesel"
+      },
+      "cars": "Carros",
+      "carName": "Carro",
+      "carFuel": "Combustível",
+      "carKm": "Consumo, km/l",
+      "carInstaller": "Instalador",
+      "nobody": "Nenhum",
+      "addCar": "Adicionar carro",
+      "removeCar": "Remover: {name}",
+      "noCars": "Ainda não há carros. Sem carro, a margem usa o custo da cidade.",
+      "policyTitle": "Como calcular",
+      "tripsPerOrder": "Uma viagem por pedido",
+      "tripsPerVisit": "Uma viagem por visita (medição e instalação)",
+      "carsLead": "Um carro: o do instalador com a maior parte",
+      "carsEach": "O carro de cada instalador",
+      "save": "Salvar",
+      "saved": "Combustível e carros salvos",
+      "unchanged": "Nada mudou",
+      "failed": "Não foi possível salvar. Tente de novo.",
+      "forbidden": "Só o dono altera isto.",
+      "demo": "Na demonstração isto não é salvo",
+      "checkCars": "Confira os carros: cada um é de um instalador ativo, e cada instalador tem um carro só.",
+      "errors": {
+        "required": "Preencha o campo",
+        "amount": "Digite o preço, por exemplo 5,79",
+        "kmPerLitre": "Digite um consumo de 1 a 50 km/l, por exemplo 10,5",
+        "twoCars": "Este instalador já tem um carro"
+      }
     }
   }
 }
