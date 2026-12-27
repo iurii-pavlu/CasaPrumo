@@ -25,8 +25,10 @@
  * or a devolução by mistake) never stops the booking: it gets no row, a waiting
  * `payment_refund_clashes` row keeps it, the journal says why
  * (`refund_reported` with `clash`) and the owner gets the urgent message. It
- * waits until it fits (S1d-2 reads the Pix again when the owner cancels the
- * typed refund, and the reconcile run retries).
+ * waits until it fits: every later read of the Pix tries it again (S1d-2:
+ * `cancelRefund` reads the Pix from the bank by its EndToEndId when the owner
+ * cancels the typed refund, and the reconcile run reads the Pix of waiting
+ * clashes), and the one that fits is booked and its clash row closed.
  *
  * The order's state (`applyBankRefunds`) follows its received money, as for an
  * undecided refund: a paid order that no longer holds its amount waits for the
@@ -79,6 +81,10 @@ export interface BankRefundsBooked {
   booked: BookedBankRefund[];
   /** Devoluções that did not fit, kept waiting (`payment_refund_clashes`), this call only. */
   clashes: number;
+  /** Waiting clashes that fit now and were booked (S1d-2), among `booked`. */
+  resolved: number;
+  /** Waiting clashes that still do not fit (kept, told before). */
+  stillWaiting: number;
 }
 
 export interface PaymentForRefunds {
@@ -118,10 +124,10 @@ const clashText = (
   locale === "ru"
     ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
         c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
-      }, а возвраты по этому платежу уже ${formatMoney(c.liveCents)}: проверьте.`
+      }, а возвраты по этому платежу уже ${formatMoney(c.liveCents)}: проверьте. Если вы записали этот возврат вручную, отмените свою запись: панель сразу запишет возврат банка.`
     : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
         c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
-      }, mas as devoluções deste pagamento já somam ${formatMoney(c.liveCents)}: confira.`;
+      }, mas as devoluções deste pagamento já somam ${formatMoney(c.liveCents)}: confira. Se você registrou esta devolução à mão, cancele o seu registro: o painel registra a do banco na hora.`;
 
 /**
  * Writes the rows of the `DEVOLVIDO` refunds of `pix` that have none yet (and
@@ -138,7 +144,7 @@ export async function bookBankRefunds(
   order: OrderForRefunds | null,
   now: Date,
 ): Promise<BankRefundsBooked> {
-  const result: BankRefundsBooked = { booked: [], clashes: 0 };
+  const result: BankRefundsBooked = { booked: [], clashes: 0, resolved: 0, stillWaiting: 0 };
   const refunded = pix.refunds.filter((r) => r.status === REFUNDED);
   if (refunded.length === 0) return result;
   const ids = refunded.map((r) => r.id);
@@ -151,15 +157,18 @@ export async function bookBankRefunds(
       and(eq(schema.paymentRefunds.paymentId, payment.id), inArray(schema.paymentRefunds.bankRefundId, ids)),
     );
   const waiting = await tx
-    .select({ bankRefundId: schema.paymentRefundClashes.bankRefundId })
+    .select({ id: schema.paymentRefundClashes.id, bankRefundId: schema.paymentRefundClashes.bankRefundId })
     .from(schema.paymentRefundClashes)
     .where(
       and(
         eq(schema.paymentRefundClashes.paymentId, payment.id),
         inArray(schema.paymentRefundClashes.bankRefundId, ids),
+        isNull(schema.paymentRefundClashes.resolvedAt),
       ),
     );
-  const done = new Set([...rows, ...waiting].map((r) => r.bankRefundId));
+  const done = new Set(rows.map((r) => r.bankRefundId));
+  // A waiting clash is tried again each time the Pix is read (S1d-2): it is booked once it fits.
+  const open = new Map(waiting.map((c) => [c.bankRefundId, c.id]));
   const fresh = refunded.filter((r) => !done.has(r.id));
   if (fresh.length === 0) return result;
 
@@ -179,9 +188,13 @@ export async function bookBankRefunds(
 
   for (const refund of fresh) {
     const fits = locked?.status === "confirmed" && live + refund.amountCents <= payment.amountCents;
+    const clashId = open.get(refund.id) ?? null;
     if (!fits) {
-      await keepClash(tx, audit, pix, payment, label, refund, live, locked?.status ?? "missing", now);
-      result.clashes += 1;
+      if (clashId) result.stillWaiting += 1;
+      else {
+        await keepClash(tx, audit, pix, payment, label, refund, live, locked?.status ?? "missing", now);
+        result.clashes += 1;
+      }
       continue;
     }
     const refundedAt = refundedAtOf(refund, payment.paidAt, now);
@@ -254,6 +267,23 @@ export async function bookBankRefunds(
       summaryRu: `Доход −${formatMoney(refund.amountCents)}: ${description}`,
       diff: { after: minus },
     });
+    if (clashId) {
+      await tx
+        .update(schema.paymentRefundClashes)
+        .set({ resolvedAt: now, resolvedRefundId: row.id, updatedAt: now })
+        .where(eq(schema.paymentRefundClashes.id, clashId));
+      audit.record({
+        section: "finance",
+        action: "update",
+        entityType: "payment_refund_clash",
+        entityId: clashId,
+        summaryRu: `Возврат банка ${formatMoney(refund.amountCents)} по Pix ${
+          label ? `заказа ${label}` : "без заказа"
+        } теперь сходится с возвратами платежа: записан`,
+        diff: { before: { resolvedAt: null }, after: { resolvedAt: now.toISOString(), refundId: row.id } },
+      });
+      result.resolved += 1;
+    }
     result.booked.push({
       refundId: row.id,
       bankRefundId: refund.id,
