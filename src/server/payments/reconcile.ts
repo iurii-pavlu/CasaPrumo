@@ -149,13 +149,13 @@ async function triedClashes(db: DbExecutor, e2eId: string, now: Date): Promise<v
 }
 
 /** Serialises the journal step of reconcile runs, so two runs at once journal a left-out Pix once. */
-const JOURNAL_LOCK = "pix:reconcile:journal";
+export const JOURNAL_LOCK = "pix:reconcile:journal";
 
 /**
  * The EndToEndIds (or unreadable-record refs) among `ids` that an earlier
  * reconcile entry already named as left out (skipped, failed or unreadable).
  */
-async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promise<Set<string>> {
+export async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const { rows } = await tx.execute<{ id: string }>(sql`
     select distinct x.id
@@ -170,17 +170,20 @@ async function alreadyJournalled(tx: DbExecutor, ids: readonly string[]): Promis
   return new Set(rows.map((r) => r.id));
 }
 
-interface ListedWindow {
+export interface ListedWindow {
   pix: ReceivedPix[];
   /** Refs of the records that cannot be read, each once. */
   unreadable: string[];
+  /** The listing stopped at `RECONCILE_MAX_PAGES`: Pix on later pages were not read. */
+  cut: boolean;
 }
 
 /** Lists the whole window, oldest first, each EndToEndId once. Throws the provider's PixError. */
-async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ListedWindow> {
+export async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<ListedWindow> {
   const seen = new Map<string, ReceivedPix>();
   const unreadable = new Set<string>();
-  const done = (): ListedWindow => ({
+  const done = (cut = false): ListedWindow => ({
+    cut,
     pix: [...seen.values()],
     // A record that can be read on one page is not "unreadable" because a copy on another page is not.
     unreadable: [...unreadable].filter((ref) => !seen.has(ref)),
@@ -194,7 +197,7 @@ async function listWindow(provider: PixProvider, from: Date, to: Date): Promise<
   console.warn(
     `[pix] reconcile: stopped after ${RECONCILE_MAX_PAGES} pages; Pix on later pages of this window are not checked`,
   );
-  return done();
+  return done(true);
 }
 
 /**
