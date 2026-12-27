@@ -1,16 +1,25 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { useDemoRole, useDemoViewer } from "@/components/shell/demo-role";
 import { ReadOnlyNote, useCanEdit } from "@/components/shell/module-access";
 import { usePlainView } from "@/components/shell/plain-view";
 import type { TaskStatus, WeekTask } from "@/demo/goals-week";
 import type { KeyResult, Objective } from "@/demo/types";
-import { canApprovePlannerDrafts, canSeeCash, canSeeFridayReview } from "@/lib/permissions";
+import {
+  canApprovePlannerDrafts,
+  canEditOkrs,
+  canSeeCash,
+  canSeeFirstSteps,
+  canSeeFridayReview,
+} from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { Locale } from "@/i18n/config";
 import { addTaskAction, checkInAction, setTaskStatusAction, type TaskActionResult } from "./actions";
@@ -19,7 +28,7 @@ import { CitiesSheet } from "./cities-sheet";
 import type { GoalsData } from "./data";
 import { FinanceWeekCard } from "./finance-week-card";
 import { GoalsDataProvider } from "./goals-context";
-import { averageScore, nextTaskStatus, visibleTasks } from "./logic";
+import { averageScore, nextTaskStatus, storedCheckInValue, visibleTasks } from "./logic";
 import { ObjectiveCard } from "./objective-card";
 import { approvedTasks, pendingCount } from "./planner-logic";
 import { SprintCard } from "./sprint-card";
@@ -79,8 +88,7 @@ function GoalsBoard({ data }: { data: GoalsData }) {
   const saveCheckIn = async (c: CheckIn) => {
     if (onServer) {
       const kr = keyResults.find((k) => k.id === c.krId);
-      // The server keeps percents in basis points (31% = 3100); a bound KR's value is counted there.
-      const value = !kr || kr.bound ? null : kr.unit === "percent" ? Math.round(c.value * 100) : c.value;
+      const value = kr ? storedCheckInValue(kr, c.value) : null;
       const result = await checkInAction({
         krId: c.krId,
         value,
@@ -184,7 +192,9 @@ function GoalsBoard({ data }: { data: GoalsData }) {
       skeleton={skeleton}
       empty={{
         text: t("empty"),
-        action: { label: t("createSprint"), onClick: () => toast(t("createSprintSoon")) },
+        ...(canEditOkrs(role) && {
+          action: { label: t("createSprint"), onClick: () => router.push("/goals/first-steps") },
+        }),
       }}
     >
       {/* Phones and plain view: sprint → objectives → tasks → finance (03 §S-01). */}
@@ -212,7 +222,26 @@ function GoalsBoard({ data }: { data: GoalsData }) {
               {t("okrTitle")}
             </h2>
             <span className="text-xs text-muted-foreground">{t("okrSubtitle")}</span>
+            {canSeeFirstSteps(role) && (
+              <Link
+                href="/goals/first-steps"
+                className="inline-flex min-h-11 items-center text-sm text-primary hover:underline md:min-h-8"
+                data-testid="first-steps-link"
+              >
+                {t("steps.title")}
+              </Link>
+            )}
           </div>
+          {data.overview.sprint.length === 0 && (
+            <Card className="items-start p-4" data-testid="no-sprint">
+              <p className="text-sm text-muted-foreground">{t("empty")}</p>
+              {canEditOkrs(role) && (
+                <Button asChild size="sm" className="min-h-11 md:min-h-8">
+                  <Link href="/goals/first-steps">{t("createSprint")}</Link>
+                </Button>
+              )}
+            </Card>
+          )}
           <div className={cn("grid gap-3", !plainView && "md:grid-cols-2")}>
             {objectives.map((o) => (
               <ObjectiveCard key={o.id} objective={o} {...(canEdit && { onCheckIn: setCheckInKr })} />

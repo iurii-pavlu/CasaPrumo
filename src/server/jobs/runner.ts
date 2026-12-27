@@ -20,13 +20,10 @@ export interface FinalFailure {
   error: string;
 }
 
-/** Called once when a job fails for the last time; BACKEND §5 sends it to the owner on Telegram. */
+/** Called once when a job fails for the last time; the worker tells the owner (`finalFailureAlert`, S6). */
 export type FinalFailureAlert = (failure: FinalFailure) => Promise<void> | void;
 
-/**
- * Until the Telegram adapter exists (B-30, B-31) the alert goes to the worker's log.
- * TODO(B-31): send it to the owner through the Telegram adapter.
- */
+/** The log line of a last failure; the worker's `finalFailureAlert` also queues the owner's message. */
 export const logFinalFailure: FinalFailureAlert = (failure) => {
   console.error(JSON.stringify({ level: "error", msg: "job failed with no retries left", ...failure }));
 };

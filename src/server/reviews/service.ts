@@ -695,6 +695,8 @@ export async function saveReviewRules(
   const actor = await activeActor(tx, actorId);
   if (actor.role !== "owner")
     throw new ReviewError("FORBIDDEN", "Only the active owner edits the review request");
+  // The database checks again that this transaction is the active owner's (migration 0034).
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   const parsed = reviewRulesValue.safeParse({
     delayMinutes: next.delayMinutes,
     googleReviewUrl: next.googleReviewUrl.trim(),

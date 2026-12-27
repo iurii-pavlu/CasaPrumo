@@ -158,7 +158,13 @@ describe("worker (B-07)", () => {
         5,
       );
       expect(finalFailures).toEqual([{ job: failing, bossJobId: id, attempts: 3, error: "failure 3" }]);
-      const job = await worker.boss.getJobById(failing, id!);
+      // The run is logged and the alert sent inside the handler, before it throws; pg-boss marks
+      // the job failed only after the handler returns, so the state can still read "active" here
+      // for a moment (seen once in CI on 23/12/2026). Wait for pg-boss's own step, not a guess.
+      const job = await waitFor(
+        () => worker.boss.getJobById(failing, id!),
+        (found) => found?.state === "failed",
+      );
       expect(job?.state).toBe("failed");
       expect(job?.retryBackoff).toBe(true);
     },
