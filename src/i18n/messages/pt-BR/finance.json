@@ -561,9 +561,44 @@
         "pix_unavailable": "O banco não respondeu e o QR não foi retirado. Tente de novo",
         "demo": "Na demonstração não é salvo",
         "signed_out": "Entre de novo",
-        "error": "Não foi possível salvar, tente de novo"
+        "error": "Não foi possível salvar, tente de novo",
+        "not_matchable": "Esta devolução não pode ser associada à do banco: outro pagamento, forma ou valor. Atualize a página"
       },
       "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente."
+    },
+    "clash": {
+      "title": "Devoluções do banco aguardam a sua decisão",
+      "lead": "O banco informou uma devolução por Pix, e o painel não consegue decidir sozinho se é dinheiro novo ou uma devolução que você já registrou. Diga que dinheiro é este.",
+      "row": "Devolução do banco de {amount} pelo Pix {order}, vista em {date}",
+      "onOrder": "do pedido {number}",
+      "noOrder": "sem pedido",
+      "payment": "Pagamento de {amount} de {date}",
+      "mine": "É a minha devolução",
+      "other": "É outro dinheiro",
+      "mineTitle": "Devolução do banco de {amount}: é a sua devolução?",
+      "mineLead": "Escolha a devolução que você mesmo registrou para este dinheiro. A devolução do banco não é registrada de novo; se marcar que o dinheiro saiu por Pix, a forma da sua devolução passa a Pix.",
+      "candidate": "{amount} de {date}, {method}",
+      "candidateLeft": "ainda não associado: {left}",
+      "noCandidates": "Neste pagamento não há devolução sua que possa ser este dinheiro. Se for outro dinheiro, escolha «É outro dinheiro». Se você registrou uma devolução por engano, cancele-a antes na linha negativa.",
+      "wasPix": "Na verdade devolvi este dinheiro por Pix",
+      "wasPixHint": "A devolução foi registrada com outra forma. Marque se o dinheiro saiu por Pix: a forma da devolução passa a Pix.",
+      "wasPixNeeded": "Esta devolução não foi registrada como Pix: marque que saiu por Pix ou escolha outra",
+      "tooMuch": "A devolução do banco é maior que a parte desta devolução ainda não associada",
+      "pick": "Escolha a devolução",
+      "confirmMine": "É a minha devolução de {amount}",
+      "otherTitle": "Devolução do banco de {amount}: outro dinheiro",
+      "otherLead": "A devolução do banco é registrada à parte, com a linha negativa nos livros, e o pedido passa a ter menos dinheiro recebido. Vamos consultar o banco de novo sobre este Pix. Isso não se desfaz.",
+      "confirmOther": "Registrar a devolução do banco de {amount}",
+      "done": {
+        "mine": "Devolução do banco associada à sua",
+        "other": "Devolução do banco registrada",
+        "otherWaits": "A devolução do banco ainda não cabe ao lado das devoluções do pagamento e aguarda. Se uma das suas devoluções neste pagamento foi registrada por engano, cancele-a na linha negativa."
+      },
+      "cancel": "Fechar",
+      "typed": "Você registrou neste pagamento: {list}",
+      "typedItem": "{amount} ({method}, {date})",
+      "double": "Em {date} você registrou uma devolução de {amount} ({method}). Se for o mesmo dinheiro ou parte dele, escolha «É a minha devolução»: senão ele conta duas vezes.",
+      "doneOrder": "Pedido {number}: {status}"
     }
   }
 }

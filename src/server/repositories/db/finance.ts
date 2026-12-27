@@ -98,6 +98,62 @@ function describe(description: string, category: string): Pick<LedgerEntry, "des
 }
 
 /**
+ * S1e-2c, the owner only: bank refunds still waiting as clashes, each with the live refunds the
+ * owner typed on its payment that it could be (`matchClash` checks them all again).
+ */
+async function openRefundClashes(db: DbExecutor): Promise<FinanceData["refundClashes"]> {
+  const found = await db.execute<{
+    id: string;
+    amount_cents: string;
+    detected_at: Date | string;
+    payment_id: string;
+    payment_cents: string;
+    paid_at: Date | string;
+    order_number: number | null;
+  }>(sql`select c.id, c.amount_cents, c.detected_at, c.payment_id, p.amount_cents as payment_cents,
+                p.paid_at, o.number as order_number
+           from payment_refund_clashes c
+           join payments p on p.id = c.payment_id
+           left join orders o on o.id = p.order_id
+          where c.resolved_at is null
+          order by c.detected_at, c.id`);
+  if (found.rows.length === 0) return [];
+  const paymentIds = [...new Set(found.rows.map((c) => c.payment_id))];
+  const typed = await db.execute<{
+    id: string;
+    payment_id: string;
+    amount_cents: string;
+    matched: string;
+    refunded_at: Date | string;
+    method: string | null;
+  }>(sql`select r.id, r.payment_id, r.amount_cents, r.refunded_at, r.method,
+                (select coalesce(sum(m.amount_cents), 0) from payment_refund_clashes m
+                  where m.resolved_refund_id = r.id) as matched
+           from payment_refunds r
+          where r.source = 'owner' and r.reversed_at is null
+            and r.payment_id = any(${`{${paymentIds.join(",")}}`}::uuid[])
+          order by r.refunded_at, r.id`);
+  return found.rows.map((c) => ({
+    id: c.id,
+    amountCents: Number(c.amount_cents),
+    detectedOn: localDate(new Date(c.detected_at)),
+    paymentAmountCents: Number(c.payment_cents),
+    paidOn: localDate(new Date(c.paid_at)),
+    orderNumber: c.order_number === null ? null : orderNumber(c.order_number),
+    candidates: typed.rows
+      .filter((r) => r.payment_id === c.payment_id)
+      .map((r) => ({
+        id: r.id,
+        amountCents: Number(r.amount_cents),
+        leftCents: Number(r.amount_cents) - Number(r.matched),
+        refundedOn: localDate(new Date(r.refunded_at)),
+        method: r.method ?? "pix",
+      }))
+      .filter((r) => r.leftCents > 0),
+  }));
+}
+
+/**
  * S1e, the owner only: what «Возврат», «Отменить запись» and «Отменить возврат»
  * need on the rows that a payment or a refund booked. The server checks it all
  * again when the owner saves.
@@ -320,7 +376,10 @@ export async function loadFinanceData(
     calendar: await loadFinanceCalendar(db, now, ledger[0]?.date),
     payments: ordersData.payments,
     // The owner's alone (the same reader as `payments`): paid orders without the installer's pay.
-    ...(options.payments === true && { unaccrued: await unaccruedOrders(db) }),
+    ...(options.payments === true && {
+      unaccrued: await unaccruedOrders(db),
+      refundClashes: await openRefundClashes(db),
+    }),
     onServer: true,
   };
 }

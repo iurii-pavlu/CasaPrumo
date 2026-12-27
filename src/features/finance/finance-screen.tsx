@@ -30,6 +30,7 @@ import { ledgerExportUrl, packageExportUrl } from "./export";
 import { FinanceDataProvider } from "./finance-context";
 import { lockOf } from "./ledger-entry";
 import { LedgerTab } from "./ledger-tab";
+import { RefundClashCard } from "./refund-clash";
 import { ReceiptDrawer } from "./receipt-drawer";
 import { receiptPath } from "./receipt-upload";
 import { MarkPaidDrawer } from "./mark-paid-drawer";
@@ -215,6 +216,7 @@ function FinanceTabs({ data }: { data: FinanceData }) {
         </TabsContent>
 
         <TabsContent value="ledger">
+          {canEdit && data.onServer && <RefundClashCard rows={data.refundClashes ?? []} />}
           <LedgerTab
             entries={entries}
             addedIds={addedIds}

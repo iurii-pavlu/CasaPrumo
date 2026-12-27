@@ -94,4 +94,32 @@ export interface FinanceData {
    * force when they were paid (B-47 B2): the owner's alone, from the database.
    */
   unaccrued?: readonly UnaccruedOrder[];
+  /**
+   * Bank refunds the panel could not book by itself and that wait for the owner's answer: one
+   * that did not fit beside the payment's refunds (S1d-1), or one of the amount of a refund the
+   * owner typed, or less, counted on what of it is still unmatched (S1d-5). The owner's alone, from the database.
+   */
+  refundClashes?: readonly RefundClash[];
+}
+
+/** A refund the owner typed on the clash's payment, with what of it no clash has matched yet. */
+export interface ClashCandidate {
+  id: string;
+  amountCents: number;
+  leftCents: number;
+  /** São Paulo day it was typed for. */
+  refundedOn: string;
+  method: string;
+}
+
+/** A bank refund waiting for the owner: their own typed refund, or other money. */
+export interface RefundClash {
+  id: string;
+  amountCents: number;
+  /** São Paulo day the bank's record showed it. */
+  detectedOn: string;
+  paymentAmountCents: number;
+  paidOn: string;
+  orderNumber: string | null;
+  candidates: readonly ClashCandidate[];
 }

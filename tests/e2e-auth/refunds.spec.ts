@@ -15,6 +15,7 @@ import { passSecondFactor } from "./two-factor";
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const OWNER = "iurii@casaprumo.example";
 const NOTE = "Adiantamento teste S1e";
+const NOTE_CLASH = "Adiantamento teste S1e-2c";
 
 test.use({ baseURL: `http://localhost:${DB_PORT}` });
 
@@ -30,7 +31,7 @@ async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
 }
 
 /** An order of its own with a R$ 200,00 cash advance before the work, as «Оплата получена» writes it. */
-const setUp = () =>
+const setUp = (note = NOTE) =>
   withOwnerDb(async (db) => {
     const { rows: orders } = await db.query<{ id: string }>(
       `insert into orders (client_id, city_id, title, status, final_amount_cents)
@@ -47,7 +48,7 @@ const setUp = () =>
       `insert into ledger_entries (type, category, amount_cents, date, method, description, order_id, payment_id, city_id)
        select 'income', 'services', 20000, (now() at time zone 'America/Sao_Paulo')::date, 'cash', $3, o.id, $2, o.city_id
        from orders o where o.id = $1`,
-      [orders[0].id, payments[0].id, NOTE],
+      [orders[0].id, payments[0].id, note],
     );
     return { paymentId: payments[0].id };
   });
@@ -133,4 +134,46 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   await expect.poll(() => lines(paymentId)).toEqual(["20000 gone", "-5000 gone"]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shoot(page, "done");
+
+  // S1e-2c: R$ 30,00 sent back by Pix and typed; the bank then reports a devolução of the same
+  // amount, which waits for the owner. «Это мой возврат» matches it to the typed refund.
+  const clashed = await setUp(NOTE_CLASH);
+  await page.reload();
+  await page
+    .getByRole("button", { name: `Возврат или отмена: ${NOTE_CLASH}` })
+    .first()
+    .click();
+  const typed = page.getByTestId("refund-form");
+  await typed.getByLabel("Сумма").fill("30,00");
+  await typed.getByLabel("Как вернули").selectOption("pix");
+  await typed.getByLabel("Причина").fill("Devolvido por Pix");
+  await typed.getByRole("button", { name: "Записать возврат R$ 30,00" }).click();
+  await expect(page.getByText("Возврат записан")).toBeVisible();
+  await withOwnerDb((db) =>
+    db.query(
+      `insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+       values ($1, 'E2E-S1E2C', 'D-S1E2C', 3000, 3000, now())`,
+      [clashed.paymentId],
+    ),
+  );
+  await page.reload();
+  const card = page.getByTestId("refund-clashes");
+  await expect(card).toContainText("R$ 30,00");
+  await card.getByRole("button", { name: "Это мой возврат", exact: true }).click();
+  const mine = page.getByTestId("clash-mine-form");
+  await shoot(page, "clash");
+  await mine.getByRole("button", { name: "Это мой возврат R$ 30,00" }).click();
+  await expect(page.getByText("Возврат банка сопоставлен с вашим")).toBeVisible();
+  await expect
+    .poll(() =>
+      withOwnerDb(async (db) => {
+        const { rows } = await db.query<{ matched: boolean }>(
+          "select resolved_refund_id is not null as matched from payment_refund_clashes where payment_id = $1",
+          [clashed.paymentId],
+        );
+        return rows[0]?.matched;
+      }),
+    )
+    .toBe(true);
+  await expect(page.getByTestId("refund-clashes")).toHaveCount(0);
 });

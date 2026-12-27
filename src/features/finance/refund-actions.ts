@@ -15,7 +15,13 @@ import { AccessDenied, authorize, routeActor } from "@/server/access";
 import { auditContextFromRequest, withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { appPixProvider } from "@/server/payments/app-provider";
-import { cancelRefund, recordRefund, RefundError } from "@/server/payments/refunds";
+import {
+  bookClashAsOther,
+  cancelRefund,
+  matchClash,
+  recordRefund,
+  RefundError,
+} from "@/server/payments/refunds";
 import { ReversalError, reversePayment } from "@/server/payments/reverse";
 import { appDb, dataSource } from "@/server/repositories";
 import { parseReason, parseRefund, type RefundDraft, type RefundErrors } from "./refund-form";
@@ -36,12 +42,19 @@ export type MoneyActionStatus =
   | "not_reversible"
   | "pix_paid"
   | "pix_unavailable"
+  | "not_matchable"
   | "demo"
   | "signed_out"
   | "error";
 
 export type MoneyActionResult =
-  | { status: "ok"; orderNumber: string | null; orderStatus: string | null }
+  | {
+      status: "ok";
+      orderNumber: string | null;
+      orderStatus: string | null;
+      /** «Другие деньги»: false when the bank's refund still does not fit and keeps waiting. */
+      booked?: boolean;
+    }
   | { status: "invalid"; errors: RefundErrors }
   | { status: MoneyActionStatus };
 
@@ -82,13 +95,14 @@ const statusOf: Record<string, MoneyActionStatus> = {
   NOT_REVERSIBLE: "not_reversible",
   PIX_PAID: "pix_paid",
   PIX_UNAVAILABLE: "pix_unavailable",
+  NOT_MATCHABLE: "not_matchable",
 };
 
 type Work = (
   tx: DbExecutor,
   audit: AuditRecorder,
   actorId: string,
-) => Promise<{ orderNumber: string | null; orderStatus: string | null }>;
+) => Promise<{ orderNumber: string | null; orderStatus: string | null; booked?: boolean }>;
 
 /** Checks the person, then runs `work` in one journalled transaction and maps its refusals. */
 async function run(work: Work | null): Promise<MoneyActionResult> {
@@ -196,5 +210,42 @@ export async function cancelRefundAction(
       expectedAmountCents: input.data.expectedAmountCents,
     });
     return { orderNumber: done.orderNumber, orderStatus: done.orderStatus };
+  });
+}
+
+/**
+ * «Это мой возврат» (S1d-5): the bank's refund `clashId` of `expectedAmountCents` is the money of
+ * the refund `refundId` the owner typed; `wasPix` says it went back by Pix though typed otherwise.
+ */
+export async function matchClashAction(
+  clashId: string,
+  expectedAmountCents: number,
+  refundId: string,
+  wasPix: boolean,
+): Promise<MoneyActionResult> {
+  const input = z
+    .object({ clashId: id, expectedAmountCents: cents, refundId: id, wasPix: z.boolean() })
+    .strict()
+    .safeParse({ clashId, expectedAmountCents, refundId, wasPix });
+  if (!input.success) return run(null);
+  return run(async (tx, audit, actorId) => {
+    const done = await matchClash(tx, audit, actorId, input.data);
+    return { orderNumber: done.orderNumber, orderStatus: null };
+  });
+}
+
+/** «Это другие деньги» (S1d-5): the bank's refund `clashId` is booked as a refund of its own. */
+export async function otherMoneyAction(
+  clashId: string,
+  expectedAmountCents: number,
+): Promise<MoneyActionResult> {
+  const input = z
+    .object({ clashId: id, expectedAmountCents: cents })
+    .strict()
+    .safeParse({ clashId, expectedAmountCents });
+  if (!input.success) return run(null);
+  return run(async (tx, audit, actorId) => {
+    const done = await bookClashAsOther(tx, audit, appPixProvider(), actorId, input.data);
+    return { orderNumber: null, orderStatus: done.orderStatus, booked: done.booked };
   });
 }
