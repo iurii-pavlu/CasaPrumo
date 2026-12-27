@@ -126,7 +126,7 @@ export async function loadPartnersData(
     ledger: finance.ledger,
     partnersTarget: target ?? null,
     commissions,
-    // S1e-2f: the partners' overpayments, for the owner to withhold or waive on the partner card.
+    // S1e-2g: the partners' overpayments, for the owner to withhold or waive on the partner card.
     ...(options.rates === true && {
       overpayments: (await loadOverpayments(db, now)).filter((o) => o.kind === "partner"),
     }),

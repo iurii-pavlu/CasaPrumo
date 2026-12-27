@@ -866,7 +866,7 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
     });
   });
 
-  it("the partner card gets the partner's overpayments, the owner's alone (S1e-2f)", async () => {
+  it("the partner card gets the partner's overpayments, the owner's alone (S1e-2g)", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       const { paid } = await paidOut(tx, w, owner, bank());

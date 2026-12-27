@@ -26,7 +26,7 @@ export interface PartnersData {
    */
   commissions: readonly PartnerCommission[];
   /**
-   * S1e-2f: the partners' overpayments (open, then decided in the last 90 days): the owner's alone,
+   * S1e-2g: the partners' overpayments (open, then decided in the last 90 days): the owner's alone,
    * from the database.
    */
   overpayments?: readonly Overpayment[];
