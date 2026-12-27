@@ -55,7 +55,8 @@ export type PayoutErrorCode =
   | "ALREADY_ACCRUED"
   | "NO_MODEL"
   | "MONTHLY_PAY"
-  | "GIVEN_BACK_PAID";
+  | "GIVEN_BACK_PAID"
+  | "GIVEN_BACK_SHORT";
 
 /** The pay model or payout cannot be changed as asked; nothing was written. */
 export class PayoutError extends Error {
@@ -474,7 +475,12 @@ export async function undoInstallerPayout(
   if (lines === "given_back_paid")
     throw new PayoutError(
       "GIVEN_BACK_PAID",
-      "A withholding on this payout was given back on a payout already paid; undo that one first",
+      "A withholding on this payout was given back on a later payout already paid; undo that one first",
+    );
+  if (lines === "given_back_short")
+    throw new PayoutError(
+      "GIVEN_BACK_SHORT",
+      "A withholding on this payout was given back on a later payout that no longer holds it",
     );
   await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   if (entry)

@@ -143,6 +143,8 @@ export async function releaseWithholdings(
   payout: { id: string; amountCents: number; userId: string; name: string },
   dropCents: number,
   now: Date,
+  /** Why the payout loses pay, said on the line that gives the withholding back. */
+  reason = "удержание снято: заказ с этой выплаты больше не оплачен",
 ): Promise<number> {
   let amount = payout.amountCents;
   let short = dropCents - amount;
@@ -168,7 +170,6 @@ export async function releaseWithholdings(
     if (!row || row.status !== "withheld") continue;
     const part = Math.min(short, -Number(line.cents), Number(row.amountCents));
     if (part <= 0) continue;
-    const reason = "удержание снято: заказ с этой выплаты больше не оплачен";
     await addPayoutLine(
       tx,
       audit,
@@ -203,7 +204,7 @@ export async function rebalanceUndonePayout(
   audit: AuditRecorder,
   payout: { id: string; userId: string; name: string },
   now: Date,
-): Promise<"ok" | "given_back_paid"> {
+): Promise<"ok" | "given_back_paid" | "given_back_short"> {
   await lockDuePayouts(tx, [payout.userId]);
   const [person] = await tx
     .select({ name: schema.users.name })
@@ -251,7 +252,7 @@ export async function rebalanceUndonePayout(
       if (excess <= 0) break;
       if (other.id === payout.id || Number(other.net) <= 0) continue;
       const part = Math.min(excess, Number(other.net));
-      if (Number(other.amountCents) < part) return "given_back_paid";
+      if (Number(other.amountCents) < part) return "given_back_short";
       const [here] = await tx
         .select({ amountCents: schema.payouts.amountCents })
         .from(schema.payouts)
