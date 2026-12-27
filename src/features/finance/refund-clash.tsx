@@ -16,7 +16,8 @@ import { clashPickError, firstPick, type ClashPickError } from "./refund-clash-f
 /**
  * S1e-2c, the owner with the database, on Finance → Операции: bank refunds the panel could not
  * book by itself (they did not fit beside the refunds typed on their Pix, S1d-1, or have a typed
- * refund's amount or less, S1d-5) wait here for the owner's answer:
+ * refund's amount or less, S1d-5,
+ * counted on what of it is still unmatched) wait here for the owner's answer:
  * «Это мой возврат» (`matchClash`) or «Это другие деньги» (`bookClashAsOther`).
  */
 export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {

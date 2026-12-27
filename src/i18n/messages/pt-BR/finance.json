@@ -597,7 +597,7 @@
       "cancel": "Fechar",
       "typed": "Você registrou neste pagamento: {list}",
       "typedItem": "{amount} ({method}, {date})",
-      "double": "Em {date} você registrou uma devolução de {amount} ({method}). Se for o mesmo dinheiro, escolha «É a minha devolução»: senão ele conta duas vezes.",
+      "double": "Em {date} você registrou uma devolução de {amount} ({method}). Se for o mesmo dinheiro ou parte dele, escolha «É a minha devolução»: senão ele conta duas vezes.",
       "doneOrder": "Pedido {number}: {status}"
     }
   }
