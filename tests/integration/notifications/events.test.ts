@@ -257,6 +257,7 @@ describe("telegram:check samples (B-31b)", () => {
         "pixAttention",
         "booksMismatch",
         "jobProblem",
+        "humanRequested",
       ]),
     );
     for (const s of samples) {

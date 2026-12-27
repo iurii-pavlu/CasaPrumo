@@ -15,6 +15,7 @@
  * | `dialog_started` | lead intake | the lead's first message |
  * | `lead_qualified` | lead intake | a lead typed by the owner or a manager: they already have the city and the task |
  * | `referral_lead` | lead intake | a lead from a client's referral |
+ * | `dialog_started`, `lead_qualified` | the Instagram bot (`src/server/bot/webhook.ts`, key `bot:<conversation>:<stage>`) | the first event of a contact; once a served city and the service are known |
  * | `quote_sent` | quote send, board move | the order's first quote sent, or its card first moved to «Смета отправлена» |
  * | `quote_accepted` | board move | a sent quote's order moved to «Выезд назначен», or any order to «Монтаж в графике»; the job also counts an order that reached a payment |
  * | `paid` | the job | the order's `paid_at`, valued at its agreed amount |
@@ -147,6 +148,8 @@ export async function syncFunnelEvents(db: Pick<DbExecutor, "execute">): Promise
       cross join (values ('dialog_started'), ('lead_qualified'), ('referral_lead')) as s(stage)
       where l.deleted_at is null and l.status <> 'duplicate'
         and (s.stage <> 'lead_qualified' or o.id is not null)
+        -- The Instagram bot wrote these steps itself, keyed by its conversation (C-09).
+        and not exists (select 1 from bot_conversations b where b.lead_id = l.id)
         and (s.stage <> 'referral_lead' or l.source = 'referral')
 
       union all

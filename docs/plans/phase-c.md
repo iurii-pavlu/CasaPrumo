@@ -46,7 +46,7 @@ Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2
 | 4 | C-11 | Metric registry | Table `metric_definitions` with the set of §20.2 (key, RU/PT name, view, unit, good direction, AARRR stage, leading flag, target, `min_n`); «Как считается» on every number of Metrics |
 | 4 | C-12 | Marketing screen on real data (S-16) | City card, events list with one action each, tabs «Каналы» and «Кампании» from C-01, C-04, C-07; campaign drill-down; site card shows «нет сайта» until GA4 (C-24) |
 | 5 | C-13 | Nightly metric values | `metric_values` (day × city × channel), job `metrics_refresh` every 15 min for today and `metrics_snapshot` nightly; data-source freshness strip on Metrics (stale > 26 h = warning) |
-| 5 | C-14 | Bot funnel | View `v_bot_funnel`, Channels row «Instagram bot», completion per step, WhatsApp click rate; suggested link of a WhatsApp lead with `(IGDM)` to its bot conversation (name + time), confirmed by a person |
+| 5 | C-14 | Bot funnel | View `v_bot_funnel`, Channels row «Instagram bot», completion per step, WhatsApp click rate; suggested link of a WhatsApp lead with `(IGDM)` to its bot conversation (name + time), confirmed by a person; the linked pair counts once in the funnel and gets its board card, the conversation joins the client's LGPD export and erasure, and conversations that never became clients get a time limit (left by C-09, BACKEND §21) |
 | 5 | C-15 🔍 | Contractor panel on real data (C6) | S-25 from C-01, C-04, C-07: an ads contractor sees own campaigns only, aggregated, no client names or phones; RLS on `campaigns` and `ad_spend_daily` for the contractor (invariant 6); «Скачать отчёт» journalled; the content part waits for Social (D5) |
 | 6 | C-16 | Funnel and leading indicators on real data | Metrics main tab: funnel bars with stage conversion and «biggest loss», leading tiles: first reply median inside working hours (C-02), quote sent within 1 h, installer load next week, punctuality |
 | 6 | C-17 | Alert rules on the server | `metric_alert_rules`, `metric_alerts`; the default rules of §20.4; evaluation job; open → acknowledged → resolved; one alert per rule per day; urgent to Telegram at once, the rest by the notification rules (B-32) |
@@ -68,7 +68,7 @@ Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2
 
 | Switch-on | Needs from the owner | Then |
 |---|---|---|
-| ManyChat live | ManyChat Pro (§4.1), the Instagram professional account connected to ManyChat, the bot flows in PT-BR | `MANYCHAT_WEBHOOK_SECRET` set, one test conversation reaches the panel |
+| ManyChat live | ManyChat Pro (§4.1), the Instagram professional account connected to ManyChat, the bot flows in PT-BR | After C-14: `MANYCHAT_WEBHOOK_SECRET` set, one test conversation reaches the panel, the UNVERIFIED points of BACKEND §21 checked |
 | Meta Ads live | Meta Business account with the ad account, an app with Marketing API, a system-user token (§4.2) | Yesterday's spend matches Ads Manager |
 | Google Ads live | Only if he runs Google Ads: Google Cloud project with Google Ads API access (§4.2) | Same check |
 | GA4 live | A website with GA4 and a service account with read access (§4.4) | Yesterday's sessions match GA4 |
