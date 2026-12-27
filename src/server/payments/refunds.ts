@@ -164,6 +164,8 @@ export interface ClashReread {
   bookedCents: number;
   /** Clashes still waiting: they still do not fit, or the bank did not answer («банк не ответил, попробуем снова»). */
   stillWaiting: number;
+  /** The last bank refund booked now (named on the order's unpaid line and its overpayments). */
+  lastRefundId: string | null;
 }
 
 export interface CancelledRefund {
@@ -1050,6 +1052,7 @@ export async function cancelRefund(
         payment.id,
         "банк вернул клиенту больше, чем отменённый возврат",
         now,
+        clash?.lastRefundId ?? null,
       );
   }
   return {
@@ -1106,7 +1109,7 @@ async function rereadClashes(
       summaryRu: `Возврат банка по Pix ${label ? `заказа ${label}` : "без заказа"} не перечитан: банк не ответил, попробуем снова при сверке`,
       diff: { after: { clash: true, reread: "no_answer", waiting: open } },
     });
-    return { bankAnswered: false, booked: 0, bookedCents: 0, stillWaiting: open };
+    return { bankAnswered: false, booked: 0, bookedCents: 0, stillWaiting: open, lastRefundId: null };
   }
   const result = await bookBankRefunds(
     tx,
@@ -1126,6 +1129,7 @@ async function rereadClashes(
     booked: result.booked.length,
     bookedCents: result.booked.reduce((sum, b) => sum + b.amountCents, 0),
     stillWaiting: open - result.resolved,
+    lastRefundId: result.booked.at(-1)?.refundId ?? null,
   };
 }
 
