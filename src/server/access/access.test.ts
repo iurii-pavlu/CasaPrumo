@@ -157,7 +157,7 @@ describe("a person's pages from the stored matrix (B-12c)", () => {
   it("edits: the modules the person may change; a module narrowed to view only stays a page but not an edit", () => {
     const managerPages = pagesOf(defaults, "manager", []);
     expect(editsOf(defaults, "manager", managerPages).sort()).toEqual(
-      ["goals", "jobs", "mailing", "orders", "partners"].sort(),
+      ["goals", "jobs", "mailing", "marketing", "orders", "partners"].sort(),
     );
     const viewOnly = matrixFromRows(
       rolePermissionRows().map((r) =>
