@@ -272,11 +272,11 @@ The server already makes a backup every night and keeps the database's every cha
     ```bash
     nano deploy/starting-data.local.json
     ```
-    Read every price and name, and change any you know better, in reais (`320` is R$ 320,00; `12.5` is R$ 12,50, with a dot); a `null` means a value you must type. The retail prices come from the agreed screens. When all is right, change `"confirmedByOwner": false` to `"confirmedByOwner": true`. Save (Ctrl+O, Enter, Ctrl+X) and run the check again (the second command of the first block) until it prints `File OK: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates. Nothing written (--check).` Then load it. Server:
+    Read every price and name, and change any you know better, in reais (`320` is R$ 320,00; `12.5` is R$ 12,50, with a dot); a `null` means a value you must type. The retail prices come from the agreed screens; the three washing prices, per square metre, are placeholders. When all is right, change `"confirmedByOwner": false` to `"confirmedByOwner": true`. Save (Ctrl+O, Enter, Ctrl+X) and run the check again (the second command of the first block) until it prints `File OK: 5 cities, 3 stages, 5 price steps, 7 services, 0 templates. Nothing written (--check).` Then load it. Server:
     ```bash
     sh deploy/panel.sh starting-data deploy/starting-data.local.json
     ```
-    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 4 services, 0 templates.` Reports → «Журнал и копии» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
+    **Expected:** `Starting data loaded: 5 cities, 3 stages, 5 price steps, 7 services, 0 templates.` Reports → «Журнал и копии» shows it. Running it again prints `Starting data is already there (…)` and changes nothing. Save a copy of your file in the password manager as a note «Starting data» (`cat deploy/starting-data.local.json`, select, copy).
 32. **What still runs on a stand-in.** The panel starts with real sign-in and its own database; the outside services whose lines in `deploy/.env` are empty run on stand-ins until their task connects them:
     - **Banco Inter Pix** (B-25b): the panel's Pix codes are not real yet. **Do not send a Pix code from the panel to a client** until Banco Inter is connected; take payments the way you do today.
     - **E-mail**: nothing is sent. Invite people with Settings → «Пользователи и права» → «+ Пригласить» and send them the link it shows yourself (WhatsApp); a forgotten password is reset on the server with `sh deploy/panel.sh set-password <their e-mail>`.

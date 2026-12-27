@@ -589,7 +589,8 @@ export const ledgerEntries = pgTable(
  * withheld; `paid_cents` is what was paid for the share (a partner's paid rows plus the owner's
  * corrections kept with them), `amount_cents` what of it is not owed now. Written by the server
  * when an order stops being paid with shares already paid out; recomputed when the order is paid
- * again, and closed once nothing of it is overpaid. Read by the owner and the accountant (an
+ * again, and closed once nothing of it is overpaid. One open row per share; the owner's decisions (withheld,
+ * waived) stand beside it and only ever go down (S1c-2). Read by the owner and the accountant (an
  * installer his own); written by the owner and the server; never deleted.
  */
 export const overpayments = pgTable(
@@ -621,7 +622,7 @@ export const overpayments = pgTable(
   (t) => [
     uniqueIndex("overpayments_live_share")
       .on(t.orderId, t.kind, sql`coalesce(${t.userId}, ${t.partnerId})`)
-      .where(sql`${t.status} in ('open', 'withheld')`),
+      .where(sql`${t.status} = 'open'`),
     index("overpayments_status_idx").on(t.status, t.createdAt),
     check(
       "overpayments_share",

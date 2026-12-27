@@ -51,8 +51,10 @@
  *    `none` on a refund with nothing to decide counts as decided).
  * 10. `overpayment_open` (S1c): pay or commission paid out for an order that
  *    no longer owes it (`overpayments`) that the owner has not decided for 30
- *    days. A partner's share with such a row (open, withheld or waived) is the
- *    owner's to settle, so `commission_amount` leaves that order's total out.
+ *    days. A partner's share with such a row (open, withheld or waived) on an
+ *    order no longer paid is the owner's to settle, so `commission_amount`
+ *    leaves that order's total out; on a paid order the total must be its rate
+ *    of the money plus what is still overpaid.
  *
  * It reads only and writes nothing but the result's journal line; it never
  * corrects anything, because a difference is for the owner to look at.
@@ -177,7 +179,7 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
     ...(await ids(
       "commission_amount",
       sql`with received as (
-            select o.id, least(${receivedNow}, coalesce(o.final_amount_cents, 0)) as base
+            select o.id, o.status, least(${receivedNow}, coalesce(o.final_amount_cents, 0)) as base
               from orders o
              where exists (select 1 from partner_commissions c where c.order_id = o.id))
           select c.id from partner_commissions c join orders o on o.id = c.order_id
@@ -194,22 +196,33 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
                     - (select coalesce(sum(rf.amount_cents), 0) from payment_refunds rf
                         where rf.order_id = o.id and rf.created_at <= c.created_at
                           and (rf.reversed_at is null or rf.reversed_at > c.created_at)))
-               -- capped at the order's amount, unless a refund reduced that amount since (S1b, its correction)
+               -- capped at the order's amount, unless a refund reduced that amount since (S1b, its
+               -- correction), or the order was paid again on a lower one after the accrual was paid
+               -- out (S1c, the partner's overpayment row)
                or (c.base_cents > coalesce(o.final_amount_cents, 0)
                    and not exists (select 1 from partner_commissions k
                                     where k.order_id = o.id and k.kind = 'correction'
-                                      and k.refund_id is not null and k.status <> 'cancelled')))
+                                      and k.refund_id is not null and k.status <> 'cancelled')
+                   and not exists (select 1 from overpayments op
+                                    where op.order_id = o.id and op.kind = 'partner')))
           union all
           select r.id from received r
             join partner_commissions a on a.order_id = r.id and a.kind = 'accrual' and a.status <> 'cancelled'
-           where not exists (select 1 from overpayments op
-                              where op.order_id = r.id and op.kind = 'partner' and op.status <> 'closed')
+           -- An order no longer paid with a partner's overpayment is the owner's to settle; a paid one
+           -- carries its rate of the money plus what is still overpaid (open, withheld or waived).
+           where (r.status = 'paid'
+                  or not exists (select 1 from overpayments op
+                                  where op.order_id = r.id and op.kind = 'partner' and op.status <> 'closed'))
              and (select coalesce(sum(c.amount_cents), 0) from partner_commissions c
                    where c.order_id = r.id
                      and ((c.kind = 'top_up' and c.cancelled_by_payment_id is null)
                        or (c.kind = 'accrual' and c.status <> 'cancelled')
                        or (c.kind = 'correction' and c.refund_id is not null and c.status <> 'cancelled')))
-                 <> round(r.base::numeric * a.rate_bp / 10000)`,
+                 <> round(r.base::numeric * a.rate_bp / 10000)
+                    + case when r.status = 'paid'
+                           then (select coalesce(sum(op.amount_cents), 0) from overpayments op
+                                  where op.order_id = r.id and op.kind = 'partner' and op.status <> 'closed')
+                           else 0 end`,
     )),
     ...(await ids(
       "commission_missing",

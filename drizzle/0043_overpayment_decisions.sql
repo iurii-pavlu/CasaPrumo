@@ -11,6 +11,7 @@ CREATE TABLE "payout_adjustments" (
 	CONSTRAINT "payout_adjustments_reason" CHECK (length(trim("payout_adjustments"."reason")) between 5 and 300)
 );
 --> statement-breakpoint
+DROP INDEX "overpayments_live_share";--> statement-breakpoint
 ALTER TABLE "partner_commissions" ADD COLUMN "overpayment_id" uuid;--> statement-breakpoint
 ALTER TABLE "payout_adjustments" ADD CONSTRAINT "payout_adjustments_overpayment_id_overpayments_id_fk" FOREIGN KEY ("overpayment_id") REFERENCES "public"."overpayments"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payout_adjustments" ADD CONSTRAINT "payout_adjustments_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
@@ -18,6 +19,7 @@ ALTER TABLE "payout_adjustments" ADD CONSTRAINT "payout_adjustments_payout_fk" F
 CREATE INDEX "payout_adjustments_payout_idx" ON "payout_adjustments" USING btree ("payout_id");--> statement-breakpoint
 CREATE INDEX "payout_adjustments_overpayment_idx" ON "payout_adjustments" USING btree ("overpayment_id");--> statement-breakpoint
 ALTER TABLE "partner_commissions" ADD CONSTRAINT "partner_commissions_overpayment_id_overpayments_id_fk" FOREIGN KEY ("overpayment_id") REFERENCES "public"."overpayments"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "overpayments_live_share" ON "overpayments" USING btree ("order_id","kind",coalesce("user_id", "partner_id")) WHERE "overpayments"."status" = 'open';--> statement-breakpoint
 ALTER TABLE "partner_commissions" ADD CONSTRAINT "partner_commissions_overpayment" CHECK ("partner_commissions"."overpayment_id" is null or ("partner_commissions"."kind" = 'correction' and "partner_commissions"."refund_id" is null));--> statement-breakpoint
 -- S1c-2: payout adjustments are read and written as payout accruals (the owner and the
 -- accountant read, an installer his own; the owner and the server write), never deleted.

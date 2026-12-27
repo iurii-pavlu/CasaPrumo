@@ -1,5 +1,5 @@
 {
-  "id": "04c98e87-6943-474f-8ea5-db0eb75c32a4",
+  "id": "3b152acb-430a-41ac-9d8c-2dfc19d51438",
   "prevId": "6066baad-7785-4aec-ab6e-d52b700e933d",
   "version": "7",
   "dialect": "postgresql",
@@ -2662,6 +2662,13 @@
           "notNull": true,
           "default": 0
         },
+        "minimum_top_up_cents": {
+          "name": "minimum_top_up_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "travel_fee_cents": {
           "name": "travel_fee_cents",
           "type": "bigint",
@@ -2873,13 +2880,17 @@
           "name": "quotes_modifiers_cents",
           "value": "\"quotes\".\"modifiers_cents\" >= 0"
         },
+        "quotes_minimum_top_up": {
+          "name": "quotes_minimum_top_up",
+          "value": "\"quotes\".\"minimum_top_up_cents\" >= 0"
+        },
         "quotes_travel_fee": {
           "name": "quotes_travel_fee",
           "value": "\"quotes\".\"travel_fee_cents\" >= 0"
         },
         "quotes_total_sum": {
           "name": "quotes_total_sum",
-          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"subtotal_cents\" + \"quotes\".\"modifiers_cents\" + \"quotes\".\"travel_fee_cents\""
+          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"subtotal_cents\" + \"quotes\".\"modifiers_cents\" + \"quotes\".\"minimum_top_up_cents\" + \"quotes\".\"travel_fee_cents\""
         },
         "quotes_modifiers_object": {
           "name": "quotes_modifiers_object",
@@ -2954,6 +2965,14 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'piece'"
+        },
+        "work": {
+          "name": "work",
+          "type": "service_work",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'installation'"
         },
         "base_price_cents": {
           "name": "base_price_cents",
@@ -4152,257 +4171,6 @@
         "ledger_entries_payout_expense": {
           "name": "ledger_entries_payout_expense",
           "value": "\"ledger_entries\".\"payout_id\" is null or (\"ledger_entries\".\"type\" = 'expense' and \"ledger_entries\".\"category\" = 'payouts')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.overpayments": {
-      "name": "overpayments",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v7()"
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "overpayment_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "partner_id": {
-          "name": "partner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "refund_id": {
-          "name": "refund_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_cents": {
-          "name": "paid_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "overpayment_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "overpayments_live_share": {
-          "name": "overpayments_live_share",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"user_id\", \"partner_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"overpayments\".\"status\" in ('open', 'withheld')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "overpayments_status_idx": {
-          "name": "overpayments_status_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "overpayments_order_id_orders_id_fk": {
-          "name": "overpayments_order_id_orders_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "overpayments_user_id_users_id_fk": {
-          "name": "overpayments_user_id_users_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "overpayments_partner_id_partners_id_fk": {
-          "name": "overpayments_partner_id_partners_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "partners",
-          "columnsFrom": [
-            "partner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "overpayments_payment_id_payments_id_fk": {
-          "name": "overpayments_payment_id_payments_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "overpayments_refund_id_payment_refunds_id_fk": {
-          "name": "overpayments_refund_id_payment_refunds_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "payment_refunds",
-          "columnsFrom": [
-            "refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "overpayments_decided_by_users_id_fk": {
-          "name": "overpayments_decided_by_users_id_fk",
-          "tableFrom": "overpayments",
-          "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "overpayments_share": {
-          "name": "overpayments_share",
-          "value": "case \"overpayments\".\"kind\" when 'installer' then \"overpayments\".\"user_id\" is not null and \"overpayments\".\"partner_id\" is null\n        else \"overpayments\".\"partner_id\" is not null and \"overpayments\".\"user_id\" is null end"
-        },
-        "overpayments_amount": {
-          "name": "overpayments_amount",
-          "value": "\"overpayments\".\"amount_cents\" > 0 and \"overpayments\".\"amount_cents\" <= \"overpayments\".\"paid_cents\""
-        },
-        "overpayments_decided": {
-          "name": "overpayments_decided",
-          "value": "(\"overpayments\".\"decided_by\" is null) = (\"overpayments\".\"decided_at\" is null)\n        and (\"overpayments\".\"status\" not in ('withheld', 'waived') or \"overpayments\".\"decided_by\" is not null)\n        and (\"overpayments\".\"status\" <> 'open' or (\"overpayments\".\"decided_by\" is null and \"overpayments\".\"reason\" is null))\n        and (\"overpayments\".\"status\" = 'open' or \"overpayments\".\"reason\" is not null)\n        and (\"overpayments\".\"reason\" is null or length(trim(\"overpayments\".\"reason\")) between 5 and 300)"
         }
       },
       "isRLSEnabled": false
@@ -10069,24 +9837,6 @@
         "lost"
       ]
     },
-    "public.overpayment_kind": {
-      "name": "overpayment_kind",
-      "schema": "public",
-      "values": [
-        "installer",
-        "partner"
-      ]
-    },
-    "public.overpayment_status": {
-      "name": "overpayment_status",
-      "schema": "public",
-      "values": [
-        "open",
-        "withheld",
-        "waived",
-        "closed"
-      ]
-    },
     "public.partner_status": {
       "name": "partner_status",
       "schema": "public",
@@ -10252,7 +10002,16 @@
         "piece",
         "meter",
         "point",
-        "job"
+        "job",
+        "square_meter"
+      ]
+    },
+    "public.service_work": {
+      "name": "service_work",
+      "schema": "public",
+      "values": [
+        "installation",
+        "washing"
       ]
     },
     "public.stock_reason": {

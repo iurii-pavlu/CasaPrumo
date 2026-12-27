@@ -9,6 +9,9 @@
  * - A KR with no binding takes the value typed, in its stored unit (a count,
  *   basis points for a percent, centavos for money, 0/1 for yes/no).
  *
+ * A «позже» key result (B-51b) takes no check-in and counts in no score until
+ * the owner switches it on.
+ *
  * One transaction: the `checkins` row (history: the app role cannot change or
  * delete it, migration 0008), the KR's value, score and confidence, the
  * objective's score (the average of its KRs, each from its own value now) and
@@ -107,13 +110,14 @@ export async function recordCheckin(
     .for("update");
   const kr = krs.find((k) => k.id === input.krId);
   if (!kr) throw new CheckinError("NOT_FOUND", "No such key result");
+  if (kr.isLater) throw new CheckinError("INVALID", "A «later» key result is switched on first");
 
   const [sprint] = await tx
-    .select({ startsOn: schema.sprints.startsOn })
+    .select({ startsOn: schema.sprints.startsOn, endsOn: schema.sprints.endsOn })
     .from(schema.sprints)
     .where(eq(schema.sprints.id, objective.sprintId));
   const metrics = krs.some((k) => isBoundMetric(k.metricBinding))
-    ? await boundMetricValues(tx, sprint!.startsOn, now)
+    ? await boundMetricValues(tx, sprint!, now)
     : new Map<string, number>();
   const counted = (k: (typeof krs)[number]) =>
     isBoundMetric(k.metricBinding) ? (metrics.get(k.metricBinding) ?? k.currentValue) : null;
@@ -150,9 +154,11 @@ export async function recordCheckin(
 
   // The objective: every KR from its value now (the one just checked in from this check-in).
   const objectiveScore = objectiveScoreBp(
-    krs.map((k) =>
-      k.id === kr.id ? scoreBp : krScoreBp(k.unit, counted(k) ?? k.currentValue, k.targetValue),
-    ),
+    krs
+      .filter((k) => !k.isLater)
+      .map((k) =>
+        k.id === kr.id ? scoreBp : krScoreBp(k.unit, counted(k) ?? k.currentValue, k.targetValue),
+      ),
   );
   await tx
     .update(schema.objectives)

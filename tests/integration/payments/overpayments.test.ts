@@ -5,9 +5,15 @@ import { withAudit, type DbExecutor } from "@/server/audit";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { recordManualPayment } from "@/server/payments/manual";
+import { moveOrder } from "@/server/orders/moves";
 import { reversePayment } from "@/server/payments/reverse";
-import { correctPartnerCommission, payPartnerCommissions } from "@/server/partners/commissions";
-import { loadPayoutRules, openPayout } from "@/server/payouts/accrual";
+import {
+  cancelPartnerCommission,
+  CommissionError,
+  correctPartnerCommission,
+  payPartnerCommissions,
+} from "@/server/partners/commissions";
+import { dropOrderPay, loadPayoutRules, openPayout } from "@/server/payouts/accrual";
 import { payInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
@@ -257,6 +263,110 @@ describe("overpayments: shares paid out for an order no longer paid (S1c-1)", ()
     });
   });
 
+  const markPaid = async (
+    tx: DbExecutor,
+    owner: string,
+    orderId: string,
+    from: string,
+    pix: InterMockAdapter,
+  ) => {
+    const label = (
+      await rows<{ n: number }>(tx, sql`select number as n from orders where id = ${orderId}`)
+    )[0]!.n;
+    await withAudit(tx, ctxOf(owner), (inner, audit) =>
+      moveOrder(inner, audit, pix, owner, {
+        orderNumber: `#${String(label).padStart(4, "0")}`,
+        draft: {
+          from: from as "job_scheduled",
+          to: "paid",
+          overrideReason: "Cliente paga na semana que vem",
+        },
+      }),
+    );
+  };
+  const partnerRow = async (tx: DbExecutor, orderId: string) =>
+    (await overpaymentsOf(tx, orderId)).find((o) => o.kind === "partner" && o.status !== "closed") ??
+    (await overpaymentsOf(tx, orderId)).find((o) => o.kind === "partner");
+
+  it("money that comes after a hand mark recomputes the overpayment and closes it once the order holds its money", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      // Marked paid by hand with nothing received: the partner is owed 10 % of nothing yet.
+      await markPaid(tx, owner, w.orderA, "job_scheduled", pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "open", amount_cents: "4500" });
+      // The R$ 450,00 come in after the mark.
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "closed" });
+    });
+  });
+
+  it("a hand mark on R$ 200,00 lowers the partner's overpayment to R$ 25,00; the rest of the money closes it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      await pay(tx, owner, w.orderA, "200,00", 45_000, pix);
+      await markPaid(tx, owner, w.orderA, "job_scheduled", pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "open", amount_cents: "2500" });
+      await pay(tx, owner, w.orderA, "250,00", 25_000, pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "closed" });
+    });
+  });
+
+  it("the owner's corrections stay his: a bonus is owed again, a deduction kept lowers what is owed", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const correct = (accrualId: string, amountCents: number, expectedOrderTotalCents: number) =>
+        withAudit(tx, ctxOf(owner), (inner, audit) =>
+          correctPartnerCommission(inner, audit, owner, {
+            commissionId: accrualId,
+            amountCents,
+            reason: "Combinado com o parceiro",
+            expectedOrderTotalCents,
+          }),
+        );
+      // A: a bonus of R$ 10,00, the payment typed wrong is cancelled and entered again right.
+      const a = await paidOut(tx, w, owner, pix);
+      await correct(a.accrualId, 1_000, 4_500);
+      await reverse(tx, owner, a.paid.paymentId, 45_000);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ paid_cents: "5500", amount_cents: "5500" });
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "closed" });
+    });
+  });
+
+  it("a deduction of R$ 10,00 kept, the order paid again on R$ 400,00: R$ 5,00 overpaid; on R$ 450,00 nothing", async () => {
+    for (const final of [40_000, 45_000])
+      await inWorld(async (tx, w) => {
+        const owner = await ownerOf(tx);
+        const pix = bank();
+        const a = await paidOut(tx, w, owner, pix);
+        await withAudit(tx, ctxOf(owner), (inner, audit) =>
+          correctPartnerCommission(inner, audit, owner, {
+            commissionId: a.accrualId,
+            amountCents: -1_000,
+            reason: "Desconto combinado com o parceiro",
+            expectedOrderTotalCents: 4_500,
+          }),
+        );
+        await reverse(tx, owner, a.paid.paymentId, 45_000);
+        expect(await partnerRow(tx, w.orderA)).toMatchObject({ paid_cents: "3500", amount_cents: "3500" });
+        // The owner agreed a new amount while the order waited; the client pays it.
+        await rows(tx, sql`update orders set final_amount_cents = ${final} where id = ${w.orderA}`);
+        await pay(tx, owner, w.orderA, final === 40_000 ? "400,00" : "450,00", final, pix);
+        expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+        // Owed: 10 % of the money, at most the amount, less the owner's R$ 10,00.
+        expect(await partnerRow(tx, w.orderA)).toMatchObject(
+          final === 40_000 ? { status: "open", amount_cents: "500" } : { status: "closed" },
+        );
+      });
+  });
+
   it("an installer reads only his own overpayments; the database refuses an empty or a half-decided row", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
@@ -393,6 +503,152 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
       expect(partnerLines!.total).toBe("0");
       expect(await payoutCentsOf(tx, w.installerA)).toBe(20_000);
       expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  /** A's due payout holding R$ 200,00 of pay for order B, as in the test above. */
+  const payForB = async (tx: DbExecutor, w: World, owner: string) => {
+    const next = await withAudit(tx, ctxOf(owner), async (inner, audit) => {
+      await setRowScope(inner, systemScope);
+      return openPayout(
+        inner,
+        audit,
+        { id: w.installerA, name: "A" },
+        localDate(new Date()),
+        await loadPayoutRules(inner, new Date()),
+      );
+    });
+    await rows(
+      tx,
+      sql`insert into order_installers (order_id, user_id) values (${w.orderB}, ${w.installerA})`,
+    );
+    await rows(
+      tx,
+      sql`insert into payout_accruals (payout_id, order_id, user_id, base_cents, rate_bp, amount_cents)
+          values (${next.id}, ${w.orderB}, ${w.installerA}, 50000, 4000, 20000)`,
+    );
+    await rows(tx, sql`update payouts set amount_cents = amount_cents + 20000 where id = ${next.id}`);
+    return next.id;
+  };
+  /** Every line for one overpayment: payout lines and partner corrections, summed. */
+  const linesOf = async (tx: DbExecutor, overpaymentId: string) => {
+    const [r] = await rows<{ payout: string; partner: string }>(
+      tx,
+      sql`select (select coalesce(sum(amount_cents), 0) from payout_adjustments where overpayment_id = ${overpaymentId})::text as payout,
+                 (select coalesce(sum(amount_cents), 0) from partner_commissions where overpayment_id = ${overpaymentId})::text as partner`,
+    );
+    return { payout: Number(r!.payout), partner: Number(r!.partner) };
+  };
+  const live = (tx: DbExecutor, orderId: string) =>
+    rows<{ kind: string; status: string; amount_cents: string }>(
+      tx,
+      sql`select kind, status, amount_cents from overpayments where order_id = ${orderId} and status <> 'closed' order by kind, status`,
+    );
+
+  it("withheld, then paid again on a lower amount: what is no longer owed comes back, the rest stays withheld", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      await payForB(tx, w, owner);
+      const books = await booksDiff(tx);
+      await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+      await decideOn(tx, owner, "withhold", ids.partner, 4_500);
+      expect(await payoutCentsOf(tx, w.installerA)).toBe(2_000);
+
+      // The owner agreed R$ 400,00; the client pays it: A is owed 160, the partner 40.
+      await rows(tx, sql`update orders set final_amount_cents = 40000 where id = ${w.orderA}`);
+      await pay(tx, owner, w.orderA, "400,00", 40_000, pix);
+      expect(await live(tx, w.orderA)).toEqual([
+        { kind: "installer", status: "withheld", amount_cents: "2000" },
+        { kind: "partner", status: "withheld", amount_cents: "500" },
+      ]);
+      // Every line sums to what stays withheld: −180 + 160 on the payout, −45 + 40 for the partner.
+      expect(await linesOf(tx, ids.installer)).toEqual({ payout: -2_000, partner: 0 });
+      expect(await linesOf(tx, ids.partner)).toEqual({ payout: 0, partner: -500 });
+      expect(await payoutCentsOf(tx, w.installerA)).toBe(18_000);
+      expect(await booksDiff(tx)).toEqual(books);
+    });
+  });
+
+  it("waived, then paid again: the waiver goes down to what is still overpaid, or closes", async () => {
+    for (const final of [40_000, 45_000])
+      await inWorld(async (tx, w) => {
+        const owner = await ownerOf(tx);
+        const pix = bank();
+        const { paid } = await paidOut(tx, w, owner, pix);
+        await reverse(tx, owner, paid.paymentId, 45_000);
+        const ids = await idsOf(tx, w.orderA);
+        const books = await booksDiff(tx);
+        await decideOn(tx, owner, "waive", ids.installer, 18_000);
+        await decideOn(tx, owner, "waive", ids.partner, 4_500);
+        await rows(tx, sql`update orders set final_amount_cents = ${final} where id = ${w.orderA}`);
+        await pay(tx, owner, w.orderA, final === 40_000 ? "400,00" : "450,00", final, pix);
+        expect(await live(tx, w.orderA)).toEqual(
+          final === 40_000
+            ? [
+                { kind: "installer", status: "waived", amount_cents: "2000" },
+                { kind: "partner", status: "waived", amount_cents: "500" },
+              ]
+            : [],
+        );
+        // A waiver moves no money; the books hold the partner's rate plus what is still waived.
+        expect(await linesOf(tx, ids.partner)).toEqual({ payout: 0, partner: 0 });
+        expect(await booksDiff(tx)).toEqual(books);
+      });
+  });
+
+  it("a payout that loses the pay holding a withholding gives it back; the overpayment is open again", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      await payForB(tx, w, owner);
+      await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+      expect(await payoutCentsOf(tx, w.installerA)).toBe(2_000);
+      // Order B stops being paid: its R$ 200,00 leaves the payout, which cannot go below 0.
+      const [b] = await rows<{ number: number }>(tx, sql`select number from orders where id = ${w.orderB}`);
+      await withAudit(tx, ctxOf(owner), async (inner, audit) => {
+        await setRowScope(inner, systemScope);
+        return dropOrderPay(inner, audit, { id: w.orderB, number: b!.number }, "teste");
+      });
+      expect(await payoutCentsOf(tx, w.installerA)).toBe(0);
+      expect(await live(tx, w.orderA)).toEqual([
+        { kind: "installer", status: "open", amount_cents: "18000" },
+        { kind: "partner", status: "open", amount_cents: "4500" },
+      ]);
+      expect(await linesOf(tx, ids.installer)).toEqual({ payout: 0, partner: 0 });
+    });
+  });
+
+  it("the owner's reason alone goes on the line; a withholding line cannot be cancelled by itself", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const { paid } = await paidOut(tx, w, owner, pix);
+      await reverse(tx, owner, paid.paymentId, 45_000);
+      const ids = await idsOf(tx, w.orderA);
+      const reason = "x".repeat(300);
+      const { correctionId } = await decideOn(tx, owner, "withhold", ids.partner, 4_500, reason);
+      const [line] = await rows<{ reason: string }>(
+        tx,
+        sql`select reason from partner_commissions where id = ${correctionId}`,
+      );
+      expect(line!.reason).toBe(reason);
+      const refused = await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        cancelPartnerCommission(inner, audit, owner, {
+          commissionId: correctionId!,
+          reason: "Desfazer a linha",
+        }),
+      ).then(
+        () => "saved",
+        (e) => (e instanceof CommissionError ? e.code : String(e)),
+      );
+      expect(refused).toBe("OVERPAYMENT_LINE");
     });
   });
 
