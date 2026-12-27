@@ -192,6 +192,31 @@ CREATE TYPE "public"."backup_kind" AS ENUM (
 
 
 --
+-- Name: bot_conversation_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_conversation_status" AS ENUM (
+    'active',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
+-- Name: bot_event; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_event" AS ENUM (
+    'started',
+    'step',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
 -- Name: case_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1876,6 +1901,52 @@ CREATE TABLE "public"."backup_runs" (
 
 
 --
+-- Name: bot_conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_conversations" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "manychat_contact_id" "text" NOT NULL,
+    "ig_username" "text",
+    "first_name" "text",
+    "city" "text",
+    "city_id" "uuid",
+    "district" "text",
+    "service" "text",
+    "photo_url" "text",
+    "status" "public"."bot_conversation_status" DEFAULT 'active'::"public"."bot_conversation_status" NOT NULL,
+    "started_at" timestamp with time zone NOT NULL,
+    "last_event_at" timestamp with time zone NOT NULL,
+    "last_step" "text" NOT NULL,
+    "qualified_at" timestamp with time zone,
+    "wa_clicked_at" timestamp with time zone,
+    "human_requested_at" timestamp with time zone,
+    "lead_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_conversations_contact_format" CHECK (("manychat_contact_id" ~ '^[A-Za-z0-9_-]{1,64}$'::"text")),
+    CONSTRAINT "bot_conversations_lead_made" CHECK (((("wa_clicked_at" IS NULL) AND ("human_requested_at" IS NULL)) OR ("lead_id" IS NOT NULL))),
+    CONSTRAINT "bot_conversations_order" CHECK (("last_event_at" >= "started_at")),
+    CONSTRAINT "bot_conversations_photo_https" CHECK ((("photo_url" IS NULL) OR ("photo_url" ~~ 'https://%'::"text")))
+);
+
+
+--
+-- Name: bot_step_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_step_events" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "event" "public"."bot_event" NOT NULL,
+    "step" "text" NOT NULL,
+    "ts" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_step_events_step_format" CHECK (("step" ~ '^[a-z0-9_]{1,40}$'::"text"))
+);
+
+
+--
 -- Name: cases; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2119,7 +2190,7 @@ CREATE TABLE "public"."key_results" (
 
 CREATE TABLE "public"."leads" (
     "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
-    "client_id" "uuid" NOT NULL,
+    "client_id" "uuid",
     "source" "public"."lead_source" NOT NULL,
     "campaign_code" "text",
     "utm" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
@@ -2129,6 +2200,7 @@ CREATE TABLE "public"."leads" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
     CONSTRAINT "leads_campaign_code_format" CHECK ((("campaign_code" IS NULL) OR ("campaign_code" ~ '^[A-Z0-9]{2,12}$'::"text"))),
+    CONSTRAINT "leads_client_known" CHECK ((("client_id" IS NOT NULL) OR ("source" = 'instagram_dm'::"public"."lead_source"))),
     CONSTRAINT "leads_utm_object" CHECK (("jsonb_typeof"("utm") = 'object'::"text"))
 );
 
@@ -3301,8 +3373,9 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
     "o"."number" AS "order_number",
     "q"."first_sent_at" AS "first_quote_sent_at",
     ((EXTRACT("epoch" FROM ("q"."first_sent_at" - "l"."first_message_at")) / (60)::numeric))::integer AS "minutes_to_first_quote"
-   FROM (((("public"."leads" "l"
-     JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+   FROM ((((("public"."leads" "l"
+     LEFT JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+     LEFT JOIN "public"."bot_conversations" "b" ON (("b"."lead_id" = "l"."id")))
      LEFT JOIN LATERAL ( SELECT "orders"."id",
             "orders"."number",
             "orders"."city_id"
@@ -3310,7 +3383,7 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
           WHERE (("orders"."lead_id" = "l"."id") AND ("orders"."deleted_at" IS NULL))
           ORDER BY "orders"."created_at"
          LIMIT 1) "o" ON (true))
-     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id"))))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id", "b"."city_id"))))
      LEFT JOIN LATERAL ( SELECT "min"("quotes"."sent_at") AS "first_sent_at"
            FROM "public"."quotes"
           WHERE (("quotes"."order_id" = "o"."id") AND ("quotes"."deleted_at" IS NULL))) "q" ON (true))
@@ -3838,7 +3911,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(35, '35f6255177de7d4f5c4beac5a19b0020b21966d46dd3a0acd0b2ad294a99b633', 1798026838155),
 	(36, '8a20bdc587afd9187c9d3c347a7cfd67e44d4eac905b8c0024bae7855bf9e5ce', 1798043895678),
 	(37, 'e345135d8a301441944236b0de289bca1f35218d2ae6fcbae7e0ae21e81d58ba', 1798381756550),
-	(38, '89d22e75a61862d9dcda4f65a74e16529dbf5c47053be7d9d130c4bb63b513d4', 1798383362663);
+	(38, '89d22e75a61862d9dcda4f65a74e16529dbf5c47053be7d9d130c4bb63b513d4', 1798383362663),
+	(39, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798388113868);
 
 
 --
@@ -3959,6 +4033,18 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 
 --
 -- Data for Name: backup_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: bot_conversations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: bot_step_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -4770,7 +4856,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 38, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 39, true);
 
 
 --
@@ -4977,6 +5063,22 @@ ALTER TABLE ONLY "public"."auth_verifications"
 
 ALTER TABLE ONLY "public"."backup_runs"
     ADD CONSTRAINT "backup_runs_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: bot_conversations bot_conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: bot_step_events bot_step_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5684,6 +5786,41 @@ CREATE INDEX "auth_verifications_identifier_idx" ON "public"."auth_verifications
 --
 
 CREATE INDEX "backup_runs_kind_started_idx" ON "public"."backup_runs" USING "btree" ("kind", "started_at");
+
+
+--
+-- Name: bot_conversations_contact_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_contact_key" ON "public"."bot_conversations" USING "btree" ("manychat_contact_id");
+
+
+--
+-- Name: bot_conversations_lead_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_lead_key" ON "public"."bot_conversations" USING "btree" ("lead_id");
+
+
+--
+-- Name: bot_conversations_started_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_conversations_started_idx" ON "public"."bot_conversations" USING "btree" ("started_at");
+
+
+--
+-- Name: bot_step_events_once_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_step_events_once_key" ON "public"."bot_step_events" USING "btree" ("conversation_id", "event", "step");
+
+
+--
+-- Name: bot_step_events_ts_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_step_events_ts_idx" ON "public"."bot_step_events" USING "btree" ("ts");
 
 
 --
@@ -6604,6 +6741,30 @@ ALTER TABLE ONLY "public"."auth_two_factor"
 
 
 --
+-- Name: bot_conversations bot_conversations_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_conversations bot_conversations_lead_id_leads_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_step_events bot_step_events_conversation_id_bot_conversations_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_conversation_id_bot_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."bot_conversations"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: cases cases_created_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7409,6 +7570,46 @@ ALTER TABLE ONLY "public"."update_runs"
 
 ALTER TABLE ONLY "public"."updater_requests"
     ADD CONSTRAINT "updater_requests_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id");
+
+
+--
+-- Name: bot_conversations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_conversations" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_conversations bot_conversations_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_read" ON "public"."bot_conversations" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_conversations bot_conversations_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_write" ON "public"."bot_conversations" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: bot_step_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_step_events" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_step_events bot_step_events_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_read" ON "public"."bot_step_events" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_step_events bot_step_events_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_write" ON "public"."bot_step_events" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -8348,6 +8549,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."auth_verifications" TO "cas
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."backup_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_conversations"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."bot_conversations" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_step_events"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."bot_step_events" TO "casaprumo_app";
 
 
 --

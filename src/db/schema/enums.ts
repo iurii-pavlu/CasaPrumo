@@ -280,5 +280,22 @@ export const funnelStage = pgEnum("funnel_stage", [
   "referral_lead",
 ]);
 
+/** What ManyChat reports at a step of the Instagram Direct bot (BACKEND §21, C-09). */
+export const botEvent = pgEnum("bot_event", [
+  "started",
+  "step",
+  "wa_clicked",
+  "human_requested",
+  "out_of_area",
+]);
+
+/** Where a bot conversation stands: the last of its outcomes, `active` before any (C-09). */
+export const botConversationStatus = pgEnum("bot_conversation_status", [
+  "active",
+  "wa_clicked",
+  "human_requested",
+  "out_of_area",
+]);
+
 /** What wrote the event: the app (a person's action), the Instagram bot, a webhook, a job. */
 export const metricEventSource = pgEnum("metric_event_source", ["app", "bot", "webhook", "job"]);

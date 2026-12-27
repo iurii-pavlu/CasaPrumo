@@ -13,6 +13,7 @@ export * from "./messaging";
 export * from "./goals";
 export * from "./operations";
 export * from "./metrics";
+export * from "./instagram-bot";
 export * from "./telegram";
 export * from "./notifications";
 export * from "./server-health";
