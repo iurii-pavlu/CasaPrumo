@@ -1,5 +1,6 @@
 import { appPixProvider } from "@/server/payments/app-provider";
 import { sweepLateRefunds } from "@/server/payments/late-refunds";
+import { queueReconcileAlert } from "@/server/payments/pix-alert";
 import type { PixProvider } from "@/server/payments/types";
 import type { JobDefinition } from "./types";
 
@@ -36,8 +37,12 @@ export function pixLateRefundsJob(provider: () => PixProvider = appPixProvider):
           booked: result.booked.length,
           unknown: result.unknown,
           skipped: result.skipped.length,
+          unreadable: result.unreadable.length,
+          cutWindows: result.cutWindows,
         }),
       );
+      // A refund that could not be booked or a record that cannot be read: urgent, once (B-47 S2).
+      if (result.alert) await queueReconcileAlert(db, result.alert, `late:${result.to.toISOString()}`, now);
       // Each refund booked or reported here was journalled and told to the owner by the booking.
       if (result.failedWindows > 0)
         throw new Error(

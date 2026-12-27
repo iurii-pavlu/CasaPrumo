@@ -53,6 +53,10 @@
  * 10. `refund_clash` (S1d): a bank refund that did not fit its payment and
  *    still waits 7 days after it was seen (`payment_refund_clashes`): the
  *    owner was told once, at once; this tells again.
+ * 11. `late_refunds_stale` (S1d-3): the nightly read of late refunds
+ *    (`inter_pix_late_refunds`) has had no good run for 3 days, so a refund
+ *    the bank made after the reconcile window may be in no book. Nothing on a
+ *    database where the job has not run for 3 days yet.
  *
  * It reads only and writes nothing but the result's journal line; it never
  * corrects anything, because a difference is for the owner to look at.
@@ -60,6 +64,9 @@
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/server/audit/types";
 import { receivedSql } from "@/server/payments/received";
+
+/** The job of S1d-3 (`src/server/jobs/pix-late-refunds.ts`); named here so the check imports no job code. */
+const PIX_LATE_REFUNDS_JOB = "inter_pix_late_refunds";
 
 export type BooksCheckKind =
   | "payment_income"
@@ -71,7 +78,8 @@ export type BooksCheckKind =
   | "commission_amount"
   | "commission_missing"
   | "refund_undecided"
-  | "refund_clash";
+  | "refund_clash"
+  | "late_refunds_stale";
 
 export interface BooksIssue {
   kind: BooksCheckKind;
@@ -231,6 +239,15 @@ export async function checkBooks(db: DbExecutor): Promise<BooksCheck & { total: 
            where r.source = 'bank' and r.order_action is null and r.reversed_at is null
              and r.refunded_at < now() - interval '7 days'`,
     )),
+    // S1d-3: the nightly read of late refunds has not gone well for 3 days (never told on a
+    // database where it has not run that long).
+    ...(await ids(
+      "late_refunds_stale",
+      sql`select ${PIX_LATE_REFUNDS_JOB}::text as id
+           where (select min(started_at) from job_runs where job = ${PIX_LATE_REFUNDS_JOB}) < now() - interval '3 days'
+             and coalesce((select max(started_at) from job_runs where job = ${PIX_LATE_REFUNDS_JOB} and status = 'ok'),
+                          '-infinity'::timestamptz) < now() - interval '3 days'`,
+    )),
     ...(await ids(
       "refund_clash",
       sql`select c.id from payment_refund_clashes c
@@ -278,6 +295,7 @@ const kindRu: Record<BooksCheckKind, string> = {
   commission_missing: "заказ партнёра оплачен, а комиссии нет и причины в журнале нет",
   refund_undecided: "банк вернул деньги клиенту, а решения по заказу нет 7 дней",
   refund_clash: "возврат банка не сходится с возвратами платежа и ждёт проверки 7 дней",
+  late_refunds_stale: "ночная проверка поздних возвратов Pix не проходит 3 дня",
 };
 
 /** The journal line: what was checked, or how many differences of each kind. */

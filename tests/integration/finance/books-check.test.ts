@@ -598,6 +598,33 @@ describe("nightly books check (B-47 S4)", () => {
       expect(check.issues).not.toContainEqual({ kind: "refund_undecided", id: settled });
     }));
 
+  it("tells when the nightly read of late refunds has had no good run for 3 days (S1d-3)", () =>
+    rolledBack(async (tx) => {
+      const runAt = (days: number, status: string) =>
+        tx.execute(
+          sql`insert into job_runs (job, started_at, finished_at, status)
+              values ('inter_pix_late_refunds', now() - make_interval(days => ${days}),
+                      now() - make_interval(days => ${days}), ${status}::run_status)`,
+        );
+      const stale = async () => (await checkBooks(tx)).byKind.late_refunds_stale ?? 0;
+      // Never run, or running for less than 3 days: nothing to tell.
+      expect(await stale()).toBe(0);
+      await runAt(2, "failed");
+      expect(await stale()).toBe(0);
+      // Failing for 4 nights.
+      await runAt(4, "failed");
+      expect(await stale()).toBe(1);
+      expect((await checkBooks(tx)).issues).toContainEqual({
+        kind: "late_refunds_stale",
+        id: "inter_pix_late_refunds",
+      });
+      // A good run 4 days ago is still too old; one yesterday is enough.
+      await runAt(4, "ok");
+      expect(await stale()).toBe(1);
+      await runAt(1, "ok");
+      expect(await stale()).toBe(0);
+    }));
+
   it("lists a bank refund that waits as a clash for 7 days (S1d)", () =>
     rolledBack(async (tx) => {
       const b = await books(tx);

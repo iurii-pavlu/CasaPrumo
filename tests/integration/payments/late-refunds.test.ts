@@ -31,7 +31,7 @@ describe("late devoluções (S1d-3)", () => {
     expect(windows.at(-1)!.to).toEqual(to);
   });
 
-  it("books a refund made 40 days after its Pix once, and leaves an unknown Pix alone", async () => {
+  it("books a refund made 45 days after its Pix once, and leaves an unknown Pix alone", async () => {
     await inWorld(async (tx, w) => {
       const store = createMemoryPixStore();
       const bank = new InterMockAdapter({ webhookSecret: "", store });
@@ -75,6 +75,64 @@ describe("late devoluções (S1d-3)", () => {
       expect(
         await rows(tx, sql`select id from payments where e2e_id = 'E00000000202612271500UNKNOWN0001'`),
       ).toEqual([]);
+    });
+  });
+
+  it("journals and tells an old Pix whose record cannot be read once, not every night (review Z1)", async () => {
+    await inWorld(async (tx) => {
+      const bank = new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
+      const odd: PixProvider = Object.assign(Object.create(bank) as PixProvider, {
+        listReceivedPix: async (from: Date, to: Date, page: number) => {
+          const listed = await bank.listReceivedPix(from, to, page);
+          const oldWindow = to.getTime() < Date.now() - 30 * DAY;
+          return oldWindow && page === 0
+            ? { ...listed, unreadable: [{ ref: "raw:00000000000000bb", index: 0 }] }
+            : listed;
+        },
+      });
+      const job = pixLateRefundsJob(() => odd);
+      const runJob = () =>
+        job.run({
+          db: tx as unknown as Database,
+          data: {},
+          attempt: 1,
+          signal: new AbortController().signal,
+        });
+      await runJob();
+      const told = () =>
+        rows<{ text: string }>(
+          tx,
+          sql`select texts ->> 'ru' as text from notification_outbox where event_type = 'pixAttention'`,
+        );
+      expect(await told()).toEqual([
+        { text: expect.stringContaining("записи банка, которые не прочитать: 1") },
+      ]);
+      const journal = await rows<{ summary_ru: string }>(
+        tx,
+        sql`select summary_ru from audit_events where entity_type = 'pix_reconcile' and diff -> 'after' ->> 'run' = 'late_refunds'`,
+      );
+      expect(journal).toHaveLength(1);
+      expect(journal[0]!.summary_ru).toContain("запись банка не прочитать 1");
+      // The next night: the same record, nothing new for the journal or the owner.
+      const second = await sweepLateRefunds(tx, odd);
+      expect(second).toMatchObject({ unreadable: ["raw:00000000000000bb"], alert: null });
+      await runJob();
+      expect(await told()).toHaveLength(1);
+    });
+  });
+
+  it("counts a window cut at the page limit as not read (review Z3)", async () => {
+    await inWorld(async (tx) => {
+      const bank = new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
+      const endless: PixProvider = Object.assign(Object.create(bank) as PixProvider, {
+        listReceivedPix: async (from: Date, to: Date, page: number) => ({
+          ...(await bank.listReceivedPix(from, to, 0)),
+          page,
+          pageCount: to.getTime() > Date.now() - DAY ? 1000 : 1,
+        }),
+      });
+      const result = await sweepLateRefunds(tx, endless);
+      expect(result).toMatchObject({ cutWindows: 1, failedWindows: 1 });
     });
   });
 

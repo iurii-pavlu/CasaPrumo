@@ -15,19 +15,23 @@
  * minus line, the order's state, the urgent message, S1d-1 and S2). Nothing
  * else is booked here: a Pix with a refund that the panel does not know is the reconcile run's
  * (it told the owner when its window was cut), so it is only counted and
- * named in the server log. A window the bank does not answer is skipped and
- * counted; the rest still runs, and the run then fails so that `job_runs`
- * shows it and the job retries once.
+ * named in the server log. A window the bank does not answer, or whose listing
+ * stops at the page limit, is counted; the rest still runs, and the run then
+ * fails so that `job_runs` shows it and the job retries once (the nightly books
+ * check tells the owner when no run has gone well for 3 days). A known Pix
+ * whose refund cannot be booked and a record that cannot be read are
+ * journalled and told to the owner once, as by the reconcile run.
  */
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { systemContext } from "@/server/audit/context";
+import { appendAuditEvents } from "@/server/audit/journal";
 import type { DbExecutor } from "@/server/audit/types";
 import { AccrualError } from "@/server/payouts/accrual";
 import { bookPix, BookingError } from "./booking";
 import { MAX_LIST_WINDOW_MS } from "./format";
-import { listWindow } from "./reconcile";
+import { alreadyJournalled, JOURNAL_LOCK, listWindow, type ReconcileAlert } from "./reconcile";
 import type { PixProvider, ReceivedPix } from "./types";
 import type { BookedPix } from "./webhook-intake";
 
@@ -52,6 +56,12 @@ export interface LateRefundsResult {
   unknown: number;
   /** Known Pix that could not be booked again (`BookingError`, `AccrualError`). */
   skipped: string[];
+  /** Records the bank listed that cannot be read (`UnreadablePix.ref`), each once. */
+  unreadable: string[];
+  /** Windows whose listing stopped at the page limit (counted in `failedWindows` too). */
+  cutWindows: number;
+  /** What the owner must look at now, journalled once with the reconcile's own entries, or null. */
+  alert: ReconcileAlert | null;
 }
 
 /** The windows of at most 7 days that cover `[from, to)`, oldest first. */
@@ -94,12 +104,23 @@ export async function sweepLateRefunds(
     booked: [],
     unknown: 0,
     skipped: [],
+    unreadable: [],
+    cutWindows: 0,
+    alert: null,
   };
+  const unreadable = new Set<string>();
   const seen = new Set<string>();
   for (const window of windows) {
     let pix: ReceivedPix[];
     try {
-      pix = (await listWindow(provider, window.from, window.to)).pix.filter((p) => !seen.has(p.e2eId));
+      const listed = await listWindow(provider, window.from, window.to);
+      pix = listed.pix.filter((p) => !seen.has(p.e2eId));
+      for (const ref of listed.unreadable) unreadable.add(ref);
+      // Pages after the limit are left out every night alike: the window counts as not read.
+      if (listed.cut) {
+        result.cutWindows += 1;
+        result.failedWindows += 1;
+      }
     } catch (error) {
       result.failedWindows += 1;
       console.error(
@@ -128,5 +149,49 @@ export async function sweepLateRefunds(
       }
     }
   }
+  // A record read on one window is not "unreadable" because a copy on another is not.
+  result.unreadable = [...unreadable].filter((ref) => !seen.has(ref));
+  result.alert = await journalLeftOut(db, result);
   return result;
+}
+
+/**
+ * A known Pix whose refund could not be booked, or a record that cannot be read, is journalled
+ * once, in the reconcile's own `pix_reconcile` entries (`alreadyJournalled` finds those of both,
+ * under the same lock), so the owner is told once whichever run meets it first.
+ */
+async function journalLeftOut(db: DbExecutor, result: LateRefundsResult): Promise<ReconcileAlert | null> {
+  if (result.skipped.length === 0 && result.unreadable.length === 0) return null;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JOURNAL_LOCK}, 0))`);
+    const seen = await alreadyJournalled(tx, [...result.skipped, ...result.unreadable]);
+    const skipped = result.skipped.filter((id) => !seen.has(id));
+    const unreadable = result.unreadable.filter((ref) => !seen.has(ref));
+    if (skipped.length === 0 && unreadable.length === 0) return null;
+    const parts = [
+      skipped.length > 0 ? `не удалось записать возврат по известному Pix ${skipped.length}` : null,
+      unreadable.length > 0 ? `запись банка не прочитать ${unreadable.length}` : null,
+    ].filter(Boolean);
+    await appendAuditEvents(tx, systemContext("job"), [
+      {
+        section: "finance",
+        action: "job_run",
+        entityType: "pix_reconcile",
+        summaryRu: `Ночная проверка поздних возвратов Pix за ${LATE_REFUND_DAYS} дней: ${parts.join(", ")}`,
+        diff: {
+          after: {
+            run: "late_refunds",
+            from: result.from.toISOString(),
+            to: result.to.toISOString(),
+            skipped,
+            failed: [],
+            unreadable,
+          },
+        },
+        result: "error",
+        errorCode: "NOT_BOOKABLE",
+      },
+    ]);
+    return { notBookable: skipped.length, unreadable: unreadable.length, retry: 0, cappedBefore: null };
+  });
 }
