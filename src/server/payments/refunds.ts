@@ -17,17 +17,32 @@
  *     has its active Pix QR withdrawn at the bank (it shows the old amount);
  *     an advance (`job_scheduled`) stays as it is and Finish asks for the
  *     whole amount;
- *   - `reduce_amount` and `close_order` come with S1b-2b (`NOT_YET`). Until
- *     then an order whose advance was all given back can be moved to
- *     «Потерян» from «Работа запланирована», which closes its waiting refunds
- *     (`src/server/orders/moves.ts`); an order that went back to «Ждёт
- *     оплату» can't be (the board refuses it, `MONEY_OWED`) and waits for
- *     `close_order` in S1b-2b.
+ *   - `reduce_amount` (S1b-2b): a discount or a compensation: the order's
+ *     amount goes down by the refund, never below the money it still holds
+ *     and never to zero; its state follows its money (an order left with
+ *     nothing received waits for payment; an advance stays scheduled); a
+ *     paid order's installer accruals and partner commission follow the new
+ *     figures (an automatic correction naming the refund, refused when the
+ *     partner's total for the order would go below zero,
+ *     `PARTNER_BELOW_ZERO`) and its margin is taken again;
+ *   - `close_order` (S1b-2b): only once all the order's money is back: the
+ *     order is lost with the reason the owner picked, from any state that
+ *     still holds money (a partly paid order too, which the board refuses),
+ *     and its other refunds that waited for the money are closed with it.
+ *     An order that already waits for all its money (`awaiting_payment`,
+ *     after an earlier `await_payment`) has nothing left to refund here:
+ *     changing that earlier decision is `decideRefund`, the next step
+ *     (S1b-2c).
+ *   Both are refused while any of the order's pay or commission is already
+ *   paid out (`PAID_SHARES`): that becomes an overpayment the owner decides
+ *   on, with S1c. A Pix on no order sent back in full settles its inbox row.
  * - `cancelRefund`: rule 4, a refund typed by mistake: the row keeps its
  *   figures and gets `reversed_*`, its minus line leaves the books, and the
  *   order's money is computed again. An order that now has its amount again
  *   turns paid (`onOrderPaid` accrues afresh); an order still waiting has its
- *   active QR withdrawn. A refund with `none` changes no order.
+ *   active QR withdrawn. A refund with `none` changes no order. A refund that
+ *   reduced or closed the order changed it and is not cancelled here
+ *   (`NOT_CANCELLABLE`); a stray Pix's inbox row opens again.
  *
  * Both run inside the caller's `withAudit`, only for the active owner, then as
  * the server (`system`). Locks: a Pix's EndToEndId (the booking's lock), the
@@ -35,12 +50,18 @@
  * An order marked paid by hand (now or before its money was complete) waits
  * for S1b-2b (`OVERRIDE_ORDER`), as for a cancelled payment.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import { refusalReasons, type RefusalReason } from "@/demo/orders-board";
 import { formatMoney } from "@/lib/format";
+import { shareOfShare } from "@/lib/margin-engine";
+import { percentOf } from "@/lib/money";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
+import { snapshotOnClose } from "@/server/margin/snapshot";
+import { payModelTerms } from "@/server/margin/inputs";
+import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
@@ -63,9 +84,11 @@ export type RefundErrorCode =
   | "NOT_REFUNDABLE"
   | "TOO_MUCH"
   | "ACTION"
-  | "NOT_YET"
   | "OVERRIDE_ORDER"
   | "NOT_CANCELLABLE"
+  | "PAID_SHARES"
+  | "JOB_IN_PROGRESS"
+  | "PARTNER_BELOW_ZERO"
   | "PIX_PAID"
   | "PIX_UNAVAILABLE";
 
@@ -83,6 +106,7 @@ export class RefundError extends Error {
 export const REFUND_METHODS = ["cash", "card", "transfer", "pix"] as const;
 export type RefundMethod = (typeof REFUND_METHODS)[number];
 export type RefundAction = "await_payment" | "reduce_amount" | "close_order" | "none";
+const ACTIONS = ["await_payment", "reduce_amount", "close_order", "none"] as const;
 
 const REFUND_METHOD_RU: Record<RefundMethod, string> = {
   cash: "наличные",
@@ -101,6 +125,8 @@ export interface RefundRequest {
   orderAction: RefundAction;
   /** What the screen showed the payment still holds (its amount less its live refunds). */
   expectedRefundableCents: number;
+  /** With `close_order`: why the order is lost, as on the board's «Потерян». */
+  lostReason?: RefusalReason;
 }
 
 export interface RecordedRefund {
@@ -141,9 +167,15 @@ const STATUS_RU: Record<Refundable, string> = {
   paid: "оплачен",
 };
 
+const ACTION_RU: Record<RefundAction, string> = {
+  await_payment: "Заказ снова ждёт эти деньги",
+  reduce_amount: "Сумма заказа уменьшена на эти деньги",
+  close_order: "Заказ закрыт как потерянный",
+  none: "Решение по заказу не нужно",
+};
+
 const normalize = (reason: string) => reason.replace(/\s+/g, " ").trim();
 
-/** The refund's instant: now for today, else midday of that São Paulo day. */
 /** A real calendar day written YYYY-MM-DD (2026-02-31 is not one). */
 const isRealDay = (day: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
@@ -151,6 +183,7 @@ const isRealDay = (day: string) => {
   return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day;
 };
 
+/** The refund's instant: now for today, else midday of that São Paulo day. */
 const refundedAtOf = (date: string, now: Date) =>
   date === localDate(now) ? now : new Date(`${date}T12:00:00-03:00`);
 
@@ -232,11 +265,328 @@ async function withdrawQr(
   }
 }
 
+/** «Уменьшить сумму»: the amount less the refund, never below the money the order still holds. */
+function reducedFinal(finalCents: number, refundCents: number, receivedAfter: number): number {
+  return Math.max(finalCents - refundCents, receivedAfter);
+}
+
 /** The order's state from its received money: an advance stays scheduled, else what is owed. */
 function stateOf(status: Refundable, receivedCents: number, finalCents: number): Refundable {
   if (status === "job_scheduled") return "job_scheduled";
   if (receivedCents >= finalCents) return "paid";
   return receivedCents > 0 ? "partially_paid" : "awaiting_payment";
+}
+
+/**
+ * The inbox row of a Pix on no order that went back to the client in full: nothing left to match.
+ * Exported for S1d (a devolução the bank reports for a stray Pix). `actorId` is who settled it:
+ * `unmatched_payments_resolved` asks for a person whenever the row is resolved, so a call by the
+ * server needs that check widened first (S1d's migration).
+ */
+export async function settleInbox(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  paymentId: string,
+  reason: string,
+  now: Date,
+): Promise<void> {
+  const note = `возвращён клиенту целиком: ${reason}`;
+  const [row] = await tx
+    .update(schema.unmatchedPayments)
+    .set({ resolvedBy: actorId, resolvedAt: now, resolutionNote: note, updatedAt: now })
+    .where(
+      and(eq(schema.unmatchedPayments.paymentId, paymentId), isNull(schema.unmatchedPayments.resolvedAt)),
+    )
+    .returning({ id: schema.unmatchedPayments.id });
+  if (!row) return;
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "unmatched_payment",
+    entityId: row.id,
+    summaryRu: `Pix без заказа ${note}`,
+    diff: { before: { resolvedAt: null }, after: { resolvedAt: now.toISOString(), resolutionNote: note } },
+  });
+}
+
+/** A stray Pix whose refund was cancelled holds money again: its inbox row opens again. */
+async function reopenInbox(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  paymentId: string,
+  reason: string,
+): Promise<void> {
+  const [before] = await tx
+    .select()
+    .from(schema.unmatchedPayments)
+    .where(eq(schema.unmatchedPayments.paymentId, paymentId))
+    .for("update");
+  if (!before?.resolvedAt) return;
+  await tx
+    .update(schema.unmatchedPayments)
+    .set({ resolvedBy: null, resolvedAt: null, resolutionNote: null, updatedAt: new Date() })
+    .where(eq(schema.unmatchedPayments.id, before.id));
+  audit.record({
+    section: "finance",
+    action: "update",
+    entityType: "unmatched_payment",
+    entityId: before.id,
+    summaryRu: `Pix без заказа снова ждёт привязки: возврат отменён (${reason})`,
+    diff: {
+      before: {
+        resolvedBy: before.resolvedBy,
+        resolvedAt: before.resolvedAt.toISOString(),
+        resolutionNote: before.resolutionNote,
+      },
+      after: { resolvedAt: null },
+    },
+  });
+}
+
+/** Pay in a payout that is no longer due, or a partner commission already paid out. */
+async function hasPaidShares(tx: DbExecutor, orderId: string): Promise<boolean> {
+  const [row] = await tx
+    .execute<{ n: string }>(
+      sql`select
+      (select count(*) from payout_accruals a join payouts po on po.id = a.payout_id
+        where a.order_id = ${orderId} and po.status <> 'due')
+    + (select count(*) from partner_commissions c where c.order_id = ${orderId} and c.status = 'paid') as n`,
+    )
+    .then((r) => r.rows);
+  return Number(row?.n ?? 0) > 0;
+}
+
+async function jobRunning(tx: DbExecutor, orderId: string): Promise<boolean> {
+  const [running] = await tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(eq(schema.jobs.orderId, orderId), isNotNull(schema.jobs.startedAt), isNull(schema.jobs.finishedAt)),
+    )
+    .limit(1);
+  return running !== undefined;
+}
+
+/**
+ * «Закрыть заказ» (rule 2): all of the order's money went back, so it is lost, with the reason
+ * the owner picked, as the board's «Потерян». Its other refunds that waited for the money are
+ * closed with it (`closeOrderRefunds`). Its shares are gone already (an advance has none; a paid
+ * order lost them in `unpayOrder`; one that waited lost them when it stopped being paid).
+ */
+async function closeOrderAsLost(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  actorId: string,
+  order: LockedOrder,
+  status: Refundable,
+  lostReason: RefusalReason,
+  now: Date,
+): Promise<void> {
+  await closeOrderRefunds(tx, audit, "owner", actorId, order, lostReason, now);
+  await tx
+    .update(schema.orders)
+    .set({ status: "lost", lostReason, paidAt: null, updatedAt: now })
+    .where(eq(schema.orders.id, order.id));
+  audit.record({
+    section: "orders",
+    action: "update",
+    entityType: "order",
+    entityId: order.id,
+    summaryRu: `Заказ ${orderNumber(order.number)} потерян: ${REFUSAL_RU[lostReason]}; клиенту возвращены все деньги`,
+    diff: {
+      before: { status, paidAt: order.paidAt?.toISOString() ?? null },
+      after: { status: "lost", lostReason, paidAt: null },
+    },
+  });
+}
+
+/**
+ * «Уменьшить сумму» (rule 2, a discount or a compensation): the order's amount goes down by the
+ * refund and its state stays. A paid order's shares follow the new figures (rule 3), none of them
+ * paid out yet (`PAID_SHARES` before): each installer accrual is what it would accrue now at its
+ * own pay model and share, its payout moved by the difference; the partner gets one automatic
+ * correction naming the refund, the difference of the two targets
+ * (`percentOf(min(received, amount), rate)` after less before), so the owner's own corrections
+ * stay; the margin is taken again.
+ */
+async function reduceOrderAmount(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  order: LockedOrder,
+  refundId: string,
+  money: {
+    status: Refundable;
+    oldFinal: number;
+    newFinal: number;
+    oldReceived: number;
+    newReceived: number;
+    whyRu: string;
+    now: Date;
+  },
+): Promise<void> {
+  const { status, oldFinal, newFinal, whyRu, now } = money;
+  const label = orderNumber(order.number);
+  await tx
+    .update(schema.orders)
+    .set({ finalAmountCents: newFinal, updatedAt: now })
+    .where(eq(schema.orders.id, order.id));
+  audit.record({
+    section: "orders",
+    action: "update",
+    entityType: "order",
+    entityId: order.id,
+    summaryRu: `Сумма заказа ${label}: ${formatMoney(oldFinal)} → ${formatMoney(newFinal)} (${whyRu})`,
+    diff: { before: { finalAmountCents: oldFinal }, after: { finalAmountCents: newFinal, refundId } },
+  });
+  if (status !== "paid") return;
+
+  // Installers, person by person in user-id order, as an accrual locks their payouts.
+  const accruals = await tx
+    .select({
+      id: schema.payoutAccruals.id,
+      payoutId: schema.payoutAccruals.payoutId,
+      userId: schema.payoutAccruals.userId,
+      amountCents: schema.payoutAccruals.amountCents,
+      baseCents: schema.payoutAccruals.baseCents,
+      modelType: schema.payModels.type,
+      modelParams: schema.payModels.params,
+      orderShareBp: schema.orderInstallers.shareBp,
+      name: schema.users.name,
+    })
+    .from(schema.payoutAccruals)
+    .innerJoin(schema.payModels, eq(schema.payModels.id, schema.payoutAccruals.payModelId))
+    .innerJoin(schema.users, eq(schema.users.id, schema.payoutAccruals.userId))
+    .leftJoin(
+      schema.orderInstallers,
+      and(
+        eq(schema.orderInstallers.orderId, schema.payoutAccruals.orderId),
+        eq(schema.orderInstallers.userId, schema.payoutAccruals.userId),
+      ),
+    )
+    .where(eq(schema.payoutAccruals.orderId, order.id))
+    .orderBy(schema.payoutAccruals.userId, schema.payoutAccruals.payoutId);
+  for (const row of accruals) {
+    const terms = payModelTerms(row.modelType, row.modelParams);
+    if (terms.type !== "pct_of_job") continue;
+    const before = Number(row.amountCents);
+    // A paid order's installer has its team row; without it the share is unknown, never the whole.
+    if (row.orderShareBp === null)
+      throw new RefundError("PAID_SHARES", `The order's team has no row for ${row.name}`);
+    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp);
+    const [payout] = await tx
+      .select({ status: schema.payouts.status, amountCents: schema.payouts.amountCents })
+      .from(schema.payouts)
+      .where(eq(schema.payouts.id, row.payoutId))
+      .for("update");
+    if (payout?.status !== "due")
+      throw new RefundError("PAID_SHARES", `The payout of ${row.name} is no longer due`);
+    if (after === before && Number(row.baseCents) === newFinal) continue;
+    await tx
+      .update(schema.payoutAccruals)
+      .set({ amountCents: after, baseCents: newFinal })
+      .where(eq(schema.payoutAccruals.id, row.id));
+    await tx
+      .update(schema.payouts)
+      .set({ amountCents: sql`${schema.payouts.amountCents} + ${after - before}`, updatedAt: now })
+      .where(eq(schema.payouts.id, row.payoutId));
+    audit.record({
+      section: "finance",
+      action: "update",
+      entityType: "payout_accrual",
+      entityId: row.id,
+      summaryRu: `Начисление ${row.name} за заказ ${label}: ${formatMoney(before)} → ${formatMoney(after)} (${whyRu})`,
+      diff: {
+        before: {
+          amountCents: before,
+          baseCents: Number(row.baseCents),
+          payoutCents: Number(payout.amountCents),
+        },
+        after: {
+          amountCents: after,
+          baseCents: newFinal,
+          payoutCents: Number(payout.amountCents) + after - before,
+          refundId,
+        },
+      },
+    });
+  }
+
+  // The partner: one automatic correction, the difference of the two targets.
+  const [accrual] = await tx
+    .select({
+      id: schema.partnerCommissions.id,
+      partnerId: schema.partnerCommissions.partnerId,
+      baseCents: schema.partnerCommissions.baseCents,
+      rateBp: schema.partnerCommissions.rateBp,
+      status: schema.partnerCommissions.status,
+    })
+    .from(schema.partnerCommissions)
+    .where(
+      and(
+        eq(schema.partnerCommissions.orderId, order.id),
+        eq(schema.partnerCommissions.kind, "accrual"),
+        sql`${schema.partnerCommissions.status} <> 'cancelled'`,
+      ),
+    )
+    .for("update");
+  if (accrual) {
+    if (accrual.status !== "accrued")
+      throw new RefundError("PAID_SHARES", "The partner's commission is paid out already");
+    const target = (received: number, amount: number) =>
+      percentOf(Math.min(received, amount), accrual.rateBp);
+    const delta = target(money.newReceived, newFinal) - target(money.oldReceived, oldFinal);
+    // The owner's own corrections may already take the order's total near 0; as
+    // `correctPartnerCommission`, the total never goes below 0 (it would come off the partner's
+    // other orders at the next payout). The owner changes or cancels that correction first.
+    if (delta < 0) {
+      const [live] = await tx
+        .execute<{ total: string }>(
+          sql`select coalesce(sum(amount_cents), 0) as total from partner_commissions
+            where order_id = ${order.id} and status <> 'cancelled'`,
+        )
+        .then((r) => r.rows);
+      if (Number(live?.total ?? 0) + delta < 0)
+        throw new RefundError(
+          "PARTNER_BELOW_ZERO",
+          `The partner's commission for order ${label} would go below zero`,
+        );
+    }
+    // A discount of a few centavos can round to the same commission: no correction is written,
+    // and the accrual's base then stays above the new amount. The nightly check reads the
+    // order's reduce_amount refund for that (books-check.ts, commission_amount).
+    if (delta !== 0) {
+      const correction = {
+        partnerId: accrual.partnerId,
+        orderId: order.id,
+        baseCents: Number(accrual.baseCents),
+        rateBp: accrual.rateBp,
+        amountCents: delta,
+        status: "accrued" as const,
+        kind: "correction" as const,
+        reason: `возврат клиенту ${formatMoney(money.oldReceived - money.newReceived)}`,
+        refundId,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const [row] = await tx
+        .insert(schema.partnerCommissions)
+        .values(correction)
+        .returning({ id: schema.partnerCommissions.id });
+      audit.record({
+        section: "partners",
+        action: "create",
+        entityType: "partner_commission",
+        entityId: row!.id,
+        summaryRu: `Комиссия партнёру за заказ ${label} уменьшена на ${formatMoney(-delta)}: сумма заказа ${formatMoney(oldFinal)} → ${formatMoney(newFinal)} (${whyRu})`,
+        diff: { after: { ...correction, createdAt: now.toISOString(), updatedAt: now.toISOString() } },
+      });
+    }
+  }
+
+  // In a savepoint, as when the order is paid: a margin that cannot be taken never stops the
+  // refund from being recorded; the nightly recompute takes it.
+  await snapshotOnClose(tx, audit, order.id, now);
 }
 
 export async function recordRefund(
@@ -259,8 +609,13 @@ export async function recordRefund(
     throw new RefundError("INVALID", "Unknown refund method");
   if (!isRealDay(request.refundedOn) || request.refundedOn > localDate(now))
     throw new RefundError("INVALID", "The day is a São Paulo day not after today");
-  if (request.orderAction === "reduce_amount" || request.orderAction === "close_order")
-    throw new RefundError("NOT_YET", `The order action ${request.orderAction} comes with S1b-2b`);
+  if (!(ACTIONS as readonly string[]).includes(request.orderAction))
+    throw new RefundError("INVALID", "Unknown order action");
+  if (
+    request.orderAction === "close_order" &&
+    !(refusalReasons as readonly string[]).includes(request.lostReason ?? "")
+  )
+    throw new RefundError("INVALID", "Closing the order needs the reason it is lost");
 
   const { order, payment } = await lockPayment(tx, request.paymentId);
   if (payment.status !== "confirmed")
@@ -299,6 +654,27 @@ export async function recordRefund(
           ? `Order ${label} still holds its amount: the refund needs no decision (none)`
           : `Order ${label} needs a decision: the refunded money is due again`,
       );
+    // «Закрыть заказ» only once all of its money is back (rule 2: a full refund, as lost).
+    if (request.orderAction === "close_order" && receivedAfter !== 0)
+      throw new RefundError("ACTION", `Order ${label} still holds ${receivedAfter}: it cannot be closed`);
+    // «Уменьшить сумму» keeps an amount above zero; an order left with nothing is closed instead.
+    // The amount never goes below what the order still holds (a client who paid above it keeps
+    // that much paid).
+    if (
+      request.orderAction === "reduce_amount" &&
+      reducedFinal(order.finalAmountCents, cents, receivedAfter) <= 0
+    )
+      throw new RefundError("ACTION", `Order ${label} would be left with no amount: close it`);
+    if (request.orderAction === "close_order" || request.orderAction === "reduce_amount") {
+      // Shares already paid out would become an overpayment the owner decides on: S1c.
+      if (await hasPaidShares(tx, order.id))
+        throw new RefundError(
+          "PAID_SHARES",
+          `Order ${label} has pay or commission already paid out; that waits for overpayments (S1c)`,
+        );
+      if (request.orderAction === "close_order" && (await jobRunning(tx, order.id)))
+        throw new RefundError("JOB_IN_PROGRESS", `Order ${label} has a job under way`);
+    }
   } else if (request.orderAction !== "none")
     throw new RefundError("ACTION", "A Pix on no order needs no decision (none)");
 
@@ -337,7 +713,7 @@ export async function recordRefund(
     action: "create",
     entityType: "payment_refund",
     entityId: refund.id,
-    summaryRu: `Возврат клиенту ${order ? `по заказу ${label}` : "по Pix без заказа"}: ${how} ${formatMoney(cents)} из ${formatMoney(Number(payment.amountCents))}, записал владелец. ${request.orderAction === "await_payment" ? "Заказ снова ждёт эти деньги" : "Решение по заказу не нужно"}. Причина: ${reason}`,
+    summaryRu: `Возврат клиенту ${order ? `по заказу ${label}` : "по Pix без заказа"}: ${how} ${formatMoney(cents)} из ${formatMoney(Number(payment.amountCents))}, записал владелец. ${ACTION_RU[request.orderAction]}. Причина: ${reason}`,
     diff: {
       after: {
         paymentId: payment.id,
@@ -385,6 +761,9 @@ export async function recordRefund(
     diff: { after: minus },
   });
 
+  // A Pix on no order sent back in full leaves nothing to match: its inbox row is settled.
+  if (!order && cents === refundable) await settleInbox(tx, audit, actorId, payment.id, reason, now);
+
   if (!order || status === null || receivedAfter === null)
     return {
       refundId: refund.id,
@@ -396,7 +775,41 @@ export async function recordRefund(
       unpaid: null,
     };
 
-  const finalCents = order.finalAmountCents!;
+  if (request.orderAction === "close_order") {
+    const unpaid = status === "paid" ? await unpayOrder(tx, audit, order, payment.id, whyRu, now) : null;
+    // `hasPaidShares` read without locks; a payout paid since then is refused here, under them.
+    if (unpaid && unpaid.pay.paid.length > 0)
+      throw new RefundError(
+        "PAID_SHARES",
+        `Order ${label} has pay already paid out; that waits for overpayments (S1c)`,
+      );
+    await closeOrderAsLost(tx, audit, actorId, order, status, request.lostReason!, now);
+    return {
+      refundId: refund.id,
+      orderNumber: label,
+      orderStatus: "lost",
+      receivedCents: 0,
+      dueCents: 0,
+      closedChargeTxid,
+      unpaid,
+    };
+  }
+
+  const oldFinal = order.finalAmountCents!;
+  const finalCents =
+    request.orderAction === "reduce_amount" ? reducedFinal(oldFinal, cents, receivedAfter) : oldFinal;
+  if (request.orderAction === "reduce_amount")
+    await reduceOrderAmount(tx, audit, order, refund.id, {
+      status,
+      oldFinal,
+      newFinal: finalCents,
+      oldReceived: receivedAfter + cents,
+      newReceived: receivedAfter,
+      whyRu,
+      now,
+    });
+  // A lower amount can still leave the order owing: one that had only the refunded money waits
+  // for it again (`partially_paid` with nothing received is refused by the database).
   const next = request.orderAction === "none" ? status : stateOf(status, receivedAfter, finalCents);
   let unpaid: UnpaidOrder | null = null;
   if (next !== status) {
@@ -462,7 +875,7 @@ export async function cancelRefund(
   if (refund.orderAction === "close_order" || refund.orderAction === "reduce_amount")
     throw new RefundError(
       "NOT_CANCELLABLE",
-      `A refund decided as ${refund.orderAction} is undone with S1b-2b`,
+      `A refund decided as ${refund.orderAction} changed the order and stays`,
     );
   const label = order ? orderNumber(order.number) : null;
   if (order && (order.paidOverrideBy || (await hadOverride(tx, order.id))))
@@ -528,6 +941,9 @@ export async function cancelRefund(
       },
     });
   }
+
+  // A stray Pix whose full refund is cancelled waits in the inbox again.
+  if (!order) await reopenInbox(tx, audit, payment.id, reason);
 
   if (!order || status === null)
     return {

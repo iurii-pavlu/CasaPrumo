@@ -377,7 +377,8 @@
         "signed_out": "Entre de novo para associar o pagamento.",
         "forbidden": "Só o proprietário pode associar pagamentos.",
         "error": "Não foi possível associar o pagamento. Tente de novo."
-      }
+      },
+      "returned": "devolvido ao cliente"
     },
     "package": {
       "month": "Mês",
