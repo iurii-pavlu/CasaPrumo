@@ -156,7 +156,7 @@ export async function readOrderMeasurements(
 /**
  * The sets of the orders on a person's phone (C-08), by order, read in the row scope `tx` already
  * has. Only orders the person is on, said here too (invariant 6): someone taken off an order no
- * longer gets its measurements, even while the visit still names them.
+ * longer gets its measurements.
  */
 export async function phoneMeasurementsOf(
   tx: DbExecutor,

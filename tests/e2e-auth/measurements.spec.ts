@@ -15,6 +15,7 @@ import { passSecondFactor } from "./two-factor";
 
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const MESTRE = "mestre@casaprumo.example";
+const OTHER = "outro.mestre@casaprumo.example";
 /** Every order this spec makes carries this title start, so a rerun can remove them. */
 const MARK = "E2E C-08";
 
@@ -72,6 +73,25 @@ const prepareJob = () =>
       mestre,
     ]);
     return orderId;
+  });
+
+/** What «Сменить мастера» leaves behind: the visit and the order are another installer's. */
+const giveAway = (orderId: string) =>
+  withOwnerDb(async (db) => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into users (name, email, role, status) values ('Mestre Outro', $1, 'installer', 'active')
+       on conflict ((lower(email))) do update set status = 'active' returning id`,
+      [OTHER],
+    );
+    const other = rows[0].id;
+    await db.query("begin");
+    await db.query("insert into order_installers (order_id, user_id, share_bp) values ($1, $2, 10000)", [
+      orderId,
+      other,
+    ]);
+    await db.query("update jobs set installer_id = $2 where order_id = $1", [orderId, other]);
+    await db.query("delete from order_installers where order_id = $1 and user_id <> $2", [orderId, other]);
+    await db.query("commit");
   });
 
 const storedOf = (orderId: string) =>
@@ -197,8 +217,8 @@ test("an installer measures a window on the phone", async ({ page, context }, in
     ]);
     expect(stored.journal.map((e) => e.text).join()).not.toMatch(/gesso|janela/);
 
-    // Taken off the order: neither the photo nor the set is theirs to see any more.
-    await withOwnerDb((db) => db.query("delete from order_installers where order_id = $1", [orderId]));
+    // The order goes to another installer: neither the photo nor the set is theirs to see any more.
+    await giveAway(orderId);
     expect((await page.request.get(src)).status()).toBe(404);
     await page.reload();
     await expect(page.locator("main").first()).toBeVisible();

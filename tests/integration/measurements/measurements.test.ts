@@ -395,12 +395,13 @@ describe("measurements on a job (C-06)", () => {
       expect((await phone(w.installerB)).byJob[visit.jobId]).toEqual([{ ...set, mine: false }]);
       expect(await codeOf(save(tx, w.installerB, visit.jobId, input))).toBe("NOT_STARTED");
 
-      // Taken off the order, B gets none of it, although the visit still names them.
-      await asOwner(tx, () =>
-        tx.execute(
+      // The visit goes to A and B is taken off the order, as «Сменить мастера» does: B gets none of it.
+      await asOwner(tx, async () => {
+        await tx.execute(sql`update jobs set installer_id = ${w.installerA} where id = ${visit.jobId}`);
+        await tx.execute(
           sql`delete from order_installers where order_id = ${w.orderA} and user_id = ${w.installerB}`,
-        ),
-      );
+        );
+      });
       expect(JSON.stringify(await phone(w.installerB))).not.toContain(input.setId);
     });
   });
