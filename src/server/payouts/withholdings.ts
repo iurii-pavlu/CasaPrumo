@@ -191,6 +191,92 @@ export async function releaseWithholdings(
   return amount;
 }
 
+/**
+ * A payout just undone (due again, S1c-3): for each overpayment it withholds, more than what still
+ * stays withheld may sit on it, when the overpayment was given back meanwhile on another payout
+ * (this one was paid out then). The excess moves: a plus line here, a minus line on the due payout
+ * that holds the give-back. When the give-back was paid out, or that payout holds too little, the
+ * undo is refused (`given_back_paid`), so a later refund never meets a payout below 0.
+ */
+export async function rebalanceUndonePayout(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  payout: { id: string; userId: string; name: string },
+  now: Date,
+): Promise<"ok" | "given_back_paid"> {
+  await lockDuePayouts(tx, [payout.userId]);
+  const [person] = await tx
+    .select({ name: schema.users.name })
+    .from(schema.users)
+    .where(eq(schema.users.id, payout.userId));
+  const name = person?.name ?? (payout.name || "монтажник");
+  const held = await tx
+    .select({
+      overpaymentId: schema.payoutAdjustments.overpaymentId,
+      net: sql<string>`sum(${schema.payoutAdjustments.amountCents})`,
+    })
+    .from(schema.payoutAdjustments)
+    .where(eq(schema.payoutAdjustments.payoutId, payout.id))
+    .groupBy(schema.payoutAdjustments.overpaymentId)
+    .having(lt(sql`sum(${schema.payoutAdjustments.amountCents})`, 0))
+    .orderBy(schema.payoutAdjustments.overpaymentId);
+  for (const line of held) {
+    const [row] = await tx
+      .select()
+      .from(schema.overpayments)
+      .where(eq(schema.overpayments.id, line.overpaymentId))
+      .for("update");
+    if (!row) continue;
+    const withheld = row.status === "withheld" ? Number(row.amountCents) : 0;
+    // What its lines hold on each due payout: this one may keep only what stays withheld and is
+    // not withheld on another due payout already.
+    const nets = await tx
+      .select({
+        id: schema.payouts.id,
+        amountCents: schema.payouts.amountCents,
+        net: sql<string>`sum(${schema.payoutAdjustments.amountCents})`,
+      })
+      .from(schema.payoutAdjustments)
+      .innerJoin(schema.payouts, eq(schema.payouts.id, schema.payoutAdjustments.payoutId))
+      .where(and(eq(schema.payoutAdjustments.overpaymentId, row.id), eq(schema.payouts.status, "due")))
+      .groupBy(schema.payouts.id, schema.payouts.amountCents, schema.payouts.periodStart)
+      .orderBy(schema.payouts.periodStart);
+    const elsewhere = nets
+      .filter((n) => n.id !== payout.id && Number(n.net) < 0)
+      .reduce((t, n) => t - Number(n.net), 0);
+    let excess = -Number(line.net) - Math.max(0, withheld - elsewhere);
+    if (excess <= 0) continue;
+    const reason = "выплата отменена: удержание перенесено туда, где стоит его возврат";
+    for (const other of nets) {
+      if (excess <= 0) break;
+      if (other.id === payout.id || Number(other.net) <= 0) continue;
+      const part = Math.min(excess, Number(other.net));
+      if (Number(other.amountCents) < part) return "given_back_paid";
+      const [here] = await tx
+        .select({ amountCents: schema.payouts.amountCents })
+        .from(schema.payouts)
+        .where(eq(schema.payouts.id, payout.id));
+      const person = { id: payout.userId, name };
+      const common = { person, overpaymentId: row.id, reason, actorId: null };
+      await addPayoutLine(
+        tx,
+        audit,
+        { ...common, payoutId: payout.id, payoutCents: Number(here!.amountCents), amountCents: part },
+        now,
+      );
+      await addPayoutLine(
+        tx,
+        audit,
+        { ...common, payoutId: other.id, payoutCents: Number(other.amountCents), amountCents: -part },
+        now,
+      );
+      excess -= part;
+    }
+    if (excess > 0) return "given_back_paid";
+  }
+  return "ok";
+}
+
 /** A decided row (withheld or waived) goes down by `cents`, closed at zero. */
 export async function lowerDecided(
   tx: DbExecutor,

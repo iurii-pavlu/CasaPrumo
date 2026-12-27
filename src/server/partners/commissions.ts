@@ -672,15 +672,39 @@ export async function undoPartnerPayout(
       .where(eq(schema.overpayments.orderId, order.id))
       .orderBy(desc(schema.overpayments.createdAt))
       .limit(1);
-    if (why)
+    // Else the order's newest payment cancelled or refunded (data from before the overpayments).
+    const [fallback] = why
+      ? [why]
+      : await tx
+          .select({ paymentId: schema.payments.id })
+          .from(schema.payments)
+          .where(
+            and(
+              eq(schema.payments.orderId, order.id),
+              sql`(${schema.payments.status} = 'reversed' or exists (select 1 from payment_refunds r
+                     where r.payment_id = ${schema.payments.id} and r.reversed_at is null))`,
+            ),
+          )
+          .orderBy(desc(schema.payments.createdAt))
+          .limit(1);
+    if (fallback)
       await dropOrderCommissions(
         tx,
         audit,
         order,
-        why.paymentId,
+        fallback.paymentId,
         "выплата отменена, а заказ не оплачен",
         now,
       );
+    else
+      audit.record({
+        section: "partners",
+        action: "update",
+        entityType: "order",
+        entityId: order.id,
+        summaryRu: `Заказ ${orderNumber(order.number)} не оплачен, а комиссия партнёру снова к выплате: не найден платёж, который снял оплату. Проверьте заказ и отмените комиссию вручную`,
+        diff: { after: { ledgerEntryId: entry.id } },
+      });
     await recomputePartnerOverpayment(tx, audit, order.id, now);
   }
   return { count: rows.length, totalCents: total };

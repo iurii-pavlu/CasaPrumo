@@ -41,6 +41,7 @@ import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { payModelTerms } from "@/server/margin/inputs";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { recomputeOverpayments } from "@/server/payments/overpayments";
+import { rebalanceUndonePayout } from "./withholdings";
 import { combinedRateBp, dropOrderPay, loadPayoutRules, openPayout } from "./accrual";
 
 export type PayoutErrorCode =
@@ -53,7 +54,8 @@ export type PayoutErrorCode =
   | "NOTHING_TO_PAY"
   | "ALREADY_ACCRUED"
   | "NO_MODEL"
-  | "MONTHLY_PAY";
+  | "MONTHLY_PAY"
+  | "GIVEN_BACK_PAID";
 
 /** The pay model or payout cannot be changed as asked; nothing was written. */
 export class PayoutError extends Error {
@@ -459,6 +461,22 @@ export async function undoInstallerPayout(
     .update(schema.payouts)
     .set({ status: "due", paidAt: null, method: null, updatedAt: now })
     .where(eq(schema.payouts.id, payout.id));
+  // S1c-3: a withholding on this payout that was given back on another payout meanwhile moves to
+  // where the give-back stands (or the undo is refused), so the lines on a due payout keep adding
+  // up to what stays withheld there.
+  await setRowScope(tx, systemScope);
+  const lines = await rebalanceUndonePayout(
+    tx,
+    audit,
+    { id: payout.id, userId: payout.userId, name: "" },
+    now,
+  );
+  if (lines === "given_back_paid")
+    throw new PayoutError(
+      "GIVEN_BACK_PAID",
+      "A withholding on this payout was given back on a payout already paid; undo that one first",
+    );
+  await setRowScope(tx, rowScopeOf({ role: "owner", personId: actorId }));
   if (entry)
     await tx
       .update(schema.ledgerEntries)

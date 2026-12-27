@@ -6,7 +6,7 @@
  *
  * Every figure is read again from the rows, never carried over:
  *
- * - **Paid** for a share: an installer's accruals for the order in payouts already paid; a
+ * - **Paid** for a share: an installer's accruals for the order (in any payout: once the order is not paid only those already paid out are left); a
  *   partner's live rows for the order (accrual, top-ups, the automatic refund corrections and the
  *   owner's own corrections, paid or kept), leaving out the lines that withhold or give back an
  *   overpayment.
@@ -78,9 +78,11 @@ async function paidOf(tx: DbExecutor, orderId: string, share: Pick<Share, "kind"
   const [row] = await tx
     .execute<{ cents: string }>(
       share.kind === "installer"
-        ? sql`select coalesce(sum(a.amount_cents), 0) as cents from payout_accruals a
-                join payouts p on p.id = a.payout_id
-               where a.order_id = ${orderId} and a.user_id = ${share.shareOf} and p.status = 'paid'`
+        ? // Every accrual for the order, whatever its payout: once an order is no longer paid only
+          // those in paid payouts are left (`dropOrderPay`), and an undone payout's accrual stays
+          // payable, so it still counts (S1c-3).
+          sql`select coalesce(sum(amount_cents), 0) as cents from payout_accruals
+               where order_id = ${orderId} and user_id = ${share.shareOf}`
         : sql`select coalesce(sum(amount_cents), 0) as cents from partner_commissions
                where order_id = ${orderId} and partner_id = ${share.shareOf} and status <> 'cancelled'
                  and overpayment_id is null`,

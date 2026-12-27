@@ -15,7 +15,7 @@ import {
   undoPartnerPayout,
 } from "@/server/partners/commissions";
 import { dropOrderPay, loadPayoutRules, openPayout } from "@/server/payouts/accrual";
-import { payInstallerPayout, undoInstallerPayout } from "@/server/payouts/payouts";
+import { PayoutError, payInstallerPayout, undoInstallerPayout } from "@/server/payouts/payouts";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 import { onOrderPaid } from "@/server/payments/order-paid";
@@ -918,4 +918,108 @@ describe("the owner's decision on an overpayment (S1c-2)", () => {
       expect(await linesOf(tx, ids.installer)).toEqual({ payout: -18_000, partner: 0 });
     });
   });
+
+  const amountOfPayout = async (tx: DbExecutor, payoutId: string) =>
+    Number(
+      (
+        await rows<{ a: string }>(tx, sql`select amount_cents::text as a from payouts where id = ${payoutId}`)
+      )[0]!.a,
+    );
+  const payOut = (tx: DbExecutor, owner: string, payoutId: string, cents: number) =>
+    withAudit(tx, ctxOf(owner), (inner, audit) =>
+      payInstallerPayout(inner, audit, owner, {
+        payoutId,
+        expectedAmountCents: cents,
+        method: "pix",
+        paidOn: localDate(new Date()),
+      }),
+    );
+  const undo = (tx: DbExecutor, owner: string, payoutId: string) =>
+    withAudit(tx, ctxOf(owner), (inner, audit) =>
+      undoInstallerPayout(inner, audit, owner, { payoutId, reason: "Pagamento registrado por engano" }),
+    );
+  const paidPayoutOf = async (tx: DbExecutor, orderId: string) =>
+    (
+      await rows<{ id: string }>(
+        tx,
+        sql`select p.id from payouts p join payout_accruals a on a.payout_id = p.id
+             where a.order_id = ${orderId} and p.status = 'paid'`,
+      )
+    )[0]!.id;
+
+  for (const before of ["open", "withheld"] as const)
+    it(`a paid order on a lower amount: its payout undone, the R$ 20,00 still ${before}, then withheld from it`, async () => {
+      await inWorld(async (tx, w) => {
+        const owner = await ownerOf(tx);
+        const pix = bank();
+        const { paid } = await paidOut(tx, w, owner, pix);
+        await reverse(tx, owner, paid.paymentId, 45_000);
+        const payout = await paidPayoutOf(tx, w.orderA);
+        if (before === "withheld") await payForB(tx, w, owner);
+        await rows(tx, sql`update orders set final_amount_cents = 40000 where id = ${w.orderA}`);
+        await pay(tx, owner, w.orderA, "400,00", 40_000, pix);
+        const ids = await idsOf(tx, w.orderA);
+        if (before === "withheld") await decideOn(tx, owner, "withhold", ids.installer, 2_000);
+        const undone = await amountOfPayout(tx, payout);
+        await undo(tx, owner, payout);
+        // The order is paid: its R$ 180,00 is payable again, and what is overpaid stays as it was.
+        expect(await amountOfPayout(tx, payout)).toBe(undone);
+        expect(await live(tx, w.orderA)).toContainEqual({
+          kind: "installer",
+          status: before,
+          amount_cents: "2000",
+        });
+        if (before === "open") {
+          const withheld = await decideOn(tx, owner, "withhold", ids.installer, 2_000);
+          expect(withheld.payoutId).toBe(payout);
+          expect(await amountOfPayout(tx, payout)).toBe(undone - 2_000);
+        }
+        expect(await linesOf(tx, ids.installer)).toEqual({ payout: -2_000, partner: 0 });
+      });
+    });
+
+  for (const febPaid of [false, true])
+    it(`a payout undone after its withholding was given back elsewhere: ${febPaid ? "refused, the give-back is paid out" : "the line moves, a later refund holds"}`, async () => {
+      await inWorld(async (tx, w) => {
+        const owner = await ownerOf(tx);
+        const pix = bank();
+        const { paid } = await paidOut(tx, w, owner, pix);
+        await reverse(tx, owner, paid.paymentId, 45_000);
+        const ids = await idsOf(tx, w.orderA);
+        const january = await payForB(tx, w, owner);
+        await rows(tx, sql`update orders set status = 'paid', paid_at = now() where id = ${w.orderB}`);
+        await decideOn(tx, owner, "withhold", ids.installer, 18_000);
+        await payOut(tx, owner, january, 2_000);
+        // A is paid again: January is paid out, so the 180 goes back on the next payout.
+        await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+        const [february] = await rows<{ id: string; amount_cents: string }>(
+          tx,
+          sql`select p.id, p.amount_cents from payouts p
+               where p.user_id = ${w.installerA} and p.status = 'due'
+                 and exists (select 1 from payout_adjustments j where j.payout_id = p.id and j.overpayment_id = ${ids.installer})`,
+        );
+        expect(Number(february!.amount_cents)).toBe(18_000);
+        if (febPaid) {
+          await payOut(tx, owner, february!.id, 18_000);
+          const refused = await undo(tx, owner, january).then(
+            () => "saved",
+            (e) => (e instanceof PayoutError ? e.code : String(e)),
+          );
+          expect(refused).toBe("GIVEN_BACK_PAID");
+          return;
+        }
+        await undo(tx, owner, january);
+        // The −180 and its +180 now stand on January; February is back to nothing.
+        expect(await amountOfPayout(tx, january)).toBe(20_000);
+        expect(await amountOfPayout(tx, february!.id)).toBe(0);
+        // B loses its pay: January is emptied, never below 0.
+        const [b] = await rows<{ number: number }>(tx, sql`select number from orders where id = ${w.orderB}`);
+        await withAudit(tx, ctxOf(owner), async (inner, audit) => {
+          await setRowScope(inner, systemScope);
+          return dropOrderPay(inner, audit, { id: w.orderB, number: b!.number }, "teste");
+        });
+        expect(await amountOfPayout(tx, january)).toBe(0);
+        expect(await linesOf(tx, ids.installer)).toEqual({ payout: 0, partner: 0 });
+      });
+    });
 });
