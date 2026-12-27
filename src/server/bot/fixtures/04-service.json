@@ -1,0 +1,12 @@
+{
+  "event": "step",
+  "step": "service",
+  "contact_id": "1000000001",
+  "ig_username": "cliente.exemplo",
+  "first_name": "Marina",
+  "city": "Blumenau",
+  "district": "Velha",
+  "service": "Cortinas e persianas",
+  "photo_url": "",
+  "timestamp": "2026-12-21T13:01:10+00:00"
+}

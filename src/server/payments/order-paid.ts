@@ -24,6 +24,7 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { snapshotOnClose } from "@/server/margin/snapshot";
+import { recomputeOverpayments, type OverpaymentLine } from "./overpayments";
 import { accruePartnerCommission, type AccrualOutcome } from "@/server/partners/commissions";
 import { accrueOrderPayouts, type AccrualResult } from "@/server/payouts/accrual";
 import { queueOnPaid } from "@/server/reviews/service";
@@ -34,6 +35,8 @@ export interface OrderPaidResult {
   margin: Awaited<ReturnType<typeof snapshotOnClose>>;
   review: Awaited<ReturnType<typeof queueOnPaid>>;
   commission: AccrualOutcome;
+  /** Overpayments of the order recomputed now that it is paid again (S1c). */
+  overpayments: OverpaymentLine[];
 }
 
 const REASON_RU = {
@@ -88,5 +91,7 @@ export async function onOrderPaid(
   const commission = await accruePartnerCommission(tx, audit, order);
   const margin = await snapshotOnClose(tx, audit, order.id, now);
   const review = await queueOnPaid(tx, audit, order.id, now);
-  return { accrual, margin, review, commission };
+  // Shares paid out while the order was not paid owe their target again (S1c).
+  const overpayments = await recomputeOverpayments(tx, audit, order, now);
+  return { accrual, margin, review, commission, overpayments };
 }

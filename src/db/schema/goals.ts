@@ -7,7 +7,7 @@
  * Russian and a Portuguese column, as the panel shows both languages; at least
  * one is filled. A score is basis points of 1.0 (6400 = 0.64), confidence 1–10
  * as on the check-in sheet. The owner creates and edits them with
- * `src/server/goals/okrs.ts` (B-51b). Row-level security (migration 0042,
+ * `src/server/goals/okrs.ts` (B-51b). Row-level security (migration 0051,
  * C-05): the roles that open Goals read them, only the active owner and the
  * server write them.
  */

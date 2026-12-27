@@ -36,11 +36,14 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
 - `files` (photos, documents) gets its policy with B-21b; `metric_events` stays without RLS (no personal rows; staff-only modules). The OKR tables have it since C-05 (below).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
-- Contractor campaigns: Marketing has no tables yet (Phase C1); the contractor panel keeps its demo campaigns until then.
+- `bot_conversations` and `bot_step_events` (C-09, migration `0050_instagram_bot`): owner, manager and `system` read, only the `system` writes (the bot's webhook); nobody deletes.
+- `order_photo_consents` (C-03, migration `0049_photo_consent`): owner, manager and `system` read and write, the owner and a manager only rows recorded in their own name; an installer reads the answers of the orders they are on and answers from the phone through the server service; nobody deletes.
+- `measurement_sets` and `measurements` (C-06, migration `0048_measurements`): owner, manager and `system` read and write; an installer reads the sets of the orders they are on, helpers included (as B1c shows them the visit), and writes only through the server service, as Start and Finish; the accountant and a contractor see none (they show the inside of a client's home and neither works with it); the app role has no DELETE.
+- Contractor campaigns: `campaigns` exists since C-01, `ad_spend_daily` and `ad_csv_columns` since C-04, with policies for owner, manager and system only; the contractor panel keeps its demo campaigns until C-15 adds the contractor's own rows.
 
 ## Amendment, C-05: the OKR tables (27/12/2026)
 
-B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0042_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read policy and write policies:
+B-11 left the objectives without RLS, so only the services stopped a manager or a contractor from changing a sprint, a key result or a check-in (B-28, B-51b). Migration `0051_okr_row_security.sql` gives `sprints`, `objectives`, `key_results` and `checkins` a read policy and write policies:
 
 - **Read:** every role that may open Goals (owner, manager, contractor) and `system`; the objectives stay shared between them. `sprints` also the accountant, because the Finance calendar shows the current sprint's days. An installer opens neither and reads none.
 - **Write:** `system`, and the owner, who must be an active owner in `users` (`app_scope_is_owner()`, migration 0034), as the services check. A check-in is never changed or deleted by the app: there is no policy for it, and migration 0008 took the right away.

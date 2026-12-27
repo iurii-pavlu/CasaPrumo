@@ -54,6 +54,23 @@ describe("owner's Pix message (B-24b)", () => {
     );
   });
 
+  it("says the order still waits when the bank had already given the Pix back (S1d)", () => {
+    const item = booked({
+      kind: "booked",
+      paymentId: "p",
+      orderId: "o",
+      orderNumber: "#0142",
+      orderStatus: "awaiting_payment",
+      confirmedCents: 0,
+      finalAmountCents: 45_000,
+      paid: null,
+      refundsBooked: { count: 1, cents: 45_000, undecided: 1, clashes: 0 },
+    });
+    expect(pixReceivedText(item, "ru")).toBe(
+      "Casa Prumo: получен Pix R$ 450,00, но банк уже вернул его клиенту; заказ #0142 ждёт оплату.",
+    );
+  });
+
   it("asks to match a Pix without an order, and keeps the payer out", () => {
     const text = pixReceivedText(
       booked({ kind: "unmatched", paymentId: "p", reason: "charge_closed", orderNumber: "#0139" }),

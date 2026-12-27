@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { campaigns } from "@/demo/marketing";
 import { clients, orders } from "@/demo/orders";
 import {
   buildLead,
@@ -68,10 +67,19 @@ describe("new lead: phone", () => {
   });
 });
 
+const campaigns = [
+  { code: "IG03", channel: "meta" },
+  { code: "GA01", channel: "google_ads" },
+  { code: "GM01", channel: "google_maps" },
+  { code: "CP01", channel: "other" },
+] as const;
+
 describe("new lead: source and saving", () => {
   it("maps campaign codes to sources", () => {
     expect(sourceForCode("IG03", campaigns)).toBe("ig_ads");
     expect(sourceForCode("GA01", campaigns)).toBe("google_ads");
+    expect(sourceForCode("GM01", campaigns)).toBe("google_maps");
+    expect(sourceForCode("CP01", campaigns)).toBe("other");
     expect(sourceForCode("IGDM", campaigns)).toBe("instagram_dm");
     expect(sourceForCode("ZZ99", campaigns)).toBeNull();
     expect(sourceForCode(null, campaigns)).toBeNull();

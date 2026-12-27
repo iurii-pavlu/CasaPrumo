@@ -93,6 +93,19 @@ export async function prepareImage(input: Uint8Array): Promise<PreparedImage> {
   };
 }
 
+/**
+ * A stored photo as the JPEG a person takes out of the panel (C-03): Instagram
+ * and Google Business take JPEG everywhere, WebP not. No metadata, as stored.
+ */
+export async function jpegOf(stored: Uint8Array): Promise<Uint8Array> {
+  const data = await sharp(stored, { limitInputPixels: MAX_INPUT_PIXELS })
+    // JPEG has no transparency: a PNG's clear parts turn white, not black.
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+}
+
 /** A small copy for a list of pictures (the phone's strip, the job card): ≤ `side` px, WebP. */
 export async function thumbnailOf(stored: Uint8Array, side = 320): Promise<Uint8Array> {
   const data = await sharp(stored, { limitInputPixels: MAX_INPUT_PIXELS })

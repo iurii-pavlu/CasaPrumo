@@ -17,7 +17,7 @@ import { krScoreBp, objectiveScoreBp } from "@/features/goals/scoring";
 import { weekTasks as demoWeekTasks } from "@/demo/goals-week";
 import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
-import { systemScope } from "@/server/access/rows";
+import { setRowScope, systemScope } from "@/server/access/rows";
 import { dbRepositories } from "@/server/repositories/db";
 import { loadGoalsData } from "@/server/repositories/db/goals";
 import { loadMetricsData } from "@/server/repositories/db/metrics";
@@ -369,6 +369,8 @@ describe("database repositories", () => {
   it("read Metrics: the 7-day funnel from the event stream", () =>
     seeded(async (tx) => {
       const now = new Date("2026-12-07T20:00:00Z");
+      // The channels come from a reporting view, which applies the reader's row scope (C-07).
+      await setRowScope(tx, systemScope);
       // The seed writes the funnel its leads and orders show (B-34); the screen counts only the stream.
       expect((await loadMetricsData(tx, now)).funnel).toEqual({
         dialogs: 10,
@@ -378,7 +380,7 @@ describe("database repositories", () => {
         paid: 5,
         reviews: 1,
       });
-      // The OMTM card and the channels are counted from the same stream (B-34b).
+      // The OMTM card is counted from the same stream (B-34b).
       const seededData = await loadMetricsData(tx, now);
       expect(seededData.omtm).toEqual({
         agreed: 9,
@@ -404,7 +406,7 @@ describe("database repositories", () => {
         "2026-12-06",
         "2026-12-07",
       ]);
-      // By lead source; ad spend comes with Phase C.
+      // By lead source; the demo's spend was entered from 30/11 to 06/12, so 6 of its 7 days count (C-07).
       expect(
         seededData.channels.map((c) => [
           c.channel,
@@ -416,14 +418,27 @@ describe("database repositories", () => {
           c.spendCents,
         ]),
       ).toEqual([
-        ["metaWhatsapp", 4, 4, 3, 2, 163_000, null],
+        ["metaWhatsapp", 4, 4, 3, 2, 163_000, 38_573],
         ["instagramBot", 0, 0, 0, 0, 0, null],
-        ["googleAds", 0, 0, 0, 0, 0, null],
+        ["googleAds", 0, 0, 0, 0, 0, 12_858],
         ["googleMaps", 3, 3, 3, 1, 78_400, null],
         ["referrals", 1, 1, 1, 1, 69_000, null],
         ["aiAssistants", 0, 0, 0, 0, 0, null],
         ["partnersB2b", 2, 2, 2, 1, 70_000, null],
       ]);
+      // The sprint so far: all 7 days of spend, its 8 orders; the seed keeps no margin snapshots.
+      const unit = (await loadMetricsData(tx, now, { margin: true })).unitEconomics;
+      expect(unit).toMatchObject({
+        paidOrders: 8,
+        avgTicketCents: 83_300,
+        margin: null,
+        blended: { spendCents: 60_000, paid: 8, spendLate: null },
+      });
+      expect(unit.channels.map((c) => [c.channel, c.spendCents, c.paid])).toEqual([
+        ["metaWhatsapp", 45_000, 3],
+        ["googleAds", 15_000, 0],
+      ]);
+      expect(seededData.unitEconomics.margin).toBe("hidden");
       await tx.delete(schema.metricEvents);
       expect((await loadMetricsData(tx, now)).funnel).toEqual({
         dialogs: 0,

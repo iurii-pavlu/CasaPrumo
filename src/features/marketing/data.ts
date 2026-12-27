@@ -1,18 +1,13 @@
 /**
  * What Marketing reads (B-06c), loaded on the server from a repository and
- * handed to the screen. Ad spend, campaigns, site visits and social reach have
- * no tables before Phase C (C1 ad spend, C2 GA4) and D5 (social), so both
- * sources serve the demo set for them until then; only the source switch
- * moves here now, and the screen no longer imports `src/demo/`.
+ * handed to the screen. The campaigns and their spend are real with the
+ * database (C-01, C-04). The channels, events and site visits (C-12, C-24) and
+ * social reach (D5) are not yet, so both sources serve the demo set for them.
  */
-import type {
-  Campaign,
-  ChannelWeek,
-  MarketingEvent,
-  marketingPeriod,
-  siteWeeks,
-  socialWeek,
-} from "@/demo/marketing";
+import type { ChannelWeek, MarketingEvent, marketingPeriod, siteWeeks, socialWeek } from "@/demo/marketing";
+import type { CsvColumns } from "./ad-csv";
+import type { CsvChannel, SpendDay } from "./ad-spend";
+import type { CampaignContractor, CampaignRow } from "./campaign-logic";
 
 export interface MarketingData {
   /** The week the numbers cover. */
@@ -20,6 +15,16 @@ export interface MarketingData {
   channelWeeks: readonly ChannelWeek[];
   siteWeeks: typeof siteWeeks;
   events: readonly MarketingEvent[];
-  campaigns: readonly Campaign[];
+  campaigns: readonly CampaignRow[];
+  /** The latest days of spend of each campaign, newest first (C-04). */
+  spendDays: readonly SpendDay[];
+  /** The columns of the last CSV of each platform, matched once and remembered. */
+  csvColumns: Partial<Record<CsvChannel, CsvColumns>>;
+  /** Ads contractors a campaign may name. */
+  contractors: readonly CampaignContractor[];
+  /** The company's number for the wa.me links (digits with the country code); null while not set. */
+  whatsappDigits: string | null;
+  /** True with the database: campaigns are saved on the server; false in the demo. */
+  onServer: boolean;
   socialWeek: typeof socialWeek;
 }

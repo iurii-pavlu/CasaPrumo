@@ -5,8 +5,8 @@
  * Kept apart from the UI for unit tests and the Phase B lead service.
  */
 import { extraSourceCodes, leadSources, type LeadSource } from "@/demo/leads";
-import type { ChannelId } from "@/demo/marketing";
 import type { CityId, Client, LocalizedText, Order } from "@/demo/types";
+import { sourceOfCampaign, type CampaignRef } from "@/features/marketing/campaign-logic";
 
 /** Pasted text → what the form can fill in. */
 export interface ParsedWaText {
@@ -71,18 +71,15 @@ export function findDuplicate(e164: string | null, clients: readonly Client[]): 
   return clients.find((c) => phoneMatchesMask(e164, c.phoneMasked)) ?? null;
 }
 
-/** Lead source implied by a campaign code, from the active campaigns and the bot code. */
+/** Lead source implied by a campaign code, from the campaigns and the bot code; null for an unknown code. */
 export function sourceForCode(
   code: string | null,
-  campaigns: readonly { code: string; channel: ChannelId }[],
+  campaigns: readonly Pick<CampaignRef, "code" | "channel">[],
 ): LeadSource | null {
   if (!code) return null;
   if (extraSourceCodes[code]) return extraSourceCodes[code];
   const campaign = campaigns.find((c) => c.code === code);
-  if (!campaign) return null;
-  if (campaign.channel === "meta") return "ig_ads";
-  if (campaign.channel === "googleAds") return "google_ads";
-  return null;
+  return campaign ? sourceOfCampaign(campaign.channel) : null;
 }
 
 /** Next order number after the highest one on the board: "#0152" → "#0153". */

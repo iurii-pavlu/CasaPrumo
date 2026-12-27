@@ -6,7 +6,7 @@ import type { DbExecutor } from "@/server/audit";
 import { dbRepositories } from "@/server/repositories/db";
 import { asOwner, inWorld, type World } from "../installer/world";
 
-// C-05 on a real PostgreSQL, as the app role: the policies of migration 0042 let the roles that open
+// C-05 on a real PostgreSQL, as the app role: the policies of migration 0051 let the roles that open
 // Goals read the OKR tables and only the active owner and the server write them, whatever a service forgets.
 
 /** The demo team has no manager or accountant; for them the policies read the role of the scope only. */

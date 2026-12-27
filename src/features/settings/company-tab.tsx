@@ -9,7 +9,8 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { stages, workingHours, type Weekday } from "@/demo/company-settings";
+import { company } from "@/demo/company";
+import { stages } from "@/demo/company-settings";
 import { travelByCity } from "@/demo/quotes";
 import { orderStatuses, type CityId } from "@/demo/types";
 import { weekdayName } from "@/features/quote/use-quote";
@@ -38,10 +39,16 @@ import { saveReviewRulesAction } from "@/features/reviews/actions";
 import type { ReviewRules } from "@/features/reviews/review-request";
 import { FuelCard } from "./fuel-card";
 import type { FuelSettingsData } from "./fuel-logic";
+import { MeasurementTemplatesCard } from "./measurement-templates-card";
+import type { StoredMeasurementTemplates } from "@/lib/measurements";
 import { useCompanySettings } from "./use-company-settings";
 import { PriceListCard } from "./price-list-card";
+import { HolidaysCard } from "./holidays-card";
+import { HoursCard } from "./hours-card";
 import { LegalCard } from "./legal-card";
 import type { CompanyLegal } from "./legal-logic";
+import type { WorkCalendarData } from "./work-calendar-logic";
+import { noHolidayChanges } from "@/lib/holidays";
 
 const fieldClass =
   "min-h-11 w-full rounded-md border border-input bg-card px-2.5 text-base text-ink tabular-nums md:min-h-9 md:text-[13.5px] aria-invalid:border-destructive disabled:bg-surface disabled:text-muted-foreground";
@@ -49,7 +56,6 @@ const labelClass = "flex flex-col gap-1.5 text-[12.5px] font-semibold text-ink-s
 const th =
   "px-2 py-2.5 text-left text-[11px] font-semibold tracking-[0.04em] text-muted-foreground uppercase";
 const td = "border-t border-border px-2 py-2.5 align-top";
-const weekdays: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 /** "R$ 750" or "R$ 750,50": whole reais when there are no centavos. */
 function moneyLabel(cents: number): string {
@@ -69,20 +75,27 @@ function SectionTitle({ children, id }: { children: React.ReactNode; id?: string
  * target average ticket, the quote modifiers and validity, and the travel fee
  * and cost per city: one shared value that the quote reads (docs/BACKEND.md
  * §4.2: "target average ticket, default R$ 750, setting"). With the
- * database the owner also edits the legal data (`legal-card.tsx`, B-48a);
- * stages, the price list, statuses, working hours, tax regime and pay models
- * are shown from the demo seed; their editors come with Phase B, where every
+ * database the owner also edits the legal data (`legal-card.tsx`, B-48a), the
+ * working hours and the holidays (`hours-card.tsx`, `holidays-card.tsx`, C-02);
+ * stages, the price list, statuses, tax regime and pay models are shown from
+ * the demo seed; their editors come with Phase B, where every
  * change is versioned with `effective_from`.
  */
 export function CompanyTab({
   reviewRules = null,
   legal = null,
   fuel = null,
+  calendar = null,
+  measurements = null,
 }: {
   reviewRules?: ReviewRules | null;
   legal?: CompanyLegal | null;
   /** Fuel and cars (B-49b): the owner's, with the database only. */
   fuel?: FuelSettingsData | null;
+  /** Working hours and holidays (C-02); null in the demo, which shows the defaults read-only. */
+  calendar?: WorkCalendarData | null;
+  /** Measurement templates (C-06): the owner's, with the database only. */
+  measurements?: StoredMeasurementTemplates | null;
 }) {
   const t = useTranslations("companySettings");
   const tCities = useTranslations("cities");
@@ -161,15 +174,21 @@ export function CompanyTab({
               <ReviewRequestCard key={JSON.stringify(reviewRules)} rules={reviewRules} canEdit={canEdit} />
             )}
             {fuel && canEdit && <FuelCard key={JSON.stringify(fuel)} data={fuel} />}
+            {measurements && canEdit && (
+              <MeasurementTemplatesCard key={measurements.version} stored={measurements} />
+            )}
             <LegalCard legal={legal} canEdit={canEdit} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <StagesCard />
             <PriceListCard canEdit={canEdit} onServer={onServer} />
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
-              <StatusesCard />
-              <HoursCard />
-            </div>
+            <HoursCard hours={calendar?.hours ?? null} canEdit={canEdit} />
+            <HolidaysCard
+              holidays={calendar?.holidays ?? noHolidayChanges}
+              today={calendar?.today ?? company.today}
+              canEdit={calendar !== null && canEdit}
+            />
+            <StatusesCard />
           </div>
         </div>
       </div>
@@ -530,27 +549,6 @@ function StatusesCard() {
         ))}
       </ol>
       <p className="text-[12.5px] text-muted-foreground">{t("statuses.note")}</p>
-    </Card>
-  );
-}
-
-function HoursCard() {
-  const t = useTranslations("companySettings.hours");
-  return (
-    <Card className="gap-2 p-4" data-testid="company-hours">
-      <SectionTitle>{t("title")}</SectionTitle>
-      <dl className="text-[13px]">
-        {weekdays.map((day) => {
-          const h = workingHours[day];
-          return (
-            <div key={day} className="flex justify-between gap-3 py-1">
-              <dt className="text-muted-foreground">{t(`days.${day}`)}</dt>
-              <dd className="font-semibold tabular-nums">{h ? `${h.from}–${h.to}` : t("closed")}</dd>
-            </div>
-          );
-        })}
-      </dl>
-      <p className="text-[12.5px] text-muted-foreground">{t("note")}</p>
     </Card>
   );
 }
