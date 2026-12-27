@@ -71,6 +71,27 @@ describe("owner's Pix message (B-24b)", () => {
     );
   });
 
+  it("asks nothing for a Pix without an order the bank had already given back in full (S1d-4)", () => {
+    const item = booked({
+      kind: "unmatched",
+      paymentId: "p",
+      reason: "no_txid",
+      orderNumber: null,
+      refundsBooked: { count: 1, cents: 45_000, undecided: 0, clashes: 0 },
+    });
+    expect(pixReceivedText(item, "ru")).toBe(
+      "Casa Prumo: получен Pix R$ 450,00 без заказа, но банк уже вернул его клиенту целиком. Ничего делать не нужно.",
+    );
+    const part = booked({
+      kind: "unmatched",
+      paymentId: "p",
+      reason: "no_txid",
+      orderNumber: null,
+      refundsBooked: { count: 1, cents: 10_000, undecided: 0, clashes: 0 },
+    });
+    expect(pixReceivedText(part, "ru")).toContain("Сопоставьте его с заказом");
+  });
+
   it("asks to match a Pix without an order, and keeps the payer out", () => {
     const text = pixReceivedText(
       booked({ kind: "unmatched", paymentId: "p", reason: "charge_closed", orderNumber: "#0139" }),
