@@ -125,7 +125,9 @@ async function owedOf(
              and refund_id is null and status <> 'cancelled'`,
     )
     .then((r) => r.rows);
-  return percentOf(Math.min(receivedCents, final), accrual.rateBp) + Number(own?.cents ?? 0);
+  // Never below 0: a deduction larger than the rate of the money received leaves nothing owed,
+  // not a debt beyond what was paid (the row's amount stays at most what was paid).
+  return Math.max(0, percentOf(Math.min(receivedCents, final), accrual.rateBp) + Number(own?.cents ?? 0));
 }
 
 async function nameOf(tx: DbExecutor, share: Pick<Share, "kind" | "shareOf">) {

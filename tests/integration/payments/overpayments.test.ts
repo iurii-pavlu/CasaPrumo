@@ -310,6 +310,33 @@ describe("overpayments: shares paid out for an order no longer paid (S1c-1)", ()
     });
   });
 
+  it("a deduction kept, the order marked paid by hand with nothing received: nothing is owed, R$ 35,00 stays open; the money closes it", async () => {
+    await inWorld(async (tx, w) => {
+      const owner = await ownerOf(tx);
+      const pix = bank();
+      const a = await paidOut(tx, w, owner, pix);
+      await withAudit(tx, ctxOf(owner), (inner, audit) =>
+        correctPartnerCommission(inner, audit, owner, {
+          commissionId: a.accrualId,
+          amountCents: -1_000,
+          reason: "Desconto combinado com o parceiro",
+          expectedOrderTotalCents: 4_500,
+        }),
+      );
+      await reverse(tx, owner, a.paid.paymentId, 45_000);
+      // 10 % of nothing less the owner's R$ 10,00 is not a debt: owed is 0, the row stays 35/35.
+      await markPaid(tx, owner, w.orderA, "job_scheduled", pix);
+      expect(await orderStatusOf(tx, w.orderA)).toBe("paid");
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({
+        status: "open",
+        paid_cents: "3500",
+        amount_cents: "3500",
+      });
+      await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
+      expect(await partnerRow(tx, w.orderA)).toMatchObject({ status: "closed" });
+    });
+  });
+
   it("the owner's corrections stay his: a bonus is owed again, a deduction kept lowers what is owed", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
