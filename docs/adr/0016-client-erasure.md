@@ -1,6 +1,6 @@
 # ADR 0016 — Erasing a client at their request
 
-Status: proposed · 28/12/2026 · task C-30 (owner's yes to the task on 27/12/2026: he alone erases, with a journal entry, no paid service)
+Status: proposed · 28/12/2026 · task C-30 (owner's yes to the task on 27/12/2026: he alone erases, with a journal entry, no paid service; his decision of 28/12/2026 to keep photos and messages five years: part 3)
 
 ## Context
 
@@ -21,7 +21,7 @@ BACKEND §1 said: soft delete for business records, hard delete only for an LGPD
 
 - **Delete the rows.** Breaks the books or needs orders without a client everywhere.
 - **Erase in the service code.** The next feature that erases or adds a table would forget a place; a manager could still mark the row.
-- **Hide now, erase after five years** (a possible claim under CDC art. 27). Lawful as well, but it needs a second state, a restricted screen and a job, and the client hears that their data stays. Left to the owner: he can wait before he presses the button.
+- **Hide now, erase after five years** (a possible claim under CDC art. 27). It needs a second state, a restricted screen and a job, and the client hears that their data stays. Not chosen for the person; chosen by the owner on 28/12/2026 for the photos and messages: part 3.
 - **Encrypt each client with their own key and throw the key away.** Would also cover the backups, but every search, sort and unique check on the phone would go through decryption. Too much for this size.
 
 ## Consequences
@@ -40,3 +40,18 @@ BACKEND §1 said: soft delete for business records, hard delete only for an LGPD
 14. **QR codes after the commit,** with the function that withdraws every other one. In the transaction, a bank that does not answer would stop an erasure the law asks for.
 15. **Only a certain erasure is repeated.** It cannot be undone, and a copy of the database on a PC holds the same client ids: a client erased there for practice must not vanish on the server. So an entry names its panel, by PostgreSQL's system identifier (the same in every copy restored from these backups) and a hash of the host of `APP_BASE_URL` (what tells the copies apart; `local` for a PC), and it is repeated only on that panel, and only when the journal shows a restore after the erasure. A PC goes by the server's entries, never the other way round, and writes nothing to the bucket's list once the server has compared it. Everything else is reported by id and order numbers. Not chosen: a tie to the last `restore` entry of the journal, because a second restore, to a moment before the first one, loses that entry and would refuse genuine erasures. After a change of the panel's address the worker adds the new one to every entry within the hour.
 16. **The list proves that it is there.** An empty folder looks the same as «nobody was erased», and a new bucket receives old backups but no old erasures. So the worker compares the list with the database every hour, puts back what is missing and writes the time next to it; without that note, or with one older than the backup, the restore ends with an error.
+
+## Part 3 — the closed archive (C-30c)
+
+The owner was asked whether an erasure should delete photos and messages at once. His answer of 28/12/2026: «Архивируй на сервере и храни 5 лет».
+
+17. **The archive is in the file storage, not in a table.** A table would be in every database backup, so its last copies would outlive its day by up to 11 months, or the archive would have to end 11 months early. As files under `archive/<client id>/` it has one copy here and one offsite, both deleted on the day, and retention of the database backups does not touch either. The text of the messages is a file too (`record.json`), written in the erasure's own transaction, last: if it cannot be written, nothing is erased; if only the commit fails, it is taken back or overwritten by the next try.
+18. **Sealed with `SECRETS_MASTER_KEY`** (AES-256-GCM, the object's name bound to it). The app has one login to the bucket, so a folder alone keeps nobody out. The database role can read none of it because none of it is there. What this does not stop: whoever holds both the server's `.env` and its storage. A key only the owner holds (age, as for the backups) would, but then the panel could not open an archive, only a command on his PC.
+19. **The gate is in the database.** `open_client_archive` (`SECURITY DEFINER`) is the only way to a row in `client_archive_openings`: the active owner, an archive that has not ended, a reason from the list. Reading needs an opening of one's own, younger than 30 minutes. The reasons are fixed, because the journal can never be cleaned of a name typed there.
+20. **Five years are a check of the table,** `keep_until = erased_at + 5 years`, and `erased_at` must be the client's own `deleted_at`. The app may only mark photos counted and the archive destroyed, and that not before the day. A longer or shorter time is a migration, on the owner's word.
+21. **Found by order number.** Not by a hash of the phone: found by trying all numbers (decision 3).
+22. **Copied offsite before the old copies go.** The 5-minute job sends the archive itself, not the nightly copy, so a lost server loses at most minutes, as with the database. Until all of it is there the old copies of the photos stay, and so photos left offsite mean an archive that is not complete: a restore of the files brings them back for it.
+23. **A restore keeps the first archive and its day.** The list entry says `archived`; the date comes from the erasure. The archive is made anew from the restored data only when neither the storage nor the offsite bucket has one. An archive whose client is not in the restored database at all cannot be opened, and still ends on its day by the list.
+24. **Only photos and messages,** which the owner was asked about. What has little or no ground for keeping, and what would be better proof and is erased, is listed in `docs/LGPD.md` for him and a lawyer to decide.
+
+Not chosen: pausing the end for a running dispute. The owner sees the date and can save what he needs; a pause would need its own rules for who sets and lifts it.
