@@ -60,7 +60,10 @@ ALTER TABLE "ai_visibility_runs" ADD CONSTRAINT "ai_visibility_runs_usage" CHECK
 -- what is taken away below.
 ALTER TABLE ai_connections ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
-CREATE POLICY ai_connections_owner ON ai_connections FOR ALL TO casaprumo_app
+CREATE POLICY ai_connections_read ON ai_connections FOR SELECT TO casaprumo_app
+  USING (app_scope_in('owner', 'system'));
+--> statement-breakpoint
+CREATE POLICY ai_connections_write ON ai_connections FOR ALL TO casaprumo_app
   USING (app_scope_in('owner', 'system'))
   WITH CHECK (app_scope_in('owner', 'system'));
 --> statement-breakpoint

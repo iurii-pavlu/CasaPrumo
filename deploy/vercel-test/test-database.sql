@@ -4449,7 +4449,7 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, '98e47ae413dfff8c4bc108dbeb6898cc675ded45e4e23b723d96d02f2f194f51', 1798470955763);
+	(55, 'c59dbde78502c00d72a4cbc87dcee0f8218923c4abae4dc0b39feca04665fbfb', 1798470955763);
 
 
 --
@@ -8757,10 +8757,17 @@ CREATE POLICY "ad_spend_daily_write" ON "public"."ad_spend_daily" TO "casaprumo_
 ALTER TABLE "public"."ai_connections" ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ai_connections ai_connections_owner; Type: POLICY; Schema: public; Owner: -
+-- Name: ai_connections ai_connections_read; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "ai_connections_owner" ON "public"."ai_connections" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+CREATE POLICY "ai_connections_read" ON "public"."ai_connections" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_connections ai_connections_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_connections_write" ON "public"."ai_connections" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
 
 
 --

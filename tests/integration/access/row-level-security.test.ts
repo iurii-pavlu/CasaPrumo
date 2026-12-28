@@ -81,6 +81,8 @@ const PER_COMMAND: Record<string, string[]> = {
   key_results: ["delete", "insert", "read", "update"],
   // History: nobody changes or deletes a check-in.
   checkins: ["insert", "read"],
+  // Restrictive (C-25): an answer of the weekly check is the server's only.
+  ai_visibility_runs: ["automatic", "read", "write"],
 };
 
 interface People {
