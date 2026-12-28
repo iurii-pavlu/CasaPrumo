@@ -60,7 +60,7 @@ export async function syncWebTraffic(
       return tx.select({ through: state.coveredThrough }).from(state);
     });
     // The first read goes back as far as any: the site may have been counted for a while.
-    const covered = last?.through ?? addDays(today, -SYNC_MAX_DAYS);
+    const covered = last?.through ?? addDays(today, -SYNC_MAX_DAYS - 1);
     const range = syncRange(today, covered, TRAFFIC_REREAD_DAYS);
     const report = await analytics.dailyTraffic(range, signal);
     signal?.throwIfAborted();
