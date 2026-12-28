@@ -9,10 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { Experiment } from "@/demo/metrics";
-import { formatClock, formatDate, formatDayMonth } from "@/lib/dates";
+import { formatClock, formatDate, formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { CacFigure } from "./data";
+import type { CacFigure, DataSource } from "./data";
 import { How, type HowMetric } from "./how-counted";
 import { cacCents, marginToCac, MIN_N, pct } from "./logic";
 import { useMetricsData } from "./metrics-context";
@@ -330,29 +330,47 @@ export function UnitEconomicsCard({ detailed = false }: { detailed?: boolean }) 
   );
 }
 
-const statusDot = { ok: "bg-success", manual: "bg-warning", waiting: "bg-[#9AA5AF]" } as const;
+const statusDot: Record<DataSource["status"], string> = {
+  ok: "bg-success",
+  manual: "bg-primary",
+  waiting: "bg-[#9AA5AF]",
+  stale: "bg-warning",
+};
 
-/** Where the numbers come from and how fresh they are. */
+/** Where the numbers come from, how fresh they are and which should be fresher (C-13). */
 export function SourcesStrip() {
   const t = useTranslations("metrics.sources");
-  const { dataSources } = useMetricsData();
-  const locale = useLocale();
+  const { dataSources, today } = useMetricsData();
+  const when = (at: string) => {
+    const day = localDateOf(at);
+    const time = formatClock(at);
+    if (day === today) return t("today", { time });
+    // Within the year the day and month are enough.
+    return t("day", {
+      date: day.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(day) : formatDate(day),
+      time,
+    });
+  };
   return (
     <Card className="gap-2 p-4" data-testid="data-sources">
       <CardLabel>{t("title")}</CardLabel>
-      <ul className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         {dataSources.map((s) => (
-          <li key={s.id} className="flex items-start gap-2">
+          <li key={s.id} className="flex items-start gap-2" data-testid={`source-${s.id}`}>
             <span
               className={cn("mt-1.5 size-2 shrink-0 rounded-full", statusDot[s.status])}
               aria-hidden="true"
             />
-            <span className="flex flex-col">
-              <span className="font-medium">{s.label}</span>
+            <span className="flex min-w-0 flex-col items-start gap-0.5">
+              <span className="font-medium">{t(`name.${s.id}`)}</span>
               <span className="text-xs text-muted-foreground">
-                <span className="sr-only">{t(`status.${s.status}`)}: </span>
-                {s.freshness[locale]}
+                {s.status !== "stale" && <span className="sr-only">{t(`status.${s.status}`)}: </span>}
+                {t(`note.${s.note}`, {
+                  when: s.at ? when(s.at) : "",
+                  through: s.through ? formatDayMonth(s.through) : "",
+                })}
               </span>
+              {s.status === "stale" && <Badge variant="warning">{t("status.stale")}</Badge>}
             </span>
           </li>
         ))}

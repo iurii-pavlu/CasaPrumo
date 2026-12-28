@@ -112,6 +112,15 @@ test("owner: ad spend and paid orders give the CAC of Meta Ads and of all channe
     await expect(meta.getByRole("cell").nth(1)).toContainText(expected.spend);
     await expect(meta.getByRole("cell").last()).toHaveText(expected.cac);
     await expect(table.locator("tfoot tr").getByRole("cell").last()).toHaveText(expected.blended);
+    // C-13: how fresh each source is. This server stands in for the Vercel test site (VERCEL=1), where
+    // no background job runs and the strip says so without a warning; the spend above was entered just now.
+    const sources = page.getByTestId("metrics-tab-channels").getByTestId("data-sources");
+    await expect(sources.getByTestId("source-meta")).toContainText("вручную, внесено сегодня");
+    await expect(sources.getByTestId("source-meta")).not.toContainText("проверьте");
+    await expect(sources.getByTestId("source-panel")).toContainText("на тестовом сайте не работает");
+    await expect(sources.getByTestId("source-panel")).not.toContainText("проверьте");
+    await expect(sources.getByTestId("source-pix")).toContainText("тестовый режим, без банка");
+    await expect(sources.getByTestId("source-ga4")).toContainText("не подключено");
     await shoot(page, "channels");
 
     await page.goto("/metrics?tab=unit");

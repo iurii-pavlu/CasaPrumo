@@ -252,10 +252,38 @@
     },
     "sources": {
       "title": "Источники данных",
+      "today": "сегодня {time}",
+      "day": "{date} {time}",
+      "name": {
+        "meta": "Meta Ads",
+        "googleAds": "Google Ads",
+        "ga4": "GA4",
+        "manychat": "ManyChat · Instagram Direct",
+        "ai": "ChatGPT · Gemini · Perplexity · Claude",
+        "pix": "Banco Inter Pix",
+        "whatsapp": "WhatsApp",
+        "gbp": "Google Business Profile",
+        "panel": "Расчёт метрик"
+      },
       "status": {
         "ok": "обновлено",
         "manual": "вручную",
-        "waiting": "ожидание"
+        "waiting": "ожидание",
+        "stale": "проверьте"
+      },
+      "note": {
+        "synced": "{when}",
+        "typed": "вручную, внесено {when}, данные по {through}",
+        "csv": "из CSV, внесено {when}, данные по {through}",
+        "leads": "заявки вносятся вручную, последняя {when}",
+        "noLeads": "заявки вносятся вручную, пока ни одной",
+        "noSpend": "расход ещё не внесён",
+        "runningNoSpend": "реклама идёт, а расход не внесён",
+        "notConnected": "не подключено",
+        "waitingApi": "ждём доступ к API",
+        "testMode": "тестовый режим, без банка",
+        "noJobs": "на тестовом сайте не работает",
+        "never": "ещё ни разу не прошло"
       }
     },
     "thresholds": {

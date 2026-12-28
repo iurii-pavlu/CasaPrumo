@@ -205,6 +205,7 @@ export const demoMetricsData: MetricsData = {
   experimentOfWeek,
   pastExperiments,
   unitEconomics,
+  today: company.today,
   dataSources,
   thresholds,
   closedAlerts,

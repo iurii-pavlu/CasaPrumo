@@ -14,9 +14,10 @@
  * - Unit economics (C-07): the current sprint so far; the margin for the
  *   owner only.
  * - The metric registry (C-11): what each figure is counted from.
+ * - The freshness of the sources (C-13).
  *
- * Alerts, AI visibility, experiments, data sources and thresholds have no
- * table before their Phase C tasks: they stay on the demo set.
+ * Alerts, AI visibility, experiments and thresholds have no table
+ * before their Phase C tasks: they stay on the demo set.
  */
 import { and, count, eq, gte, isNull, lt } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -40,6 +41,7 @@ import {
 } from "@/server/metrics/channels";
 import { loadFunnelDays } from "@/server/metrics/daily";
 import { loadMetricDefinitions } from "@/server/metrics/definitions";
+import { loadDataSources } from "@/server/metrics/sources";
 import { demoMetricsData } from "../demo";
 import { currentSprint, krScreenValue } from "./goals";
 import { localDate } from "./shared";
@@ -284,7 +286,9 @@ export async function loadMetricsData(
 
   return {
     ...demoMetricsData,
+    today,
     definitions: await loadMetricDefinitions(db),
+    dataSources: await loadDataSources(db, now),
     funnel: await funnelLast7Days(db, now),
     omtm,
     omtmTrend: trend,
