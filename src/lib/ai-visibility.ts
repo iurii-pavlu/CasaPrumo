@@ -1,14 +1,18 @@
 /**
  * "Do AI assistants recommend us?" (C-21, docs/BACKEND.md §22), the manual part: the owner's
  * questions, what a person saw when asking them on the phone, and the readiness checklist. The
- * lists, limits and form rules shared by the screens, the server and the database; the automatic
- * check over the assistants' APIs comes with C-25.
+ * lists, limits and form rules shared by the screens, the server and the database. C-25 adds what
+ * the screens show of the weekly check over the assistants' APIs.
  */
 import { localDateOf } from "./dates";
 
 /** The assistants of BACKEND §22.1, in the card's order. */
 export const aiEngines = ["chatgpt", "gemini", "perplexity", "claude"] as const;
 export type AiEngine = (typeof aiEngines)[number];
+
+/** Those the weekly check may ask; Google's terms forbid it for Gemini (ADR 0016). */
+export const automaticEngines = ["chatgpt", "perplexity", "claude"] as const;
+export type AutomaticEngine = (typeof automaticEngines)[number];
 
 /** Languages people ask in here. */
 export const aiPromptLangs = ["pt", "en"] as const;
@@ -180,6 +184,8 @@ export interface AiAnswer {
   /** ISO instant. */
   checkedAt: string;
   hasScreenshot: boolean;
+  /** Pages an answer of the weekly check cites (http or https); none for a phone check. */
+  cited?: readonly string[];
 }
 
 /** The checks of one São Paulo month: the manual check is a monthly round (BACKEND §22.1). */
@@ -232,6 +238,92 @@ export function roundTotals(round: Pick<AiRound, "engines">): { mentions: number
   );
 }
 
+// ── The weekly check (C-25) ──
+
+/** One assistant in a week's check. */
+export interface AiWeekFigures {
+  engine: AutomaticEngine;
+  mentions: number;
+  answers: number;
+  /** Questions it was to be asked. */
+  planned: number;
+  /** Why answers are missing (`AiEngineErrorCode`); null when none is, or the budget ended first. */
+  error: string | null;
+}
+
+/** The answers one Monday's check got, kept apart from the phone checks. */
+export interface AiWeek {
+  /** The Monday (ISO date). */
+  weekStart: string;
+  status: "running" | "complete" | "incomplete";
+  /** Why the whole check stopped early. */
+  stopReason: "cost_cap" | "cost_unexpected" | null;
+  /** The assistants that were asked. */
+  engines: readonly AiWeekFigures[];
+  competitors: AiRound["competitors"];
+  answers: readonly AiAnswer[];
+}
+
+export interface AiAutoCheck {
+  /** Assistants switched on; the database tells it to the owner only, so it is empty for others. */
+  on: readonly AutomaticEngine[];
+  /** The newest week; null before the first check. */
+  week: AiWeek | null;
+  /** The week with answers before it, for the trend. */
+  previous: { weekStart: string; mentions: number; answers: number } | null;
+}
+
+/** One assistant in Settings. The key itself never leaves the server. */
+export interface AiEngineSetting {
+  engine: AutomaticEngine;
+  model: string;
+  keyLast4: string | null;
+  enabled: boolean;
+  inputCentsPerMtok: number;
+  outputCentsPerMtok: number;
+  searchCentsPerK: number;
+}
+
+export interface AiAutoCheckSettings {
+  engines: readonly AiEngineSetting[];
+  /** The most one week may cost, in US cents; null when the stored value cannot be read. */
+  capUsdCents: number | null;
+  /** What the newest week cost; null before the first check. */
+  lastWeek: { weekStart: string; costUsdCents: number } | null;
+}
+
+/** US$ 3 a week, the owner's decision of 27/12/2026 (docs/plans/phase-c.md §7.5). */
+export const DEFAULT_CAP_USD_CENTS = 300;
+export const MAX_CAP_USD_CENTS = 10_000;
+
+/** US cents of «3», «2,50» or «2.5»; null for anything else, zero or more than US$ 100. */
+export function parseCapUsd(text: string): number | null {
+  const found = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(text.trim());
+  if (!found) return null;
+  const cents = Number(found[1]) * 100 + Number((found[2] ?? "").padEnd(2, "0"));
+  return cents >= 1 && cents <= MAX_CAP_USD_CENTS ? cents : null;
+}
+
+/** «US$ 2,50», the same in both languages of the panel. */
+export const formatUsd = (cents: number): string => `US$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
+
+/** How each company's keys begin, the longer beginning first. */
+const keyStarts: readonly (readonly [string, AutomaticEngine])[] = [
+  ["sk-ant-", "claude"],
+  ["pplx-", "perplexity"],
+  ["sk-", "chatgpt"],
+];
+
+/**
+ * What is wrong with a pasted key; null when it may be saved. A key that plainly is another
+ * company's is refused, so it is never sent to the wrong one.
+ */
+export function keyProblem(engine: AutomaticEngine, key: string): "invalid" | "otherAssistant" | null {
+  if (!/^[\x21-\x7e]{20,300}$/.test(key)) return "invalid";
+  const owner = keyStarts.find(([start]) => key.startsWith(start))?.[1];
+  return owner && owner !== engine ? "otherAssistant" : null;
+}
+
 // ── Readiness checklist ──
 
 /** What the owner marks by hand; Google reviews are counted by the panel (KR S3.1). */
@@ -282,6 +374,8 @@ export interface AiVisibilityData {
   /** The month with checks before it, for the trend. */
   previous: { lastCheckedAt: string; mentions: number; answers: number } | null;
   readiness: AiReadiness;
+  /** The weekly check over the assistants' APIs. */
+  auto: AiAutoCheck;
 }
 
 /**

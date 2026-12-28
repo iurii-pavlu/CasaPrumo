@@ -8,7 +8,6 @@ import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
 import { useCanEdit } from "@/components/shell/module-access";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import { MIN_N, pct } from "@/features/metrics/logic";
@@ -17,26 +16,29 @@ import { readinessRows, roundTotals, type AiReadinessItem, type AiVisibilityData
 import { formatDate, localDateOf } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { removeCheckAction, setReadinessAction, type AiActionResult } from "./actions";
+import { AnswerItem } from "./answer-item";
+import { AutoWeek } from "./auto-week";
 import { CheckSheet } from "./check-sheet";
-import { screenshotPath } from "./check-upload";
 
 const dayMonth = (instant: string) => formatDate(localDateOf(instant)).slice(0, 5);
 
 /**
  * «Видимость в ИИ» on Metrics (S-17, C-21): how often assistants name Casa Prumo in the newest
- * month's phone checks, whom they name instead, and what makes them recommend us. Whoever may edit
- * Marketing records a check; the owner marks the checklist.
+ * month's phone checks, whom they name instead, and what makes them recommend us; under them the
+ * weekly check's own figures (C-25). Whoever may edit Marketing records a check; the owner marks the
+ * checklist.
  */
 export function AiVisibilityCard({ data }: { data: AiVisibilityData }) {
   const t = useTranslations("aiVisibility");
   const router = useRouter();
   const canRecord = useCanEdit("marketing");
   const isOwner = useCanEdit("settings");
-  const [drawer, setDrawer] = useState<"competitors" | "plan" | "answers" | null>(null);
+  const [drawer, setDrawer] = useState<"competitors" | "plan" | "answers" | "autoAnswers" | null>(null);
   const [recording, setRecording] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; auto: boolean } | null>(null);
   const [pending, start] = useTransition();
-  const { round, previous, readiness } = data;
+  const { round, previous, readiness, auto } = data;
+  const mayRemove = canRecord && data.onServer;
   const total = round && roundTotals(round);
   const rows = readinessRows(readiness);
   const { reviews } = readiness;
@@ -208,6 +210,8 @@ export function AiVisibilityCard({ data }: { data: AiVisibilityData }) {
         </div>
       </div>
 
+      <AutoWeek auto={auto} isOwner={isOwner} onAnswers={() => setDrawer("autoAnswers")} />
+
       {recording && <CheckSheet data={data} onClose={() => setRecording(false)} />}
 
       <Drawer
@@ -238,55 +242,22 @@ export function AiVisibilityCard({ data }: { data: AiVisibilityData }) {
             ))}
           {drawer === "answers" &&
             round?.answers.map((a) => (
-              <article
+              <AnswerItem
                 key={a.id}
-                className="flex flex-col gap-1.5 rounded-xl bg-surface p-3"
-                data-testid="ai-answer"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <CardLabel>
-                    {t(`check.engines.${a.engine}`)} · {dayMonth(a.checkedAt)}
-                  </CardLabel>
-                  <Badge variant={a.mentioned ? "success" : "neutral"}>
-                    {!a.mentioned
-                      ? t("notNamed")
-                      : a.position === null
-                        ? t("named")
-                        : t("namedAt", { position: a.position })}
-                  </Badge>
-                </div>
-                <b className="break-words">{a.question}</b>
-                {a.excerpt && <p className="break-words text-ink-soft">{a.excerpt}</p>}
-                {a.competitors.length > 0 && (
-                  <p className="text-xs break-words text-muted-foreground">
-                    {t("insteadOfUs", { names: a.competitors.join(", ") })}
-                  </p>
-                )}
-                {(a.hasScreenshot || (canRecord && data.onServer)) && (
-                  <div className="flex flex-wrap items-center gap-4">
-                    {a.hasScreenshot && (
-                      <a
-                        href={screenshotPath(a.id)}
-                        target="_blank"
-                        rel="noopener"
-                        className="py-2 font-semibold text-primary"
-                      >
-                        {t("openScreenshot")}
-                      </a>
-                    )}
-                    {canRecord && data.onServer && (
-                      <button
-                        type="button"
-                        className="py-2 font-semibold text-destructive"
-                        disabled={pending}
-                        onClick={() => setRemoving(a.id)}
-                      >
-                        {t("remove")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </article>
+                answer={a}
+                pending={pending}
+                onRemove={mayRemove ? () => setRemoving({ id: a.id, auto: false }) : undefined}
+              />
+            ))}
+          {drawer === "autoAnswers" &&
+            auto.week?.answers.map((a) => (
+              <AnswerItem
+                key={a.id}
+                answer={a}
+                auto
+                pending={pending}
+                onRemove={mayRemove ? () => setRemoving({ id: a.id, auto: true }) : undefined}
+              />
             ))}
           {drawer !== "plan" && !data.onServer && (
             <p className="text-xs text-muted-foreground">{t("demoNote")}</p>
@@ -297,13 +268,13 @@ export function AiVisibilityCard({ data }: { data: AiVisibilityData }) {
       <ConfirmDialog
         open={removing !== null}
         title={t("removeTitle")}
-        body={t("removeBody")}
+        body={t(removing?.auto ? "auto.removeBody" : "removeBody")}
         confirmLabel={t("remove")}
         cancelLabel={t("cancel")}
         destructive
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
-          const checkId = removing;
+          const checkId = removing?.id;
           setRemoving(null);
           if (checkId) run(() => removeCheckAction(checkId), t("removed"));
         }}

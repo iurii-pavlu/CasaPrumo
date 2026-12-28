@@ -1,9 +1,12 @@
 import { expect, test, type Page } from "./fixtures";
 
-/** C-21 in the demo: the card, the check form's rules and the questions; nothing is saved. */
+/**
+ * C-21 and C-25 in the demo: the card, the check form's rules, the questions and the weekly check;
+ * nothing is saved.
+ */
 
-const shoot = (page: Page, name: string) =>
-  page.screenshot({ path: `test-results/screens/c21-${name}-${page.viewportSize()?.width}.png` });
+const shoot = (page: Page, name: string, task = "c21") =>
+  page.screenshot({ path: `test-results/screens/${task}-${name}-${page.viewportSize()?.width}.png` });
 
 test("the card opens the plan and the answers, and the form checks itself", async ({ page }) => {
   await page.goto("/metrics?tab=channels");
@@ -38,6 +41,33 @@ test("the card opens the plan and the answers, and the form checks itself", asyn
   await expect(form.getByText("В демо проверка не сохраняется")).toBeVisible();
 });
 
+test("the weekly check stands apart from the phone checks and says what is missing", async ({ page }) => {
+  await page.goto("/metrics?tab=channels");
+  const auto = page.getByTestId("ai-auto");
+  await expect(auto).toContainText("Автопроверка · неделя с 07/12");
+  await expect(auto).toContainText("авто");
+  await expect(auto).toContainText("не полностью");
+  await expect(auto).toContainText("1 из 27 ответов");
+  await expect(auto).toContainText("ответов 27 из 28");
+  await expect(auto.getByTestId("ai-auto-chatgpt")).toContainText("1 из 14");
+  await expect(auto.getByTestId("ai-auto-gemini")).toContainText("только на телефоне");
+  await expect(auto.getByTestId("ai-auto-claude")).toContainText("выключен");
+  await auto.scrollIntoViewIfNeeded();
+  await shoot(page, "auto-week", "c25");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+
+  await auto.getByRole("button", { name: "Ответы автопроверки" }).click();
+  const answers = page.getByTestId("ai-answer");
+  await expect(answers).toHaveCount(2);
+  await expect(answers.first()).toContainText("назвал нас, место 3");
+  const source = answers.first().getByRole("link", { name: "guia.example" });
+  await expect(source).toHaveAttribute("href", "https://guia.example/cortinas-blumenau");
+  await expect(source).toHaveAttribute("rel", "noopener noreferrer nofollow");
+  await shoot(page, "auto-answers", "c25");
+});
+
 test("a manager reads the card; the checklist and the questions are the owner's", async ({
   page,
   context,
@@ -48,6 +78,7 @@ test("a manager reads the card; the checklist and the questions are the owner's"
   await expect(card.getByTestId("ai-readiness").getByRole("listitem")).toHaveCount(6);
   await expect(card.getByTestId("ai-readiness").getByRole("button")).toHaveCount(0);
   await expect(card.getByRole("link", { name: "Изменить вопросы" })).toHaveCount(0);
+  await expect(card.getByRole("link", { name: "Настроить автопроверку" })).toHaveCount(0);
 });
 
 test("Settings → «Маркетинг» lists the 14 questions, in both languages of the panel", async ({
@@ -59,10 +90,17 @@ test("Settings → «Маркетинг» lists the 14 questions, in both langua
   await expect(card.getByTestId("ai-prompt")).toHaveCount(14);
   await expect(card).toContainText("В демо список только для просмотра");
   await expect(card.getByRole("button")).toHaveCount(0);
+  const auto = page.getByTestId("ai-auto-check");
+  await expect(auto.getByText("выключен, нет ключа")).toHaveCount(3);
+  await expect(auto.getByTestId("ai-engine-gemini")).toContainText("только на телефоне");
+  await expect(auto.getByRole("button")).toHaveCount(0);
+  await auto.scrollIntoViewIfNeeded();
+  await shoot(page, "auto-settings-demo", "c25");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
   await context.addCookies([{ name: "NEXT_LOCALE", value: "pt-BR", url: page.url() }]);
   await page.reload();
   await expect(card).toContainText("Perguntas para os assistentes de IA");
+  await expect(auto).toContainText("Verificação automática semanal");
 });

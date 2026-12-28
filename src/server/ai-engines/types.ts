@@ -2,10 +2,9 @@
  * An AI assistant with web search, asked one question (C-25, docs/BACKEND.md §22.1). Each provider
  * is an adapter behind this interface; the weekly check knows nothing of their APIs.
  */
-import type { AiEngine } from "@/lib/ai-visibility";
+import type { AutomaticEngine } from "@/lib/ai-visibility";
 
-/** The assistants a program may ask. Gemini is asked on the phone only (ADR 0016). */
-export type AutomaticEngine = Exclude<AiEngine, "gemini">;
+export type { AutomaticEngine };
 
 /** Nothing but the owner's own question and its city ever leaves the panel. */
 export interface AiQuestion {

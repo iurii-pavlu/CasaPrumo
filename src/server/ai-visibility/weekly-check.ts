@@ -14,7 +14,6 @@
  *   whole answer, keys and providers' error texts are not stored or logged.
  */
 import { and, asc, desc, eq, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
-import { z } from "zod";
 import * as schema from "@/db/schema";
 import type { AiWeekEngine } from "@/db/schema";
 import { looksPersonal } from "@/lib/ai-visibility";
@@ -25,15 +24,13 @@ import type { AiAssistant, AiReply } from "@/server/ai-engines/types";
 import { recordAuditEvent, systemContext, type DbExecutor } from "@/server/audit";
 import { cutText } from "@/server/audit/mask";
 import { queueNotification } from "@/server/notifications/outbox";
-import { settingAt } from "@/server/quotes/rules";
 import { loadCompanyLegal } from "@/server/settings/legal";
+import { loadCapUsdCents } from "./auto-settings";
 import { engineNames } from "./checks";
 import { readAnswer, type OurMarks } from "./read-answer";
 import {
-  AI_CHECK_CAP_KEY,
   aiAlertTexts,
   askedKey,
-  DEFAULT_CAP_USD_CENTS,
   MICROS_PER_CENT,
   questionsToAsk,
   weekAlerts,
@@ -46,8 +43,6 @@ const runs = schema.aiVisibilityRuns;
 
 /** An assistant failing this many times in a row is not asked again in this run. */
 const MAX_FAILURES_IN_ROW = 2;
-
-export const capUsdCents = z.int().min(1).max(10_000);
 
 export interface WeeklyCheckResult {
   weekStart: string;
@@ -69,15 +64,6 @@ const inSystem = <T>(db: DbExecutor, work: (tx: DbExecutor) => Promise<T>) =>
     await setRowScope(tx, systemScope);
     return work(tx);
   });
-
-async function loadCapMicros(tx: DbExecutor, now: Date): Promise<number> {
-  const stored = await settingAt(tx, AI_CHECK_CAP_KEY, now);
-  if (stored === undefined) return DEFAULT_CAP_USD_CENTS * MICROS_PER_CENT;
-  const parsed = capUsdCents.safeParse(stored);
-  // A budget that cannot be read is no budget: nothing is spent on a guess.
-  if (!parsed.success) throw new Error(`Setting "${AI_CHECK_CAP_KEY}" is not valid`);
-  return parsed.data * MICROS_PER_CENT;
-}
 
 interface Plan {
   assistants: AiAssistant[];
@@ -117,7 +103,7 @@ async function openWeek(
       .where(eq(runs.weekStart, weekStart));
     const asked = new Set(answers.map((a) => askedKey(a.engine, a.promptId)));
     if (questionsToAsk(prompts, assistants, asked).length > 0) {
-      const capUsdMicros = await loadCapMicros(tx, now);
+      const capUsdMicros = (await loadCapUsdCents(tx, now)) * MICROS_PER_CENT;
       const open = { status: "running", stopReason: null, finishedAt: null, capUsdMicros };
       await tx
         .insert(weeks)

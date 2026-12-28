@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * AI visibility (C-21, docs/BACKEND.md §22.2a): the owner's questions (Settings → «Маркетинг»), the
- * readiness checklist and putting a wrong check away (Metrics). The services of
+ * AI visibility (C-21, C-25, docs/BACKEND.md §22.2a and §22.2b): the owner's questions, keys and
+ * budget (Settings → «Маркетинг»), the readiness checklist and putting a wrong check away (Metrics). The services of
  * `src/server/ai-visibility/` check the person again and write the journal. A check itself is
  * recorded by `POST /api/ai-visibility/checks`, which takes its screenshot.
  */
@@ -10,12 +10,21 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import {
   aiReadinessItems,
+  automaticEngines,
+  MAX_CAP_USD_CENTS,
   type AiPromptErrors,
   type AiPromptForm,
   type AiReadinessItem,
+  type AutomaticEngine,
 } from "@/lib/ai-visibility";
 import type { ShellPage } from "@/lib/permissions";
 import { AccessDenied, authorize, routeActor } from "@/server/access";
+import {
+  removeEngineKey,
+  saveEngineKey,
+  setCapUsdCents,
+  setEngineEnabled,
+} from "@/server/ai-visibility/auto-settings";
 import { removeCheck } from "@/server/ai-visibility/checks";
 import { addPrompt, addStartingPrompts, setPromptActive, updatePrompt } from "@/server/ai-visibility/prompts";
 import { setReadiness } from "@/server/ai-visibility/readiness";
@@ -23,8 +32,18 @@ import { AiVisibilityError } from "@/server/ai-visibility/shared";
 import { auditContextFromRequest, withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { appDb, dataSource } from "@/server/repositories";
+import { readMasterKey, SecretError } from "@/server/secrets";
 
-export type AiActionStatus = "ok" | "demo" | "forbidden" | "stale" | "notFound" | "invalid" | "error";
+export type AiActionStatus =
+  | "ok"
+  | "demo"
+  | "forbidden"
+  | "stale"
+  | "notFound"
+  | "invalid"
+  /** The server has no `SECRETS_MASTER_KEY`, so it cannot keep a key. */
+  | "masterKey"
+  | "error";
 export interface AiActionResult {
   status: AiActionStatus;
   /** With `invalid`: the wrong fields of a question. */
@@ -63,6 +82,7 @@ async function act(
     return { status: "ok" };
   } catch (error) {
     if (error instanceof AiVisibilityError) return { status: statusOf[error.code], errors: error.errors };
+    if (error instanceof SecretError) return { status: "masterKey" };
     console.error("[ai-visibility] action failed:", errorLabel(error));
     return { status: "error" };
   }
@@ -122,4 +142,35 @@ export async function removeCheckAction(checkId: string): Promise<AiActionResult
   const input = id.safeParse(checkId);
   if (!input.success) return { status: "error" };
   return act("marketing", (tx, audit, actorId) => removeCheck(tx, audit, actorId, input.data));
+}
+
+const engine = z.enum(automaticEngines);
+
+/** Saves an assistant's key; nothing of it comes back, and the screen reads its last characters anew. */
+export async function saveEngineKeyAction(of: AutomaticEngine, key: string): Promise<AiActionResult> {
+  const input = z.object({ of: engine, key: z.string().max(400) }).safeParse({ of, key });
+  if (!input.success) return { status: "invalid" };
+  return act("settings", (tx, audit, actorId) =>
+    saveEngineKey(tx, audit, actorId, input.data.of, input.data.key.trim(), readMasterKey()),
+  );
+}
+
+export async function removeEngineKeyAction(of: AutomaticEngine): Promise<AiActionResult> {
+  const input = engine.safeParse(of);
+  if (!input.success) return { status: "error" };
+  return act("settings", (tx, audit, actorId) => removeEngineKey(tx, audit, actorId, input.data));
+}
+
+export async function setEngineEnabledAction(of: AutomaticEngine, enabled: boolean): Promise<AiActionResult> {
+  const input = z.object({ of: engine, enabled: z.boolean() }).safeParse({ of, enabled });
+  if (!input.success) return { status: "error" };
+  return act("settings", (tx, audit, actorId) =>
+    setEngineEnabled(tx, audit, actorId, input.data.of, input.data.enabled),
+  );
+}
+
+export async function setCapAction(usdCents: number): Promise<AiActionResult> {
+  const input = z.int().min(1).max(MAX_CAP_USD_CENTS).safeParse(usdCents);
+  if (!input.success) return { status: "invalid" };
+  return act("settings", (tx, audit, actorId) => setCapUsdCents(tx, audit, actorId, input.data));
 }
