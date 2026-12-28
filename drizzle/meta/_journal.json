@@ -393,6 +393,13 @@
       "when": 1798434848596,
       "tag": "0055_erasures_offsite",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798474800000,
+      "tag": "0056_client_archives",
+      "breakpoints": true
     }
   ]
 }

@@ -184,6 +184,72 @@ export const clientErasures = pgTable(
   ],
 );
 
+/**
+ * The closed archive of an erased client (LGPD art. 7 VI, C-30c; docs/LGPD.md «Archive»): the photos of
+ * their visits and the messages sent to them, kept five years for a claim. This row holds no personal
+ * data. The archive itself is in the file storage, `archive/<client id>/`, sealed with
+ * SECRETS_MASTER_KEY (`src/server/clients/archive-store.ts`), so no database backup holds it past its
+ * day. The database checks the day: five years after the erasure, neither more nor less.
+ */
+export const clientArchives = pgTable(
+  "client_archives",
+  {
+    clientId: uuid("client_id")
+      .primaryKey()
+      .references(() => clients.id, { onDelete: "restrict" }),
+    /** The same as `clients.deleted_at` (trigger `client_archives_of_erased`). */
+    erasedAt: instant("erased_at").notNull(),
+    keepUntil: instant("keep_until").notNull(),
+    /** Messages in the archive; null when a restore put back this row and nobody counted them. */
+    messages: integer("messages"),
+    /** Photos in the archive; null until all of them are there. */
+    photos: integer("photos"),
+    /** When nothing of the archive was left, here and offsite. Never before `keep_until`. */
+    destroyedAt: instant("destroyed_at"),
+  },
+  (t) => [
+    index("client_archives_due_idx")
+      .on(t.keepUntil)
+      .where(sql`${t.destroyedAt} is null`),
+    check(
+      "client_archives_five_years",
+      sql`${t.keepUntil} = ((${t.erasedAt} at time zone 'UTC') + interval '5 years') at time zone 'UTC'`,
+    ),
+    check("client_archives_destroyed", sql`${t.destroyedAt} is null or ${t.destroyedAt} >= ${t.keepUntil}`),
+    check(
+      "client_archives_counts",
+      sql`coalesce(${t.messages}, 0) >= 0 and coalesce(${t.photos}, 0) >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Who opened a closed archive, when and why. Only the function `open_client_archive` adds a row, for
+ * the active owner; nobody changes or deletes one. Its id is what the owner reads the archive with,
+ * for half an hour. The reason is one of a fixed list, so no name gets in here or in the journal.
+ */
+export const clientArchiveOpenings = pgTable(
+  "client_archive_openings",
+  {
+    id: id(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clientArchives.clientId, { onDelete: "restrict" }),
+    openedBy: uuid("opened_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    reason: text("reason").notNull(),
+    openedAt: instant("opened_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("client_archive_openings_client_idx").on(t.clientId, t.openedAt),
+    check(
+      "client_archive_openings_reason",
+      sql`${t.reason} in ('claim', 'payment', 'authority', 'client_request')`,
+    ),
+  ],
+);
+
 export const leads = pgTable(
   "leads",
   {
