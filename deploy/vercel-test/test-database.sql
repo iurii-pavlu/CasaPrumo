@@ -3953,7 +3953,7 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "e"."city_id",
-            NULL::bigint AS "int8",
+            NULL::bigint,
             "e"."stage",
             0,
             0
@@ -3972,8 +3972,8 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "o"."city_id",
-            NULL::bigint AS "int8",
-            NULL::"public"."funnel_stage" AS "funnel_stage",
+            NULL::bigint,
+            NULL::"public"."funnel_stage",
             1,
             COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
            FROM (("public"."orders" "o"
