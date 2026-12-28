@@ -4,13 +4,12 @@ import { averageOkrScore } from "@/demo/selectors";
 import { launchPlan } from "@/server/goals/launch-plan";
 import type { StepSprint } from "./first-steps-data";
 import {
-  doneOf,
   inReadingOrder,
   isDone,
   isLaterObjective,
   percentOf,
   sprintPhase,
-  sprintScore,
+  sprintProgress,
   sprintTitle,
   targetFromInput,
   targetToInput,
@@ -22,16 +21,21 @@ const [preparation, sprint] = demoFirstSteps.sprints as [StepSprint, StepSprint]
 
 describe("first steps", () => {
   it("counts done key results and leaves «later» ones out of the progress", () => {
-    expect(isDone({ current: 5, target: 5 })).toBe(true);
-    expect(isDone({ current: 4, target: 5 })).toBe(false);
-    expect(doneOf(preparation.objectives.flatMap((o) => o.keyResults))).toEqual({ done: 2, total: 3 });
+    expect(isDone({ current: 5, target: 5, later: false })).toBe(true);
+    expect(isDone({ current: 4, target: 5, later: false })).toBe(false);
+    expect(isDone({ current: 5, target: 5, later: true })).toBe(false);
+    expect(preparation.progress).toMatchObject({ done: 2, total: 3 });
     // Two of the seven are reached: the average ticket and the conversion.
-    expect(doneOf(sprint.objectives.flatMap((o) => o.keyResults))).toEqual({ done: 2, total: 7 });
+    // The score is the same figure as the OKR score of Goals.
+    expect(sprint.progress).toEqual({ done: 2, total: 7, score: averageOkrScore() });
     expect(isLaterObjective(sprint.objectives.at(-1)!)).toBe(true);
     expect(isLaterObjective({ keyResults: [] })).toBe(false);
-    // The same figure as the OKR score of Goals.
-    expect(sprintScore(sprint)).toBe(averageOkrScore());
-    expect(sprintScore({ objectives: [] })).toBe(0);
+    expect(sprintProgress([])).toEqual({ done: 0, total: 0, score: 0 });
+    // A «later» key result inside a counted objective counts in neither figure.
+    const first = sprint.objectives[0]!;
+    const waiting = { ...first.keyResults[0]!, id: "waiting", later: true, done: false };
+    const withLater = { ...first, keyResults: [...first.keyResults, waiting] };
+    expect(sprintProgress([withLater])).toEqual(sprintProgress([first]));
   });
 
   it("shows 100 % only when everything is reached", () => {

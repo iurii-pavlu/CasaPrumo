@@ -202,6 +202,31 @@ CREATE TYPE "public"."backup_kind" AS ENUM (
 
 
 --
+-- Name: bot_conversation_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_conversation_status" AS ENUM (
+    'active',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
+-- Name: bot_event; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_event" AS ENUM (
+    'started',
+    'step',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
 -- Name: campaign_channel; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1125,6 +1150,23 @@ $$;
 
 
 --
+-- Name: clients_erase_messages(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."clients_erase_messages"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE message_queue
+     SET rendered_text = '—', wa_link = 'https://wa.me/', updated_at = now()
+   WHERE client_id = NEW.id;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: clients_partner_owner_only(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2012,6 +2054,52 @@ CREATE TABLE "public"."backup_runs" (
 
 
 --
+-- Name: bot_conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_conversations" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "manychat_contact_id" "text" NOT NULL,
+    "ig_username" "text",
+    "first_name" "text",
+    "city" "text",
+    "city_id" "uuid",
+    "district" "text",
+    "service" "text",
+    "photo_url" "text",
+    "status" "public"."bot_conversation_status" DEFAULT 'active'::"public"."bot_conversation_status" NOT NULL,
+    "started_at" timestamp with time zone NOT NULL,
+    "last_event_at" timestamp with time zone NOT NULL,
+    "last_step" "text" NOT NULL,
+    "qualified_at" timestamp with time zone,
+    "wa_clicked_at" timestamp with time zone,
+    "human_requested_at" timestamp with time zone,
+    "lead_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_conversations_contact_format" CHECK (("manychat_contact_id" ~ '^[A-Za-z0-9_-]{1,64}$'::"text")),
+    CONSTRAINT "bot_conversations_lead_made" CHECK (((("wa_clicked_at" IS NULL) AND ("human_requested_at" IS NULL)) OR ("lead_id" IS NOT NULL))),
+    CONSTRAINT "bot_conversations_order" CHECK (("last_event_at" >= "started_at")),
+    CONSTRAINT "bot_conversations_photo_https" CHECK ((("photo_url" IS NULL) OR ("photo_url" ~~ 'https://%'::"text")))
+);
+
+
+--
+-- Name: bot_step_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_step_events" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "event" "public"."bot_event" NOT NULL,
+    "step" "text" NOT NULL,
+    "ts" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_step_events_step_format" CHECK (("step" ~ '^[a-z0-9_]{1,40}$'::"text"))
+);
+
+
+--
 -- Name: campaigns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2278,7 +2366,7 @@ CREATE TABLE "public"."key_results" (
 
 CREATE TABLE "public"."leads" (
     "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
-    "client_id" "uuid" NOT NULL,
+    "client_id" "uuid",
     "source" "public"."lead_source" NOT NULL,
     "campaign_code" "text",
     "utm" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
@@ -2288,6 +2376,7 @@ CREATE TABLE "public"."leads" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
     CONSTRAINT "leads_campaign_code_format" CHECK ((("campaign_code" IS NULL) OR ("campaign_code" ~ '^[A-Z0-9]{2,12}$'::"text"))),
+    CONSTRAINT "leads_client_known" CHECK ((("client_id" IS NOT NULL) OR ("source" = 'instagram_dm'::"public"."lead_source"))),
     CONSTRAINT "leads_utm_object" CHECK (("jsonb_typeof"("utm") = 'object'::"text"))
 );
 
@@ -3670,8 +3759,9 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
     "o"."number" AS "order_number",
     "q"."first_sent_at" AS "first_quote_sent_at",
     ((EXTRACT("epoch" FROM ("q"."first_sent_at" - "l"."first_message_at")) / (60)::numeric))::integer AS "minutes_to_first_quote"
-   FROM (((("public"."leads" "l"
-     JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+   FROM ((((("public"."leads" "l"
+     LEFT JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+     LEFT JOIN "public"."bot_conversations" "b" ON (("b"."lead_id" = "l"."id")))
      LEFT JOIN LATERAL ( SELECT "orders"."id",
             "orders"."number",
             "orders"."city_id"
@@ -3679,7 +3769,7 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
           WHERE (("orders"."lead_id" = "l"."id") AND ("orders"."deleted_at" IS NULL))
           ORDER BY "orders"."created_at"
          LIMIT 1) "o" ON (true))
-     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id"))))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id", "b"."city_id"))))
      LEFT JOIN LATERAL ( SELECT "min"("quotes"."sent_at") AS "first_sent_at"
            FROM "public"."quotes"
           WHERE (("quotes"."order_id" = "o"."id") AND ("quotes"."deleted_at" IS NULL))) "q" ON (true))
@@ -4229,6 +4319,10 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(48, 'c98adf2515a93e5c264dadecce1660363799571b65285a2118ee6dc22bf0240d', 1798409576577),
 	(49, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798410623652),
 	(50, '0815be503ecdde6aaa647d24895f1c3c11750102aadb2bb2496b63721de775b7', 1798411680972);
+INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
+	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
+	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
+	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279);
 
 
 --
@@ -4397,6 +4491,18 @@ INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents
 
 --
 -- Data for Name: backup_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: bot_conversations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: bot_step_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -5259,7 +5365,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 50, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 53, true);
 
 
 --
@@ -5482,6 +5588,22 @@ ALTER TABLE ONLY "public"."auth_verifications"
 
 ALTER TABLE ONLY "public"."backup_runs"
     ADD CONSTRAINT "backup_runs_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: bot_conversations bot_conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: bot_step_events bot_step_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -6260,6 +6382,41 @@ CREATE INDEX "auth_verifications_identifier_idx" ON "public"."auth_verifications
 --
 
 CREATE INDEX "backup_runs_kind_started_idx" ON "public"."backup_runs" USING "btree" ("kind", "started_at");
+
+
+--
+-- Name: bot_conversations_contact_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_contact_key" ON "public"."bot_conversations" USING "btree" ("manychat_contact_id");
+
+
+--
+-- Name: bot_conversations_lead_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_lead_key" ON "public"."bot_conversations" USING "btree" ("lead_id");
+
+
+--
+-- Name: bot_conversations_started_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_conversations_started_idx" ON "public"."bot_conversations" USING "btree" ("started_at");
+
+
+--
+-- Name: bot_step_events_once_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_step_events_once_key" ON "public"."bot_step_events" USING "btree" ("conversation_id", "event", "step");
+
+
+--
+-- Name: bot_step_events_ts_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_step_events_ts_idx" ON "public"."bot_step_events" USING "btree" ("ts");
 
 
 --
@@ -7099,6 +7256,13 @@ CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "publi
 
 
 --
+-- Name: clients clients_erase_messages; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "clients_erase_messages" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_messages"();
+
+
+--
 -- Name: clients clients_partner_owner_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7285,6 +7449,30 @@ ALTER TABLE ONLY "public"."auth_two_factor"
 
 ALTER TABLE ONLY "public"."auth_two_factor"
     ADD CONSTRAINT "auth_two_factor_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+--
+-- Name: bot_conversations bot_conversations_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_conversations bot_conversations_lead_id_leads_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_step_events bot_step_events_conversation_id_bot_conversations_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_conversation_id_bot_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."bot_conversations"("id") ON DELETE RESTRICT;
 
 
 --
@@ -8312,6 +8500,46 @@ CREATE POLICY "ad_spend_daily_write" ON "public"."ad_spend_daily" TO "casaprumo_
 
 
 --
+-- Name: bot_conversations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_conversations" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_conversations bot_conversations_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_read" ON "public"."bot_conversations" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_conversations bot_conversations_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_write" ON "public"."bot_conversations" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: bot_step_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_step_events" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_step_events bot_step_events_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_read" ON "public"."bot_step_events" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_step_events bot_step_events_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_write" ON "public"."bot_step_events" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
 -- Name: campaigns; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8349,6 +8577,26 @@ CREATE POLICY "cases_read" ON "public"."cases" FOR SELECT TO "casaprumo_app" USI
 --
 
 CREATE POLICY "cases_write" ON "public"."cases" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: checkins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."checkins" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checkins checkins_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_insert" ON "public"."checkins" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: checkins checkins_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_read" ON "public"."checkins" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
 
 
 --
@@ -8413,6 +8661,40 @@ CREATE POLICY "jobs_read" ON "public"."jobs" FOR SELECT TO "casaprumo_app" USING
 --
 
 CREATE POLICY "jobs_write" ON "public"."jobs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: key_results; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."key_results" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: key_results key_results_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_delete" ON "public"."key_results" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_insert" ON "public"."key_results" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_read" ON "public"."key_results" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: key_results key_results_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_update" ON "public"."key_results" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -8557,6 +8839,40 @@ CREATE POLICY "notification_rules_read" ON "public"."notification_rules" FOR SEL
 --
 
 CREATE POLICY "notification_rules_write" ON "public"."notification_rules" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: objectives; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."objectives" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: objectives objectives_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_delete" ON "public"."objectives" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_insert" ON "public"."objectives" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_read" ON "public"."objectives" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: objectives objectives_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_update" ON "public"."objectives" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -8969,6 +9285,40 @@ CREATE POLICY "server_metrics_read" ON "public"."server_metrics" FOR SELECT TO "
 --
 
 CREATE POLICY "server_metrics_write" ON "public"."server_metrics" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: sprints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."sprints" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sprints sprints_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_delete" ON "public"."sprints" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_insert" ON "public"."sprints" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_read" ON "public"."sprints" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'accountant'::"text", 'system'::"text"]));
+
+
+--
+-- Name: sprints sprints_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_update" ON "public"."sprints" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -9464,6 +9814,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."auth_verifications" TO "cas
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."backup_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_conversations"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."bot_conversations" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_step_events"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."bot_step_events" TO "casaprumo_app";
 
 
 --

@@ -351,6 +351,27 @@
       "when": 1798411680972,
       "tag": "0049_photo_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798412810610,
+      "tag": "0050_instagram_bot",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798413953198,
+      "tag": "0051_okr_row_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798415005279,
+      "tag": "0052_erase_client_messages",
+      "breakpoints": true
     }
   ]
 }

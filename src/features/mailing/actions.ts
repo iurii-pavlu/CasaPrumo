@@ -112,7 +112,7 @@ export async function prepareMailingAction(
 
 const messageId = z.string().max(64);
 
-/** «Открыть чат»: the wa.me link the server prepared; the chat counts as opened. */
+/** «Открыть чат»: the wa.me link to the client's current phone; the chat counts as opened. */
 export async function openMailingChatAction(id: string): Promise<OpenMailingChatResult> {
   const parsed = messageId.safeParse(id);
   if (!parsed.success) return { status: "error" };
