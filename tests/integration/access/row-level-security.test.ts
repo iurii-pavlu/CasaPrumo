@@ -24,6 +24,8 @@ const RLS_TABLES = [
   "ad_csv_columns",
   "ad_spend_daily",
   "ai_connections",
+  "ai_routes",
+  "ai_usage_daily",
   "ai_visibility_prompts",
   "ai_visibility_runs",
   "ai_visibility_weeks",

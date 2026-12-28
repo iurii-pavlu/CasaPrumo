@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isLocalAppUrl, mockBankForPay, parseAmount, parsePixPayArgs, sendMockWebhook } from "./mock-pay";
+import { isLocalAppUrl } from "@/lib/env";
+import { mockBankForPay, parseAmount, parsePixPayArgs, sendMockWebhook } from "./mock-pay";
 
 describe("npm run pix:pay (B-25a)", () => {
   it("reads amounts the way people type them, into centavos", () => {
