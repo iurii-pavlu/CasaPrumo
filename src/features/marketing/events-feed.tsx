@@ -7,7 +7,7 @@ import type { Locale } from "@/i18n/config";
 import { formatClock, formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { ofCity } from "./data";
-import { eventHref, type LiveEvent, type MarketingFeed } from "./events";
+import { eventHref, FEED_MAX, shownEvents, type LiveEvent, type MarketingFeed } from "./events";
 import type { CityFilter } from "./logic";
 
 const demoAction = {
@@ -106,7 +106,8 @@ function LiveEventCard({ event: e, onOpenCampaigns }: { event: LiveEvent; onOpen
 export function EventsFeed({ feed, city, onOpenDemo, onOpenCampaigns }: Props) {
   const t = useTranslations("marketing");
   const locale = useLocale() as Locale;
-  const count = feed.events.filter((e) => ofCity(e.cityId, city)).length;
+  const demo = feed.kind === "demo" ? feed.events.filter((e) => ofCity(e.cityId, city)) : [];
+  const live = feed.kind === "live" ? shownEvents(feed.events, city) : { events: [], more: false };
   return (
     <section
       className="flex min-w-0 flex-col gap-2.5"
@@ -116,28 +117,23 @@ export function EventsFeed({ feed, city, onOpenDemo, onOpenCampaigns }: Props) {
       <h2 id="marketing-events" className="text-base font-bold">
         {t("events")}
       </h2>
-      {feed.kind === "demo"
-        ? feed.events
-            .filter((e) => ofCity(e.cityId, city))
-            .map((e) => (
-              <EventCard
-                key={e.id}
-                type={e.type}
-                when={formatDayMonth(e.date)}
-                text={e.title[locale]}
-                detail={e.detail[locale]}
-                action={{ label: t(`actions.${demoAction[e.type]}`), onClick: () => onOpenDemo(e) }}
-              />
-            ))
-        : feed.events
-            .filter((e) => ofCity(e.cityId, city))
-            .map((e) => (
-              <LiveEventCard key={`${e.type}-${e.id}`} event={e} onOpenCampaigns={onOpenCampaigns} />
-            ))}
-      {count === 0 && <p className="text-sm text-muted-foreground">{t("feed.empty")}</p>}
-      {feed.kind === "live" && feed.more && (
-        <p className="text-xs text-muted-foreground">{t("feed.more", { count: feed.events.length })}</p>
+      {demo.map((e) => (
+        <EventCard
+          key={e.id}
+          type={e.type}
+          when={formatDayMonth(e.date)}
+          text={e.title[locale]}
+          detail={e.detail[locale]}
+          action={{ label: t(`actions.${demoAction[e.type]}`), onClick: () => onOpenDemo(e) }}
+        />
+      ))}
+      {live.events.map((e) => (
+        <LiveEventCard key={`${e.type}-${e.id}`} event={e} onOpenCampaigns={onOpenCampaigns} />
+      ))}
+      {demo.length + live.events.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t("feed.empty")}</p>
       )}
+      {live.more && <p className="text-xs text-muted-foreground">{t("feed.more", { count: FEED_MAX })}</p>}
     </section>
   );
 }

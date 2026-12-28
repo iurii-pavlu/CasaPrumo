@@ -40,11 +40,14 @@ interface PerformanceRow extends Figures {
 async function performanceRows(db: DbExecutor, { from, to }: DayRange): Promise<PerformanceRow[]> {
   const { rows } = await db.execute<Record<string, string | null>>(sql`
     select channel as source, campaign_code as campaign, city,
-           sum(spend_cents) as spend,
+           sum(spend_cents) filter (where day >= ${from}::date) as spend,
            (max(day) filter (where spend_cents is not null))::text as through,
-           sum(leads) as leads, sum(quotes) as quotes, sum(paid) as paid, sum(revenue_cents) as revenue
+           coalesce(sum(leads) filter (where day >= ${from}::date), 0) as leads,
+           coalesce(sum(quotes) filter (where day >= ${from}::date), 0) as quotes,
+           coalesce(sum(paid) filter (where day >= ${from}::date), 0) as paid,
+           coalesce(sum(revenue_cents) filter (where day >= ${from}::date), 0) as revenue
     from reporting.v_channel_performance
-    where day between ${from}::date and ${to}::date
+    where day <= ${to}::date
     group by channel, campaign_code, city`);
   return rows.map((r) => ({
     source: r.source as LeadSource | null,

@@ -23,8 +23,11 @@ import { localDate, orderNumber, sourceLabel } from "@/server/repositories/db/sh
 
 /** Days of the feed, today included. */
 const FEED_DAYS = 7;
-/** At most this many events; the newest stay. */
-export const FEED_MAX = 20;
+/**
+ * At most this many of each kind of the week's facts, far more than the screen shows for any city
+ * (`shownEvents`). Complaints have no limit: every one not resolved stays.
+ */
+const READ_MAX = 200;
 /** A complaint's own words, cut for a card; the whole text is in the case. */
 const DESCRIPTION_MAX = 140;
 
@@ -57,7 +60,6 @@ const factsOf = (r: FactsRow) => ({
 const timed = (r: FactsRow, event: LiveEvent): Timed => ({ at: new Date(r.at).getTime(), event });
 
 async function orderEvents(db: DbExecutor, from: Date, now: Date): Promise<Timed[]> {
-  const limit = FEED_MAX + 1;
   const leads = await db.execute<
     FactsRow & { district: string | null; source: LeadSource; campaign: string | null; no_client: boolean }
   >(sql`
@@ -73,7 +75,7 @@ async function orderEvents(db: DbExecutor, from: Date, now: Date): Promise<Timed
     left join cities ci on ci.id = coalesce(o.city_id, c.city_id)
     where l.deleted_at is null and l.status <> 'duplicate'
       and l.first_message_at >= ${from} and l.first_message_at <= ${now}
-    order by l.first_message_at desc limit ${limit}`);
+    order by l.first_message_at desc limit ${READ_MAX}`);
   const paid = await db.execute<FactsRow & { amount: string | null; by_hand: boolean }>(sql`
     select o.id, o.paid_at as at, ci.slug as city, c.name as client, o.title, o.number,
            o.final_amount_cents as amount, o.paid_override_by is not null as by_hand
@@ -81,7 +83,7 @@ async function orderEvents(db: DbExecutor, from: Date, now: Date): Promise<Timed
     left join clients c on c.id = o.client_id and c.deleted_at is null
     join cities ci on ci.id = o.city_id
     where o.status = 'paid' and o.deleted_at is null and o.paid_at >= ${from} and o.paid_at <= ${now}
-    order by o.paid_at desc limit ${limit}`);
+    order by o.paid_at desc limit ${READ_MAX}`);
   const reviews = await db.execute<FactsRow>(sql`
     select r.id, r.received_at as at, ci.slug as city, c.name as client, o.title, o.number
     from reviews r
@@ -89,7 +91,7 @@ async function orderEvents(db: DbExecutor, from: Date, now: Date): Promise<Timed
     left join clients c on c.id = coalesce(r.client_id, o.client_id) and c.deleted_at is null
     left join cities ci on ci.id = coalesce(o.city_id, c.city_id)
     where r.deleted_at is null and r.rating = 5 and r.received_at >= ${from} and r.received_at <= ${now}
-    order by r.received_at desc limit ${limit}`);
+    order by r.received_at desc limit ${READ_MAX}`);
   const complaints = await db.execute<FactsRow & { description: string; due: string | Date }>(sql`
     select k.id, k.opened_at as at, ci.slug as city, c.name as client, o.title, o.number,
            k.description, k.sla_due_at as due
@@ -98,7 +100,7 @@ async function orderEvents(db: DbExecutor, from: Date, now: Date): Promise<Timed
     left join clients c on c.id = o.client_id and c.deleted_at is null
     join cities ci on ci.id = o.city_id
     where k.deleted_at is null and k.type = 'complaint' and k.status <> 'resolved'
-    order by k.opened_at desc limit ${limit}`);
+    order by k.opened_at desc`);
 
   return [
     ...leads.rows.map((r) =>
@@ -170,5 +172,5 @@ export async function loadMarketingFeed(
     ...(goals ? await risks(db, today, now) : []),
     ...(orders ? await orderEvents(db, from, now) : []),
   ].sort((a, b) => b.at - a.at);
-  return { kind: "live", events: all.slice(0, FEED_MAX).map((e) => e.event), more: all.length > FEED_MAX };
+  return { kind: "live", events: all.map((e) => e.event) };
 }

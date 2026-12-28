@@ -16,6 +16,7 @@
     "leads": "Leads",
     "toQuote": "Conversão em orçamento",
     "avgTicket": "Ticket médio",
+    "cityFew": "Pedidos pagos: {orders}. Em cinza: poucos dados, menos de {min} leads ou pedidos.",
     "siteTitle": "Site · Google Analytics 4",
     "visits": "Visitas",
     "whatsappClicks": "Cliques no WhatsApp",
@@ -36,7 +37,7 @@
     },
     "feed": {
       "empty": "Nenhum evento nos últimos 7 dias.",
-      "more": "Mostrando os últimos {count}.",
+      "more": "Dos eventos da semana, os últimos {count}. Reclamações abertas aparecem todas.",
       "noName": "Cliente sem nome",
       "botLead": "Lead do Instagram Direct",
       "botLeadHint": "Ainda sem telefone: o pedido aparece quando a pessoa escrever no WhatsApp",
@@ -100,6 +101,7 @@
     "footnoteLive": "CAC = gasto com anúncios ÷ pedidos pagos no período. ROAS = valor desses pedidos ÷ gasto. «Em orçamento»: orçamentos enviados no período sobre os leads do período. O canal vem do lead, e o código da campanha vale mais que a origem escolhida. Em cinza: poucos dados, menos de {min} leads ou pedidos.",
     "sharedSpend": "+ {amount} em todas as cidades",
     "sharedNote": "O gasto das campanhas «Todas as cidades» não pertence a uma só cidade, por isso o CAC e o ROAS com ele só aparecem em «Todas as cidades».",
+    "cityNote": "O pedido conta para a cidade do cliente; o gasto, para a cidade da campanha.",
     "spendLate": "lançado até {date}",
     "quotesOnly": "{count, plural, one {# orçamento} other {# orçamentos}}",
     "channelFilter": "Canal: {channel}",
@@ -135,6 +137,7 @@
         "sprint": "Sprint · {from}–{to}",
         "days30": "30 dias · {from}–{to}"
       },
+      "few": "Em cinza: poucos dados, menos de {min} pedidos pagos.",
       "statusClosed": "Encerrada",
       "empty": "Ainda não há campanhas.",
       "openLinks": "Abrir os links da campanha {code}",

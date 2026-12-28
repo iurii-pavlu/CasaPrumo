@@ -16,7 +16,7 @@ export interface Figures {
   /** Orders paid. */
   orders: number;
   revenueCents: number;
-  /** The latest day of the period with spend entered, ISO date. */
+  /** The latest day with spend entered up to the period's end, also one before the period; ISO date. */
   spendThrough?: string | null;
 }
 

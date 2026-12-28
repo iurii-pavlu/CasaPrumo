@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import type { LiveEvent } from "@/features/marketing/events";
+import { FEED_MAX, shownEvents, type LiveEvent } from "@/features/marketing/events";
 import { channelRows, ratiosOf, totals } from "@/features/marketing/logic";
 import type { DbExecutor } from "@/server/audit";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
-import { FEED_MAX, loadMarketingFeed, type FeedAccess } from "@/server/marketing/events";
+import { loadMarketingFeed, type FeedAccess } from "@/server/marketing/events";
 import { loadMarketingPeriods } from "@/server/marketing/performance";
 import { dbRepositories } from "@/server/repositories/db";
 import { asOwner, inWorld } from "../installer/world";
@@ -14,6 +14,7 @@ import { asOwner, inWorld } from "../installer/world";
 //
 // Spend entered:  TMA01 Meta, Blumenau     09/03 R$ 100,00 + 12/03 R$ 50,00 + 15/03 R$ 30,00
 //                 TMB01 Meta, every city   10/03 R$ 40,00
+//                 TMC01 Google, Blumenau   01/02 R$ 70,00 (before every period)
 // Orders paid:    TMA01 Blumenau 450,00 on 13/03; Maps Blumenau 700,00 on 14/03 at 23:30;
 //                 TMA01 Blumenau 300,00 on 15/03
 const NOW = new Date("2027-03-16T20:00:00Z");
@@ -82,11 +83,11 @@ async function sale(
 }
 
 async function march(tx: DbExecutor) {
-  const spend = async (code: string, city: string | null, days: Record<string, number>) => {
+  const spend = async (code: string, city: string | null, days: Record<string, number>, channel = "meta") => {
     const campaign = await idOf(
       tx,
       sql`insert into campaigns (code, name, channel, city_id)
-          values (${code}, 'Teste C-12', 'meta', (select id from cities where slug = ${city})) returning id`,
+          values (${code}, 'Teste C-12', ${channel}::campaign_channel, (select id from cities where slug = ${city})) returning id`,
     );
     for (const [day, cents] of Object.entries(days))
       await rows(
@@ -96,6 +97,7 @@ async function march(tx: DbExecutor) {
   };
   await spend("TMA01", "blumenau", { "2027-03-09": 10_000, "2027-03-12": 5_000, "2027-03-15": 3_000 });
   await spend("TMB01", null, { "2027-03-10": 4_000 });
+  await spend("TMC01", "blumenau", { "2027-02-01": 7_000 }, "google_ads");
   await rows(
     tx,
     sql`insert into sprints (name, starts_on, ends_on) values ('Teste C-12', '2027-03-10', '2027-05-09')`,
@@ -169,7 +171,7 @@ describe("Marketing on real data (C-12)", () => {
           avgTicketCents: 57_500,
         });
         // Blumenau: the 40,00 of the every-city campaign stand apart, so Meta's CAC is not known.
-        const [meta, , maps] = channelRows(lastWeek.channels, "blumenau");
+        const [meta, google, maps] = channelRows(lastWeek.channels, "blumenau");
         expect(meta).toMatchObject({
           channel: "meta",
           spendCents: 15_000,
@@ -179,6 +181,8 @@ describe("Marketing on real data (C-12)", () => {
           orders: 1,
           revenueCents: 45_000,
         });
+        // None entered in the week is not R$ 0; the last day before it is named.
+        expect(google).toMatchObject({ channel: "googleAds", spendCents: null, spendThrough: "2027-02-01" });
         expect(ratiosOf(meta!)).toEqual({ cacCents: null, roas: null });
         expect(maps).toMatchObject({
           channel: "googleMaps",
@@ -231,7 +235,6 @@ describe("Marketing on real data (C-12)", () => {
       await rows(tx, sql`update clients set deleted_at = now() where id = ${second.client}`);
 
       const owner = await feedOf(tx, "owner", { orders: true, goals: true });
-      expect(owner.more).toBe(false);
       const events = inMarch(owner.events);
       expect(events.map((e) => [e.type, e.date])).toEqual([
         ["risk", "2027-03-16"],
@@ -266,16 +269,26 @@ describe("Marketing on real data (C-12)", () => {
     });
   });
 
-  it("keeps the newest events when there are too many", async () => {
+  it("keeps an old open complaint when many newer events came", async () => {
     await inWorld(async (tx) => {
+      const { first } = await march(tx);
+      await rows(
+        tx,
+        sql`insert into cases (order_id, type, opened_at, sla_due_at, description) values
+            (${first.order}, 'complaint', '2027-01-20T12:00:00Z', '2027-01-21T12:00:00Z', 'Reclamação antiga')`,
+      );
       await rows(
         tx,
         sql`insert into leads (source, first_message_at)
             select 'instagram_dm', '2027-03-16T12:00:00Z'::timestamptz - n * interval '1 minute' from generate_series(0, 24) n`,
       );
       const feed = await feedOf(tx, "owner", { orders: true });
-      expect(feed.events).toHaveLength(FEED_MAX);
-      expect(feed.more).toBe(true);
+      const shown = shownEvents(feed.events, "all");
+      expect(shown.more).toBe(true);
+      expect(shown.events.filter((e) => e.type === "lead")).toHaveLength(FEED_MAX);
+      expect(shown.events).toContainEqual(
+        expect.objectContaining({ type: "complaint", description: "Reclamação antiga", overdue: true }),
+      );
     });
   });
 
@@ -288,7 +301,7 @@ describe("Marketing on real data (C-12)", () => {
       const owner = rowScopeOf({ role: "owner", personId: await personOf(tx, "owner") });
       const data = await dbRepositories(tx, owner).marketing.load();
       expect(data).toMatchObject({ onServer: true, siteWeeks: null, socialWeek: null });
-      expect(data.feed).toEqual({ kind: "live", events: [], more: false });
+      expect(data.feed).toEqual({ kind: "live", events: [] });
     });
   });
 });

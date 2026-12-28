@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { MIN_N } from "@/features/metrics/logic";
 import type { Locale } from "@/i18n/config";
 import { formatDate, formatDayMonth } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
@@ -21,6 +22,7 @@ import {
   type CampaignRow,
 } from "./campaign-logic";
 import type { MarketingPeriod } from "./data";
+import { PerOrder, Roas } from "./few-data";
 import { cac, roas, type Figures } from "./logic";
 
 interface Props {
@@ -69,22 +71,15 @@ function ReadyLink({ link, testId }: { link: string; testId: string }) {
 /** The drill-down of S-16: the figures of the channel table for one campaign. */
 function CampaignFigures({ figures: f, period }: { figures: Figures; period: MarketingPeriod }) {
   const t = useTranslations("marketing");
-  const locale = useLocale();
   const money = (cents: number | null) => (cents === null ? "—" : formatMoneyWhole(cents));
-  const ratio = roas(f.revenueCents, f.spendCents);
   const facts = [
     [t("table.spend"), money(f.spendCents)],
     [t("table.leads"), f.leads],
     [t("campaigns.quotes"), f.quotes],
     [t("table.orders"), f.orders],
     [t("table.revenue"), money(f.revenueCents)],
-    ["CAC", money(cac(f.spendCents, f.orders))],
-    [
-      "ROAS",
-      ratio === null
-        ? "—"
-        : ratio.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    ],
+    ["CAC", <PerOrder key="cac" cents={cac(f.spendCents, f.orders)} orders={f.orders} />],
+    ["ROAS", <Roas key="roas" value={roas(f.revenueCents, f.spendCents)} orders={f.orders} />],
   ] as const;
   return (
     <section className="flex flex-col gap-2" data-testid="campaign-figures">
@@ -102,6 +97,9 @@ function CampaignFigures({ figures: f, period }: { figures: Figures; period: Mar
           </div>
         ))}
       </dl>
+      {f.orders < MIN_N && (
+        <p className="text-xs text-muted-foreground">{t("campaigns.few", { min: MIN_N })}</p>
+      )}
     </section>
   );
 }

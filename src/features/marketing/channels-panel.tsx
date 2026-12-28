@@ -9,10 +9,10 @@ import type { socialWeek } from "@/demo/marketing";
 import { MIN_N } from "@/features/metrics/logic";
 import { formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { campaignChannelOf, hasCampaigns } from "./campaign-logic";
 import { CampaignsTab } from "./campaigns-tab";
 import type { MarketingData, MarketingPeriod } from "./data";
+import { PerOrder, Roas } from "./few-data";
 import {
   lateSpend,
   quoteShare,
@@ -25,8 +25,6 @@ import {
 import { useCampaigns } from "./use-campaigns";
 
 const dash = "—";
-/** Fewer than MIN_N leads or orders behind a figure (docs/BACKEND.md §20.1). */
-const grey = "text-muted-foreground";
 
 interface Props {
   rows: ChannelRow[];
@@ -50,16 +48,16 @@ export function ChannelsPanel(props: Props) {
   const t = useTranslations("marketing");
   const locale = useLocale();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
-  const ratio = (value: number | null) =>
-    value === null
-      ? dash
-      : value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   /** The share of leads with a quote; only the counts when more quotes were sent than leads came. */
   const toQuote = (r: Pick<ChannelRow, "quotes" | "leads">) => {
     if (quoteShare(r) !== null)
       return <SmallNValue numerator={r.quotes} denominator={r.leads} minN={MIN_N} stacked />;
-    return r.quotes > 0 ? <span className={grey}>{t("quotesOnly", { count: r.quotes })}</span> : dash;
+    return r.quotes > 0 ? (
+      <span className="text-muted-foreground">{t("quotesOnly", { count: r.quotes })}</span>
+    ) : (
+      dash
+    );
   };
   /** Spend, with what is not in it: days not entered yet, and campaigns of every city. */
   const spend = (r: Pick<ChannelRow, "spendCents" | "sharedSpendCents" | "spendThrough">) => {
@@ -138,20 +136,13 @@ export function ChannelsPanel(props: Props) {
       id: "cac",
       header: "CAC",
       align: "right",
-      cell: (r) => <span className={cn(r.orders < MIN_N && grey)}>{money(ratiosOf(r).cacCents)}</span>,
+      cell: (r) => <PerOrder cents={ratiosOf(r).cacCents} orders={r.orders} />,
     },
     {
       id: "roas",
       header: "ROAS",
       align: "right",
-      cell: (r) => {
-        const value = ratiosOf(r).roas;
-        return (
-          <span className={cn(value === 0 ? "text-destructive" : r.orders < MIN_N && grey)}>
-            {ratio(value)}
-          </span>
-        );
-      },
+      cell: (r) => <Roas value={ratiosOf(r).roas} orders={r.orders} />,
     },
   ];
 
@@ -211,11 +202,12 @@ export function ChannelsPanel(props: Props) {
             quotes: toQuote(total),
             orders: total.orders,
             revenue: money(total.revenueCents),
-            cac: money(total.cacCents),
-            roas: ratio(total.roas),
+            cac: <PerOrder cents={total.cacCents} orders={total.orders} />,
+            roas: <Roas value={total.roas} orders={total.orders} />,
           }}
           footnote={[
             t(data.onServer ? "footnoteLive" : "footnote", { min: MIN_N }),
+            data.onServer && city !== "all" && t("cityNote"),
             total.sharedSpendCents > 0 && t("sharedNote"),
           ]
             .filter(Boolean)

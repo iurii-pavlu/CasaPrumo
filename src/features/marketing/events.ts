@@ -5,6 +5,7 @@
  */
 import type { MarketingEvent } from "@/demo/marketing";
 import type { CityId, LocalizedText } from "@/demo/types";
+import { ofCity } from "./data";
 
 /** Key results of Marketing that grow by counting, so a weekly pace makes sense. */
 export type RiskMetric = "five_star_reviews" | "ig_ads_leads";
@@ -63,12 +64,28 @@ export type LiveEvent = EventBase &
 
 export type MarketingFeed =
   | { kind: "demo"; events: readonly MarketingEvent[] }
-  | {
-      kind: "live";
-      events: readonly LiveEvent[];
-      /** True when only the newest were kept. */
-      more: boolean;
-    };
+  /** Newest first, all cities; the screen shows `shownEvents` of the chosen one. */
+  | { kind: "live"; events: readonly LiveEvent[] };
+
+/** At most this many facts of the week are shown; what still waits for an action always is. */
+export const FEED_MAX = 20;
+
+/** A complaint not resolved and a goal behind its pace wait for an action, however old. */
+const waits = (e: LiveEvent) => e.type === "complaint" || e.type === "risk";
+
+/**
+ * The events of the chosen city, newest first: every one that waits for an action, and the newest
+ * FEED_MAX of the others. `more`: some of the others were left out.
+ */
+export function shownEvents(
+  events: readonly LiveEvent[],
+  city: CityId | "all",
+): { events: LiveEvent[]; more: boolean } {
+  const own = events.filter((e) => ofCity(e.cityId, city));
+  const facts = own.filter((e) => !waits(e));
+  const kept = new Set(facts.slice(0, FEED_MAX));
+  return { events: own.filter((e) => waits(e) || kept.has(e)), more: facts.length > FEED_MAX };
+}
 
 /** The page an event opens; null when nothing can be opened, or the action stays on this screen. */
 export function eventHref(e: LiveEvent): string | null {

@@ -6,19 +6,21 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Drawer } from "@/components/blocks/drawer";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
+import { SmallNValue } from "@/components/blocks/small-n-value";
 import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
 import { ReadOnlyNote } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { MarketingEvent } from "@/demo/marketing";
+import { MIN_N } from "@/features/metrics/logic";
 import { formatDayMonth } from "@/lib/dates";
-import { formatMoneyWhole } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { ChannelsPanel } from "./channels-panel";
 import type { MarketingData, MarketingPeriod, PeriodId } from "./data";
 import { EventsFeed } from "./events-feed";
+import { PerOrder } from "./few-data";
 import { channelRows, percent1, quoteShare, totals, type CityFilter, type MarketingChannel } from "./logic";
 
 function Row({ label, value, testId }: { label: string; value: React.ReactNode; testId?: string }) {
@@ -122,8 +124,6 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
   const cityLabel = tCities(city);
   const rows = channelRows(period.channels, city);
   const total = totals(rows);
-  const share = quoteShare(total);
-  const money = (cents: number | null) => (cents === null ? "—" : formatMoneyWhole(cents));
 
   const openCampaigns = (channel: MarketingChannel | null) => {
     setChannelFilter(channel);
@@ -167,9 +167,32 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
           <Card className="gap-3 p-4" data-testid="city-card">
             <CardLabel>{t(`cityPeriod.${period.id}`, { city: cityLabel })}</CardLabel>
             <Row label={t("leads")} value={total.leads} testId="city-leads" />
-            <Row label={t("toQuote")} value={share === null ? "—" : `${share}%`} testId="city-to-quote" />
-            <Row label={t("avgTicket")} value={money(total.avgTicketCents)} testId="city-ticket" />
-            <Row label="CAC" value={money(total.cacCents)} testId="city-cac" />
+            <Row
+              label={t("toQuote")}
+              value={
+                quoteShare(total) === null ? (
+                  "—"
+                ) : (
+                  <SmallNValue numerator={total.quotes} denominator={total.leads} minN={MIN_N} />
+                )
+              }
+              testId="city-to-quote"
+            />
+            <Row
+              label={t("avgTicket")}
+              value={<PerOrder cents={total.avgTicketCents} orders={total.orders} />}
+              testId="city-ticket"
+            />
+            <Row
+              label="CAC"
+              value={<PerOrder cents={total.cacCents} orders={total.orders} />}
+              testId="city-cac"
+            />
+            {(total.leads < MIN_N || total.orders < MIN_N) && (
+              <p className="text-xs text-muted-foreground" data-testid="city-few">
+                {t("cityFew", { orders: total.orders, min: MIN_N })}
+              </p>
+            )}
             <CardLabel className="mt-2">{t("siteTitle")}</CardLabel>
             <SiteFigures siteWeeks={siteWeeks} city={city} />
             {!data.onServer && (
