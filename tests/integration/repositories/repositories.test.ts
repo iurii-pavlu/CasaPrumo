@@ -19,6 +19,7 @@ import { partners as demoPartners } from "@/demo/partners";
 import { toolRecords as demoTools } from "@/demo/stock";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { dbRepositories } from "@/server/repositories/db";
+import { demoRepositories } from "@/server/repositories/demo";
 import { loadGoalsData } from "@/server/repositories/db/goals";
 import { loadMetricsData } from "@/server/repositories/db/metrics";
 import { mailingLog as demoMailingLog, mailingTemplates as demoMailingTemplates } from "@/demo/mailing";
@@ -89,6 +90,14 @@ describe("database repositories", () => {
       expect(new Set(data.jobs.map((j) => j.orderNumber))).toEqual(
         new Set(scheduledJobs.map((j) => j.orderNumber)),
       );
+      // MAP-3: the map's points and what the navigator looks for, the same as in the demo.
+      const demo = await demoRepositories.jobs.load();
+      for (const job of demo.jobs) {
+        const stored = data.jobs.find((j) => j.orderNumber === job.orderNumber);
+        if (job.point)
+          expect(stored, job.orderNumber).toMatchObject({ point: job.point, target: job.target });
+        else expect(stored?.point, job.orderNumber).toBeNull();
+      }
     }));
 
   it("open a quote with its saved draft, and none for an unknown order", () =>

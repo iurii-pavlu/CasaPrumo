@@ -14,13 +14,14 @@ import { formatDayParts } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { StockTab } from "@/features/stock/stock-tab";
 import { DayList } from "./day-list";
+import { JobsMap } from "./jobs-map";
 import { JobsTable } from "./jobs-table";
 import { accessPending, freeSlotsOn, jobsOn, weekDays, weekLoad } from "./logic";
 import { useJobs } from "./use-jobs";
 import { WeekGrid } from "./week-grid";
 import { useInstallers } from "./jobs-context";
 
-const tabIds = ["schedule", "stock"] as const;
+const tabIds = ["schedule", "map", "stock"] as const;
 type TabId = (typeof tabIds)[number];
 
 /** Jobs (S-11): week load, schedule grid on desktop, day list on phones. */
@@ -38,7 +39,7 @@ export function JobsScreen() {
   const [day, setDay] = useState(days.includes(company.today) ? company.today : days[0]);
 
   const tabParam = params.get("tab");
-  const tab: TabId = tabParam === "stock" ? "stock" : "schedule";
+  const tab: TabId = tabIds.find((id) => id === tabParam) ?? "schedule";
   const setTab = (next: string) => {
     const sp = new URLSearchParams(params);
     if (next === "schedule") sp.delete("tab");
@@ -148,6 +149,9 @@ export function JobsScreen() {
                 </div>
               </>
             )}
+          </TabsContent>
+          <TabsContent value="map" className="mt-2">
+            <JobsMap jobs={visible} />
           </TabsContent>
           <TabsContent value="stock" className="mt-2">
             <StockTab />

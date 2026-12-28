@@ -364,6 +364,20 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(page.getByTestId("job-photo-after")).toHaveCount(2);
   await expect(page.getByTestId("job-photo-after").first().locator("img")).toHaveJSProperty("complete", true);
   await shoot(page, "office-job");
+
+  // MAP-3: on the owner's map today has both installers, each with their own visit and route.
+  await page.goto("/jobs?tab=map");
+  const routes = page.getByTestId("map-route");
+  const mine = routes.filter({ hasText: `${MARK} mestre hoje` });
+  const theirs = routes.filter({ hasText: `${MARK} outro hoje` });
+  await expect(mine).toHaveCount(1);
+  await expect(mine).not.toContainText(`${MARK} outro`);
+  await expect(theirs).toContainText("Mestre Outro");
+  await expect(theirs.getByTestId("map-navigate")).toHaveCount(1);
+  await shoot(page, "map3-owner");
+  await page.getByTestId("map-installer").filter({ hasText: "Mestre Outro" }).click();
+  await expect(routes).toHaveCount(1);
+  await expect(routes).toContainText(`${MARK} outro hoje`);
   expect(errors).toEqual([]);
 
   // C-03: the work is in the portfolio with its two after-photos, and one goes out as a JPEG.

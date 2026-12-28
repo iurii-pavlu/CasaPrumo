@@ -8,6 +8,7 @@
  * orders are outside the board snapshot (as with the installer's day, A-12).
  * All clients, places and amounts are invented (LGPD).
  */
+import type { GeoPoint } from "@/lib/geo";
 import type { AccessStatus, ChecklistItemId, CityId, LocalizedText } from "./types";
 
 const t = (ru: string, pt: string): LocalizedText => ({ ru, "pt-BR": pt });
@@ -54,6 +55,10 @@ export interface ScheduledJob {
   /** Building and unit, or street for a house. */
   place: string;
   clientFirstName: string;
+  /** The client's point on the map (MAP-1); null when nobody entered it. */
+  point?: GeoPoint | null;
+  /** What the navigator looks for (`mapsTarget`, MAP-3); null when no address is known. */
+  target?: string | null;
   accessStatus: AccessStatus;
   title: LocalizedText;
   /** Order amount = Pix charge. */

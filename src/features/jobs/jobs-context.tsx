@@ -4,7 +4,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { Person } from "@/demo/types";
 import type { JobsData } from "./data";
 
-const JobsDataContext = createContext<JobsData>({ jobs: [], people: [], orderNumbers: [] });
+const JobsDataContext = createContext<JobsData>({ today: "", jobs: [], people: [], orderNumbers: [] });
 
 /** Jobs data loaded on the server (B-06a: the demo set or the database). */
 export function JobsDataProvider({ data, children }: { data: JobsData; children: ReactNode }) {

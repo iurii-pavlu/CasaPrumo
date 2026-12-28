@@ -52,6 +52,7 @@ import { clients, orders } from "@/demo/orders";
 import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/orders-board";
 import { clientPartner, partners } from "@/demo/partners";
 import { demoCommissions } from "@/features/partners/commissions";
+import { demoPoints } from "@/demo/places";
 import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { demoPhotoConsents, demoPortfolio } from "@/demo/portfolio";
 import { quotes, travelByCity } from "@/demo/quotes";
@@ -61,6 +62,7 @@ import { demoFinanceCalendar, type FinanceData } from "@/features/finance/data";
 import { demoGoalsOverview, type GoalsData } from "@/features/goals/data";
 import type { FridayReviewData } from "@/features/goals/friday-review-data";
 import { orderKrWeekValues } from "@/features/goals/planner-logic";
+import { mapsTarget } from "@/features/orders/client-place";
 import { demoOrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
@@ -75,6 +77,7 @@ import type { ReportsData } from "@/features/reports/data";
 import type { JournalData } from "@/features/reports/journal-data";
 import { journalDays } from "@/features/reports/journal-logic";
 import { localDate } from "@/features/backups/logic";
+import { cityNamePt } from "@/lib/city-names";
 import { auditEvents } from "@/demo/journal";
 import { backupRuns } from "@/demo/backups";
 import type { SocialData } from "@/features/social/data";
@@ -103,7 +106,16 @@ const ordersData: OrdersData = {
 };
 
 const jobsData: JobsData = {
-  jobs: scheduledJobs,
+  today: company.today,
+  // The demo's points are apart from its jobs (src/demo/places.ts), as the client's are in the database.
+  jobs: scheduledJobs.map((job) => {
+    const point = demoPoints[job.orderNumber] ?? null;
+    return {
+      ...job,
+      point,
+      target: mapsTarget({ condo: job.place, district: job.district, point }, cityNamePt[job.cityId]),
+    };
+  }),
   people,
   // Older paid orders and today's installer day live only in Jobs (src/demo/jobs.ts).
   orderNumbers: orders.map((o) => o.number),

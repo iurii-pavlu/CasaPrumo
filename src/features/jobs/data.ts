@@ -7,6 +7,8 @@ import type { ScheduledJob } from "@/demo/jobs";
 import type { Person } from "@/demo/types";
 
 export interface JobsData {
+  /** São Paulo date the map starts from (MAP-3). */
+  today: string;
   jobs: readonly ScheduledJob[];
   /** Everyone a job names; installers are the rows of the week grid. */
   people: readonly Person[];
