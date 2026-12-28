@@ -21,6 +21,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  smallint,
   text,
   uniqueIndex,
   uuid,
@@ -171,5 +172,64 @@ export const adPlatformSync = pgTable(
       "ad_platform_sync_counts",
       sql`least(${t.leftOut}, ${t.goneDays}, ${t.missingCents}, ${t.missingDays}, ${t.extraCents}, ${t.extraDays}) >= 0`,
     ),
+  ],
+);
+
+/**
+ * The site's visits, one row per day as Google Analytics counts it (C-24):
+ * totals only, nothing about a visitor. Null = not known, never zero. The
+ * assistants' part (docs/BACKEND.md §22.2) is in the first two figures too;
+ * `v_web_traffic_daily` takes it apart. Written by the job alone.
+ */
+export const webTrafficDaily = pgTable(
+  "web_traffic_daily",
+  {
+    /** The day in the property's time zone, which has to be São Paulo's. */
+    date: date("date").primaryKey(),
+    sessions: integer("sessions").notNull(),
+    /** Presses of the site's WhatsApp button; null before the first one was ever seen. */
+    whatsappClicks: integer("whatsapp_clicks"),
+    aiSessions: integer("ai_sessions"),
+    aiWhatsappClicks: integer("ai_whatsapp_clicks"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      "web_traffic_daily_counts",
+      sql`least(${t.sessions}, ${t.whatsappClicks}, ${t.aiSessions}, ${t.aiWhatsappClicks}) >= 0`,
+    ),
+    check(
+      "web_traffic_daily_ai_part",
+      sql`${t.aiSessions} <= ${t.sessions} and ${t.aiWhatsappClicks} <= ${t.whatsappClicks}`,
+    ),
+    check(
+      "web_traffic_daily_ai_known",
+      sql`(${t.aiWhatsappClicks} is null) = (${t.aiSessions} is null or ${t.whatsappClicks} is null)`,
+    ),
+  ],
+);
+
+/** How the read of the site's visits stands (C-24): one row, written by the job alone. */
+export const webTrafficSync = pgTable(
+  "web_traffic_sync",
+  {
+    /** Always 1: one row. */
+    id: smallint("id").primaryKey().default(1),
+    /** The last whole read, and the last day it covered. */
+    lastOkAt: instant("last_ok_at"),
+    coveredThrough: date("covered_through"),
+    /** Days that read left as they were, because Google kept their figures back. */
+    leftOut: integer("left_out").notNull().default(0),
+    /** Set while the reads fail, empty again after a good one. Our own code, never Google's words. */
+    errorCode: text("error_code"),
+    errorAt: instant("error_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("web_traffic_sync_one_row", sql`${t.id} = 1`),
+    check("web_traffic_sync_ok", sql`(${t.lastOkAt} is null) = (${t.coveredThrough} is null)`),
+    check("web_traffic_sync_error", sql`(${t.errorCode} is null) = (${t.errorAt} is null)`),
+    check("web_traffic_sync_left_out", sql`${t.leftOut} >= 0`),
   ],
 );

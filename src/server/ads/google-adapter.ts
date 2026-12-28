@@ -26,10 +26,10 @@ import {
 } from "./answers";
 import type { GoogleAdsConfig } from "./config";
 import { AdsError } from "./errors";
+import { googleAccessToken } from "./google-token";
 import type { AdsTransport } from "./transport";
 import type { AdsPlatform, AdsRange, AdsReport } from "./types";
 
-export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_ADS_BASE_URL = "https://googleads.googleapis.com";
 /** Released 14/10/2026; Google plans to switch it off in 11/2027: `VERSION_RETIRED`. */
 export const GOOGLE_ADS_API_VERSION = "v26";
@@ -80,18 +80,6 @@ export function googleAdsError(status: number, body: unknown): AdsError {
   return new AdsError("REQUEST_REFUSED", what);
 }
 
-/** OAuth's own codes (RFC 6749 §5.2) that mean the keys are not good, or not any more. */
-const BAD_KEYS = ["invalid_grant", "invalid_client", "unauthorized_client"];
-
-export function googleTokenError(status: number, body: unknown): AdsError {
-  const code = isObject(body) ? BAD_KEYS.find((c) => c === body.error) : undefined;
-  const what = `Google's sign-in answered ${status}${code ? `, ${code}` : ""}`;
-  if (code || status === 401 || status === 403) return new AdsError("ACCESS_DENIED", what);
-  if (status === 429) return new AdsError("RATE_LIMITED", what);
-  if (status >= 500) return new AdsError("UNAVAILABLE", what);
-  return new AdsError("REQUEST_REFUSED", what);
-}
-
 const PLATFORM = "Google Ads";
 const invalid = invalidAnswer(PLATFORM);
 
@@ -106,8 +94,18 @@ export class GoogleAdsAdapter implements AdsPlatform {
   }
 
   async dailySpend(range: AdsRange, signal?: AbortSignal): Promise<AdsReport> {
-    // Valid for about an hour; a read takes seconds, so it is asked for once and never kept.
-    const token = await this.#accessToken(signal);
+    const { clientId, clientSecret, refreshToken } = this.#config;
+    const token = await googleAccessToken(
+      PLATFORM,
+      this.#transport,
+      {
+        grant_type: "refresh_token",
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+      },
+      signal,
+    );
     const ask = (query: string) => this.#rows(token, query, signal);
 
     const [own] = await ask("SELECT customer.id, customer.currency_code, customer.time_zone FROM customer");
@@ -132,28 +130,6 @@ export class GoogleAdsAdapter implements AdsPlatform {
         invalid,
       ),
     };
-  }
-
-  async #accessToken(signal?: AbortSignal): Promise<string> {
-    const { clientId, clientSecret, refreshToken } = this.#config;
-    const { status, body: text } = await this.#transport(
-      {
-        url: GOOGLE_TOKEN_URL,
-        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: clientId,
-          client_secret: clientSecret,
-          refresh_token: refreshToken,
-        }).toString(),
-      },
-      signal,
-    );
-    const body = parseJson(text);
-    if (status !== 200) throw googleTokenError(status, body);
-    const token = isObject(body) ? body.access_token : null;
-    if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) throw invalid("no access token");
-    return token;
   }
 
   /** Every page of one question in Google's query language. */

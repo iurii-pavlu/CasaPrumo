@@ -215,6 +215,9 @@ services:
       GOOGLE_ADS_CLIENT_SECRET: ${GOOGLE_ADS_CLIENT_SECRET:-}
       GOOGLE_ADS_REFRESH_TOKEN: ${GOOGLE_ADS_REFRESH_TOKEN:-}
       GOOGLE_ADS_CUSTOMER_ID: ${GOOGLE_ADS_CUSTOMER_ID:-}
+      # Google Analytics (C-24), the worker's too. The key file is mounted at the switch-on.
+      GA4_PROPERTY_ID: ${GA4_PROPERTY_ID:-}
+      GA4_SERVICE_ACCOUNT_KEY_PATH: ${GA4_SERVICE_ACCOUNT_KEY_PATH:-}
       # The updater agent on the host (B-43, deploy/updater): its socket folder is mounted below; the
       # secret is written to deploy/.env by `sudo sh deploy/updater/setup.sh`. Without it the panel
       # says the updater is not set up and updates stay manual (docs/RUNBOOK_UPDATE.md).

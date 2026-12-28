@@ -118,10 +118,15 @@ export const channelWeeks: readonly ChannelWeek[] = [
   },
 ];
 
-/** Site analytics (GA4) per city landing page. */
-export const siteWeeks: readonly { cityId: CityId; visits: number; whatsappClicks: number }[] = [
-  { cityId: "blumenau", visits: 212, whatsappClicks: 17 },
-  { cityId: "balneario-camboriu", visits: 148, whatsappClicks: 11 },
+/** Site analytics (GA4) per city landing page; `aiVisits` came from AI assistants and are in `visits` too. */
+export const siteWeeks: readonly {
+  cityId: CityId;
+  visits: number;
+  whatsappClicks: number;
+  aiVisits: number;
+}[] = [
+  { cityId: "blumenau", visits: 212, whatsappClicks: 17, aiVisits: 9 },
+  { cityId: "balneario-camboriu", visits: 148, whatsappClicks: 11, aiVisits: 4 },
 ];
 
 export interface Campaign {

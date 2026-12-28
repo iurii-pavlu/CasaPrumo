@@ -43,6 +43,7 @@ For an ad that opens a page of the site instead of WhatsApp: paste the page's ad
 - `utm_content` (which picture or text) may be added by hand; the panel does not use it.
 - Never put UTM parameters on links inside the site: they would overwrite where the visitor came from.
 - When the site exists, its WhatsApp button must put the visitor's `utm_campaign` code in brackets at the end of the prefilled text, so the lead is tied to the campaign the same way.
+- The same button must send the Google Analytics event `whatsapp_click` on every press (C-24): the panel counts these as «Клики в WhatsApp». No client data goes into the event. The property's time zone must be São Paulo (GMT-03:00), or the panel refuses its days.
 - ChatGPT Ads (docs/BACKEND.md §22) get their own channel if that test ever starts.
 
 ## 5. The spend (C-04)

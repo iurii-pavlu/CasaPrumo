@@ -23,6 +23,7 @@ import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
 import { loadMetricsData } from "./metrics";
 import { loadCampaigns } from "@/server/marketing/campaigns";
+import { loadSiteTraffic } from "@/server/marketing/web-traffic";
 import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
@@ -102,13 +103,14 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () =>
         read("metrics", (tx) => loadMetricsData(tx, new Date(), { margin: scope.role === "owner" })),
     },
-    // The campaigns and their spend are real (C-01, C-04); channels, events and the site keep the
-    // demo set until C-12 and C-24.
+    // The campaigns, their spend and the site visits are real (C-01, C-04, C-24); channels and
+    // events keep the demo set until C-12.
     marketing: {
       load: () =>
         read("marketing", async (tx) => ({
           ...demoMarketingData,
           ...(await loadCampaigns(tx, new Date())),
+          site: await loadSiteTraffic(tx, new Date()),
           onServer: true,
         })),
     },

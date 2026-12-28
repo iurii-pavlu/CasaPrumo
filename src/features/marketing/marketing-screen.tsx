@@ -18,7 +18,8 @@ import { formatMoneyWhole } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { ChannelsPanel } from "./channels-panel";
 import type { MarketingData } from "./data";
-import { channelRows, percent1, totals } from "./logic";
+import { channelRows, totals } from "./logic";
+import { SiteFigures } from "./site-figures";
 
 const actionKey = {
   lead: "openLead",
@@ -41,7 +42,7 @@ function Row({ label, value, testId }: { label: string; value: React.ReactNode; 
 
 /** Marketing (S-16, docs/mockups/Billboard.dc.html): city card, site card, events, channels. */
 export function MarketingScreen({ data }: { data: MarketingData }) {
-  const { channelWeeks, siteWeeks, events: marketingEvents, period: marketingPeriod } = data;
+  const { channelWeeks, site, events: marketingEvents, period: marketingPeriod } = data;
   const t = useTranslations("marketing");
   const tCities = useTranslations("cities");
   const tPortfolio = useTranslations("portfolio");
@@ -55,16 +56,6 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
   const cityLabel = tCities(city);
   const rows = channelRows(channelWeeks, city);
   const total = totals(rows);
-  const site = siteWeeks
-    .filter((s) => city === "all" || s.cityId === city)
-    .reduce(
-      (a, s) => ({ visits: a.visits + s.visits, whatsappClicks: a.whatsappClicks + s.whatsappClicks }),
-      {
-        visits: 0,
-        whatsappClicks: 0,
-      },
-    );
-  const siteConversion = percent1(site.whatsappClicks, site.visits);
   const events = marketingEvents.filter((e) => city === "all" || e.cityId === null || e.cityId === city);
   const from = formatDayParts(marketingPeriod.from, locale).date;
   const to = formatDayParts(marketingPeriod.to, locale).date;
@@ -127,16 +118,7 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
               testId="city-cac"
             />
             <CardLabel className="mt-2">{t("siteTitle")}</CardLabel>
-            <Row label={t("visits")} value={site.visits.toLocaleString(locale)} />
-            <Row label={t("whatsappClicks")} value={site.whatsappClicks} />
-            <Row
-              label={t("siteConversion")}
-              value={
-                siteConversion === null
-                  ? "—"
-                  : `${siteConversion.toLocaleString(locale, { minimumFractionDigits: 1 })}%`
-              }
-            />
+            <SiteFigures site={site} city={city} from={marketingPeriod.from} to={marketingPeriod.to} />
             <Button size="touch" className="mt-1" onClick={() => toast(t("mapDemo"))}>
               {t("showOnMap")}
             </Button>

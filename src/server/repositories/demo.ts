@@ -239,13 +239,24 @@ const demoSpendDays: SpendDay[] = adSpendDays
   .sort((a, b) => b.date.localeCompare(a.date));
 
 /**
- * Channels, site visits and social reach: no tables yet, so both sources serve these. With the
- * database the campaigns and their spend are the real ones (`dbRepositories`, C-01, C-04).
+ * Channels and social reach: no tables yet, so both sources serve these. With the database the
+ * campaigns, their spend and the site visits are the real ones (`dbRepositories`, C-01, C-04, C-24).
  */
 export const demoMarketingData: MarketingData = {
   period: marketingPeriod,
   channelWeeks,
-  siteWeeks,
+  // The mockup's week, whole on its last day.
+  site: {
+    sync: null,
+    days: siteWeeks.map(({ cityId, visits, whatsappClicks, aiVisits }) => ({
+      date: marketingPeriod.to,
+      cityId,
+      sessions: visits,
+      whatsappClicks,
+      aiSessions: aiVisits,
+      aiWhatsappClicks: null,
+    })),
+  },
   events: marketingEvents,
   campaigns: demoCampaignRows,
   spendDays: demoSpendDays,

@@ -1,5 +1,5 @@
 /**
- * HTTPS for the ad platforms (C-20, C-23). An adapter builds the request and
+ * HTTPS for the ad platforms (C-20, C-23) and Google Analytics (C-24). An adapter builds the request and
  * hands it over, so tests answer from recorded payloads and nothing in CI talks
  * to a platform.
  */
@@ -25,8 +25,7 @@ export const ADS_TIMEOUT_MS = 60_000;
 export const MAX_ADS_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 export const httpsSend: AdsTransport = async ({ url, headers, body: sent }, signal) => {
-  if (!url.startsWith("https://"))
-    throw new AdsError("CONFIG_INVALID", "An ad platform is read over https only");
+  if (!url.startsWith("https://")) throw new AdsError("CONFIG_INVALID", "A platform is read over https only");
   const deadline = AbortSignal.timeout(ADS_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
@@ -44,13 +43,13 @@ export const httpsSend: AdsTransport = async ({ url, headers, body: sent }, sign
       for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
         size += chunk.byteLength;
         if (size > MAX_ADS_RESPONSE_BYTES)
-          throw new AdsError("RESPONSE_INVALID", "The ad platform's answer is too large");
+          throw new AdsError("RESPONSE_INVALID", "The platform's answer is too large");
         body += decoder.decode(chunk, { stream: true });
       }
     return { status: response.status, body: body + decoder.decode() };
   } catch (error) {
     if (error instanceof AdsError) throw error;
     // The cause may name the address with its parameters, so it is not kept.
-    throw new AdsError("UNAVAILABLE", "The ad platform did not answer");
+    throw new AdsError("UNAVAILABLE", "The platform did not answer");
   }
 };
