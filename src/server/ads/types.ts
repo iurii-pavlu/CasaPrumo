@@ -1,7 +1,7 @@
 /**
  * What an ad platform tells the panel (C-20, docs/BACKEND.md §20.1): spend per
- * platform campaign and day. Meta Ads is the first; Google Ads (C-23) comes
- * behind the same interface.
+ * platform campaign and day. Meta Ads, and Google Ads (C-23) behind the
+ * same interface.
  */
 import type { CsvChannel, SpendFigures } from "@/features/marketing/ad-spend";
 

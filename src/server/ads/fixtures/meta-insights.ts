@@ -3,7 +3,7 @@
  * (28/12/2026), with invented campaigns and amounts. The real service replaces
  * the UNVERIFIED parts at the switch-on (docs/BACKEND.md §20.1).
  */
-import type { AdsRequest, AdsResponse, AdsTransport } from "../transport";
+import type { AdsResponse } from "../transport";
 
 export const META_ENV = {
   META_APP_ID: "1000000000000001",
@@ -79,17 +79,3 @@ export const metaFailure = (status: number, code: number, message = "Meta's own 
   status,
   body: JSON.stringify({ error: { message, type: "OAuthException", code, fbtrace_id: "A1" } }),
 });
-
-/** Answers in order, and keeps what was asked. */
-export function recorded(...answers: AdsResponse[]): { transport: AdsTransport; asked: AdsRequest[] } {
-  const asked: AdsRequest[] = [];
-  return {
-    asked,
-    transport: async (request) => {
-      asked.push(request);
-      const answer = answers[asked.length - 1];
-      if (!answer) throw new Error("asked for more pages than were recorded");
-      return answer;
-    },
-  };
-}

@@ -3,12 +3,15 @@
 import { useTranslations } from "next-intl";
 import { formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import type { AdSyncStatus } from "./ad-spend";
+import type { AdSyncStatus, CsvChannel } from "./ad-spend";
+
+/** A campaign's name on the platform with the panel's code in it. */
+const exampleName: Record<CsvChannel, string> = { meta: "IG05 Cortinas", google_ads: "GA02 TV" };
 
 const warning = "rounded-md bg-warning-soft px-2.5 py-2 text-[13px]";
 
 /**
- * How the automatic read of ad spend stands (C-20): one quiet line while it
+ * How the automatic read of ad spend stands (C-20, C-23): one quiet line while it
  * works, and what to do when it does not or when a platform campaign carries
  * no code. Nothing shows while no platform is connected.
  */
@@ -51,6 +54,8 @@ export function AdSyncNotes({ platforms }: { platforms: readonly AdSyncStatus[] 
                   amount: formatMoney(missing.spendCents),
                   days: missing.days,
                 })}
+                {/* Google lists removed campaigns like the others. */}
+                {id === "meta" && ` ${t("sync.missingDeleted")}`}
               </p>
             )}
             {extra && (
@@ -69,7 +74,7 @@ export function AdSyncNotes({ platforms }: { platforms: readonly AdSyncStatus[] 
                     </li>
                   ))}
                 </ul>
-                <p>{t("sync.unlinkedHint")}</p>
+                <p>{t("sync.unlinkedHint", { example: exampleName[id] })}</p>
               </div>
             )}
           </div>

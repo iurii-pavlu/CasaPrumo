@@ -20,7 +20,15 @@ export const MAX_IMPORT_DAYS = 1000;
 export const csvChannels = ["meta", "google_ads"] as const satisfies readonly CampaignChannel[];
 export type CsvChannel = (typeof csvChannels)[number];
 
-/** `api`: read from the platform by the job `ads_spend_sync` (C-20). */
+/**
+ * How many days each automatic read takes again, because the platform still
+ * corrects them. Meta: no figure changes after 28 days (Insights «Limits &
+ * Best Practices»). Google takes invalid clicks out of the cost until the
+ * month's invoice (Google Ads Help «About invalid traffic»): a month and some days.
+ */
+export const SPEND_REREAD_DAYS: Record<CsvChannel, number> = { meta: 28, google_ads: 35 };
+
+/** `api`: read from the platform by the jobs of C-20 (Meta Ads) and C-23 (Google Ads). */
 export type SpendSource = "manual" | "csv" | "api";
 
 /** Why the last read of a platform failed; the screen has a sentence for each. */

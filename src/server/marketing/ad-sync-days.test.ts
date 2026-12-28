@@ -4,7 +4,7 @@ import type { AdsDay, AdsReport } from "@/server/ads/types";
 import { linkCampaigns, planSync, syncRange, type KnownLink } from "./ad-sync-days";
 
 const TODAY = "2027-01-15";
-const RANGE = syncRange(TODAY, null);
+const RANGE = syncRange(TODAY, null, 28);
 const campaigns = [
   { id: "c5", code: "IG05", name: "Cortinas", channel: "meta" as const },
   { id: "c6", code: "IG06", name: "TV", channel: "meta" as const },
@@ -58,11 +58,12 @@ const plan = (r: AdsReport, known: KnownLink[] = [], days: SpendDay[] = []) => {
 };
 
 describe("the days a read covers", () => {
-  it("is the 28 days up to yesterday, longer after a pause, at most 90", () => {
+  it("is the platform's days up to yesterday, longer after a pause, at most 90", () => {
     expect(RANGE).toEqual({ from: "2026-12-18", to: "2027-01-14" });
-    expect(syncRange(TODAY, "2027-01-13")).toEqual(RANGE);
-    expect(syncRange(TODAY, "2026-12-01")).toEqual({ from: "2026-12-02", to: "2027-01-14" });
-    expect(syncRange(TODAY, "2026-01-01")).toEqual({ from: "2026-10-17", to: "2027-01-14" });
+    expect(syncRange(TODAY, "2027-01-13", 28)).toEqual(RANGE);
+    expect(syncRange(TODAY, "2026-12-01", 28)).toEqual({ from: "2026-12-02", to: "2027-01-14" });
+    expect(syncRange(TODAY, "2026-01-01", 28)).toEqual({ from: "2026-10-17", to: "2027-01-14" });
+    expect(syncRange(TODAY, null, 35)).toEqual({ from: "2026-12-11", to: "2027-01-14" });
   });
 });
 

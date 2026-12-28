@@ -144,7 +144,7 @@
           "future": "Este dia ainda não chegou",
           "count": "Use um número inteiro"
         },
-        "fromApi": "Este dia veio da conta de anúncios. Os últimos 28 dias são lidos de novo toda manhã, e uma correção feita aqui será trocada pelo valor de lá."
+        "fromApi": "Este dia veio da conta de anúncios. Os últimos {days} dias são lidos de novo toda manhã, e uma correção feita aqui será trocada pelo valor de lá."
       },
       "import": {
         "open": "Importar CSV",
@@ -224,7 +224,7 @@
         "stale": "{channel}: sem atualização há tempo, a última foi em {saved}, dados até {date}. Veja Configurações → Servidor e atualizações.",
         "failed": "{channel}: o gasto não carrega desde {since}. {reason} Enquanto isso, lance o gasto à mão ou por CSV.",
         "reasons": {
-          "CONFIG_INVALID": "No servidor faltam chaves META_* ou há um erro de digitação nelas.",
+          "CONFIG_INVALID": "No servidor faltam chaves desta plataforma ou há um erro de digitação nelas. Os nomes estão em Configurações → Integrações.",
           "ACCESS_DENIED": "Acesso negado: a chave venceu ou não tem permissão para a conta de anúncios.",
           "RATE_LIMITED": "A plataforma pede para esperar: consultas demais.",
           "UNAVAILABLE": "A plataforma não respondeu.",
@@ -237,10 +237,11 @@
         },
         "leftOut": "{channel}: dias com números ilegíveis: {count}. Neles ficou o que já estava gravado.",
         "unlinked": "{channel}: o gasto destas campanhas não entrou no painel",
-        "unlinkedHint": "Coloque o código da campanha no nome dela na conta de anúncios, por exemplo «IG05 Cortinas». De manhã o gasto entra sozinho.",
+        "unlinkedHint": "Coloque o código da campanha no nome dela na conta de anúncios, por exemplo «{example}». De manhã o gasto entra sozinho.",
         "unnamed": "Sem nome",
         "gone": "{channel}: dias em que o gasto anterior foi mantido, embora a campanha não exista mais na conta: {count}.",
-        "missing": "{channel}: o painel tem {amount} a menos que a conta de anúncios (dias: {days}). Em geral é uma campanha excluída. O custo por cliente parece menor do que é.",
+        "missing": "{channel}: o painel tem {amount} a menos que a conta de anúncios (dias: {days}). O custo por cliente parece menor do que é.",
+        "missingDeleted": "Em geral é uma campanha excluída.",
         "extra": "{channel}: o painel tem {amount} a mais que a conta de anúncios (dias: {days}). Confira os dias lançados à mão ou por CSV."
       }
     }

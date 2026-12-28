@@ -1,7 +1,18 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
-import { readMetaAdsConfig } from "@/server/ads/config";
+import { readGoogleAdsConfig, readMetaAdsConfig } from "@/server/ads/config";
+import {
+  GOOGLE_ENV,
+  googleAccount,
+  googleFailure,
+  googlePage,
+  googleRead,
+  googleRow,
+  googleToken,
+  googleTotal,
+  micros,
+} from "@/server/ads/fixtures/google-ads";
 import {
   META_ENV,
   metaAccount,
@@ -10,20 +21,21 @@ import {
   metaRead,
   metaRow,
   metaTotal,
-  recorded,
 } from "@/server/ads/fixtures/meta-insights";
+import { recorded } from "@/server/ads/fixtures/recorded";
+import { GoogleAdsAdapter } from "@/server/ads/google-adapter";
 import { MetaAdsAdapter } from "@/server/ads/meta-adapter";
 import type { AdsResponse } from "@/server/ads/transport";
 import { withAudit, type DbExecutor } from "@/server/audit";
-import { adsSpendSyncJob } from "@/server/jobs/ads-spend";
+import { adsSpendSyncJob, googleAdsSpendSyncJob } from "@/server/jobs/ads-spend";
 import { saveSpendDay } from "@/server/marketing/ad-spend";
 import { syncAdSpend } from "@/server/marketing/ad-sync";
 import { loadSourcePerformance } from "@/server/metrics/channels";
 import { dbRepositories } from "@/server/repositories/db";
 import { asOwner, inWorld } from "../installer/world";
 
-// C-20 on a real PostgreSQL, as the app role with row-level security: recorded
-// answers of Meta go through the real adapter into `ad_spend_daily`. A read
+// C-20 and C-23 on a real PostgreSQL, as the app role with row-level security:
+// recorded answers of Meta and of Google go through the real adapters into `ad_spend_daily`. A read
 // replaces typed days, a repeated one changes nothing, a failed one writes
 // nothing but its reason, and the journal can name every replaced figure.
 
@@ -368,6 +380,135 @@ describe("ad spend read from Meta (C-20)", () => {
       await expect(
         tx.transaction((inner) => inner.execute(sql`delete from ad_platform_campaigns`)),
       ).rejects.toMatchObject({ cause: { code: "42501" } });
+    });
+  });
+});
+
+describe("ad spend read from Google Ads (C-23)", () => {
+  const google = (...answers: AdsResponse[]) =>
+    new GoogleAdsAdapter(readGoogleAdsConfig(GOOGLE_ENV)!, recorded(...answers).transport);
+  const syncGoogle = (tx: DbExecutor, now: Date, ...answers: AdsResponse[]) =>
+    syncAdSpend(tx, google(...answers), { now });
+  const csvDay = (tx: DbExecutor, code: string, date: string, cents: number) =>
+    rows(
+      tx,
+      sql`insert into ad_spend_daily (campaign_id, date, spend_cents, impressions, clicks, conversations, source)
+          select id, ${date}, ${cents}, 200, 8, 5, 'csv' from campaigns where code = ${code}`,
+    );
+
+  it("puts Google's days, rounded to centavos, in place of a CSV's, and a second read changes nothing", async () => {
+    await inWorld(async (tx) => {
+      await csvDay(tx, "GA01", "2027-01-13", 3000);
+      const answer = googleRead([
+        googleRow("701", "GA01 Cortinas", "2027-01-13", "33239999"),
+        googleRow("702", "GA01 Marca", "2027-01-13", "4005000"),
+        googleRow("701", "GA01 Cortinas", "2027-01-14", micros(20)),
+        googleRow("703", "Sem código", "2027-01-14", micros(9.9)),
+        // The code of a Meta campaign is of no use here.
+        googleRow("704", "IG03 Reels", "2027-01-14", micros(1)),
+      ]);
+      expect(await syncGoogle(tx, NOW, ...answer)).toEqual({
+        // 35 days: Google corrects them until the month's invoice.
+        from: "2026-12-11",
+        to: "2027-01-14",
+        changed: 2,
+        leftOut: 0,
+        gone: 0,
+        missingCents: 0,
+        extraCents: 0,
+        unlinked: 2,
+      });
+      const expected = [
+        ["2027-01-13", 3725, "api", 2],
+        ["2027-01-14", 2000, "api", 1],
+      ];
+      expect(await daysOf(tx, "GA01")).toEqual(expected);
+      expect(await daysOf(tx, "IG03")).toEqual([]);
+      const [spend] = await journal(tx, "ad_spend");
+      expect(spend!.summary_ru).toContain("GA01 загружен сам из Google Ads: дней 2");
+      // Google has no figure for conversations, so the known one stays.
+      expect(spend!.diff["2027-01-13"]).toEqual({
+        before: { spendCents: 3000, impressions: 200, clicks: 8, conversations: 5, source: "csv" },
+        after: { spendCents: 3725, impressions: 400, clicks: 16, conversations: 5 },
+      });
+
+      expect(await syncGoogle(tx, NOW, ...answer)).toMatchObject({ changed: 0 });
+      expect(await daysOf(tx, "GA01")).toEqual(expected);
+      expect((await screen(tx)).adSync).toMatchObject([
+        {
+          channel: "google_ads",
+          last: { through: "2027-01-14" },
+          missing: null,
+          extra: null,
+          unlinked: [
+            { name: "Sem código", spendCents: 990 },
+            { name: "IG03 Reels", spendCents: 100 },
+          ],
+        },
+      ]);
+    });
+  });
+
+  it("moves a day with the campaign's new code, a CSV day too: R$ 50 stays R$ 50", async () => {
+    await inWorld(async (tx) => {
+      await csvDay(tx, "GA01", "2027-01-14", 5000);
+      const answer = (name: string) => googleRead([googleRow("701", name, "2027-01-14", micros(50))]);
+      expect(await syncGoogle(tx, NOW, ...answer("GA01 Cortinas"))).toMatchObject({ changed: 1 });
+      await type(tx, "GA01", "2027-01-14", "60", 2);
+      expect(await syncGoogle(tx, NOW, ...answer("GA02 Cortinas"))).toMatchObject({
+        missingCents: 0,
+        extraCents: 0,
+      });
+      expect(await daysOf(tx, "GA01")).toEqual([["2027-01-14", 0, "api", 4]]);
+      expect(await daysOf(tx, "GA02")).toEqual([["2027-01-14", 5000, "api", 1]]);
+    });
+  });
+
+  it("says what the account spent and no listed campaign shows", async () => {
+    await inWorld(async (tx) => {
+      const result = await syncGoogle(
+        tx,
+        NOW,
+        ...googleRead(
+          [googleRow("701", "GA01", "2027-01-14", micros(20))],
+          [googleTotal("2027-01-14", micros(35.5)), googleTotal("2027-01-12", micros(4))],
+        ),
+      );
+      expect(result).toMatchObject({ changed: 1, missingCents: 1950 });
+      expect((await screen(tx)).adSync).toMatchObject([{ missing: { spendCents: 1950, days: 2 } }]);
+      expect(await journal(tx, "ad_platform_sync")).toMatchObject([{ error_code: "AD_SPEND_DIFFERS" }]);
+    });
+  });
+
+  it("fails and recovers apart from Meta: neither touches the other's days or state", async () => {
+    await inWorld(async (tx) => {
+      const run = (job: ReturnType<typeof adsSpendSyncJob>) =>
+        job.run({ db: tx as never, data: {}, attempt: 1, signal: new AbortController().signal });
+      await sync(tx, NOW, ...metaRead([metaRow("601", "IG03", "2027-01-14", "20")]));
+      const good = { channel: "meta", last: { through: "2027-01-14" }, error: null };
+
+      const denied = googleFailure(403, "authorizationError", "USER_PERMISSION_DENIED");
+      const half = [googleToken(), googleAccount()];
+      const first = googlePage([googleRow("701", "GA01", "2027-01-14", micros(20))], "P1");
+      await expect(syncGoogle(tx, NOW, ...half, first, denied)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+      expect(await daysOf(tx, "GA01")).toEqual([]);
+      expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 2000, "api", 1]]);
+      expect((await screen(tx)).adSync).toMatchObject([
+        good,
+        { channel: "google_ads", last: null, error: { code: "ACCESS_DENIED" } },
+      ]);
+
+      const unset = googleAdsSpendSyncJob(() => {
+        readGoogleAdsConfig({ ...GOOGLE_ENV, GOOGLE_ADS_REFRESH_TOKEN: "" });
+        return null;
+      });
+      await expect(run(unset)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+      expect((await screen(tx)).adSync).toMatchObject([good, { error: { code: "CONFIG_INVALID" } }]);
+      await run(googleAdsSpendSyncJob(() => null));
+      expect((await screen(tx)).adSync).toMatchObject([good]);
+      expect((await screen(tx)).adSync).toHaveLength(1);
     });
   });
 });

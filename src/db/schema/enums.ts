@@ -96,7 +96,7 @@ export const leadSource = pgEnum("lead_source", [
 /** `campaigns.channel` (`campaignChannels` in src/features/marketing/campaign-logic.ts; docs/UTM.md). */
 export const campaignChannel = pgEnum("campaign_channel", ["meta", "google_ads", "google_maps", "other"]);
 
-/** How a day of `ad_spend_daily` was entered (C-04); `api`: by the job `ads_spend_sync` (C-20). */
+/** How a day of `ad_spend_daily` was entered (C-04); `api`: read from the platform (C-20, C-23). */
 export const adSpendSource = pgEnum("ad_spend_source", ["manual", "csv", "api"]);
 
 /** How the client agreed to mailings (`ConsentSource`, invariant 5). */

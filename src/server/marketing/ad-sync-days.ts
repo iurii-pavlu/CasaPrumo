@@ -14,18 +14,16 @@ import {
 import type { CampaignRef } from "@/features/marketing/campaign-logic";
 import type { AdsRange, AdsReport } from "@/server/ads/types";
 
-/** Meta does not change a figure after 28 days (Insights «Limits & Best Practices»), so each read takes them again. */
-export const SYNC_DAYS = 28;
 /** After a long pause a read goes back to the last day covered, at most this far. */
 export const SYNC_MAX_DAYS = 90;
 
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** Up to yesterday (today is not over), 28 days, longer after a pause. */
-export function syncRange(today: string, coveredThrough: string | null): AdsRange {
+/** Up to yesterday (today is not over), the platform's `SPEND_REREAD_DAYS`, longer after a pause. */
+export function syncRange(today: string, coveredThrough: string | null, rereadDays: number): AdsRange {
   const to = addDays(today, -1);
-  const usual = addDays(to, 1 - SYNC_DAYS);
+  const usual = addDays(to, 1 - rereadDays);
   const next = coveredThrough === null ? usual : addDays(coveredThrough, 1);
   const from = next < usual ? next : usual;
   const furthest = addDays(to, 1 - SYNC_MAX_DAYS);
