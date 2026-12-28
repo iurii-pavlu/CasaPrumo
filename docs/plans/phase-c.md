@@ -1,8 +1,8 @@
 # Phase C — execution plan
 
-> **Кратко (RU).** План фазы C «Маркетинг и метрики»: 28 небольших задач в 10 волнах, не больше 3 параллельно. Первыми, до старта 60-дневного спринта 10/01/2027, идут то, что помогает получать заявки и считать ключевые результаты: кампании с кодами и ссылками wa.me, рабочие часы и праздники, согласие клиента на фото и портфолио, расходы на рекламу вручную или из CSV, CAC по каналам, защита целей в базе, замеры с лазерной рулеткой и приём данных бота ManyChat на заглушке. Потом: реестр метрик, ночные значения, воронка, тревоги, панель подрядчика, отчёты, подключение API Meta, Google Ads, GA4 и ИИ-ассистентов (сначала на заглушках). Всё строится без домена, CNPJ и счёта Inter; платные сервисы и аккаунты включаются только по твоему решению (§4). План и все 9 решений утверждены тобой 27/12/2026.
+> **Кратко (RU).** План фазы C «Маркетинг и метрики»: 30 небольших задач в 10 волнах, не больше 3 параллельно. Первыми, до старта 60-дневного спринта 10/01/2027, идут то, что помогает получать заявки и считать ключевые результаты: кампании с кодами и ссылками wa.me, рабочие часы и праздники, согласие клиента на фото и портфолио, расходы на рекламу вручную или из CSV, CAC по каналам, защита целей в базе, замеры с лазерной рулеткой и приём данных бота ManyChat на заглушке. Потом: реестр метрик, ночные значения, воронка, тревоги, панель подрядчика, отчёты, подключение API Meta, Google Ads, GA4 и ИИ-ассистентов (сначала на заглушках). Всё строится без домена, CNPJ и счёта Inter; платные сервисы и аккаунты включаются только по твоему решению (§4). План и все 9 решений утверждены тобой 27/12/2026; в тот же день ты добавил две задачи: смена телефона клиента (C-29) и удаление клиента по его запросу (C-30).
 
-Status: **approved by the owner on 27/12/2026**, with the recommendations of §7 on all nine decisions. Prices checked on 27/12/2026.
+Status: **approved by the owner on 27/12/2026**, with the recommendations of §7 on all nine decisions. C-29 and C-30 added on the owner's word the same day. Prices checked on 27/12/2026.
 
 Sources: `docs/06_roadmap.md` §5 (epics C1–C7), `docs/BACKEND.md` (§2 Marketing / Metrics / AI visibility tables, §10 files, §11.1 views, §16.3 notifications, §20 Lean Metrics, §21 ManyChat, §22 AI visibility), `docs/PLANNER_DEV.md` §2 and §5, `docs/03_screens.md` S-16, S-17, S-22, S-24, S-25, `docs/OKR.md`, `docs/plans/phase-b.md` §7 (gaps), ADR 0011.
 
@@ -29,7 +29,7 @@ Sources: `docs/06_roadmap.md` §5 (epics C1–C7), `docs/BACKEND.md` (§2 Market
 
 ## 3. Tasks in order, by wave
 
-Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2027: they let ads leads carry their campaign, give CAC per channel (KR S4.1, S4.2), the portfolio with consent (KR P1.2) and honest follow-up times.
+Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2027: they let ads leads carry their campaign, give CAC per channel (KR S4.1, S4.2), the portfolio with consent (KR P1.2) and honest follow-up times, and a client's phone and data can be corrected or erased before the sprint's leads arrive.
 
 | Wave | Task | Title | Delivers |
 |---|---|---|---|
@@ -42,6 +42,8 @@ Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2
 | 3 | C-07 🔍 | CAC per channel (phase gate) | View `v_channel_performance` (channel or campaign × period: spend, dialogs, leads, agreed, paid, revenue, CAC, ROAS; BACKEND §11.1); Metrics → «Каналы» and «Юнит-экономика» on real data: CAC per channel and blended, margin per order ÷ CAC (norm ≥ 3×), with counts and «мало данных» below `min_n`; metric keys for `query_metrics`. Gives the two figures of KR S4.2 |
 | 3 | C-08 | Measurements on the phone (C7) | Job card: «У клиента» (the Start of B-21a, arrival time from the server clock), then «Произвести замеры»: the form for the order's job type, one field at a time; the REEKON tape types the value into the focused field in its Bluetooth keyboard mode and the form moves to the next field; unit, photo and note per field; cm and m become whole millimetres by one shared rule (half away from zero) on the screen and the server, and the field shows back the stored value, so a rounded value is never silent; saved to the order and the client. Works with typed values too. ⏸ only the test with a real tape |
 | 3 | C-09 🔍 | Instagram bot webhook on a mock (C3) | `POST /api/webhooks/manychat` with the shared secret header (`MANYCHAT_WEBHOOK_SECRET`), idempotent by contact + event + step; `bot_conversations`, `bot_step_events`, `metric_events` (`dialog_started`, `lead_qualified`); a lead «Instagram Direct · bot» on `wa_clicked` or `human_requested`; Telegram alert on `human_requested` (urgent in working hours); recorded payloads as fixtures (BACKEND §21) |
+| 3 | C-29 🔍 | Change a client's phone (gap of Phase B) | «Изменить» next to the phone in the client panel, owner and manager: the lead form's phone rules, a number of another client refused by name, two people at once, journal with the last four digits only; every later chat opens on the new number, including a quote sent again and the review request. No migration |
+| 3 | C-30 🔍 | Erase a client on request (LGPD; gap of Phase B) | «Удалить по запросу» really erases, with a journal entry; the owner only, in the database too (a guard on `clients.deleted_at`: row-level security lets a manager set it today). Covers the client's own fields, quote texts (`quotes.client_message`) and quote PDFs in the storage, free text of leads, orders and cases, measurements with notes and photos (C-06), the Instagram bot's conversations (C-09) and the message queue (emptied by C-27's trigger); a phone changed before (C-29) must not survive anywhere but as the four digits the journal keeps. The figures the books need stay. Starts after C-06, C-09 and C-27 are in `main` |
 | 4 | C-10 | Measurements in the order and client history (C7) | Order drawer and client card show every set with photos; owner and manager correct a value with a reason (journal); the client's LGPD export includes them: place, values, notes and photos |
 | 4 | C-11 | Metric registry | Table `metric_definitions` with the set of §20.2 (key, RU/PT name, view, unit, good direction, AARRR stage, leading flag, target, `min_n`); «Как считается» on every number of Metrics |
 | 4 | C-12 | Marketing screen on real data (S-16) | City card, events list with one action each, tabs «Каналы» and «Кампании» from C-01, C-04, C-07; campaign drill-down; site card shows «нет сайта» until GA4 (C-24) |
@@ -62,7 +64,7 @@ Waves 1–3 are meant to be in `main` before the 60-day sprint starts on 10/01/2
 | 9 | C-27 | Mailing link from the client's current phone (gap of Phase B) | «Открыть чат» builds the wa.me link from the client's current phone; an erased client's queued messages lose their text and link (`phase-b.md` §7) |
 | 10 | C-28 | Phase C acceptance | `docs/acceptance/phase-c.md`; gate of §6 |
 
-28 PRs. Order inside a wave does not matter; a task starts as soon as its own dependencies are in `main`.
+30 tasks. Order inside a wave does not matter; a task starts as soon as its own dependencies are in `main`.
 
 **Switch-on tasks** (⏸, one small PR or settings change each, done when the owner has the account; each repeats the adapter's contract tests against the real service once):
 

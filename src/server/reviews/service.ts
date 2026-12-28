@@ -428,7 +428,7 @@ export interface OpenedReviewRequest {
   /** https://wa.me/<number>?text=… */
   waLink: string;
   messageId: string;
-  /** Opened before: the same chat again, only journalled. */
+  /** Opened before: the same text again, only journalled. */
   repeated: boolean;
 }
 
@@ -436,7 +436,8 @@ export interface OpenedReviewRequest {
  * «Pedir avaliação»: prepares the chat with the request and counts it as sent.
  * The owner, a manager or the order's installer (the server writes for the
  * installer, who has no write right on these tables). A request already sent
- * opens the same chat again (a second tap, another phone): only its journal entry is written.
+ * opens the same text again, at the client's phone of that moment (C-29): only its journal entry is
+ * written, and the message log keeps where it went first.
  */
 export async function openReviewRequest(
   tx: DbExecutor,
@@ -506,7 +507,7 @@ export async function openReviewRequest(
 
   if (request.status === "sent" && request.messageId) {
     const [sent] = await tx
-      .select({ text: schema.messageQueue.renderedText, waLink: schema.messageQueue.waLink })
+      .select({ text: schema.messageQueue.renderedText })
       .from(schema.messageQueue)
       .where(eq(schema.messageQueue.id, request.messageId));
     if (sent) {
@@ -522,7 +523,7 @@ export async function openReviewRequest(
       return {
         orderNumber: label,
         text: sent.text,
-        waLink: sent.waLink,
+        waLink: waMeLink(order.phone, sent.text),
         messageId: request.messageId,
         repeated: true,
       };
