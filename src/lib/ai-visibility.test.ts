@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_LIMITS,
+  emptyReadiness,
   parseCheckForm,
   parseCompetitors,
   parsePromptForm,
+  questionsLeft,
+  readinessRows,
   roundOf,
   roundTotals,
   type AiAnswer,
   type AiCheckForm,
+  type AiPrompt,
   type AiPromptForm,
 } from "./ai-visibility";
 
@@ -156,5 +160,38 @@ describe("roundOf", () => {
       { name: "Loja C", mentions: 1 },
     ]);
     expect(roundTotals(round)).toEqual({ mentions: 1, answers: 3 });
+  });
+});
+
+describe("questionsLeft", () => {
+  const prompts = ["p1", "p2"].map((id): AiPrompt => ({
+    id,
+    text: "Quem instala cortineiro em Blumenau?",
+    lang: "pt",
+    citySlug: null,
+    service: "Cortineiro",
+    segment: "B2C",
+    active: true,
+    version: "",
+  }));
+  // The last minute of January in São Paulo is already February in UTC.
+  const round = roundOf([answer({ checkedAt: "2027-02-01T02:59:00.000Z" })]);
+  const left = (today: string, engine: "chatgpt" | "gemini") =>
+    questionsLeft({ prompts, round, today }, engine).map((p) => p.id);
+
+  it("leaves out what the assistant was asked this month", () => {
+    expect(left("2027-01-31", "chatgpt")).toEqual(["p2"]);
+    expect(left("2027-01-31", "gemini")).toEqual(["p1", "p2"]);
+    expect(left("2027-02-01", "chatgpt")).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("readinessRows", () => {
+  it("counts reviews against the target and never as done without one", () => {
+    const reviews = (count: number, target: number | null) =>
+      readinessRows({ marks: { ...emptyReadiness, site: "2027-01-10" }, reviews: { count, target } });
+    expect(reviews(15, 15).map((r) => r.done)).toEqual([null, "2027-01-10", true, null, null, null]);
+    expect(reviews(14, 15)[2]).toEqual({ id: "reviews", done: false });
+    expect(reviews(99, null)[2]).toEqual({ id: "reviews", done: false });
   });
 });

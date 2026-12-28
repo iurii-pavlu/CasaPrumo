@@ -1,0 +1,155 @@
+{
+  "aiVisibility": {
+    "title": "Visibilidade em IA · checagem {date}",
+    "titleEmpty": "Visibilidade em IA",
+    "answers": "{n} de {d} respostas",
+    "fewData": "Poucos dados: menos de {min} respostas",
+    "previous": "Na vez anterior, {date}: {n} de {d}",
+    "trendNote": "O assistente responde de forma diferente a cada pessoa: olhamos a tendência.",
+    "empty": "Ainda não houve checagem. Pergunte aos assistentes no celular e registre quem eles recomendam.",
+    "record": "Registrar checagem",
+    "editPrompts": "Editar perguntas",
+    "addPrompts": "Adicionar perguntas",
+    "mentionedBy": "Citam a Casa Prumo",
+    "counts": "{n} de {d}",
+    "noFigures": "Os números aparecem depois da primeira checagem.",
+    "competitors": "{count, plural, one {Além de nós, recomendam # empresa.} other {Além de nós, recomendam # empresas.}}",
+    "list": "Lista",
+    "readinessTitle": "O que falta para nos recomendarem",
+    "readinessHint": "Toque em um item para marcar. As avaliações o painel conta sozinho.",
+    "doneOn": "pronto {date}",
+    "notDone": "não pronto",
+    "noTarget": "sem meta",
+    "readiness": {
+      "googleBusiness": {
+        "label": "Perfil no Google Business verificado",
+        "step": "Criar e verificar o perfil no Google Business para Blumenau e BC, com fotos de serviços e horários."
+      },
+      "site": {
+        "label": "Site em domínio próprio, aberto para IA",
+        "step": "Publicar o site em domínio próprio com páginas de serviços e liberar a leitura por bots de IA."
+      },
+      "reviews": {
+        "label": "Avaliações 5★ no Google",
+        "step": "Pedir avaliação no Google no dia do pagamento."
+      },
+      "bingPlaces": {
+        "label": "Bing Places",
+        "step": "Importar o perfil do Google para o Bing Places (lido pelo ChatGPT e Copilot)."
+      },
+      "appleBusiness": {
+        "label": "Apple Business Connect",
+        "step": "Cadastrar a empresa no Apple Business Connect, para a Siri e os mapas da Apple a encontrarem."
+      },
+      "sameDetails": {
+        "label": "Mesmo nome, telefone e horário",
+        "step": "Conferir nome, telefone e horário no Google, Instagram, WhatsApp e no site: precisam ser iguais."
+      }
+    },
+    "plan": "Plano do canal",
+    "planDone": "Tudo da lista está pronto.",
+    "sampleAnswers": "Respostas dos assistentes",
+    "mentions": "{count, plural, one {# menção} other {# menções}}",
+    "drawer": {
+      "competitors": "Quem mais é recomendado",
+      "plan": "Plano do canal «Assistentes de IA»",
+      "answers": "Respostas dos assistentes"
+    },
+    "demoNote": "No protótipo os nomes das empresas são fictícios.",
+    "named": "nos citou",
+    "namedAt": "nos citou, posição {position}",
+    "notNamed": "não citou",
+    "insteadOfUs": "Recomenda: {names}",
+    "openScreenshot": "Captura de tela",
+    "remove": "Excluir registro",
+    "removeTitle": "Excluir o registro da checagem?",
+    "removeBody": "Ele sai dos números junto com a captura de tela. No diário fica uma linha.",
+    "removed": "Registro excluído",
+    "cancel": "Cancelar",
+    "status": {
+      "demo": "Na demonstração nada é salvo",
+      "forbidden": "Sem permissão para esta alteração",
+      "stale": "A pergunta foi alterada em outra janela. A lista foi atualizada",
+      "notFound": "Este registro não existe mais. Atualize a página",
+      "invalid": "Confira os campos",
+      "error": "Não foi salvo. Tente de novo"
+    },
+    "errors": {
+      "required": "Preencha o campo",
+      "tooShort": "Pelo menos {min} caracteres",
+      "tooLong": "No máximo {max} caracteres",
+      "tooMany": "No máximo {max} nomes",
+      "invalid": "Confira o valor"
+    },
+    "check": {
+      "title": "Registrar checagem",
+      "how": "Abra o assistente no celular, comece uma conversa nova, faça a pergunta e registre a resposta.",
+      "engine": "Assistente",
+      "engines": {
+        "chatgpt": "ChatGPT",
+        "gemini": "Gemini",
+        "perplexity": "Perplexity",
+        "claude": "Claude"
+      },
+      "left": "Faltam neste mês: {left} de {total}",
+      "question": "Pergunta",
+      "copy": "Copiar",
+      "copied": "Pergunta copiada",
+      "copyFailed": "Não foi possível copiar. Selecione o texto",
+      "mentioned": "Citou a Casa Prumo?",
+      "mentionedMissing": "Escolha a resposta",
+      "yes": "Sim",
+      "no": "Não",
+      "position": "Em que posição",
+      "positionHint": "Se o assistente deu uma lista, de 1 a 50. Senão, deixe vazio.",
+      "competitors": "Quem mais ele recomenda",
+      "competitorsHint": "Até 10 empresas, uma por linha ou separadas por vírgula.",
+      "excerpt": "Trecho da resposta",
+      "excerptHint": "Opcional, até {max} caracteres.",
+      "screenshot": "Captura de tela",
+      "screenshotHint": "Opcional. Imagem de até 15 MB.",
+      "save": "Salvar",
+      "saved": "Resposta registrada",
+      "status": {
+        "demo": "Na demonstração a checagem não é salva",
+        "invalid": "Confira os campos",
+        "tooLarge": "A captura passa de 15 MB",
+        "unsupported": "Este arquivo não é uma imagem. Escolha uma foto ou captura",
+        "storageOff": "O armazenamento de arquivos não está configurado. Salve sem a captura",
+        "forbidden": "Sem permissão para registrar checagens",
+        "error": "Não foi salvo. Tente de novo"
+      }
+    },
+    "prompts": {
+      "title": "Perguntas para os assistentes de IA",
+      "note": "Fazemos estas perguntas ao ChatGPT, Gemini, Perplexity e Claude para saber se recomendam a Casa Prumo. Escreva como um cliente perguntaria.",
+      "demo": "Na demonstração a lista é só para leitura.",
+      "empty": "Ainda não há perguntas. Carregue a lista inicial e ajuste como quiser.",
+      "count": "Em uso: {active} de {total}",
+      "loadStarting": "Carregar 14 perguntas",
+      "add": "Adicionar pergunta",
+      "edit": "Editar: {text}",
+      "bothCities": "As duas cidades",
+      "off": "desligada",
+      "langs": {
+        "pt": "Português",
+        "en": "Inglês"
+      },
+      "segments": {
+        "B2C": "Cliente particular",
+        "B2B": "Parceiro (B2B)"
+      },
+      "addTitle": "Nova pergunta",
+      "editTitle": "Editar pergunta",
+      "formNote": "As respostas registradas guardam a pergunta como era.",
+      "text": "Pergunta",
+      "service": "Serviço",
+      "city": "Cidade",
+      "lang": "Idioma",
+      "segment": "Quem pergunta",
+      "save": "Salvar",
+      "turnOff": "Não perguntar mais",
+      "turnOn": "Voltar a perguntar"
+    }
+  }
+}
