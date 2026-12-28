@@ -190,13 +190,13 @@ test("an installer measures a window on the phone", async ({ page, context }, in
     await expect(photo).toHaveJSProperty("complete", true);
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await shoot(page, "photo");
+    const src = (await photo.getAttribute("src"))!.replace("?size=thumb", "");
     // Measured once more after the photo: the same value again, not the two in a row.
     await expect(field).not.toHaveAttribute("data-busy");
     await page.keyboard.type("2,4");
     await expect(sheet.getByTestId("measure-value")).toHaveValue("2,4");
     await page.keyboard.press("Enter");
     await expect(field).toHaveAttribute("data-field", "piso-ao-teto");
-    const src = (await photo.getAttribute("src"))!.replace("?size=thumb", "");
     const full = await page.request.get(src);
     expect(full.status()).toBe(200);
     expect(full.headers()["content-type"]).toBe("image/webp");
