@@ -22,3 +22,4 @@ export * from "./notifications";
 export * from "./server-health";
 export * from "./updater";
 export * from "./ai-visibility";
+export * from "./ai-connections";

@@ -62,6 +62,7 @@ const EVENT_RU: Partial<Record<ServerEvent, string>> = {
   booksMismatch: "сверка книг: расхождение",
   jobProblem: "фоновая задача не сработала",
   humanRequested: "бот Instagram: просят человека",
+  aiVisibility: "новости проверки ИИ-ассистентов",
 };
 
 export interface DispatchResult {

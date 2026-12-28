@@ -1900,6 +1900,33 @@ CREATE TABLE "public"."ad_spend_daily" (
 
 
 --
+-- Name: ai_connections; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_connections" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "name" "text" NOT NULL,
+    "type" "text" NOT NULL,
+    "engine" "public"."ai_engine",
+    "model" "text" NOT NULL,
+    "key_enc" "text",
+    "key_last4" "text",
+    "input_cents_per_mtok" integer NOT NULL,
+    "output_cents_per_mtok" integer NOT NULL,
+    "search_cents_per_k" integer NOT NULL,
+    "enabled" boolean DEFAULT false NOT NULL,
+    "updated_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ai_connections_enabled" CHECK (((NOT "enabled") OR ("key_enc" IS NOT NULL))),
+    CONSTRAINT "ai_connections_engine" CHECK ((("engine" IS NULL) OR ((((("engine")::"text" = 'chatgpt'::"text") AND ("type" = 'openai_responses'::"text")) OR ((("engine")::"text" = 'perplexity'::"text") AND ("type" = 'perplexity_agent'::"text"))) OR ((("engine")::"text" = 'claude'::"text") AND ("type" = 'anthropic_messages'::"text"))))),
+    CONSTRAINT "ai_connections_key" CHECK (((("key_enc" IS NULL) = ("key_last4" IS NULL)) AND (("key_enc" IS NULL) OR (("key_enc" ~~ 'v1:%'::"text") AND ("char_length"("key_last4") = 4))))),
+    CONSTRAINT "ai_connections_prices" CHECK ((LEAST("input_cents_per_mtok", "output_cents_per_mtok", "search_cents_per_k") >= 0)),
+    CONSTRAINT "ai_connections_type" CHECK (("type" = ANY (ARRAY['openai_responses'::"text", 'perplexity_agent'::"text", 'anthropic_messages'::"text"])))
+);
+
+
+--
 -- Name: ai_visibility_prompts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1933,12 +1960,45 @@ CREATE TABLE "public"."ai_visibility_runs" (
     "position" smallint,
     "competitors" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
     "excerpt" "text",
-    "checked_by" "uuid" NOT NULL,
+    "checked_by" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
+    "week_start" "date",
+    "model" "text",
+    "cited_urls" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "input_tokens" integer,
+    "output_tokens" integer,
+    "searches" smallint,
+    "cost_usd_micros" bigint,
+    CONSTRAINT "ai_visibility_runs_automatic" CHECK (((("week_start" IS NULL) = ("model" IS NULL)) AND (("week_start" IS NULL) = ("cost_usd_micros" IS NULL)) AND (("week_start" IS NULL) OR ("engine" <> 'gemini'::"public"."ai_engine")))),
+    CONSTRAINT "ai_visibility_runs_cited" CHECK (("cardinality"("cited_urls") <= 10)),
     CONSTRAINT "ai_visibility_runs_competitors" CHECK (("cardinality"("competitors") <= 10)),
     CONSTRAINT "ai_visibility_runs_excerpt" CHECK (("char_length"("excerpt") <= 300)),
-    CONSTRAINT "ai_visibility_runs_position" CHECK ((("position" IS NULL) OR ("mentioned" AND (("position" >= 1) AND ("position" <= 50)))))
+    CONSTRAINT "ai_visibility_runs_position" CHECK ((("position" IS NULL) OR ("mentioned" AND (("position" >= 1) AND ("position" <= 50))))),
+    CONSTRAINT "ai_visibility_runs_source" CHECK ((("week_start" IS NULL) = ("checked_by" IS NOT NULL))),
+    CONSTRAINT "ai_visibility_runs_usage" CHECK ((LEAST(("input_tokens")::bigint, ("output_tokens")::bigint, ("searches")::bigint, "cost_usd_micros") >= 0))
+);
+
+
+--
+-- Name: ai_visibility_weeks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_visibility_weeks" (
+    "week_start" "date" NOT NULL,
+    "status" "text" DEFAULT 'running'::"text" NOT NULL,
+    "stop_reason" "text",
+    "engines" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "cost_usd_micros" bigint DEFAULT 0 NOT NULL,
+    "cap_usd_micros" bigint NOT NULL,
+    "alerted" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "started_at" timestamp with time zone NOT NULL,
+    "finished_at" timestamp with time zone,
+    CONSTRAINT "ai_visibility_weeks_cost" CHECK ((LEAST("cost_usd_micros", "cap_usd_micros") >= 0)),
+    CONSTRAINT "ai_visibility_weeks_finished" CHECK ((("status" = 'running'::"text") = ("finished_at" IS NULL))),
+    CONSTRAINT "ai_visibility_weeks_monday" CHECK ((EXTRACT("isodow" FROM "week_start") = (1)::numeric)),
+    CONSTRAINT "ai_visibility_weeks_status" CHECK (("status" = ANY (ARRAY['running'::"text", 'complete'::"text", 'incomplete'::"text"]))),
+    CONSTRAINT "ai_visibility_weeks_stop" CHECK ((("stop_reason" IS NULL) OR (("status" = 'incomplete'::"text") AND ("stop_reason" = ANY (ARRAY['cost_cap'::"text", 'cost_unexpected'::"text"])))))
 );
 
 
@@ -4388,7 +4448,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
-	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
+	(55, 'c59dbde78502c00d72a4cbc87dcee0f8218923c4abae4dc0b39feca04665fbfb', 1798470955763);
 
 
 --
@@ -4508,6 +4569,12 @@ INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents
 
 
 --
+-- Data for Name: ai_connections; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: ai_visibility_prompts; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -4515,6 +4582,12 @@ INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents
 
 --
 -- Data for Name: ai_visibility_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_visibility_weeks; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -5443,7 +5516,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
 
 
 --
@@ -5589,6 +5662,14 @@ ALTER TABLE ONLY "public"."ad_spend_daily"
 
 
 --
+-- Name: ai_connections ai_connections_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_connections"
+    ADD CONSTRAINT "ai_connections_pkey" PRIMARY KEY ("id");
+
+
+--
 -- Name: ai_visibility_prompts ai_visibility_prompts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5602,6 +5683,14 @@ ALTER TABLE ONLY "public"."ai_visibility_prompts"
 
 ALTER TABLE ONLY "public"."ai_visibility_runs"
     ADD CONSTRAINT "ai_visibility_runs_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_visibility_weeks ai_visibility_weeks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_weeks"
+    ADD CONSTRAINT "ai_visibility_weeks_pkey" PRIMARY KEY ("week_start");
 
 
 --
@@ -6374,6 +6463,13 @@ CREATE UNIQUE INDEX "ad_spend_daily_campaign_date_key" ON "public"."ad_spend_dai
 
 
 --
+-- Name: ai_connections_engine_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ai_connections_engine_key" ON "public"."ai_connections" USING "btree" ("engine");
+
+
+--
 -- Name: ai_visibility_runs_prompt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6385,6 +6481,13 @@ CREATE INDEX "ai_visibility_runs_prompt_idx" ON "public"."ai_visibility_runs" US
 --
 
 CREATE INDEX "ai_visibility_runs_ran_idx" ON "public"."ai_visibility_runs" USING "btree" ("ran_at");
+
+
+--
+-- Name: ai_visibility_runs_week_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ai_visibility_runs_week_key" ON "public"."ai_visibility_runs" USING "btree" ("week_start", "engine", "prompt_id");
 
 
 --
@@ -7512,6 +7615,14 @@ ALTER TABLE ONLY "public"."ad_spend_daily"
 
 
 --
+-- Name: ai_connections ai_connections_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_connections"
+    ADD CONSTRAINT "ai_connections_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: ai_visibility_prompts ai_visibility_prompts_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7533,6 +7644,14 @@ ALTER TABLE ONLY "public"."ai_visibility_runs"
 
 ALTER TABLE ONLY "public"."ai_visibility_runs"
     ADD CONSTRAINT "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk" FOREIGN KEY ("prompt_id") REFERENCES "public"."ai_visibility_prompts"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_week_start_ai_visibility_weeks_week_start_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_week_start_ai_visibility_weeks_week_start_fk" FOREIGN KEY ("week_start") REFERENCES "public"."ai_visibility_weeks"("week_start") ON DELETE RESTRICT;
 
 
 --
@@ -8632,6 +8751,26 @@ CREATE POLICY "ad_spend_daily_write" ON "public"."ad_spend_daily" TO "casaprumo_
 
 
 --
+-- Name: ai_connections; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_connections" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_connections ai_connections_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_connections_read" ON "public"."ai_connections" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_connections ai_connections_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_connections_write" ON "public"."ai_connections" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
 -- Name: ai_visibility_prompts; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8658,6 +8797,13 @@ CREATE POLICY "ai_visibility_prompts_write" ON "public"."ai_visibility_prompts" 
 ALTER TABLE "public"."ai_visibility_runs" ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ai_visibility_runs ai_visibility_runs_automatic; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_runs_automatic" ON "public"."ai_visibility_runs" AS RESTRICTIVE FOR INSERT TO "casaprumo_app" WITH CHECK ((("week_start" IS NULL) OR "public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])));
+
+
+--
 -- Name: ai_visibility_runs ai_visibility_runs_read; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -8669,6 +8815,26 @@ CREATE POLICY "ai_visibility_runs_read" ON "public"."ai_visibility_runs" FOR SEL
 --
 
 CREATE POLICY "ai_visibility_runs_write" ON "public"."ai_visibility_runs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_weeks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_visibility_weeks" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_visibility_weeks ai_visibility_weeks_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_weeks_read" ON "public"."ai_visibility_weeks" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_weeks ai_visibility_weeks_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_weeks_write" ON "public"."ai_visibility_weeks" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -9919,6 +10085,13 @@ GRANT UPDATE("updated_at") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app"
 
 
 --
+-- Name: TABLE "ai_connections"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_connections" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "ai_visibility_prompts"; Type: ACL; Schema: public; Owner: -
 --
 
@@ -9937,6 +10110,13 @@ GRANT SELECT,INSERT ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
 --
 
 GRANT UPDATE("deleted_at") ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_visibility_weeks"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_visibility_weeks" TO "casaprumo_app";
 
 
 --

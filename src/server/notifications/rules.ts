@@ -27,7 +27,8 @@ export type ServerEvent =
   | "serverUpdateFailed"
   | "booksMismatch"
   | "jobProblem"
-  | "humanRequested";
+  | "humanRequested"
+  | "aiVisibility";
 
 export interface Rule {
   event: ServerEvent;
@@ -116,6 +117,16 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: false,
   },
+  // BACKEND §22.2 (C-25): the weekly check of AI assistants has news: the first mention, a fall to
+  // zero, a new competitor. The owner's, not urgent. Moves to the alert rules of C-17.
+  {
+    event: "aiVisibility",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -132,6 +143,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "booksMismatch",
   "jobProblem",
   "humanRequested",
+  "aiVisibility",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;

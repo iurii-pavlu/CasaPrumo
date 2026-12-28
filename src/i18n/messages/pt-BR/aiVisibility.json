@@ -79,7 +79,8 @@
       "tooShort": "Pelo menos {min} caracteres",
       "tooLong": "No máximo {max} caracteres",
       "tooMany": "No máximo {max} nomes",
-      "invalid": "Confira o valor"
+      "invalid": "Confira o valor",
+      "personal": "Tire o telefone, e-mail ou número de documento: a pergunta vai para servidores de outras empresas"
     },
     "check": {
       "title": "Registrar checagem",
