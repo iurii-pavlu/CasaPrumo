@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Navigation } from "lucide-react";
+import { DayStrip } from "@/components/common/day-strip";
 import { VisitMap, type MapLine, type MapPin } from "@/components/map/visit-map";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDayParts, isoDays } from "@/lib/dates";
+import { isoDays } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { linkRange, pinColor, routeLinks, STOPS_PER_LINK, type RouteTarget } from "@/lib/visit-route";
 import { AccessBadge } from "./access-badge";
@@ -25,7 +26,6 @@ const targetOf = ({ id, target }: RouteStop): RouteTarget[] => (target ? [{ id, 
 export function RouteView() {
   const t = useTranslations("installer.route");
   const tCities = useTranslations("cities");
-  const locale = useLocale();
   const { data, state } = useWorkday();
   const days = isoDays(data.today, DAYS);
   // Today, or the next day with work when today has none.
@@ -80,39 +80,20 @@ export function RouteView() {
         </span>
       </div>
 
-      <div
-        role="group"
-        aria-label={t("days")}
-        className="-mx-3.5 flex shrink-0 gap-1.5 overflow-x-auto px-3.5 pb-1"
-      >
-        {days.map((d) => {
-          const { weekday, date } = formatDayParts(d, locale);
-          const count = data.route.filter((stop) => stop.date === d).length;
-          return (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={d === day}
-              data-testid="route-day"
-              onClick={() => {
-                setDay(d);
-                setSelectedId(null);
-              }}
-              className={cn(
-                "flex min-h-14 min-w-[66px] shrink-0 flex-col items-center justify-center rounded-xl border px-2 text-[13px]",
-                d === day ? "border-primary bg-primary text-white" : "border-border bg-card",
-                d !== day && count === 0 && "text-muted-foreground",
-              )}
-            >
-              <b className="font-semibold">{d === data.today ? t("today") : weekday}</b>
-              <span className="text-xs">
-                {date}
-                {count > 0 && ` · ${count}`}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <DayStrip
+        days={days}
+        today={data.today}
+        todayLabel={t("today")}
+        value={day}
+        onChange={(d) => {
+          setDay(d);
+          setSelectedId(null);
+        }}
+        countOn={(d) => data.route.filter((stop) => stop.date === d).length}
+        label={t("days")}
+        testId="route-day"
+        className="-mx-3.5 px-3.5"
+      />
 
       {stops.length === 0 ? (
         <p className="px-1 py-6 text-center text-sm text-muted-foreground" data-testid="route-empty">

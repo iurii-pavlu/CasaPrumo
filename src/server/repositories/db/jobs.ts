@@ -8,9 +8,11 @@ import type { JobStatus, ScheduledJob } from "@/demo/jobs";
 import type { ChecklistItemId } from "@/demo/types";
 import type { JobPhoto } from "@/features/installer/job-flow";
 import type { JobsData } from "@/features/jobs/data";
-import { placeLine } from "@/features/orders/client-place";
+import { mapsTarget, placeLine } from "@/features/orders/client-place";
+import { cityNamePt } from "@/lib/city-names";
 import { ownJobsOf, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
+import { placeOf } from "@/server/clients/place";
 import { jobPhotosOf } from "@/server/installer/photo-list";
 import { citySlugs, localDate, localInstant, localTime, orderNumber, peopleOf, typed } from "./shared";
 
@@ -51,7 +53,11 @@ const DEFAULT_MINUTES = 120;
  * invariant 6), everyone else the whole schedule. Row-level security on
  * `jobs`, `orders` and `clients` (migration 0013) repeats the rule.
  */
-export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<JobsData> {
+export async function loadJobsData(
+  db: DbExecutor,
+  scope: RowScope,
+  now: Date = new Date(),
+): Promise<JobsData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
   const onlyInstaller = ownJobsOf(scope);
 
@@ -125,6 +131,8 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
       const scheduledAt = job.scheduledAt!;
       const status = jobStatus(job, order.status);
       const request = reviewOf.get(order.id);
+      const cityId = cities.get(order.cityId) ?? "blumenau";
+      const { point } = placeOf(client);
       const sentAt = request?.sentAt ?? null;
       const consumables = usedRows
         .filter((u) => u.jobId === job.id)
@@ -136,10 +144,12 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
         date: localDate(scheduledAt),
         time: localTime(scheduledAt),
         plannedMinutes: job.plannedMinutes ?? DEFAULT_MINUTES,
-        cityId: cities.get(order.cityId) ?? "blumenau",
+        cityId,
         district: client.district ?? "",
         place: placeLine(client),
         clientFirstName: client.name,
+        point,
+        target: mapsTarget({ ...client, point }, cityNamePt[cityId]),
         accessStatus: client.accessStatus ?? "pending",
         title: typed(order.title),
         amountCents: order.finalAmountCents ?? 0,
@@ -163,5 +173,11 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
       } satisfies ScheduledJob;
     });
 
-  return { jobs, people, orderNumbers: orderNumbers.map((o) => orderNumber(o.number)), source: "db" };
+  return {
+    today: localDate(now),
+    jobs,
+    people,
+    orderNumbers: orderNumbers.map((o) => orderNumber(o.number)),
+    source: "db",
+  };
 }

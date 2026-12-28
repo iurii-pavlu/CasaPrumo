@@ -13,6 +13,7 @@
     },
     "tabs": {
       "schedule": "Agenda",
+      "map": "Mapa",
       "stock": "Estoque e ferramentas"
     },
     "week": "Semana {from}–{to}",
@@ -121,6 +122,22 @@
       "confirm": "Atribuir",
       "cancel": "Cancelar",
       "done": "{number}: atribuído a {name}"
+    },
+    "map": {
+      "days": "Dia no mapa",
+      "today": "Hoje",
+      "installers": "Visitas de quem",
+      "all": "Todos",
+      "empty": "Sem visitas neste dia",
+      "count": "{count, plural, one {# visita} other {# visitas}}",
+      "navigate": "Rota no navegador GPS",
+      "navigatePart": "Navegador GPS: {range}",
+      "navigateLabel": "Abrir no navegador GPS a rota de {name}, endereços {range}",
+      "noAddress": "Sem endereço. Informe na ficha do cliente.",
+      "noPoint": "Sem ponto no mapa. Dá para informar na ficha do cliente.",
+      "helping": "Ajuda: {names}",
+      "pin": "{installer}, {n}. {time}, {client}, {district}",
+      "straight": "A cor mostra o instalador; o número e o tracejado mostram a ordem das visitas, não o caminho."
     }
   }
 }

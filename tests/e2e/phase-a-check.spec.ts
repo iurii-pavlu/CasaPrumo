@@ -35,6 +35,7 @@ const ownerScreens: Record<string, readonly string[]> = {
   ],
   "jobs, finance and team": [
     "/jobs",
+    "/jobs?tab=map",
     "/jobs?tab=stock",
     "/jobs/j-0145",
     "/finance",
