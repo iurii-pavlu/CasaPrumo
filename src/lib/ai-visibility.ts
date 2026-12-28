@@ -4,6 +4,7 @@
  * lists, limits and form rules shared by the screens, the server and the database; the automatic
  * check over the assistants' APIs comes with C-25.
  */
+import { localDateOf } from "./dates";
 
 /** The assistants of BACKEND §22.1, in the card's order. */
 export const aiEngines = ["chatgpt", "gemini", "perplexity", "claude"] as const;
@@ -262,6 +263,10 @@ export interface AiPrompt extends AiPromptValue {
 
 /** Everything the card on Metrics shows. */
 export interface AiVisibilityData {
+  /** False in the demo, where nothing is saved. */
+  onServer: boolean;
+  /** The São Paulo day the page was loaded (ISO date). */
+  today: string;
   /** Active questions, for the check form. */
   prompts: readonly AiPrompt[];
   /** The newest month with a check; null before the first one. */
@@ -269,4 +274,35 @@ export interface AiVisibilityData {
   /** The month with checks before it, for the trend. */
   previous: { lastCheckedAt: string; mentions: number; answers: number } | null;
   readiness: AiReadiness;
+}
+
+/**
+ * The questions still to ask an assistant this month, in the list's order: the round on the screen
+ * may be an earlier month's.
+ */
+export function questionsLeft(
+  { prompts, round, today }: Pick<AiVisibilityData, "prompts" | "round" | "today">,
+  engine: AiEngine,
+): AiPrompt[] {
+  const asked = new Set(
+    round?.answers
+      .filter((a) => a.engine === engine && localDateOf(a.checkedAt).slice(0, 7) === today.slice(0, 7))
+      .map((a) => a.promptId),
+  );
+  return prompts.filter((p) => !asked.has(p.id));
+}
+
+export type AiReadinessRow = { id: AiReadinessItem; done: string | null } | { id: "reviews"; done: boolean };
+
+/** The checklist in the card's order; reviews are done when the key result's target is reached. */
+export function readinessRows({ marks, reviews }: AiReadiness): AiReadinessRow[] {
+  const item = (id: AiReadinessItem): AiReadinessRow => ({ id, done: marks[id] });
+  return [
+    item("googleBusiness"),
+    item("site"),
+    { id: "reviews", done: reviews.target !== null && reviews.count >= reviews.target },
+    item("bingPlaces"),
+    item("appleBusiness"),
+    item("sameDetails"),
+  ];
 }
