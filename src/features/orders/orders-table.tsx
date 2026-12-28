@@ -21,7 +21,8 @@ export function OrdersTable({
   const t = useTranslations("orders");
   const locale = useLocale() as Locale;
   const { cardLines } = useOrdersLookups();
-  const name = (o: BoardOrder) => clientById.get(o.clientId)?.firstName ?? "";
+  // An erased client (LGPD) is on no list any more; the order stays for the books.
+  const name = (o: BoardOrder) => clientById.get(o.clientId)?.firstName ?? t("card.erasedClient");
 
   const columns: Column<BoardOrder>[] = [
     {

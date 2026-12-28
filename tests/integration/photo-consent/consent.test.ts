@@ -365,13 +365,6 @@ describe("the gate and the portfolio (C-03)", () => {
         await asOwner(tx, () => tx.execute(back));
         return code;
       };
-      const client = sql`(select client_id from orders where id = ${w.orderA})`;
-      expect(
-        await without(
-          sql`update clients set deleted_at = now() where id = ${client}`,
-          sql`update clients set deleted_at = null where id = ${client}`,
-        ),
-      ).toBe("NO_CONSENT");
       expect(
         await without(
           sql`update files set exif_stripped = false where id = ${first}`,
@@ -387,6 +380,13 @@ describe("the gate and the portfolio (C-03)", () => {
       expect(await consentCode(withRowScope(tx, systemScope, (t) => requireMarketingPhoto(t, "nope")))).toBe(
         "PHOTO_NOT_FOUND",
       );
+      // Last: an erased client (C-30) does not come back.
+      await asOwner(tx, () =>
+        tx.execute(
+          sql`update clients set deleted_at = now() where id = (select client_id from orders where id = ${w.orderA})`,
+        ),
+      );
+      expect(await consentCode(gate())).toBe("NO_CONSENT");
     });
   });
 

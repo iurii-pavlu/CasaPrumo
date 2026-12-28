@@ -22,7 +22,7 @@ import type { LeadDraft, LeadDraftErrors } from "./new-lead";
 export type NewLeadResult =
   | { status: "ok"; orderNumber: string; isNewClient: boolean }
   | { status: "invalid"; errors: LeadDraftErrors }
-  | { status: "client_erased" | "demo" | "signed_out" | "forbidden" | "error" };
+  | { status: "demo" | "signed_out" | "forbidden" | "error" };
 
 const input = z
   .object({
@@ -63,7 +63,7 @@ export async function newLeadAction(draft: LeadDraft): Promise<NewLeadResult> {
   } catch (error) {
     if (error instanceof LeadIntakeError) {
       if (error.code === "INVALID") return { status: "invalid", errors: error.errors };
-      return { status: error.code === "CLIENT_ERASED" ? "client_erased" : "forbidden" };
+      return { status: "forbidden" };
     }
     console.error("[orders] new lead failed:", errorLabel(error));
     return { status: "error" };

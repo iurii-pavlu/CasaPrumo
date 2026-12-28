@@ -5,13 +5,24 @@
  * changing environment variables. Services take a `FileStorage`, so tests
  * use the in-memory one.
  */
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  NoSuchKey,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 
 export interface FileStorage {
   /** Stores `body` under `key` (overwrites; keys are new uuids in practice). */
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   /** The file's bytes, or null when the key holds nothing. */
   get(key: string): Promise<Uint8Array | null>;
+  /** Every key under `prefix` (a folder, ending in `/`). Only the LGPD erasure reads it (C-30). */
+  list(prefix: string): Promise<string[]>;
+  /** Removes one file for good; a key that holds nothing is fine. Only the LGPD erasure deletes (C-30). */
+  delete(key: string): Promise<void>;
 }
 
 export class FileStorageConfigError extends Error {
@@ -96,6 +107,23 @@ export class S3FileStorage implements FileStorage {
       throw error;
     }
   }
+
+  async list(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
 }
 
 /** Files kept in memory: unit and integration tests. */
@@ -109,6 +137,14 @@ export class MemoryFileStorage implements FileStorage {
   async get(key: string): Promise<Uint8Array | null> {
     const file = this.files.get(key);
     return file ? Uint8Array.from(file.body) : null;
+  }
+
+  async list(prefix: string): Promise<string[]> {
+    return [...this.files.keys()].filter((key) => key.startsWith(prefix));
+  }
+
+  async delete(key: string): Promise<void> {
+    this.files.delete(key);
   }
 }
 

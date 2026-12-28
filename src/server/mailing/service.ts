@@ -158,7 +158,10 @@ export async function prepareMailing(
   const byId = new Map(found.map((c) => [c.id, c]));
   const consented = ids
     .map((id) => byId.get(id))
-    .filter((c): c is NonNullable<typeof c> => !!c && c.consent && c.deletedAt === null);
+    .filter(
+      (c): c is NonNullable<typeof c> & { phone: string } =>
+        !!c && c.consent && c.deletedAt === null && c.phone !== null,
+    );
   const skippedNoConsent = ids.length - consented.length;
 
   const recent =
@@ -272,9 +275,11 @@ async function lockedChat(tx: DbExecutor, messageId: string) {
   if (!chat) throw new MailingError("NOT_FOUND", "No such chat");
   // The client who may get the message now, or null: no consent any more, erased, or the chat's
   // text went with an erasure.
-  const consents =
-    !!client && client.consent && client.deletedAt === null && chat.waLink !== ERASED_MESSAGE.waLink;
-  return { chat, recipient: consents ? client : null };
+  const phone =
+    client && client.consent && client.deletedAt === null && chat.waLink !== ERASED_MESSAGE.waLink
+      ? client.phone
+      : null;
+  return { chat, recipient: phone === null ? null : { phone } };
 }
 
 /**

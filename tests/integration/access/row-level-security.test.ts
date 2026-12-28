@@ -30,6 +30,7 @@ const RLS_TABLES = [
   "campaigns",
   "cases",
   "checkins",
+  "client_erasures",
   "clients",
   "follow_ups",
   "jobs",

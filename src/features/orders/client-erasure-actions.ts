@@ -1,0 +1,109 @@
+"use server";
+
+/**
+ * «Удалить по запросу» in the client panel (LGPD, C-30): the owner first sees
+ * what is there and what stands in the way, then erases. The server checks the
+ * person, the orders, the cases, the money and the typed name again
+ * (`eraseClient`, docs/LGPD.md) and writes the journal; the files leave the
+ * storage right after the commit, or within the hour by the job
+ * `client_files_erase` when the storage does not answer.
+ */
+import { headers } from "next/headers";
+import { z } from "zod";
+import { AccessDenied, authorize, routeActor } from "@/server/access";
+import { auditContextFromRequest, withAudit } from "@/server/audit";
+import { errorLabel } from "@/server/auth";
+import { ClientErasureError, eraseClient, previewClientErasure } from "@/server/clients/erase";
+import { eraseClientFiles } from "@/server/clients/erase-files";
+import { fileStorage } from "@/server/files";
+import { appDb, dataSource } from "@/server/repositories";
+import type { ErasurePreview } from "./erasure";
+
+export type ErasureRefusal =
+  | "name"
+  | "open_orders"
+  | "open_cases"
+  | "money"
+  | "not_found"
+  | "demo"
+  | "signed_out"
+  | "forbidden"
+  | "error";
+
+export type ErasurePreviewResult = { status: "ok"; preview: ErasurePreview } | { status: ErasureRefusal };
+
+/** `filesLeft`: the files are still in the storage; the job removes them within the hour. */
+export type EraseClientResult = { status: "ok"; filesLeft: boolean } | { status: ErasureRefusal };
+
+const codeStatus = {
+  FORBIDDEN: "forbidden",
+  NOT_FOUND: "not_found",
+  NAME: "name",
+  OPEN_ORDERS: "open_orders",
+  OPEN_CASES: "open_cases",
+  MONEY: "money",
+} as const;
+
+/** The signed-in person who may edit Orders, or why not. The service lets only the owner go on. */
+async function person() {
+  if (dataSource() !== "db") return { status: "demo" as const };
+  try {
+    const viewer = await authorize("orders", "edit");
+    // Without the real sign-in nobody can be named in the journal, so nothing is erased.
+    return viewer ? { status: "ok" as const, viewer } : { status: "signed_out" as const };
+  } catch (error) {
+    if (error instanceof AccessDenied)
+      return { status: error.status === 401 ? ("signed_out" as const) : ("forbidden" as const) };
+    throw error;
+  }
+}
+
+const clientId = z.uuid();
+
+export async function previewErasureAction(id: string): Promise<ErasurePreviewResult> {
+  const who = await person();
+  if (who.status !== "ok") return who;
+  const parsed = clientId.safeParse(id);
+  if (!parsed.success) return { status: "not_found" };
+  try {
+    const db = await appDb();
+    const preview = await db.transaction((tx) => previewClientErasure(tx, who.viewer.personId, parsed.data));
+    return { status: "ok", preview };
+  } catch (error) {
+    if (error instanceof ClientErasureError) return { status: codeStatus[error.code] };
+    console.error("[lgpd] erasure preview failed:", errorLabel(error));
+    return { status: "error" };
+  }
+}
+
+const input = z
+  .object({ clientId: z.uuid(), typedName: z.string().max(200), moneySettled: z.boolean() })
+  .strict();
+
+/** Erases the client's personal data for good. */
+export async function eraseClientAction(request: z.input<typeof input>): Promise<EraseClientResult> {
+  const who = await person();
+  if (who.status !== "ok") return who;
+  const parsed = input.safeParse(request);
+  if (!parsed.success) return { status: "error" };
+  const db = await appDb();
+  const context = auditContextFromRequest(await headers(), routeActor(who.viewer));
+  try {
+    await withAudit(db, context, (tx, audit) => eraseClient(tx, audit, who.viewer.personId, parsed.data));
+  } catch (error) {
+    if (error instanceof ClientErasureError) return { status: codeStatus[error.code] };
+    console.error("[lgpd] erasure failed:", errorLabel(error));
+    return { status: "error" };
+  }
+  // Committed: from here nothing may answer «not erased».
+  try {
+    const storage = fileStorage();
+    // Without a file storage there were never any files.
+    if (!storage) return { status: "ok", filesLeft: false };
+    const { failed } = await eraseClientFiles(db, storage, context, parsed.data.clientId);
+    return { status: "ok", filesLeft: failed > 0 };
+  } catch (error) {
+    console.error("[lgpd] files of an erased client left for the job:", errorLabel(error));
+    return { status: "ok", filesLeft: true };
+  }
+}

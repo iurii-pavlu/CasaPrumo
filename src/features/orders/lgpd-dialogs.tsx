@@ -41,8 +41,8 @@ export function ExportDataDialog({ name, onCancel, onConfirm }: Props) {
 }
 
 /**
- * "Удалить по запросу" (owner, docs/BACKEND.md §1: hard delete only through
- * the logged LGPD procedure). Phase A shows the confirmation only.
+ * "Удалить по запросу" in the demo: the confirmation only, nothing is erased.
+ * With the database it is `EraseClientDialog` (C-30).
  */
 export function EraseDataDialog({ name, onCancel, onConfirm }: Props) {
   const t = useTranslations("orders.lgpd");

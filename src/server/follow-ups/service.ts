@@ -170,7 +170,7 @@ export async function openFollowUp(
       ),
     )
     .for("update", { of: schema.orders });
-  if (!order) throw new FollowUpError("NOT_FOUND", "No such follow-up");
+  if (!order || order.phone === null) throw new FollowUpError("NOT_FOUND", "No such follow-up");
   const [followUp] = await tx
     .select({ id: schema.followUps.id, kind: schema.followUps.kind, status: schema.followUps.status })
     .from(schema.followUps)

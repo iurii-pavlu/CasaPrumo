@@ -48,7 +48,10 @@ export function OrderCard({ order, client, selected, draggable, onOpen }: Props)
         type="button"
         onClick={onOpen}
         aria-pressed={selected}
-        aria-label={t("card.open", { client: client?.firstName ?? order.number, number: order.number })}
+        aria-label={t("card.open", {
+          client: client?.firstName ?? t("card.erasedClient"),
+          number: order.number,
+        })}
         className="flex min-h-11 w-full flex-col gap-0.5 p-2.5 text-left"
       >
         <span className="flex items-baseline justify-between gap-2">
@@ -62,7 +65,7 @@ export function OrderCard({ order, client, selected, draggable, onOpen }: Props)
             </b>
           )}
         </span>
-        <b className="font-semibold">{client?.firstName}</b>
+        <b className="font-semibold">{client?.firstName ?? t("card.erasedClient")}</b>
         <span>{order.title[locale]}</span>
         <span
           className={cn("text-[11.5px] text-muted-foreground", line?.tone === "success" && "text-success")}

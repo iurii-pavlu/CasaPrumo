@@ -1172,18 +1172,137 @@ $$;
 
 
 --
--- Name: clients_erase_messages(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: clients_erase_linked(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION "public"."clients_erase_messages"() RETURNS "trigger"
+CREATE FUNCTION "public"."clients_erase_linked"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
+DECLARE
+  client_orders uuid[] := ARRAY(SELECT id FROM orders WHERE client_id = NEW.id);
+  client_leads uuid[] := ARRAY(SELECT id FROM leads WHERE client_id = NEW.id);
+  client_jobs uuid[] := ARRAY(SELECT id FROM jobs WHERE order_id = ANY (client_orders));
+  client_quotes uuid[] := ARRAY(SELECT id FROM quotes WHERE order_id = ANY (client_orders));
+  -- Also a Pix on one of the client's QR codes that waits in «Pix без заказа» with no order yet.
+  client_payments uuid[] := ARRAY(
+    SELECT id FROM payments
+     WHERE order_id = ANY (client_orders)
+        OR txid IN (SELECT txid FROM pix_charges WHERE order_id = ANY (client_orders)));
+  client_sets uuid[] := ARRAY(SELECT id FROM measurement_sets WHERE order_id = ANY (client_orders));
+  client_photos uuid[] := ARRAY(
+    SELECT f.id FROM files f JOIN measurements m
+        ON f.id = m.photo_file_id OR (f.entity_type = 'measurement' AND f.entity_id = m.id)
+     WHERE m.set_id = ANY (client_sets));
 BEGIN
+  -- Messages to the client (C-27). Same values as ERASED_MESSAGE in src/server/messaging/erased.ts.
   UPDATE message_queue
      SET rendered_text = '—', wa_link = 'https://wa.me/', updated_at = now()
    WHERE client_id = NEW.id;
+
+  -- The words of the lead, the order, its quotes, its cases.
+  UPDATE leads SET utm = '{}' WHERE id = ANY (client_leads);
+  UPDATE orders
+     SET title = '—', paid_override_reason = erase_person_from(paid_override_reason, OLD.name, OLD.phone_e164, 1)
+   WHERE id = ANY (client_orders);
+  UPDATE quotes SET client_message = NULL, pdf_file_id = NULL WHERE id = ANY (client_quotes);
+  UPDATE quote_items SET note = NULL, pt_phrase = NULL WHERE quote_id = ANY (client_quotes);
+  UPDATE cases SET description = '—', resolution = CASE WHEN resolution IS NULL THEN NULL ELSE '—' END
+   WHERE order_id = ANY (client_orders);
+  -- A review on Google stays public there; here only its stars stay with the order.
+  UPDATE reviews SET author_masked = NULL, external_id = NULL
+   WHERE client_id = NEW.id OR order_id = ANY (client_orders);
+
+  -- What was seen at the client's home: the position at Start, notes, measurements, photos.
+  UPDATE jobs SET start_geo = NULL WHERE id = ANY (client_jobs);
+  UPDATE stock_movements SET note = NULL WHERE job_id = ANY (client_jobs) AND note IS NOT NULL;
+  DELETE FROM measurements WHERE set_id = ANY (client_sets);
+  DELETE FROM measurement_sets WHERE id = ANY (client_sets);
+  DELETE FROM order_photo_consents WHERE order_id = ANY (client_orders);
+  UPDATE files SET deleted_at = coalesce(deleted_at, now())
+   WHERE id = ANY (client_photos)
+      OR (entity_type = 'job' AND entity_id = ANY (client_jobs))
+      OR (entity_type = 'quote' AND entity_id = ANY (client_quotes));
+
+  -- The Instagram bot's conversation, once a lead of this client points to it (C-14 links them).
+  UPDATE bot_conversations
+     SET manychat_contact_id = 'erased-' || id, ig_username = NULL, first_name = NULL, city = NULL,
+         district = NULL, photo_url = NULL
+   WHERE lead_id = ANY (client_leads);
+
+  -- Money: the amounts, dates and Pix ids stay; the payer's name and the client's name in the texts go.
+  UPDATE payments
+     SET payer_name_masked = NULL,
+         reversal_reason = erase_person_from(reversal_reason, OLD.name, OLD.phone_e164, 5)
+   WHERE id = ANY (client_payments);
+  UPDATE payment_refunds
+     SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5),
+         reversal_reason = erase_person_from(reversal_reason, OLD.name, OLD.phone_e164, 5)
+   WHERE order_id = ANY (client_orders)
+      OR payment_id = ANY (client_payments);
+  UPDATE unmatched_payments SET resolution_note = erase_person_from(resolution_note, OLD.name, OLD.phone_e164, 1)
+   WHERE payment_id = ANY (client_payments);
+  -- «Pix без заказа · Joana S.» names the payer as the bank does: cut at the name.
+  UPDATE ledger_entries
+     SET description = CASE
+           WHEN payment_id = ANY (client_payments) AND description LIKE 'Pix без заказа · %' THEN 'Pix без заказа'
+           ELSE erase_person_from(description, OLD.name, OLD.phone_e164, 1) END
+   WHERE order_id = ANY (client_orders) OR payment_id = ANY (client_payments);
+  UPDATE partner_commissions SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5)
+   WHERE order_id = ANY (client_orders);
+  UPDATE overpayments SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5)
+   WHERE order_id = ANY (client_orders);
+  UPDATE payout_adjustments SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5)
+   WHERE overpayment_id IN (SELECT id FROM overpayments WHERE order_id = ANY (client_orders));
+
+  -- The files themselves are in the storage, out of this transaction: every folder of the client's
+  -- visits and quotes is written down here and emptied after the commit (`eraseClientFiles`).
+  INSERT INTO client_erasures (client_id, erased_at, erased_by, file_prefixes)
+  VALUES (NEW.id, NEW.deleted_at, app_scope_user(),
+    ARRAY(SELECT 'jobs/' || j || '/' FROM unnest(client_jobs) AS j)
+    || ARRAY(SELECT 'quotes/' || q || '/' FROM unnest(client_quotes) AS q))
+  ON CONFLICT (client_id) DO NOTHING;
   RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: clients_erase_row(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."clients_erase_row"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  by_app boolean := current_user <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = TG_RELID);
+BEGIN
+  IF OLD.deleted_at IS NOT NULL THEN
+    IF by_app THEN
+      RAISE EXCEPTION 'an erased client is not changed' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.deleted_at IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF by_app AND NOT app_scope_is_owner() THEN
+    RAISE EXCEPTION 'a client is erased by the owner only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  NEW.name := '—';
+  NEW.phone_e164 := NULL;
+  NEW.district := NULL;
+  NEW.condo := NULL;
+  NEW.address := NULL;
+  NEW.access_status := NULL;
+  NEW.birth_date := NULL;
+  NEW.notes := NULL;
+  NEW.tags := '{}';
+  NEW.marketing_consent := false;
+  NEW.consent_at := NULL;
+  NEW.consent_source := NULL;
+  RETURN NEW;
 END;
 $$;
 
@@ -1209,6 +1328,40 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+
+--
+-- Name: erase_person_from("text", "text", "text", integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."erase_person_from"("t" "text", "person" "text", "phone" "text", "min_length" integer) RETURNS "text"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  word text;
+  digits text := regexp_replace(coalesce(phone, ''), '\D', '', 'g');
+BEGIN
+  IF t IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF length(digits) >= 8 THEN
+    -- The number as it may be typed: with or without +55, the area code and the leading 9.
+    t := regexp_replace(t,
+      '(\+?\m55[ .-]?)?(\(?\m0?' || substr(digits, 3, 2) || '\)?[ .-]?)?(9[ .-]?)?'
+        || left(right(digits, 8), 4) || '[ .-]?' || right(digits, 4), '—', 'g');
+  END IF;
+  -- Whole words of 3 letters or longer (not «de», «da»), whatever the case. Split at ASCII
+  -- punctuation, so no word holds a character with a meaning in a regular expression.
+  FOR word IN
+    SELECT w FROM regexp_split_to_table(person, '[[:space:][:punct:]«»—]+') AS w
+     WHERE length(w) >= 3 ORDER BY length(w) DESC
+  LOOP
+    t := regexp_replace(t, '(^|[[:space:][:punct:]«»—])' || word || '(?=$|[[:space:][:punct:]«»—])', '\1—', 'gi');
+  END LOOP;
+  RETURN CASE WHEN length(trim(t)) >= min_length THEN t ELSE 'Удалено (LGPD)' END;
+END;
+$_$;
 
 
 --
@@ -1397,6 +1550,27 @@ BEGIN
   END IF;
   RETURN NULL;
 END
+$$;
+
+
+--
+-- Name: refuse_erased_client(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."refuse_erased_client"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  erased_at timestamptz;
+BEGIN
+  -- The lock waits for an erasure under way and then reads its result.
+  SELECT deleted_at INTO erased_at FROM clients WHERE id = NEW.client_id FOR KEY SHARE;
+  IF erased_at IS NOT NULL THEN
+    RAISE EXCEPTION 'nothing is added for an erased client' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
 $$;
 
 
@@ -2249,13 +2423,29 @@ CREATE TABLE "public"."cities" (
 
 
 --
+-- Name: client_erasures; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."client_erasures" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "client_id" "uuid" NOT NULL,
+    "erased_at" timestamp with time zone NOT NULL,
+    "erased_by" "uuid",
+    "file_prefixes" "text"[] NOT NULL,
+    "files_erased_at" timestamp with time zone,
+    "files_erased" integer,
+    CONSTRAINT "client_erasures_files" CHECK (((("files_erased_at" IS NULL) = ("files_erased" IS NULL)) AND (COALESCE("files_erased", 0) >= 0)))
+);
+
+
+--
 -- Name: clients; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE "public"."clients" (
     "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
     "name" "text" NOT NULL,
-    "phone_e164" "text" NOT NULL,
+    "phone_e164" "text",
     "city_id" "uuid" NOT NULL,
     "district" "text",
     "condo" "text",
@@ -2277,6 +2467,11 @@ CREATE TABLE "public"."clients" (
     "deleted_at" timestamp with time zone,
     CONSTRAINT "clients_campaign_code_format" CHECK ((("campaign_code" IS NULL) OR ("campaign_code" ~ '^[A-Z0-9]{2,12}$'::"text"))),
     CONSTRAINT "clients_consent_recorded" CHECK (("marketing_consent" = (("consent_at" IS NOT NULL) AND ("consent_source" IS NOT NULL)))),
+    CONSTRAINT "clients_erased_empty" CHECK (
+CASE
+    WHEN ("deleted_at" IS NULL) THEN ("phone_e164" IS NOT NULL)
+    ELSE (("name" = '—'::"text") AND ("phone_e164" IS NULL) AND ("district" IS NULL) AND ("condo" IS NULL) AND ("address" IS NULL) AND ("access_status" IS NULL) AND ("birth_date" IS NULL) AND ("notes" IS NULL) AND ("tags" = '{}'::"text"[]) AND (NOT "marketing_consent"))
+END),
     CONSTRAINT "clients_phone_e164_format" CHECK (("phone_e164" ~ '^\+[1-9][0-9]{7,14}$'::"text")),
     CONSTRAINT "clients_source_detail" CHECK ((("source_detail" IS NULL) OR ("source" = 'ai_assistant'::"public"."lead_source")))
 );
@@ -4388,7 +4583,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
-	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
+	(55, 'bffb0e764f7932d1bf44a4c2d7393e378f01685b348ab55dcb615548d2330cd7', 1798417384758);
 
 
 --
@@ -4622,6 +4818,12 @@ INSERT INTO "public"."cities" ("id", "code", "slug", "name", "launched", "launch
 	('01a2b934-3631-767c-955f-fbe294f739ea', 'ITJ', 'itajai', 'Itajaí', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00'),
 	('01a2b934-3631-7841-99eb-190a20d7eb42', 'ITP', 'itapema', 'Itapema', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00'),
 	('01a2b934-3631-7448-b4f7-4f952eec1ac3', 'FLN', 'florianopolis', 'Florianópolis', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00');
+
+
+--
+-- Data for Name: client_erasures; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -5443,7 +5645,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
 
 
 --
@@ -5730,6 +5932,14 @@ ALTER TABLE ONLY "public"."checkins"
 
 ALTER TABLE ONLY "public"."cities"
     ADD CONSTRAINT "cities_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: client_erasures client_erasures_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_erasures"
+    ADD CONSTRAINT "client_erasures_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -6577,6 +6787,20 @@ CREATE UNIQUE INDEX "cities_slug_key" ON "public"."cities" USING "btree" ("slug"
 
 
 --
+-- Name: client_erasures_client_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "client_erasures_client_key" ON "public"."client_erasures" USING "btree" ("client_id");
+
+
+--
+-- Name: client_erasures_files_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "client_erasures_files_idx" ON "public"."client_erasures" USING "btree" ("erased_at") WHERE ("files_erased_at" IS NULL);
+
+
+--
 -- Name: clients_city_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7364,10 +7588,17 @@ CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "publi
 
 
 --
--- Name: clients clients_erase_messages; Type: TRIGGER; Schema: public; Owner: -
+-- Name: clients clients_erase_linked; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER "clients_erase_messages" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_messages"();
+CREATE TRIGGER "clients_erase_linked" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_linked"();
+
+
+--
+-- Name: clients clients_erase_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "clients_erase_row" BEFORE UPDATE ON "public"."clients" FOR EACH ROW EXECUTE FUNCTION "public"."clients_erase_row"();
 
 
 --
@@ -7378,10 +7609,31 @@ CREATE TRIGGER "clients_partner_owner_only" BEFORE INSERT OR UPDATE ON "public".
 
 
 --
+-- Name: leads leads_live_client; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "leads_live_client" BEFORE INSERT ON "public"."leads" FOR EACH ROW EXECUTE FUNCTION "public"."refuse_erased_client"();
+
+
+--
+-- Name: message_queue message_queue_live_client; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "message_queue_live_client" BEFORE INSERT ON "public"."message_queue" FOR EACH ROW EXECUTE FUNCTION "public"."refuse_erased_client"();
+
+
+--
 -- Name: order_installers order_installers_shares_max; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE CONSTRAINT TRIGGER "order_installers_shares_max" AFTER INSERT OR UPDATE OF "order_id", "share_bp" ON "public"."order_installers" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "public"."order_installers_check_shares"();
+
+
+--
+-- Name: orders orders_live_client; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "orders_live_client" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."refuse_erased_client"();
 
 
 --
@@ -7669,6 +7921,22 @@ ALTER TABLE ONLY "public"."checkins"
 
 ALTER TABLE ONLY "public"."checkins"
     ADD CONSTRAINT "checkins_kr_id_key_results_id_fk" FOREIGN KEY ("kr_id") REFERENCES "public"."key_results"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: client_erasures client_erasures_client_id_clients_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_erasures"
+    ADD CONSTRAINT "client_erasures_client_id_clients_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."clients"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: client_erasures client_erasures_erased_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_erasures"
+    ADD CONSTRAINT "client_erasures_erased_by_users_id_fk" FOREIGN KEY ("erased_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
 
 
 --
@@ -8769,6 +9037,26 @@ CREATE POLICY "checkins_insert" ON "public"."checkins" FOR INSERT TO "casaprumo_
 --
 
 CREATE POLICY "checkins_read" ON "public"."checkins" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: client_erasures; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."client_erasures" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: client_erasures client_erasures_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_erasures_read" ON "public"."client_erasures" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: client_erasures client_erasures_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_erasures_write" ON "public"."client_erasures" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
 
 
 --
@@ -10094,10 +10382,31 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."cities" TO "casaprumo_app";
 
 
 --
+-- Name: TABLE "client_erasures"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE "public"."client_erasures" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_erasures"."files_erased_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("files_erased_at") ON TABLE "public"."client_erasures" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_erasures"."files_erased"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("files_erased") ON TABLE "public"."client_erasures" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "clients"; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."clients" TO "casaprumo_app";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."clients" TO "casaprumo_app";
 
 
 --

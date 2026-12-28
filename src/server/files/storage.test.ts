@@ -37,4 +37,14 @@ describe("S3 file storage settings (B-16)", () => {
     expect(await storage.get("a/b.pdf")).toEqual(Uint8Array.of(1, 2, 3));
     expect(await storage.get("missing")).toBeNull();
   });
+
+  it("lists one folder only and deletes a file for good (LGPD erasure, C-30)", async () => {
+    const storage = new MemoryFileStorage();
+    for (const key of ["jobs/1/a.jpg", "jobs/1/measurements/b.jpg", "jobs/10/c.jpg", "quotes/1/d.pdf"])
+      await storage.put(key, Uint8Array.of(1), "image/jpeg");
+    expect(await storage.list("jobs/1/")).toEqual(["jobs/1/a.jpg", "jobs/1/measurements/b.jpg"]);
+    await storage.delete("jobs/1/a.jpg");
+    await storage.delete("jobs/1/a.jpg");
+    expect(await storage.list("jobs/1/")).toEqual(["jobs/1/measurements/b.jpg"]);
+  });
 });

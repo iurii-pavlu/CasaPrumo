@@ -112,9 +112,11 @@ export async function sendQuote(
         })
         .from(orders)
         .innerJoin(clients, eq(clients.id, orders.clientId))
-        .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt)))
+        // An erased client (LGPD) gets no message, not even the chat of a quote sent before.
+        .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt), isNull(clients.deletedAt)))
         .for("update", { of: orders });
-      if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
+      if (!order || order.phone === null)
+        throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderNumber });
       const source = await loadQuotePdfSource(tx, orderNumber, now);
       if (!source) throw new QuoteError("QUOTE_NOT_FOUND", "This order has no quote", { orderNumber });
       const { quote } = source;
