@@ -55,10 +55,12 @@ RUN go vet ./... && CGO_ENABLED=0 go test -count=1 ./... \
 FROM ${PG_IMAGE}
 COPY --from=walg /out/wal-g /out/age /out/age-keygen /usr/local/bin/
 COPY --from=agent /out/cp-backup-agent /usr/local/bin/
-# The two halves of a restore that replaces the database (B-37b, B-38a-2; docs/RUNBOOK_RESTORE.md):
+# The pieces of a restore that replaces the database (B-37b, B-38a-2; docs/RUNBOOK_RESTORE.md):
 # the same scripts on the PC (`npm run backup -- restore`) and on the server (deploy/restore.sh).
 COPY --chmod=755 scripts/restore-fetch.sh /usr/local/bin/cp-restore-fetch
 COPY --chmod=755 scripts/restore-settle.sh /usr/local/bin/cp-restore-settle
+COPY --chmod=755 scripts/restore-timelines.sh /usr/local/bin/cp-restore-timelines
+COPY --chmod=755 scripts/restore-wal.sh /usr/local/bin/cp-restore-wal
 # The agent's socket (a volume on the server, shared only with the worker; empty on the PC).
 RUN mkdir -p /run/cp-backup && chown postgres:postgres /run/cp-backup && chmod 755 /run/cp-backup
 # Backups land here (a Docker volume in docker-compose.yml). A new named volume takes this
