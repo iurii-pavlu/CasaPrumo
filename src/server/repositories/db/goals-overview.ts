@@ -11,12 +11,13 @@
  * - Funnel: `metric_events` since the sprint started, under the objective whose
  *   KR is bound to the sprint's OMTM metric.
  */
-import { and, count, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { City, CityId, FinanceWeek } from "@/demo/types";
 import type { GoalsOverview } from "@/features/goals/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { sprintCountsUntil } from "@/server/goals/metric-values";
+import { funnelCounts } from "@/server/metrics/funnel-counts";
 import { currentSprint, weekOf } from "./goals";
 import { funnelOf } from "./metrics";
 import { localDate } from "./shared";
@@ -145,16 +146,11 @@ export async function loadGoalsOverview(
   // Events from the sprint's first day (local midnight) up to now.
   const funnel = sprint
     ? funnelOf(
-        await db
-          .select({ stage: schema.metricEvents.stage, n: count() })
-          .from(schema.metricEvents)
-          .where(
-            and(
-              gte(schema.metricEvents.ts, new Date(`${sprint.startsOn}T00:00:00-03:00`)),
-              lt(schema.metricEvents.ts, sprintCountsUntil(sprint.endsOn, input.now)),
-            ),
-          )
-          .groupBy(schema.metricEvents.stage),
+        await funnelCounts(
+          db,
+          new Date(`${sprint.startsOn}T00:00:00-03:00`),
+          sprintCountsUntil(sprint.endsOn, input.now),
+        ),
       )
     : funnelOf([]);
   const omtm = sprint?.omtmMetricKey ?? null;

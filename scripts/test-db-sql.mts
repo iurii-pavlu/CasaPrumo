@@ -86,15 +86,20 @@ GRANT casaprumo_app TO casaprumo_reporting;
 GRANT casaprumo_reporting TO CURRENT_USER;
 `;
 
-// The views of the agents belong to casaprumo_reporting (drizzle/0023), so the tables' row-level
-// security applies to them; --no-owner leaves them to whoever applies the file.
-const footer = `-- The agents' reporting views read the tables as casaprumo_reporting (drizzle/0023).
+// The views of the agents belong to casaprumo_reporting (drizzle/0023), and so do the functions
+// they call (drizzle/0053), so the tables' row-level security applies to them; --no-owner leaves
+// them to whoever applies the file.
+const footer = `-- The agents' reporting views and their functions read the tables as casaprumo_reporting (drizzle/0023).
 DO $$
 DECLARE
   v record;
+  f regprocedure;
 BEGIN
   FOR v IN SELECT schemaname, viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
     EXECUTE format('ALTER VIEW %I.%I OWNER TO casaprumo_reporting', v.schemaname, v.viewname);
+  END LOOP;
+  FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'reporting'::regnamespace LOOP
+    EXECUTE format('ALTER FUNCTION %s OWNER TO casaprumo_reporting', f);
   END LOOP;
 END
 $$;

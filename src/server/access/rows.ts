@@ -42,13 +42,13 @@ export type RowSection = Exclude<keyof Repositories, "source">;
 
 /**
  * Sections a role whose rows are limited may read at all. Installers read their
- * own jobs (the phone app, B-21a); contractors their own tasks (Goals) and own
- * posts (Social, A-34b). The other roles see whole modules, as far as the role
+ * own jobs (the phone app, B-21a); contractors their own panel (campaigns, C-15),
+ * own tasks (Goals) and own posts (Social, A-34b). The other roles see whole modules, as far as the role
  * matrix opens them.
  */
 const limitedSections: Partial<Record<RowScope["role"], readonly RowSection[]>> = {
   installer: ["jobs"],
-  contractor: ["goals", "social"],
+  contractor: ["contractor", "goals", "social"],
 };
 
 /** Whether `scope` may read `section` at all; the rows inside are filtered further. */

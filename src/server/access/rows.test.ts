@@ -20,12 +20,13 @@ describe("row scope (B-11)", () => {
     expect(() => rowScopeOf({ role: "owner", personId: "" })).toThrow(/not a user id/);
   });
 
-  it("limits installers to Jobs and contractors to Goals and Social", () => {
+  it("limits installers to Jobs and contractors to their panel, Goals and Social", () => {
     const installer = rowScopeOf({ role: "installer", personId: ID });
     const contractor = rowScopeOf({ role: "contractor", personId: ID });
     expect(canReadSection(installer, "jobs")).toBe(true);
-    for (const section of ["orders", "quotes", "finance", "team", "goals", "reports"] as const)
+    for (const section of ["orders", "quotes", "finance", "team", "goals", "reports", "contractor"] as const)
       expect(canReadSection(installer, section), section).toBe(false);
+    expect(canReadSection(contractor, "contractor")).toBe(true);
     expect(canReadSection(contractor, "goals")).toBe(true);
     expect(canReadSection(contractor, "social")).toBe(true);
     for (const section of [

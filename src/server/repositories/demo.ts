@@ -314,6 +314,7 @@ export const demoRepositories: Repositories = {
   metrics: { load: async () => demoMetricsData },
   marketing: { load: async () => demoMarketingData },
   portfolio: { load: async () => demoPortfolio },
+  contractor: { load: async () => null },
   social: { load: async () => demoSocialData },
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
   settings: {

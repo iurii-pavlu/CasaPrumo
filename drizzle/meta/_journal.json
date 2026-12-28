@@ -372,6 +372,13 @@
       "when": 1798415005279,
       "tag": "0052_erase_client_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798417187620,
+      "tag": "0053_contractor_campaigns",
+      "breakpoints": true
     }
   ]
 }

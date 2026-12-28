@@ -2,6 +2,7 @@
  * Repository interfaces (B-06a, B-06b, B-06c): what a screen may read, whatever the source.
  * Two implementations: the demo set (`demo.ts`) and PostgreSQL (`db/`).
  */
+import type { ContractorPanelData, PanelQuery } from "@/features/contractor/data";
 import type { FinanceData } from "@/features/finance/data";
 import type { GoalsData } from "@/features/goals/data";
 import type { FirstStepsData } from "@/features/goals/first-steps-data";
@@ -98,6 +99,14 @@ export interface PortfolioRepository {
   load(): Promise<PortfolioData>;
 }
 
+export interface ContractorRepository {
+  /**
+   * One contractor's panel (S-25, C-15): own campaigns as sums, own tasks. A contractor's own, or any
+   * contractor's for the owner; everyone else is refused. Null in the demo: the screen reads the demo set.
+   */
+  load(query: PanelQuery): Promise<ContractorPanelData | null>;
+}
+
 export interface SocialRepository {
   /** Posts, media, accounts and followers (S-18). */
   load(): Promise<SocialData>;
@@ -154,6 +163,7 @@ export interface Repositories {
   metrics: MetricsRepository;
   marketing: MarketingRepository;
   portfolio: PortfolioRepository;
+  contractor: ContractorRepository;
   social: SocialRepository;
   reports: ReportsRepository;
   settings: SettingsRepository;

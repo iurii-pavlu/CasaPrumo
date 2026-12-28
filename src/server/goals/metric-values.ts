@@ -20,9 +20,10 @@
  * next sprint's orders never move it. Only `active_partners` stays as of now:
  * the database keeps no history of a partner's status.
  */
-import { and, avg, count, eq, gte, inArray, isNull, lt, lte, ne } from "drizzle-orm";
+import { and, avg, count, eq, gte, isNull, lte, ne } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { DbExecutor } from "@/server/audit/types";
+import { funnelCounts } from "@/server/metrics/funnel-counts";
 import {
   ACTIVE_PARTNERS_METRIC,
   AVERAGE_TICKET_METRIC,
@@ -78,17 +79,7 @@ export async function boundMetricValues(
   if (want.has(LEAD_TO_AGREED_QUOTE_METRIC)) {
     // The steps «dialogs» and «agreed» of the funnel (`funnelOf`). Counted here: the worker reads this
     // file for the morning digest, and the screens' repositories do not load in plain Node.
-    const steps = await db
-      .select({ stage: schema.metricEvents.stage, n: count() })
-      .from(schema.metricEvents)
-      .where(
-        and(
-          inArray(schema.metricEvents.stage, ["dialog_started", "quote_accepted"]),
-          gte(schema.metricEvents.ts, from),
-          lt(schema.metricEvents.ts, until),
-        ),
-      )
-      .groupBy(schema.metricEvents.stage);
+    const steps = await funnelCounts(db, from, until);
     const events = (stage: string) => steps.find((s) => s.stage === stage)?.n ?? 0;
     const dialogs = events("dialog_started");
     values.set(
