@@ -22,6 +22,8 @@ export function reportLabels(t: FullTranslate, locale: Locale): ReportLabels {
     switch (ref.ns) {
       case "line":
         return t(`reports.builder.lines.${ref.key}`, { count: ref.count ?? 0 });
+      case "payNoCity":
+        return t("reports.builder.lines.payNoCity", { name: ref.person[locale] });
       case "category":
         return t(`finance.categories.${ref.key}`);
       case "channel":

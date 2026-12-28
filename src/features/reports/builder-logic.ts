@@ -156,6 +156,8 @@ export function reportQuery({ type, period, range, city }: ReportSpec): URLSearc
  */
 export type TextRef =
   | { ns: "line"; key: ReportLine; count?: number }
+  /** An installer's pay for work in more than one city. */
+  | { ns: "payNoCity"; person: LocalizedText }
   | { ns: "category" | "channel" | "adChannel" | "campaignChannel" | "city" | "status"; key: string }
   | { ns: "localized"; value: LocalizedText }
   | { ns: "raw"; value: string };
@@ -188,8 +190,10 @@ export type ReportNoteId =
   | "contractorsOnly"
   | "campaignCity"
   | "paidOut"
+  | "payNoCity"
   | "accruedMonths"
-  | "sharedOrders";
+  | "sharedOrders"
+  | "noInstaller";
 
 export interface ReportNote {
   id: ReportNoteId;
@@ -506,6 +510,11 @@ function contractorsReport(spec: ReportSpec, src: ReportSources): Report {
  * and once in the total. «Выплачено» is the P&L's payout expense of the person;
  * «Начислено» is the accrued amount of Finance → Выплаты, kept per calendar month
  * and for all cities together, so it shows for whole months only.
+ *
+ * A month's payout for work in several cities is one expense of no city, and no
+ * rule divides it. One city's report shows it whole on a line of its own, outside
+ * the total: the cities' totals and these lines, counted once, are the total of
+ * «Все города», as in the P&L by city.
  */
 function installersReport(spec: ReportSpec, src: ReportSources, detail: ReportDetail): Report {
   const paid = detail.installerOrders ? paidOrdersIn(spec.range, spec.city, src.orders) : [];
@@ -513,20 +522,23 @@ function installersReport(spec: ReportSpec, src: ReportSources, detail: ReportDe
     spec.city === "all" && isWholeMonths(spec.range, src.today)
       ? src.payouts.filter((p) => p.period.from >= spec.range.from && p.period.from <= spec.range.to)
       : null;
-  const paidOut = entriesIn(spec.city, src.ledger).filter(
+  const payouts = src.ledger.filter(
     (e) => e.type === "expense" && e.category === "payouts" && e.personId && inPeriod(e, spec.range),
   );
+  const paidOut = entriesIn(spec.city, payouts);
+  const noCity = spec.city === "all" ? [] : payouts.filter((e) => !e.cityId);
   const teamOf = (personId: string) => {
     const own = new Set(src.team.filter((m) => m.personId === personId).map((m) => m.orderNumber));
     return paid.filter((o) => own.has(o.number));
   };
-  const rows = src.people
-    .map((person) => ({
-      person,
-      orders: teamOf(person.id),
-      accrued: accrued?.filter((p) => p.personId === person.id) ?? [],
-      paidOut: paidOut.filter((e) => e.personId === person.id),
-    }))
+  const people = src.people.map((person) => ({
+    person,
+    orders: teamOf(person.id),
+    accrued: accrued?.filter((p) => p.personId === person.id) ?? [],
+    paidOut: paidOut.filter((e) => e.personId === person.id),
+    noCity: noCity.filter((e) => e.personId === person.id),
+  }));
+  const rows = people
     .filter((r) => r.orders.length + r.accrued.length + r.paidOut.length > 0)
     .sort((a, b) => amountOf(b.orders) - amountOf(a.orders));
   const inTeams = new Set(src.team.map((m) => m.orderNumber));
@@ -550,15 +562,33 @@ function installersReport(spec: ReportSpec, src: ReportSources, detail: ReportDe
       ...(accrued ? [{ id: "accrued", kind: "money" } as const] : []),
       { id: "paidOut", kind: "money" },
     ],
-    rows: rows.map((r) => ({
-      id: r.person.id,
-      cells: { person: localized(r.person.displayName), ...cells(r.orders, r.accrued, r.paidOut) },
-    })),
+    rows: [
+      ...rows.map((r) => ({
+        id: r.person.id,
+        cells: {
+          person: localized(r.person.displayName),
+          ...cells(r.orders, r.accrued, r.paidOut),
+          // Money did go to them, only not for this city alone: not R$ 0,00.
+          ...(r.paidOut.length === 0 && r.noCity.length > 0 && { paidOut: null }),
+        },
+      })),
+      ...people
+        .filter((r) => r.noCity.length > 0)
+        .map((r) => ({
+          id: `${r.person.id}-no-city`,
+          cells: {
+            person: { ns: "payNoCity" as const, person: r.person.displayName },
+            paidOut: sumCents(r.noCity.map((e) => e.amountCents)),
+          },
+        })),
+    ],
     totals: { person: line("total"), ...cells(withTeam, accrued ?? [], paidOut) },
     notes: notesOf(
       detail.installerOrders && "agreedAmount",
       rows.reduce((n, r) => n + r.orders.length, 0) > withTeam.length && "sharedOrders",
+      withTeam.length < paid.length && "noInstaller",
       "paidOut",
+      noCity.length > 0 && "payNoCity",
       accrued === null && "accruedMonths",
     ),
   };

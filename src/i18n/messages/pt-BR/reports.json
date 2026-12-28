@@ -73,11 +73,12 @@
         "profit": "Lucro",
         "total": "Total",
         "totalOrders": "Total: {count, plural, one {# pedido} other {# pedidos}}",
-        "unallocated": "Não alocado"
+        "unallocated": "Não alocado",
+        "payNoCity": "{name} · mais de uma cidade"
       },
       "notes": {
         "cashBasis": "Regime de caixa: receitas e despesas no dia do pagamento, investimentos em ferramentas ficam de fora. Os números batem com Finanças.",
-        "cityOnlyAllocated": "Para uma cidade entram só os lançamentos dessa cidade; despesas gerais sem cidade ficam de fora.",
+        "cityOnlyAllocated": "Para uma cidade entram só os lançamentos dessa cidade; despesas gerais e repasses a instaladores por trabalho em cidades diferentes ficam de fora.",
         "agreedAmount": "Valor dos pedidos: o preço combinado dos pedidos que estão pagos agora. O dinheiro já sem as devoluções está no resultado (DRE).",
         "adWeekOnly": "No protótipo os dados de anúncios existem só para a semana {range}.",
         "spendLate": "O gasto não foi lançado em todos os dias: há um canal ou uma campanha com gasto só até {date}. Os pedidos depois desse dia já contam, por isso o CAC pode parecer menor.",
@@ -87,7 +88,9 @@
         "campaignCity": "A cidade é da campanha, não do cliente: a campanha aparece com todos os seus resultados, e uma campanha de todas as cidades está no relatório de cada cidade.",
         "paidOut": "Pago: o dinheiro que saiu para o instalador nesses dias, como na DRE por instalador.",
         "accruedMonths": "O valor acumulado é por mês inteiro e de todas as cidades juntas: para ver, escolha um mês e «Todas as cidades».",
-        "sharedOrders": "Um pedido de dois instaladores está na linha de cada um e conta uma vez no total."
+        "sharedOrders": "Um pedido de dois instaladores está na linha de cada um e conta uma vez no total.",
+        "payNoCity": "Linha «mais de uma cidade»: um repasse por trabalho em cidades diferentes. Aparece inteiro e não entra no total da cidade. Os totais das cidades mais essas linhas, contadas uma só vez, dão o «Pago» do relatório «Todas as cidades».",
+        "noInstaller": "Há pedidos pagos sem instalador: eles não estão aqui, por isso o total de pedidos é menor que no relatório «Pedidos»."
       }
     },
     "aiUsage": {

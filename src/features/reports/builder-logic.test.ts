@@ -46,7 +46,11 @@ const noteIds = (r: Report) => r.notes.map((n) => n.id);
 
 const labels = {
   column: (id: string) => id,
-  text: (ref: TextRef) => (ref.ns === "raw" ? ref.value : ref.ns === "localized" ? ref.value.ru : ref.key),
+  text: (ref: TextRef) => {
+    if (ref.ns === "raw") return ref.value;
+    if (ref.ns === "localized") return ref.value.ru;
+    return ref.ns === "payNoCity" ? `${ref.person.ru} (no city)` : ref.key;
+  },
   date: (iso: string) => iso,
 };
 
@@ -454,6 +458,75 @@ describe("installers report", () => {
       expect(noteIds(r)).toContain("accruedMonths");
     }
     expect(noteIds(report(spec, src))).not.toContain("accruedMonths");
+  });
+
+  describe("a payout for work in two cities", () => {
+    const pay = (
+      id: string,
+      personId: string,
+      amountCents: number,
+      cityId?: "blumenau" | "balneario-camboriu",
+    ) => ({
+      ...src.ledger[0]!,
+      id,
+      personId,
+      amountCents,
+      ...(cityId && { cityId }),
+    });
+    const two: ReportSources = {
+      ...src,
+      team: [{ orderNumber: first!.number, personId: "a" }],
+      ledger: [
+        pay("both", "a", 25_000),
+        pay("blu", "b", 10_000, "blumenau"),
+        pay("bc", "b", 7_000, "balneario-camboriu"),
+        pay("b-both", "b", 1_000),
+      ],
+    };
+    const inCity = (city: ReportSpec["city"]) => report({ ...spec, city }, two);
+
+    it("stands whole on a line of its own in each city, outside the total", () => {
+      const r = inCity(first!.cityId);
+      // The person with orders here but no pay for this city alone: unknown, not R$ 0,00.
+      expect(cellOf(r, "a", "orders")).toBe(1);
+      expect(cellOf(r, "a", "paidOut")).toBeNull();
+      expect(cellOf(r, "a-no-city", "paidOut")).toBe(25_000);
+      expect(cellOf(r, "b-no-city", "paidOut")).toBe(1_000);
+      expect(noteIds(r)).toContain("payNoCity");
+      expect(inCity("blumenau").totals.paidOut).toBe(10_000);
+      expect(cellOf(inCity("blumenau"), "b", "paidOut")).toBe(10_000);
+      expect(inCity("balneario-camboriu").totals.paidOut).toBe(7_000);
+    });
+
+    it("the cities and these lines add up to the report of all cities, and the P&L by city agrees", () => {
+      const all = inCity("all");
+      expect(all.rows.map((x) => x.id).sort()).toEqual(["a", "b"]);
+      expect(all.totals.paidOut).toBe(43_000);
+      expect(noteIds(all)).not.toContain("payNoCity");
+      const cities = (["blumenau", "balneario-camboriu"] as const).map(inCity);
+      const own = cities.map((r) => r.totals.paidOut as number);
+      const lines = cities[0]!.rows
+        .filter((x) => x.id.endsWith("-no-city"))
+        .map((x) => x.cells.paidOut as number);
+      expect(sumCents([...own, ...lines])).toBe(43_000);
+
+      const costs = (city: ReportSpec["city"]) =>
+        cellOf(report({ ...spec, type: "pnl", city }, two), "expense-payouts", "amount");
+      expect(costs("all")).toBe(43_000);
+      expect([costs("blumenau"), costs("balneario-camboriu")]).toEqual(own);
+    });
+
+    it("the accountant and the CSV get the same line", () => {
+      const r = report({ ...spec, city: "blumenau" }, two, accountantDetail);
+      expect(r.rows.map((x) => x.id)).toEqual(["b", "a-no-city", "b-no-city"]);
+      expect(reportCsv(r, labels)).toContain("Аня (no city);250,00");
+    });
+  });
+
+  it("a paid order without an installer is not in the total, and a note says so", () => {
+    expect(noteIds(report(spec, src))).toContain("noInstaller");
+    const everyone = src.orders.map((o) => ({ orderNumber: o.number, personId: "a" }));
+    expect(noteIds(report(spec, { ...src, team: everyone }))).not.toContain("noInstaller");
   });
 
   it("without Team: the pay alone, no orders or revenue of a person", () => {

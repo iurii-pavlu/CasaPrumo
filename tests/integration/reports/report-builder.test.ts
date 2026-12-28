@@ -7,9 +7,10 @@ import type { Report, ReportSpec } from "@/features/reports/builder-logic";
 import { reportDetail, reportFor } from "@/features/reports/report-access";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
-import { auditContextFromRequest, type DbExecutor } from "@/server/audit";
+import { auditContextFromRequest, withAudit, type DbExecutor } from "@/server/audit";
 import { auditedExport } from "@/server/audit/export";
 import { printedReport } from "@/server/exports/report";
+import { payInstallerPayout } from "@/server/payouts/payouts";
 import { dbRepositories } from "@/server/repositories/db";
 import { loadReportCalendar, loadReportSources } from "@/server/repositories/db/reports";
 import { asOwner, inWorld } from "../installer/world";
@@ -207,6 +208,57 @@ describe("report builder on the database (C-18)", () => {
       const pay = await build(tx, "accountant", { type: "installers", range: MARCH });
       expect(pay.rows.map((x) => Object.keys(x.cells).sort())).toEqual([["accrued", "paidOut", "person"]]);
       expect(pay.totals).toMatchObject({ accrued: 41_000, paidOut: 25_000 });
+    });
+  });
+
+  it("a payout for work in two cities: whole on its own line in each city, outside the city's total", async () => {
+    await inWorld(async (tx, { installerA, installerB }) => {
+      await week(tx, installerA, installerB);
+      const owner = await personOf(tx, "owner");
+      // B's March: one order in each city, paid through «Выплаты» on 02/04 (10% of 225,00 + 600,00 = 82,50).
+      const payout = await idOf(
+        tx,
+        sql`insert into payouts (user_id, period_start, period_end, due_on, amount_cents)
+            values (${installerB}, '2027-03-01', '2027-03-31', '2027-04-05', 8250) returning id`,
+      );
+      await rows(
+        tx,
+        sql`insert into payout_accruals (payout_id, order_id, user_id, base_cents, rate_bp, amount_cents)
+            select ${payout}::uuid, o.id, oi.user_id, o.final_amount_cents, oi.share_bp / 10,
+                   o.final_amount_cents * oi.share_bp / 100000
+            from orders o join order_installers oi on oi.order_id = o.id
+            where oi.user_id = ${installerB} and o.paid_at >= '2027-03-01' and o.paid_at < '2027-04-01'`,
+      );
+      await withAudit(
+        tx,
+        { actorType: "user", actorId: owner, actorRole: "owner", channel: "web" },
+        (inner, audit) =>
+          payInstallerPayout(
+            inner,
+            audit,
+            owner,
+            { payoutId: payout, expectedAmountCents: 8_250, method: "pix", paidOn: "2027-04-02" },
+            NOW,
+          ),
+      );
+
+      const range = { from: "2027-03-10", to: "2027-04-02" };
+      const all = await build(tx, "owner", { type: "installers", range });
+      expect(cells(all, installerB)!.paidOut).toBe(8_250);
+      // February's pay of A has no city either.
+      expect(all.totals.paidOut).toBe(33_250);
+      for (const city of ["blumenau", "balneario-camboriu"] as const) {
+        const r = await build(tx, "owner", { type: "installers", range, city });
+        expect(cells(r, installerB), city).toMatchObject({ orders: 1, paidOut: null });
+        expect(cells(r, `${installerB}-no-city`)!.paidOut, city).toBe(8_250);
+        expect(cells(r, `${installerA}-no-city`)!.paidOut, city).toBe(25_000);
+        expect(r.totals.paidOut, city).toBe(0);
+        // The P&L of the city leaves the same money out.
+        const pnl = await build(tx, "owner", { type: "pnl", range, city });
+        expect(cells(pnl, "expense-payouts"), city).toBeUndefined();
+      }
+      const pnl = await build(tx, "owner", { type: "pnl", range });
+      expect(cells(pnl, "expense-payouts")!.amount).toBe(33_250);
     });
   });
 

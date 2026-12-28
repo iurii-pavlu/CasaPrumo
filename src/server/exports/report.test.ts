@@ -71,6 +71,20 @@ describe("report builder export", () => {
     }
   });
 
+  it("names a payout for several cities in both languages", async () => {
+    const spec = parse("type=installers&period=month&city=blumenau")!;
+    const data = await demoRepositories.reports.load(spec);
+    const person = data.people.find((p) => p.role === "installer")!;
+    const expense = data.ledger.find((e) => e.type === "expense")!;
+    const payout = { ...expense, category: "payouts" as const, personId: person.id, cityId: undefined };
+    const sources = { ...data, ledger: [{ ...payout, date: spec.range.from }] };
+    const name = person.displayName;
+    expect(reportFile(sources, "accountant", spec, "ru")!.content).toContain(`${name.ru} · не за один город`);
+    expect(reportFile(sources, "owner", spec, "pt-BR")!.content).toContain(
+      `${name["pt-BR"]} · mais de uma cidade`,
+    );
+  });
+
   it("prints the report under the PDF's own name", async () => {
     const spec = parse("type=channels")!;
     const printed = printedReport(await demoRepositories.reports.load(spec), "owner", spec)!;
