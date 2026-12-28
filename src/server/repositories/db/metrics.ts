@@ -13,9 +13,10 @@
  *   and their amount by lead source, over the same 7 days as the OMTM card.
  * - Unit economics (C-07): the current sprint so far; the margin for the
  *   owner only.
+ * - The AI visibility card (C-21): `src/server/ai-visibility/load.ts`.
  *
- * Alerts, AI visibility, experiments, data sources and thresholds have no
- * table before their Phase C tasks: they stay on the demo set.
+ * Alerts, experiments, data sources and thresholds have no table before their
+ * Phase C tasks: they stay on the demo set.
  */
 import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -29,6 +30,7 @@ import type {
   UnitEconomics,
 } from "@/features/metrics/data";
 import { lateSpendDay, pct } from "@/features/metrics/logic";
+import { loadAiVisibility } from "@/server/ai-visibility/load";
 import type { DbExecutor } from "@/server/audit/types";
 import { LEAD_TO_AGREED_QUOTE_METRIC } from "@/server/goals/metric-keys";
 import {
@@ -298,5 +300,6 @@ export async function loadMetricsData(
       channelsOf(await loadSourcePerformance(db, soFar), soFar.to),
       margin ? await loadAverageMargin(db, soFar) : "hidden",
     ),
+    aiVisibility: await loadAiVisibility(db, now),
   };
 }

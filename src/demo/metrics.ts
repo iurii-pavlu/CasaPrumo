@@ -139,55 +139,7 @@ export const leadingIndicators: readonly {
   { id: "warrantyRedo", values: { count: 0 }, tone: "good" },
 ];
 
-/* ---------- A-17: AI visibility, experiment, unit economics, sources, thresholds ---------- */
-
-export type AssistantId = "chatgpt" | "gemini" | "perplexity" | "claude";
-
-/**
- * Weekly check of AI assistants (Mon 06:00): 14 questions about installation
- * in Blumenau and BC, asked to each assistant. The engine list is a setting.
- */
-export const aiVisibility = {
-  checkedAt: "2026-12-07T06:00:00-03:00",
-  questions: 14,
-  perAssistant: [
-    { id: "chatgpt", mentions: 0 },
-    { id: "gemini", mentions: 0 },
-    { id: "perplexity", mentions: 0 },
-    { id: "claude", mentions: 0 },
-  ] as { id: AssistantId; mentions: number }[],
-  goal: { questions: 2, by: "2027-01-24" },
-  /** Invented example names, not real companies. */
-  competitors: [
-    { name: "Cortinas Exemplo A", mentions: 9 },
-    { name: "Persianas Exemplo B", mentions: 7 },
-    { name: "Decor Exemplo C", mentions: 5 },
-    { name: "Instalações Exemplo D", mentions: 4 },
-    { name: "Marido de Aluguel Exemplo E", mentions: 3 },
-    { name: "Cortinas Exemplo F", mentions: 2 },
-    { name: "Home Exemplo G", mentions: 1 },
-  ],
-  readiness: [
-    { id: "googleBusiness", done: false },
-    { id: "site", done: false },
-    { id: "reviews", done: false },
-    { id: "bingPlaces", done: false },
-    { id: "nap", done: true },
-  ] as { id: "googleBusiness" | "site" | "reviews" | "bingPlaces" | "nap"; done: boolean }[],
-  sampleAnswers: [
-    {
-      assistant: "chatgpt",
-      question: "Quem instala cortineiro em Blumenau?",
-      answer:
-        "Algumas opções na região: Cortinas Exemplo A e Decor Exemplo C, ambas com avaliações no Google…",
-    },
-    {
-      assistant: "perplexity",
-      question: "Instalação de suporte de TV em Balneário Camboriú com nota fiscal",
-      answer: "Persianas Exemplo B e Instalações Exemplo D aparecem com bons comentários no Google Maps…",
-    },
-  ] as { assistant: AssistantId; question: string; answer: string }[],
-};
+/* ---------- A-17: experiment, unit economics, sources, thresholds ---------- */
 
 export interface Experiment {
   id: string;

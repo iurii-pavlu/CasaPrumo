@@ -92,6 +92,44 @@ test.describe("desktop pipeline", () => {
   });
 });
 
+test("the client's phone is changed in the panel, with the lead form's rules (C-29)", async ({
+  page,
+  viewport,
+}) => {
+  const errors = collectErrors(page);
+  const width = viewport?.width ?? 0;
+  const shoot = (name: string) =>
+    page.screenshot({ path: `test-results/screens/c29-${name}-${width}.png`, animations: "disabled" });
+  await openOrders(page);
+  // Ana's order: open on the side on a desktop, behind its card on a phone.
+  if (width < 1024) {
+    await page.getByRole("button", { name: "Смета отправлена 2" }).click();
+    await page.getByRole("button", { name: "Ana Ribeiro, заказ #0142" }).click();
+  }
+  const panel = page.getByTestId("client-panel");
+  await expect(panel).toContainText("Ana Ribeiro");
+  await panel.getByTestId("change-phone").scrollIntoViewIfNeeded();
+  await shoot("panel");
+  await panel.getByTestId("change-phone").click();
+
+  const form = page.getByTestId("client-phone-form");
+  const field = form.getByRole("textbox");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toContainText("Введите новый номер");
+  await field.fill("12345");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toContainText("Нужен бразильский номер");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await shoot("invalid");
+
+  await field.fill("(47) 98888-1234");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText("Телефон изменён: Ana Ribeiro")).toBeVisible();
+  await expect(panel.getByTestId("client-phone")).toContainText("-1234");
+  expect(errors).toEqual([]);
+});
+
 test.describe("phone pipeline", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) >= 768, "phone layout only");
 
@@ -103,6 +141,23 @@ test.describe("phone pipeline", () => {
     await expect(sheet).toContainText("Ed. Atlântico Sul, apto 1802");
     await sheet.getByRole("button", { name: "Pix-счёт" }).click();
     await expect(page.getByRole("dialog", { name: "Pix-счёт · заказ #0142" })).toContainText("R$ 1.180,00");
+  });
+
+  // Sliding in while the page loads could freeze the tab in Chrome, so an order opened by a link
+  // appears at once; a tap still slides the sheet in.
+  test("an order opened by a link appears without the slide-in, a tap keeps it", async ({ page }) => {
+    await page.goto("/orders?order=0142");
+    const sheet = page.getByRole("dialog", { name: "Клиент" });
+    await expect(sheet).toContainText("Ana Ribeiro");
+    await expect(sheet).toHaveCSS("animation-name", "none");
+    await expect(page.locator("[data-slot=sheet-overlay]")).toHaveCSS("animation-name", "none");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Смета отправлена 2" }).click();
+    await page.getByRole("button", { name: "Ana Ribeiro, заказ #0142" }).click();
+    await expect(sheet).toHaveCSS("animation-name", "enter");
+    await expect(page.locator("[data-slot=sheet-overlay]")).toHaveCSS("animation-name", "enter");
   });
 });
 
@@ -193,10 +248,14 @@ test.describe("A-19 new lead (S-09)", () => {
     await page.goto("/orders/new");
     const sheet = page.getByRole("dialog", { name: "Новая заявка" });
     await expect(sheet).toBeVisible();
+    // Open on arrival: no slide-in (see the order link above).
+    await expect(sheet).toHaveCSS("animation-name", "none");
     await sheet.getByRole("button", { name: "Отмена" }).click();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/\/orders$/);
     await expect(page.getByTestId("orders-screen")).toBeVisible();
+    await page.getByRole("button", { name: "+ Новая заявка" }).click();
+    await expect(sheet).toHaveCSS("animation-name", "enter");
   });
 });
 
