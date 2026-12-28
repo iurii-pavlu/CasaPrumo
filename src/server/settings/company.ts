@@ -44,12 +44,12 @@ import {
 export type CompanySettingsErrorCode = "FORBIDDEN" | "INVALID" | "UNCHANGED";
 
 export class CompanySettingsError extends Error {
-  constructor(
-    readonly code: CompanySettingsErrorCode,
-    message: string,
-  ) {
+  readonly code: CompanySettingsErrorCode;
+  // No parameter properties: plain Node (the worker) strips types but does not transform them.
+  constructor(code: CompanySettingsErrorCode, message: string) {
     super(message);
     this.name = "CompanySettingsError";
+    this.code = code;
   }
 }
 
