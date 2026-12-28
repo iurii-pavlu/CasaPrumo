@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
+import { clientErasuresOffsite } from "./client-erasures-offsite";
 import { clientFilesErase } from "./client-files";
 import { notificationDispatch } from "./notifications";
 import { pixLateRefunds } from "./pix-late-refunds";
@@ -48,6 +49,12 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(clientFilesErase);
     expect(clientFilesErase.name).toBe("client_files_erase");
     expect(clientFilesErase.schedule).toBe("35 * * * *");
+  });
+
+  it("has the erased clients' offsite step every 5 minutes, like the copy of the WAL (C-30b)", () => {
+    expect(jobs).toContain(clientErasuresOffsite);
+    expect(clientErasuresOffsite.name).toBe("client_erasures_offsite");
+    expect(clientErasuresOffsite.schedule).toBe("*/5 * * * *");
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

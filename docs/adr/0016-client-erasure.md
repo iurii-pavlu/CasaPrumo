@@ -27,5 +27,14 @@ BACKEND §1 said: soft delete for business records, hard delete only for an LGPD
 ## Consequences
 
 - A new linked table or text column fails an integration test until someone decides about it (`docs/LGPD.md`).
-- After a restore from an older copy the erasures have to be repeated, and the offsite copies of the files stay: C-30b.
+- After a restore from an older copy the erasures have to be repeated, and the offsite copies of the files have to go: part 2 below.
 - `clients.phone_e164` can be null in the code; only for an erased client.
+
+## Part 2 — backups, restores and QR codes (C-30b)
+
+9. **The list of erasures is in the offsite bucket,** one object per client, because a restore must find it when the server is gone, and the bucket is what a restore needs anyway. Not in the repository (public), not only on the server's disk (lost with it), not in the journal's daily files (no folders there, and a format of their own).
+10. **It is not encrypted.** Everything else offsite is encrypted to the owner's key, which the server does not have. Then neither the restore's last step nor the hourly check could read the list. It holds random ids, which are readable in the names of the offsite files already, and a time. Who can write to the bucket could add a client's id and have them erased at the next restore; the same person could delete the backups themselves.
+11. **The restore repeats the erasures itself,** as its last step, not the owner from a checklist. It runs as the owner of the tables, so nobody is asked again, and it does not wait for open orders: the person is already entitled to it. Alternatives: a step of the runbook (forgotten once is enough); the worker at start-up (its login may not erase, by design, and the panel would already show the person).
+12. **Database backups are not rewritten.** They expire, at most about 11 months after the erasure. Rewriting would mean the private key on the server.
+13. **The files' offsite copies are deleted,** the one exception to «add only» (ADR 0013, decision 17). Only folders of `client_erasures`, only `jobs/<id>/` and `quotes/<id>/`.
+14. **QR codes after the commit,** with the function that withdraws every other one. In the transaction, a bank that does not answer would stop an erasure the law asks for.

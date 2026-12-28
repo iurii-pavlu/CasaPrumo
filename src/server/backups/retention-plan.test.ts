@@ -182,6 +182,23 @@ describe("retention 7 daily / 4 weekly / 12 monthly", () => {
     expect(() => planRetention([], backups, TZ)).toThrow(/delta backup/);
   });
 
+  it("keeps no backup longer than about 11 months: how long an erased client can stay in one (docs/LGPD.md)", () => {
+    // Every night for two and a half years, retention after each backup, as the server does it.
+    const start = Date.parse("2027-01-01T06:00:00Z");
+    const day = 86_400_000;
+    let store: RetentionBackup[] = [];
+    let oldest = 0;
+    for (let i = 0; i < 910; i += 1) {
+      store.push({ name: `base_${seg(10 * i + 1)}`, finishTime: new Date(start + i * day) });
+      const { keep } = selectKept(store, TZ);
+      store = store.filter((b) => keep.has(b.name));
+      oldest = Math.max(oldest, i - (store[0]!.finishTime!.getTime() - start) / day);
+    }
+    expect(store.length).toBeLessThanOrEqual(7 + 4 + 12);
+    // The copy of 28 February is kept the longest: until the first copy of the next February.
+    expect(oldest).toBe(337);
+  });
+
   it("finds the backups of a store by their sentinels", () => {
     expect(backupsInFiles(storeFiles(nightly("2026-12-15", 2), 3))).toEqual([
       `base_${seg(1)}`,

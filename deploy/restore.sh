@@ -9,7 +9,8 @@
 # need it, on the server, with the same pieces as `npm run backup -- restore` on the PC: the checks
 # and the plan (scripts/backup.mts restore-plan), the database stopped, cp-restore-fetch in a
 # one-off container of the database image, the database started and settled (cp-restore-settle),
-# the migrations, then the journal check and its entry (restore-record). The panel and the worker
+# the migrations, then the journal check, its entry, and the clients erased since the backup erased
+# again (restore-record; LGPD, docs/LGPD.md). The panel and the worker
 # stay stopped: start them after the files-restore step.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

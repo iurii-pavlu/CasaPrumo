@@ -380,8 +380,27 @@ jobs:
           grep -q 'already holds' refused.txt
           if npm run backup -- restore --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
           grep -q 'not a time with its offset' bare.txt
+          # A client erased at their request after that moment (LGPD, C-30b): the older database does not
+          # know, so the restore erases them again, and their files' copies are gone offsite and here.
+          client=$(psql_live "select o.client_id from orders o join jobs j on j.order_id = o.id order by o.number limit 1")
+          job=$(psql_live "select j.id from orders o join jobs j on j.order_id = o.id where o.client_id = '$client' limit 1")
+          s3() { curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$@"; }
+          offsite() { curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user "offsite-key:offsite-secret-0123456789" "http://127.0.0.1:8334/casa-prumo-offsite$1"; }
+          s3 -T photo.webp "$S3_ENDPOINT/$S3_BUCKET/jobs/$job/after/photo.webp"
+          npm run backup -- files | tee files2.txt
+          grep -q ': 1 file(s) sent now' files2.txt
+          offsite "?list-type=2&prefix=files%2F$S3_BUCKET%2Fjobs%2F$job%2F" | grep -q '<Key>'
+          psql_live "update clients set deleted_at = now() where id = '$client'" > /dev/null
           timeout 600 npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
           grep -q 'activity journal intact' pitr.txt
+          grep -q '1 on the list, 1 erased again' pitr.txt
+          expect "erased client is erased again" "select name || coalesce(phone_e164, '') from clients where id = '$client'" "—"
+          if offsite "?list-type=2&prefix=files%2F$S3_BUCKET%2Fjobs%2F$job%2F" | grep -q '<Key>'; then echo "the erased client's photo is still offsite"; exit 1; fi
+          if s3 -o /dev/null "$S3_ENDPOINT/$S3_BUCKET/jobs/$job/after/photo.webp" 2> /dev/null; then echo "the erased client's photo is still here"; exit 1; fi
+          offsite "/erasures/$client.json" | tee erasure.json; echo
+          grep -q "$job" erasure.json
+          npm run backup -- repeat-erasures | tee again.txt
+          grep -q '1 on the list, 0 erased again' again.txt
           kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
           test -n "$kept"
           docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
@@ -600,8 +619,15 @@ jobs:
           grep -q 'already holds' refused.txt
           if sh deploy/restore.sh --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
           grep -q 'not a time with its offset' bare.txt
+          # A client erased at their request after that moment (LGPD, C-30b): the older database does not
+          # know, so the restore erases them again.
+          client=$(psql_live "select client_id from orders order by number limit 1")
+          psql_live "update clients set deleted_at = now() where id = '$client'" > /dev/null
           timeout 900 sh deploy/restore.sh --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
           grep -q 'activity journal intact' pitr.txt
+          grep -q '1 on the list, 1 erased again' pitr.txt
+          erased() { expect "erased client is erased again" "select name || coalesce(phone_e164, '') from clients where id = '$client'" "—"; }
+          erased
           kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)
           test -n "$kept"
           docker compose exec -T postgres test -f "$kept/PG_VERSION" && echo "replaced database kept: ok"
@@ -619,6 +645,7 @@ jobs:
           grep -q 'activity journal intact' repaired.txt
           grep -q '/backups/database-before-restore-' repaired.txt
           expect "the newest backup replays every change" "select count(*) from settings where key = 'ci.after_backup'" 1
+          erased
           docker compose up -d --wait --wait-timeout 300
           test "$(curl -sk https://localhost/api/health)" = '{"status":"ok"}' && echo "panel back after the restores: ok"
           {

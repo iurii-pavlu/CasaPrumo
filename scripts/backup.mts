@@ -24,8 +24,12 @@
  *                               replace THIS machine's database with a base backup of
  *                               /backups/<folder> (default offsite-restore, filled by offsite-restore),
  *                               replaying its WAL to the end or to --to-time; then migrations, the
- *                               journal check and a journal entry (docs/RUNBOOK_RESTORE.md). Refuses
+ *                               journal check, a journal entry and the clients erased since that
+ *                               backup erased again (docs/RUNBOOK_RESTORE.md, docs/LGPD.md). Refuses
  *                               a database that holds people or orders unless --replace
+ *   npm run backup -- repeat-erasures
+ *                               only that last step: erase again every client on the list of erased
+ *                               clients in the offsite bucket whom this database holds (docs/LGPD.md)
  *   npm run backup -- restore-test [--from <folder>]
  *                               restore the newest base backup into a scratch database next to the
  *                               live one and compare them (same code as the monthly job); --from
@@ -69,7 +73,8 @@ import {
   type OffsiteCopyResult,
   type StoreOutcome,
 } from "@/server/backups";
-import { s3SettingsFromEnv } from "@/server/files/storage";
+import { eraseOffsiteCopies, repeatErasures } from "@/server/clients/erase-offsite";
+import { fileStorage, s3SettingsFromEnv } from "@/server/files/storage";
 
 if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
 const url = process.env.DATABASE_URL;
@@ -150,7 +155,59 @@ async function planRestore(args: string[]): Promise<RestorePlan> {
     throw new Error(
       `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
     );
+  if (rows && holdsData) await saveErasuresFirst();
   return { store, at, backup: backup, holdsData };
+}
+
+const REPEAT_BY_HAND =
+  "If a client was erased at their request after the moment this backup goes back to, erase them again in the panel (docs/LGPD.md, «Backups»).";
+
+/**
+ * Before a database with data is replaced: an erasure of the last minutes that is not on the list
+ * outside it yet (LGPD, C-30b) is put there, or the restore could not repeat it. Never stops the
+ * restore; says what is left to do by hand.
+ */
+async function saveErasuresFirst(): Promise<void> {
+  try {
+    const settings = readOffsiteSettings(process.env, { forRestore: true });
+    if (!settings) return;
+    const { failed } = await eraseOffsiteCopies(db, new S3OffsiteStore(settings), manual);
+    if (failed > 0) throw new Error(`${failed} erasure(s) not saved`);
+  } catch (error) {
+    console.log(
+      `The latest erased clients could not be put on the list outside this database (${error instanceof Error ? error.message : String(error)}). ${REPEAT_BY_HAND}`,
+    );
+  }
+}
+
+/** Clients erased since the backup are erased again (LGPD, C-30b): the backup does not know about them. */
+async function repeatAfterRestore(): Promise<void> {
+  const again =
+    "Run it again before you start the panel: npm run backup -- repeat-erasures (server: sh deploy/backup.sh repeat-erasures).";
+  try {
+    const settings = readOffsiteSettings(process.env, { forRestore: true });
+    if (!settings) {
+      console.log(
+        `Erased clients (LGPD): the offsite copy is off, so there is no list to repeat. ${REPEAT_BY_HAND}`,
+      );
+      return;
+    }
+    const result = await repeatErasures(db, new S3OffsiteStore(settings), fileStorage(), manual);
+    console.log(`Erased clients (LGPD): ${result.listed} on the list, ${result.repeated} erased again.`);
+    if (result.openOrders.length > 0)
+      console.log(
+        `  The backup shows these orders of theirs open: ${result.openOrders.join(", ")}. Close them in the panel as before.`,
+      );
+    if (result.filesLeft > 0) {
+      console.log(`  Files of ${result.filesLeft} erased client(s) could not be removed. ${again}`);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.log(
+      `Erased clients (LGPD) were NOT erased again: ${error instanceof Error ? error.message : String(error)}. ${again}`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 function announceRestore(plan: RestorePlan): void {
@@ -193,6 +250,7 @@ async function recordRestore(done: {
     },
     ...(chain.ok ? {} : { result: "error" as const, errorCode: "AUDIT_CHAIN_BROKEN" }),
   });
+  await repeatAfterRestore();
   const counts = await businessRows(db);
   if (chain.ok)
     console.log(
@@ -314,7 +372,7 @@ try {
       );
     else
       console.log(
-        `File copy OK (${result.location}): ${result.uploaded} file(s) sent now, ${size(result.bytes)} encrypted; ${result.present} already there.`,
+        `File copy OK (${result.location}): ${result.uploaded} file(s) sent now, ${size(result.bytes)} encrypted; ${result.present} already there${result.erased > 0 ? `; ${result.erased} of erased clients deleted` : ""}.`,
       );
   } else if (command === "files-restore") {
     const { values } = parseArgs({
@@ -353,7 +411,7 @@ try {
         `Note: this key's public key is ${result.publicKey}, BACKUP_AGE_RECIPIENT is ${settings.recipient}.`,
       );
     console.log(
-      `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there.`,
+      `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there${result.erased > 0 ? `, ${result.erased} left out (clients erased at their request)` : ""}.`,
     );
   } else if (command === "restore") {
     // The PC (docker compose exec): every step here. The server runs the same steps from
@@ -418,6 +476,8 @@ try {
       databaseAside: values["database-aside"] || null,
       next: "sh deploy/backup.sh files-restore --key - < ~/owner.key, then start the panel (docs/RUNBOOK_RESTORE.md).",
     });
+  } else if (command === "repeat-erasures") {
+    await repeatAfterRestore();
   } else if (command === "restore-test") {
     const { values } = parseArgs({ args: process.argv.slice(3), options: { from: { type: "string" } } });
     const store = values.from ? `/backups/${values.from}` : undefined;
@@ -467,7 +527,7 @@ try {
     }
   } else {
     console.error(
-      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore [--from <folder>] [--to-time <time>] [--replace] | restore-test [--from <folder>]]",
+      "Usage: npm run backup [-- list | status | verify | retention [--dry-run] | offsite | offsite-restore --key <file> [--to <folder>] [--database <id>] | files | files-restore --key <file> [--to-bucket <bucket>] [--from <bucket>] | restore [--from <folder>] [--to-time <time>] [--replace] | repeat-erasures | restore-test [--from <folder>]]",
     );
     process.exitCode = 1;
   }

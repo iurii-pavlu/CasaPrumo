@@ -8,6 +8,7 @@ import {
   planFilesCopy,
   restoreFilesFromOffsite,
 } from "./files-offsite";
+import { saveErasure } from "./erasure-list";
 import { upload } from "./offsite";
 import { MemoryOffsiteStore } from "./offsite-store";
 import type { DecryptSession, FilesCryptoDriver } from "./types";
@@ -154,6 +155,23 @@ describe("file restore", () => {
       identity: OWNER.identity,
     });
     expect(result).toMatchObject({ restored: 1, skipped: 1 });
+  });
+
+  it("leaves out the files of clients on the list of erasures (LGPD, C-30b)", async () => {
+    const id = (n: number) => `01a2b934-365a-73a5-b7db-00000000000${n}`;
+    const gone = `jobs/${id(2)}/before/p1.webp`;
+    const store = await copied({ [gone]: PHOTO, "quotes/q1/f1.pdf": PDF });
+    await saveErasure(store, { clientId: id(1), erasedAt: new Date(), folders: [`jobs/${id(2)}/`] });
+    const target = new MemoryOffsiteStore("memory/files");
+    const options = { driver: new FakeAge(), store, target, identity: OWNER.identity };
+    expect(await restoreFilesFromOffsite(options)).toMatchObject({ restored: 1, skipped: 0, erased: 1 });
+    expect([...target.objects.keys()]).toEqual(["quotes/q1/f1.pdf"]);
+
+    // A list that cannot be read stops the restore before anything is written.
+    store.objects.set(`erasures/${id(3)}.json`, Buffer.from("{"));
+    const other = new MemoryOffsiteStore("memory/other");
+    await expect(restoreFilesFromOffsite({ ...options, target: other })).rejects.toThrow(/cannot be read/);
+    expect(other.puts).toBe(0);
   });
 
   it("refuses before writing anything when a file of the same name differs (never overwrites)", async () => {

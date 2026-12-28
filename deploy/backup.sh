@@ -6,6 +6,7 @@
 #   sh deploy/backup.sh list | status | verify | restore-test | files | offsite
 #   sh deploy/backup.sh offsite-restore --key -     asks for the private age key (not shown)
 #   sh deploy/backup.sh files-restore --key -       the same for the files
+#   sh deploy/backup.sh repeat-erasures             erases again the clients erased since a restored backup (LGPD)
 # `--key -` reads the key on standard input: at a terminal this script asks for it with echo off
 # and passes it on through a pipe, so it is never written to a file, the screen or the shell
 # history; from a pipe or a file (`--key - < file`) it is passed on as it comes.
