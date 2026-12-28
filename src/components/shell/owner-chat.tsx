@@ -6,17 +6,17 @@ import { Bot, Send, X } from "lucide-react";
 import { useDemoChat, type ChatMessage } from "@/components/common/use-demo-chat";
 import { chatScriptFor, discussAnswer, type ChatAnswer } from "@/demo/chat";
 import { company } from "@/demo/company";
-import type { ShellPage } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useChat } from "./chat-context";
 import { useDemoRole, useDemoViewer } from "./demo-role";
+import type { ActivePage } from "./use-active-section";
 
 /**
  * "Discuss the numbers" panel (docs/03_screens.md §5): right panel on
  * desktop, bottom sheet on phones. Canned answers per screen from
  * src/demo/chat.ts; the real agent arrives in Phase E.
  */
-export function OwnerChat({ section }: { section: ShellPage }) {
+export function OwnerChat({ section }: { section: ActivePage }) {
   const t = useTranslations("ownerChat");
   const tTitles = useTranslations("sectionTitles");
   const tCommon = useTranslations("common");
@@ -24,7 +24,7 @@ export function OwnerChat({ section }: { section: ShellPage }) {
   const { close, pending, consumePending } = useChat();
   const [role] = useDemoRole();
   const { work } = useDemoViewer();
-  const script = chatScriptFor(section, role, work);
+  const script = chatScriptFor(section === "home" ? "goals" : section, role, work);
   const [draft, setDraft] = useState("");
   const toMessage = (a: ChatAnswer) => ({ lines: a.lines.map((l) => l[locale]), source: a.source?.[locale] });
   const intro: ChatMessage[] = [

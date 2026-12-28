@@ -66,7 +66,7 @@ describe("page gate (B-10)", () => {
     expect(decidePage({ module: "orders" }, "manager", defaults)).toEqual({ kind: "allow" });
     expect(decidePage({ module: "finance" }, "manager", defaults)).toEqual({
       kind: "redirect",
-      to: "/goals",
+      to: "/home",
     });
     expect(decidePage({ module: "orders" }, "installer", defaults)).toEqual({ kind: "redirect", to: "/m" });
     expect(decidePage({ module: "orders" }, "accountant", defaults)).toEqual({
@@ -77,9 +77,22 @@ describe("page gate (B-10)", () => {
     expect(decidePage({ module: "finance", action: "edit" }, "accountant", defaults).kind).toBe("redirect");
     expect(decidePage({ module: "goals", ownerOnly: true }, "manager", defaults)).toEqual({
       kind: "redirect",
-      to: "/goals",
+      to: "/home",
     });
     expect(decidePage({ module: "goals", ownerOnly: true }, "owner", defaults)).toEqual({ kind: "allow" });
+  });
+
+  it("opens Home to the owner and to a manager with a module left (H-01)", () => {
+    expect(decidePage({ home: true }, "owner", none)).toEqual({ kind: "allow" });
+    expect(decidePage({ home: true }, "manager", defaults)).toEqual({ kind: "allow" });
+    expect(decidePage({ home: true }, "manager", none)).toEqual({ kind: "notFound" });
+    expect(decidePage({ home: true }, "accountant", defaults)).toEqual({ kind: "redirect", to: "/finance" });
+    expect(decidePage({ home: true }, "contractor", defaults)).toEqual({
+      kind: "redirect",
+      to: "/partner-panel",
+    });
+    expect(decidePage({ home: true }, "installer", defaults)).toEqual({ kind: "redirect", to: "/m" });
+    expect(decidePage({ home: true }, null, defaults)).toEqual({ kind: "login" });
   });
 
   it("opens the phone app to installers and the owner only", () => {
@@ -91,9 +104,9 @@ describe("page gate (B-10)", () => {
     });
   });
 
-  it("lands each role where Phase A did (homeFor)", () => {
-    expect(homeOf(defaults, "owner")).toBe("/goals");
-    expect(homeOf(defaults, "manager")).toBe("/goals");
+  it("lands each role on its home (homeFor)", () => {
+    expect(homeOf(defaults, "owner")).toBe("/home");
+    expect(homeOf(defaults, "manager")).toBe("/home");
     expect(homeOf(defaults, "contractor")).toBe("/partner-panel");
     expect(homeOf(defaults, "accountant")).toBe("/finance");
     expect(homeOf(defaults, "installer")).toBe("/m");
@@ -102,7 +115,7 @@ describe("page gate (B-10)", () => {
   it("never loops: no home, or already home, is a 404", () => {
     expect(homeOf(none, "manager")).toBeNull();
     expect(decidePage({ module: "orders" }, "manager", none)).toEqual({ kind: "notFound" });
-    expect(decidePage({ module: "finance" }, "manager", defaults, "/goals")).toEqual({ kind: "notFound" });
+    expect(decidePage({ module: "finance" }, "manager", defaults, "/home")).toEqual({ kind: "notFound" });
   });
 });
 

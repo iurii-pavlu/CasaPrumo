@@ -27,7 +27,7 @@ async function offlinePageCached(page: Page): Promise<boolean> {
   });
 }
 
-test("login → 2FA code → Goals for the owner, with the new-device notice", async ({ page }) => {
+test("login → 2FA code → Home for the owner, with the new-device notice", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Вход в панель" })).toBeVisible();
@@ -51,7 +51,7 @@ test("login → 2FA code → Goals for the owner, with the new-device notice", a
   await code.fill("123456");
   await shoot(page, "2fa");
   await page.getByRole("button", { name: "Подтвердить" }).click();
-  await expect(page).toHaveURL(/\/goals$/);
+  await expect(page).toHaveURL(/\/home$/);
   expect(errors).toEqual([]);
 });
 

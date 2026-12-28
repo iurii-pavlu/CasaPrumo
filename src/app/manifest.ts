@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Casa Prumo",
     short_name: "Casa Prumo",
     description: "Casa Prumo",
-    start_url: "/goals",
+    start_url: "/home",
     lang: "ru",
     display: "standalone",
     background_color: "#EEF1F4",

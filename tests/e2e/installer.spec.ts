@@ -158,7 +158,7 @@ test.describe("installer app", () => {
     await page.getByRole("link", { name: "Профиль" }).click();
     await expect(page).toHaveURL(/\/m\/perfil$/);
     await page.getByRole("link", { name: "В панель владельца (демо)" }).click();
-    await expect(page).toHaveURL(/\/goals$/);
+    await expect(page).toHaveURL(/\/home$/);
   });
 });
 

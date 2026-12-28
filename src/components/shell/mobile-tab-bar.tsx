@@ -17,8 +17,8 @@ import { RoleSwitcher } from "./role-switcher";
 import { useActiveSection } from "./use-active-section";
 
 /**
- * Phone navigation (docs/03_screens.md §4.2): up to four sections in a bottom
- * bar, everything else in the "Ещё" sheet with language and the role switcher.
+ * Phone navigation (docs/03_screens.md §4.2): Home and up to four sections in a
+ * bottom bar, everything else in the "Ещё" sheet with language and the role switcher.
  * Both lists follow the role matrix.
  */
 export function MobileTabBar() {
@@ -30,7 +30,7 @@ export function MobileTabBar() {
   const allowed = navItems(role, work, pages);
   // A contractor has at most three pages (panel, Social, Goals): all in the bar.
   const isBarItem = (id: string) =>
-    role === "contractor" || (mobileBarSections as readonly string[]).includes(id);
+    role === "contractor" || id === "home" || (mobileBarSections as readonly string[]).includes(id);
   const inBar = allowed.filter((s) => isBarItem(s.id));
   const inMore = allowed.filter((s) => !isBarItem(s.id));
   const moreActive = !inBar.some((s) => s.id === active);
@@ -39,7 +39,7 @@ export function MobileTabBar() {
     <>
       <nav
         aria-label={t("shell.mobileNav")}
-        className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-border bg-card px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
       >
         {inBar.map((s) => {
           const isActive = s.id === active;
@@ -49,7 +49,7 @@ export function MobileTabBar() {
               href={`/${s.id}`}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex min-h-12 min-w-16 flex-col items-center justify-center gap-1 text-[11px]",
+                "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]",
                 isActive ? "font-semibold text-ink" : "text-muted-foreground",
               )}
             >
@@ -68,7 +68,7 @@ export function MobileTabBar() {
           onClick={() => setMoreOpen(true)}
           aria-expanded={moreOpen}
           className={cn(
-            "flex min-h-12 min-w-16 flex-col items-center justify-center gap-1 text-[11px]",
+            "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]",
             moreActive ? "font-semibold text-ink" : "text-muted-foreground",
           )}
         >

@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@react-pdf/renderer"],
   // `npm run dev:lan` passes this PC's Wi-Fi address so a phone may load dev assets.
   allowedDevOrigins: process.env.CP_LAN_HOSTS?.split(",").filter(Boolean) ?? [],
-  // The owner's home is Goals (docs/PLANNER_DEV.md 3.3).
+  // The owner lands on Home (docs/03_screens.md S-00).
   // The service worker (A-35) must never be cached by the browser or a proxy,
   // so a new version reaches phones on the next visit.
   async headers() {
@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async redirects() {
-    return [{ source: "/", destination: "/goals", permanent: false }];
+    return [{ source: "/", destination: "/home", permanent: false }];
   },
   turbopack: {
     rules: {

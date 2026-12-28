@@ -6,6 +6,7 @@ import ptCommon from "./pt-BR/common.json";
 import ptCompanySettings from "./pt-BR/companySettings.json";
 import ptContractorPanel from "./pt-BR/contractorPanel.json";
 import ptFinance from "./pt-BR/finance.json";
+import ptHome from "./pt-BR/home.json";
 import ptGoals from "./pt-BR/goals.json";
 import ptInstaller from "./pt-BR/installer.json";
 import ptJobs from "./pt-BR/jobs.json";
@@ -37,6 +38,7 @@ import ruCommon from "./ru/common.json";
 import ruCompanySettings from "./ru/companySettings.json";
 import ruContractorPanel from "./ru/contractorPanel.json";
 import ruFinance from "./ru/finance.json";
+import ruHome from "./ru/home.json";
 import ruGoals from "./ru/goals.json";
 import ruInstaller from "./ru/installer.json";
 import ruJobs from "./ru/jobs.json";
@@ -76,6 +78,7 @@ export const messages = {
     ...ruInstaller,
     ...ruQuote,
     ...ruOrders,
+    ...ruHome,
     ...ruGoals,
     ...ruMarketing,
     ...ruMeasurements,
@@ -109,6 +112,7 @@ export const messages = {
     ...ptInstaller,
     ...ptQuote,
     ...ptOrders,
+    ...ptHome,
     ...ptGoals,
     ...ptMarketing,
     ...ptMeasurements,

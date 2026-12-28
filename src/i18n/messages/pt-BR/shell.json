@@ -1,5 +1,6 @@
 {
   "sections": {
+    "home": "Início",
     "goals": "Metas",
     "orders": "Pedidos",
     "jobs": "Serviços",
@@ -14,6 +15,7 @@
     "partner-panel": "Meu painel"
   },
   "sectionTitles": {
+    "home": "Resumo",
     "goals": "Metas e tarefas",
     "orders": "Pedidos e clientes",
     "jobs": "Serviços",
@@ -43,7 +45,7 @@
     "helpTitle": "Atalhos de teclado",
     "helpChat": "Abrir ou fechar o chat com IA",
     "helpPlainView": "Visão simples: sem o mapa de fundo",
-    "helpClose": "Fechar a janela e depois voltar às Metas",
+    "helpClose": "Fechar a janela e depois voltar ao início",
     "helpHelp": "Esta ajuda",
     "mobileNav": "Navegação inferior",
     "more": "Mais",

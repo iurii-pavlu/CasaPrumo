@@ -40,7 +40,15 @@ test.beforeAll(({}, info) => {
 });
 
 test("signed out: every screen sends to the login, the export answers 401", async ({ page, request }) => {
-  for (const path of ["/goals", "/orders", "/finance", "/settings/company", "/m", "/print/quote/0150"]) {
+  for (const path of [
+    "/home",
+    "/goals",
+    "/orders",
+    "/finance",
+    "/settings/company",
+    "/m",
+    "/print/quote/0150",
+  ]) {
     await page.goto(path);
     await expect(page, path).toHaveURL(/\/login$/);
   }
@@ -59,7 +67,7 @@ test("signed in: the role decides what opens, the demo role picker is gone", asy
 
   if (home === "/m") {
     // Installer: the phone app only; the owner's screens send back to it, the export is refused.
-    for (const path of ["/orders", "/finance", "/settings/company", "/goals"]) {
+    for (const path of ["/home", "/orders", "/finance", "/settings/company", "/goals"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/m$/);
     }

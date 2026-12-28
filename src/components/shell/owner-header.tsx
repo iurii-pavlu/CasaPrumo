@@ -36,7 +36,7 @@ export function OwnerHeader() {
       {/* On phones the bottom bar replaces the dock (MobileTabBar). */}
       <nav
         aria-label={t("shell.sectionsNav")}
-        className="hidden flex-1 justify-center gap-1 overflow-x-auto md:flex"
+        className="hidden flex-1 justify-center-safe gap-1 overflow-x-auto md:flex"
       >
         {navItems(role, work, pages).map((s) => {
           const isActive = s.id === active;

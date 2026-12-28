@@ -250,6 +250,21 @@ The owner asked for a page, and the same plan in the project files, with the fir
 | B-51b | Sprints, objectives and key results created and edited in the panel by the owner, each change journalled; the plan of B-51a loaded once into an installation that has no sprint. Today a clean installation has no OKRs and «Создать спринт» on Goals only shows a message | B-51a, B-28b | A clean database gets both sprints from the panel; every other role is refused on the server; the preparation sprint never opens the launch of new cities |
 | B-51c | Page «Первые шаги»: both sprints with their objectives and key results, target, done mark or number, progress per objective and per sprint; key results that wait for a third party shown as «later», outside the score | B-51b | RU and PT-BR at 390 and 1440 px; a mark made here shows on Goals and the other way round |
 
+### Epic H — Home and the AI chat (owner, 28/12/2026)
+
+The owner asked for a «Домой» button left of Goals with everything he needs in front of him, and a chat with an AI inside the web interface that answers questions about every metric. The chat moves E1 and the chat part of E3 forward; the rest of E3 stays in Phase E.
+
+| ID | Task | Depends | Done when |
+|---|---|---|---|
+| H-01 🔍 | Home: the button first in the dock and the phone's bottom bar, the summary per role (docs/03_screens.md S-00), first page of the owner and a manager | B-10, B-11 | A manager gets no money figure from the server; every figure equals the one in its section |
+| H-02 🔍 | AI gateway (E1, server): `ai_connections` of C-25 extended for chat models (provider from a fixed list, daily cost cap, test result), `ai_routes` with a fallback, one interface with tools and token counts for `openai_chat` (Kimi, DeepSeek), `openai_responses` and `anthropic_messages`; cost reserved before each call and kept per person and day (`ai_usage_daily`, `v_ai_usage`); a stand-in provider answers in development and CI | C-25 (#251) | Tests on recorded answers of all three types; a call past the cap is never sent; no key in any answer or log |
+| H-03 🔍 | Settings → «Модели ИИ» on the database: write-only key, model, prices, cap in R$, «Проверить соединение», which model serves the chat and its fallback (BACKEND §16.1) | H-02 | Owner only; the key is shown as its last four characters |
+| H-04 🔍 | Chat on the server: `ai_conversations` and `ai_messages`, so the history survives a change of model; tools `query_metrics` and `run_sql_readonly` with the person's role; every answer names its source and period; no write of any kind | H-02, B-41a/b | A manager's question about profit is refused; personal data rules below tested on what is really sent |
+| H-05 | Chat screens: on Home and in the «Обсудить цифры» panel of every section, with past conversations, sources, follow-up questions and today's cost; the canned answers go | H-01, H-04 | Works at 390 and 1440 px in RU and PT-BR on the stand-in; without a key it says so |
+| H-06 | Comparison of models: 30 questions about the metrics with answers worked out by hand on the demo set; a command runs them on any connection and prints right answers, cost and time per model | H-04 | Runs on the stand-in; the real run (Kimi K3.1 Pro against Claude Sonnet 5.6) waits for the owner's keys ⏸ |
+
+H-02 to H-06 are a proposal until the owner accepts the split. **What may reach an outside provider (H-04):** the question, the last messages of the conversation, and the rows the tools return for it. The views already hold no phones, e-mails, addresses or file links; the chat also leaves out `v_broadcasts` (client names) and `v_audit`, replaces people's names by «Мастер 1» and puts them back on our server, and hides phone numbers, e-mails and CPF typed into a question before it is sent.
+
 ---
 
 ## 5. Phase C — Marketing and metrics

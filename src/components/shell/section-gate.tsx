@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { canOpenPage, homeFor } from "@/lib/permissions";
+import { canOpenHome, canOpenPage, homeFor } from "@/lib/permissions";
 import { useDemoViewer } from "./demo-role";
 import { useActiveSection } from "./use-active-section";
 import { useSignedInViewer } from "./viewer-context";
@@ -20,7 +20,8 @@ export function SectionGate({ children }: { children: React.ReactNode }) {
   const signedIn = useSignedInViewer() !== null;
   const { role, work } = useDemoViewer();
   const page = useActiveSection();
-  if (signedIn || canOpenPage(role, page, work)) return children;
+  const open = page === "home" ? canOpenHome(role) : canOpenPage(role, page, work);
+  if (signedIn || open) return children;
   return (
     <Card className="p-4" data-testid="no-access">
       <h1 className="text-lg font-semibold">{t("noAccessTitle")}</h1>
