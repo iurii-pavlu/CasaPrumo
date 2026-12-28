@@ -51,7 +51,7 @@ None of these texts says how to treat backups. What we do is written below and i
 | `order_photo_consents` | the client's answer about the photos | row deleted. The journal keeps the answers |
 | `files` and the job and measurement photos | pictures of the home | rows marked deleted, files deleted from the storage |
 | `bot_conversations` linked by a lead | Instagram name, contact id, first name, city, district, photo link | nothing; the steps stay for the funnel |
-| `payments.payer_name_masked` | «Joana S.» from the bank | nothing |
+| `payments.payer_name_masked`, and the ledger text «Pix без заказа · Joana S.» | «Joana S.» from the bank, also of a Pix on one of the client's QR codes that is on no order | nothing; «Pix без заказа» |
 
 ### Kept, with the client's name and phone taken out of the text
 
@@ -88,15 +88,16 @@ The window reminds the owner. The panel does not reach these places:
 
 - **Open order** (anything but «Оплачен» and «Потерян»): refused. The address, the phone and the measurements are still needed. Finish it, or mark it as lost.
 - **Unresolved case:** refused, for the same reason.
-- **Money that does not match** (less or more received than agreed on a paid order, money held on a lost order, a bank refund the owner has not decided on): shown, and the owner confirms that it is settled. The sums stay, but nobody could be called about them.
+- **Money that does not match** (less or more received than agreed on a paid order, money held on a lost order, a bank refund the owner has not decided on or one that does not fit its Pix, a Pix on the client's QR code still waiting in «Pix без заказа»): shown, and the owner confirms that it is settled. The sums stay, but nobody could be called about them.
 
-Afterwards nothing new is written about the client: no message, no case, no reopened order. If the same person comes back, their number makes a new client.
+Afterwards nothing new is written about the client: no message, no case, no reopened order. If the client later pays an old QR code, the money is booked as any other and waits for the owner in «Pix без заказа», without the payer's name. If the same person comes back, their number makes a new client.
 
 ## Backups
 
 - **Database copies** are encrypted and cannot be edited. An erased client stays in them until they expire: 7 daily, 4 weekly and 12 monthly copies, so up to about a year. Nobody reads them; they are only restored after a disaster.
 - **After a restore** from a copy older than an erasure, that erasure has to be repeated. This is not automatic yet: **C-30b** keeps a list of erasures outside the database and repeats them. Until then the owner erases the client again.
 - **Copies of the files** at the other provider are not deleted yet either: **C-30b**.
+- **Old QR codes** of a lost order stay payable until they expire. Closing them at the bank when the client is erased is also **C-30b**: it talks to the bank, and nothing here does that yet.
 
 There is no real data before the panel runs on the server, so both are due before that.
 

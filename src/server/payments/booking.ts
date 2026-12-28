@@ -35,6 +35,7 @@ import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { withAudit } from "@/server/audit/journal";
 import type { AuditContext, AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { isValidE2eId, isValidTxid, MAX_CHARGE_CENTS } from "./format";
 import { queueNotification } from "@/server/notifications/outbox";
@@ -419,6 +420,8 @@ export async function bookReceivedPix(
       .from(schema.pixCharges)
       .where(eq(schema.pixCharges.id, charge.id))
       .for("update");
+    // An erased client (LGPD) pays an old QR: the money is booked as any other, without the name.
+    if (!(await orderHasClient(tx, order.id))) pix = { ...pix, payerNameMasked: null };
     if (
       lockedCharge.status !== "active" ||
       !(order.status === "awaiting_payment" || order.status === "partially_paid")

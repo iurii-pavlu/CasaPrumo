@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import type { Role } from "@/demo/types";
 import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
-import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import { systemContext, withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
 import { openCase } from "@/server/cases/service";
 import {
   ClientErasureError,
@@ -15,6 +15,7 @@ import { eraseClientFiles } from "@/server/clients/erase-files";
 import { MemoryFileStorage } from "@/server/files";
 import { clientFilesEraseJob } from "@/server/jobs/client-files";
 import { moveOrder } from "@/server/orders/moves";
+import { bookPix } from "@/server/payments/booking";
 import { asOwner, inWorld } from "../installer/world";
 import { PLANTED, plantSql } from "./plant";
 
@@ -229,10 +230,17 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
         tx,
         sql`select (select description from ledger_entries where description like 'Бензин к%') as ledger,
                    (select reversal_reason from payment_refunds where reversed_at is not null) as refund,
+                   (select l.description from ledger_entries l join payments p on p.id = l.payment_id
+                     where p.txid like 'PLANTED%') as stray,
                    (select rating from reviews where client_id = ${clientId}) as rating`,
       );
       // The words of the books stay, the person does not; a reason that was only the name is replaced.
-      expect(kept).toEqual({ ledger: "Бензин к —, —, 20 км", refund: "Удалено (LGPD)", rating: 5 });
+      expect(kept).toEqual({
+        ledger: "Бензин к —, —, 20 км",
+        refund: "Удалено (LGPD)",
+        stray: "Pix без заказа",
+        rating: 5,
+      });
       expect(await code(erase(tx, owner, { clientId }))).toBe("NOT_FOUND");
     });
   });
@@ -243,10 +251,12 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
       const owner = await personOf(tx, "owner");
       const manager = await personOf(tx, "manager");
       const accountant = await personOf(tx, "accountant");
+      const contractor = await personOf(tx, "contractor");
       for (const [role, id] of [
         ["manager", manager],
         ["accountant", accountant],
         ["installer", w.installerA],
+        ["contractor", contractor],
       ] as const) {
         expect(await code(erase(tx, id, { clientId }, role)), role).toBe("FORBIDDEN");
         expect(await code(previewClientErasure(tx, id, clientId)), role).toBe("FORBIDDEN");
@@ -272,6 +282,15 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
       expect(await direct(rowScopeOf({ role: "owner", personId: manager }), mark)).toBe(ownerOnly);
       expect(await direct(rowScopeOf({ role: "accountant", personId: accountant }), mark)).not.toBe(1);
       expect(await direct(rowScopeOf({ role: "installer", personId: w.installerA }), mark)).not.toBe(1);
+      expect(await direct(rowScopeOf({ role: "contractor", personId: contractor }), mark)).not.toBe(1);
+      // An owner whose account was switched off.
+      const [former] = await rows<{ id: string }>(
+        tx,
+        sql`insert into users (name, email, role, status) values ('Dono Antigo', 'dono.antigo@test.example', 'owner', 'inactive') returning id`,
+      );
+      expect(await code(erase(tx, former!.id, { clientId }))).toBe("FORBIDDEN");
+      expect(await code(previewClientErasure(tx, former!.id, clientId))).toBe("FORBIDDEN");
+      expect(await direct(rowScopeOf({ role: "owner", personId: former!.id }), mark)).toBe(ownerOnly);
       // Nobody deletes the row itself, or touches the list of erasures.
       const asOwnerScope = rowScopeOf({ role: "owner", personId: owner });
       expect(await direct(asOwnerScope, sql`delete from clients where id = ${clientId}`)).toMatch(
@@ -331,6 +350,27 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
         sql`update cases set status = 'resolved', resolved_at = now(), resolution = 'ok' where order_id = (select id from orders where number = 125) returning id`,
       );
 
+      // The bank reports a refund that does not fit its Pix: nobody has decided what it is yet.
+      const payment = sql`(select id from payments where order_id = (select id from orders where number = 125) order by created_at limit 1)`;
+      await set(
+        sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+            values (${payment}, 'E00000000202612201200abcdefghC31', 'D1', 100, 0, now()) returning id`,
+      );
+      expect(await tryIt()).toBe("MONEY");
+      expect((await previewClientErasure(tx, owner, clientId)).moneyOrders).toEqual(["#0125"]);
+      await set(sql`delete from payment_refund_clashes returning id`);
+      // A Pix on the client's old QR code waits in «Pix без заказа».
+      const stray = sql`(select id from payments where txid like 'PLANTED%')`;
+      await set(
+        sql`update unmatched_payments set resolved_at = null, resolved_by = null where payment_id = ${stray} returning id`,
+      );
+      expect(await tryIt()).toBe("MONEY");
+      expect((await previewClientErasure(tx, owner, clientId)).moneyOrders).toEqual(["#0125"]);
+      await set(
+        sql`update unmatched_payments set resolved_at = now(), resolved_by = ${owner} where payment_id = ${stray} returning id`,
+      );
+      expect((await previewClientErasure(tx, owner, clientId)).moneyOrders).toEqual([]);
+
       // Marked paid by hand with less money than agreed: the owner has to say it is settled.
       await set(
         sql`update orders set final_amount_cents = final_amount_cents + 5000, paid_override_by = ${owner}, paid_override_reason = 'Desconto combinado' where number = 125 returning id`,
@@ -389,6 +429,49 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
           ),
         ),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+  });
+
+  it("books a Pix an erased client pays on an old QR code, without the payer's name", async () => {
+    await inWorld(async (tx) => {
+      const owner = await personOf(tx, "owner");
+      const clientId = await planted(tx);
+      const txid = "OLDQRC3000000000000000000001";
+      await rows(
+        tx,
+        sql`insert into pix_charges (order_id, txid, amount_cents, expires_at)
+            select id, ${txid}, 7000, now() + interval '1 day' from orders where client_id = ${clientId} and status = 'lost' returning id`,
+      );
+      await erase(tx, owner, { clientId });
+      const outcome = await bookPix(
+        tx,
+        systemContext("webhook"),
+        {
+          e2eId: "E00000000202612211200abcdefghC32",
+          txid,
+          amountCents: 7_000,
+          paidAt: new Date("2026-12-21T15:00:00Z"),
+          pixKey: null,
+          payerInfo: null,
+          payerNameMasked: "Zuleide Q.",
+          refunds: [],
+        },
+        { provider: "mock", source: "webhook" },
+      );
+      // The money is neither refused nor lost: it waits for the owner, as on any closed order.
+      expect(outcome).toMatchObject({ kind: "unmatched", reason: "charge_closed" });
+      const [booked] = await rows(
+        tx,
+        sql`select p.amount_cents::int as cents, p.payer_name_masked, l.description, l.amount_cents::int as income
+              from payments p join ledger_entries l on l.payment_id = p.id where p.txid = ${txid}`,
+      );
+      expect(booked).toEqual({
+        cents: 7_000,
+        payer_name_masked: null,
+        description: "Pix без заказа",
+        income: 7_000,
+      });
+      expect(await leaks(tx)).toEqual([]);
     });
   });
 

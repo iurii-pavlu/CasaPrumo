@@ -1184,6 +1184,11 @@ DECLARE
   client_leads uuid[] := ARRAY(SELECT id FROM leads WHERE client_id = NEW.id);
   client_jobs uuid[] := ARRAY(SELECT id FROM jobs WHERE order_id = ANY (client_orders));
   client_quotes uuid[] := ARRAY(SELECT id FROM quotes WHERE order_id = ANY (client_orders));
+  -- Also a Pix on one of the client's QR codes that waits in «Pix без заказа» with no order yet.
+  client_payments uuid[] := ARRAY(
+    SELECT id FROM payments
+     WHERE order_id = ANY (client_orders)
+        OR txid IN (SELECT txid FROM pix_charges WHERE order_id = ANY (client_orders)));
   client_sets uuid[] := ARRAY(SELECT id FROM measurement_sets WHERE order_id = ANY (client_orders));
   client_photos uuid[] := ARRAY(
     SELECT f.id FROM files f JOIN measurements m
@@ -1229,16 +1234,20 @@ BEGIN
   UPDATE payments
      SET payer_name_masked = NULL,
          reversal_reason = erase_person_from(reversal_reason, OLD.name, OLD.phone_e164, 5)
-   WHERE order_id = ANY (client_orders);
+   WHERE id = ANY (client_payments);
   UPDATE payment_refunds
      SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5),
          reversal_reason = erase_person_from(reversal_reason, OLD.name, OLD.phone_e164, 5)
    WHERE order_id = ANY (client_orders)
-      OR payment_id IN (SELECT id FROM payments WHERE order_id = ANY (client_orders));
+      OR payment_id = ANY (client_payments);
   UPDATE unmatched_payments SET resolution_note = erase_person_from(resolution_note, OLD.name, OLD.phone_e164, 1)
-   WHERE payment_id IN (SELECT id FROM payments WHERE order_id = ANY (client_orders));
-  UPDATE ledger_entries SET description = erase_person_from(description, OLD.name, OLD.phone_e164, 1)
-   WHERE order_id = ANY (client_orders);
+   WHERE payment_id = ANY (client_payments);
+  -- «Pix без заказа · Joana S.» names the payer as the bank does: cut at the name.
+  UPDATE ledger_entries
+     SET description = CASE
+           WHEN payment_id = ANY (client_payments) AND description LIKE 'Pix без заказа · %' THEN 'Pix без заказа'
+           ELSE erase_person_from(description, OLD.name, OLD.phone_e164, 1) END
+   WHERE order_id = ANY (client_orders) OR payment_id = ANY (client_payments);
   UPDATE partner_commissions SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5)
    WHERE order_id = ANY (client_orders);
   UPDATE overpayments SET reason = erase_person_from(reason, OLD.name, OLD.phone_e164, 5)
@@ -1264,6 +1273,7 @@ $$;
 
 CREATE FUNCTION "public"."clients_erase_row"() RETURNS "trigger"
     LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   by_app boolean := current_user <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = TG_RELID);
@@ -4574,7 +4584,7 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, 'f72b15ee8e5b936736ed340ea2d7cad5b807eb7d33adbb7db785bcc317fd9fd6', 1798417384758);
+	(55, 'bffb0e764f7932d1bf44a4c2d7393e378f01685b348ab55dcb615548d2330cd7', 1798417384758);
 
 
 --

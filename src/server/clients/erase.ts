@@ -14,10 +14,12 @@
  * - Every order of the client is closed (`paid` or `lost`) and every case is
  *   resolved: an open order still needs the address, the phone and the
  *   measurements (`OPEN_ORDERS`, `OPEN_CASES`).
- * - A closed order whose money does not match (received ≠ agreed on a paid
- *   order, money on a lost one, a bank refund without the owner's decision) is
- *   shown, and erased only when the owner says it is settled (`MONEY`): the
- *   sums stay, but nobody could be called about them afterwards.
+ * - A closed order whose money does not match is shown, and erased only when the
+ *   owner says it is settled (`MONEY`): the sums stay, but nobody could be
+ *   called about them afterwards. That is: received ≠ agreed on a paid order,
+ *   money on a lost one, a bank refund without the owner's decision or one that
+ *   does not fit its Pix (`payment_refund_clashes`), a Pix on the client's QR
+ *   code that still waits in «Pix без заказа».
  * - The owner typed the client's name (`NAME`).
  *
  * The client's orders are locked first, by id, then the client: the order every
@@ -116,8 +118,25 @@ async function inspect(tx: DbExecutor, clientId: string): Promise<ErasurePreview
           ),
         )
     : [];
+  // A refund the bank reports that does not fit its Pix: nobody knows yet what went back.
+  const clashes = ids.length
+    ? await tx
+        .selectDistinct({ orderId: schema.payments.orderId })
+        .from(schema.paymentRefundClashes)
+        .innerJoin(schema.payments, eq(schema.payments.id, schema.paymentRefundClashes.paymentId))
+        .where(and(inArray(schema.payments.orderId, ids), isNull(schema.paymentRefundClashes.resolvedAt)))
+    : [];
+  // Money on one of the client's QR codes that still waits in «Pix без заказа».
+  const inbox = ids.length
+    ? await tx
+        .selectDistinct({ orderId: schema.pixCharges.orderId })
+        .from(schema.unmatchedPayments)
+        .innerJoin(schema.payments, eq(schema.payments.id, schema.unmatchedPayments.paymentId))
+        .innerJoin(schema.pixCharges, eq(schema.pixCharges.txid, schema.payments.txid))
+        .where(and(inArray(schema.pixCharges.orderId, ids), isNull(schema.unmatchedPayments.resolvedAt)))
+    : [];
   const received = await receivedByOrder(tx, ids);
-  const waits = new Set(undecided.map((r) => r.orderId));
+  const waits = new Set([...undecided, ...clashes, ...inbox].map((r) => r.orderId));
   const inCase = new Set(openCases.map((c) => c.orderId));
   const label = (o: { number: number }) => orderNumber(o.number);
 

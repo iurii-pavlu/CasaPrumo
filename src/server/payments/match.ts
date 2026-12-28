@@ -41,6 +41,7 @@ import * as schema from "@/db/schema";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
@@ -224,9 +225,11 @@ export async function matchUnmatchedPix(
       throw error;
     }
 
+  // The money of an erased client (LGPD) is booked as any other, without the payer's name.
+  const hasClient = await orderHasClient(tx, order.id);
   await tx
     .update(schema.payments)
-    .set({ orderId: order.id, updatedAt: now })
+    .set({ orderId: order.id, ...(hasClient ? {} : { payerNameMasked: null }), updatedAt: now })
     .where(eq(schema.payments.id, payment.id));
   await tx
     .update(schema.unmatchedPayments)
@@ -253,7 +256,7 @@ export async function matchUnmatchedPix(
       .set({ status: orderStatus, paidAt: orderPaidAt, updatedAt: now })
       .where(eq(schema.orders.id, order.id));
 
-  const payer = payment.payerNameMasked ? ` от ${payment.payerNameMasked}` : "";
+  const payer = hasClient && payment.payerNameMasked ? ` от ${payment.payerNameMasked}` : "";
   audit.record({
     section: "finance",
     action: "update",

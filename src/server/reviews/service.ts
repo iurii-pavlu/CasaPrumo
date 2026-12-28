@@ -322,7 +322,13 @@ async function prepareDueRequest(
   // Opened or handled meanwhile on a phone: nothing to prepare.
   if (!order || !current || current.status !== "queued" || current.messageId) throw new NothingWritten();
   const label = orderNumber(order.number);
-  if (order.clientErased || order.phone === null || order.orderDeleted) {
+  // `orderHasClient` again: an erasure that held the order until now has just emptied the client.
+  if (
+    order.clientErased ||
+    order.phone === null ||
+    order.orderDeleted ||
+    !(await orderHasClient(tx, order.id))
+  ) {
     await tx
       .update(schema.reviewRequests)
       .set({ status: "cancelled", updatedAt: now })
@@ -478,7 +484,9 @@ export async function openReviewRequest(
       and(eq(schema.orders.id, orderId), isNull(schema.orders.deletedAt), isNull(schema.clients.deletedAt)),
     )
     .for("update", { of: schema.orders });
-  if (!order || order.phone === null) throw new ReviewError("NOT_FOUND", "No such order");
+  // `orderHasClient` again: an erasure that held the order until now has just emptied the client.
+  if (!order || order.phone === null || !(await orderHasClient(tx, order.id)))
+    throw new ReviewError("NOT_FOUND", "No such order, or its client was erased");
   const label = orderNumber(order.number);
   if (order.status !== "paid")
     throw new ReviewError("NOT_PAID", `Order ${label} is not paid (${order.status})`);

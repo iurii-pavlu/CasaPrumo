@@ -22,6 +22,7 @@ const job = `(select id from jobs where order_id = ${order} limit 1)`;
 const owner = "(select id from users where role = 'owner' and status = 'active' order by email limit 1)";
 const installer = `(select user_id from order_installers where order_id = ${order} limit 1)`;
 const measured = `(select id from measurement_sets where order_id = ${order} limit 1)`;
+const strayPix = "(select id from payments where txid = 'PLANTEDC3000000000000000000001')";
 const measuredPhoto = "00000000-0000-7000-8000-00000000c301";
 
 export const plantSql: readonly string[] = [
@@ -76,6 +77,15 @@ export const plantSql: readonly string[] = [
   `insert into unmatched_payments (payment_id, reason, resolved_by, resolved_at, resolution_note)
    values (${payment}, 'no_txid', ${owner}, now(), 'Pix da ZULEIDE, tel. (47) 98888-7777')
    on conflict do nothing`,
+  // A second Pix on the order's old QR code: on no order, tied to the client by its txid only.
+  `insert into pix_charges (order_id, txid, amount_cents, expires_at, status)
+   values (${order}, 'PLANTEDC3000000000000000000001', 5000, now() + interval '1 day', 'expired')`,
+  `insert into payments (method, amount_cents, status, txid, e2e_id, paid_at, payer_name_masked)
+   values ('pix', 5000, 'confirmed', 'PLANTEDC3000000000000000000001', 'E00000000202612201200abcdefghC30', now(), 'Zuleide Q.')`,
+  `insert into unmatched_payments (payment_id, reason, resolved_by, resolved_at, resolution_note)
+   values (${strayPix}, 'charge_closed', ${owner}, now(), 'Zuleide')`,
+  `insert into ledger_entries (type, category, amount_cents, date, method, description, payment_id)
+   values ('income', 'services', 5000, current_date, 'pix', 'Pix без заказа · Zuleide Q.', ${strayPix})`,
   `insert into ledger_entries (type, category, amount_cents, date, description, order_id)
    values ('expense', 'fuel', 1000, current_date, 'Бензин к Zuleide, 47 98888-7777, 20 км', ${order})`,
   `insert into partner_commissions (partner_id, order_id, base_cents, rate_bp, amount_cents, kind, reason)
