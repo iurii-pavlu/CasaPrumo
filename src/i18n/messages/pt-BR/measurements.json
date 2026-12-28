@@ -78,7 +78,7 @@
         "empty": "Digite a medida ou toque em \"Pular\".",
         "invalid": "Isso não parece uma medida. Exemplo: 185,5",
         "imperial": "A trena está em polegadas. Mude para mm ou cm e meça de novo.",
-        "ambiguous": "Não ficou claro: o ponto separa milhares ou decimais? Digite sem ele, por exemplo 1855.",
+        "ambiguous": "Não ficou claro: são milhares, decimais ou metros? Confira a unidade e digite a medida sem o sinal extra, por exemplo 1855.",
         "tooLarge": "O máximo é {max} m. Confira o número e a unidade."
       },
       "errors": {

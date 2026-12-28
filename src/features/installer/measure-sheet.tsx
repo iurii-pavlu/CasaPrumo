@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Camera, Check, LoaderCircle, Ruler, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -77,6 +77,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
   const [last, setLast] = useState<LastSaved | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"value" | "photo" | null>(null);
+  /** Counts the times the value has to be typed or measured again. */
+  const [again, setAgain] = useState(0);
   /** A value arrived before the one before it was stored, and was dropped. */
   const [tooSoon, setTooSoon] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -85,13 +87,21 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
 
   const setOf = (id: string) => sets.find((s) => s.id === id);
 
-  // Each new field: ready for the tape or the keyboard, a stored value selected so typing replaces it.
+  // A new field, a refused or failed value, a photo just added: whatever stands in the input is
+  // selected, so the next value from the tape replaces it and is never added to its end. Before the
+  // browser paints, so no key can come in between.
   const onScreen = form && `${form.setId} ${form.field.key}`;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!onScreen) return;
     input.current?.focus();
     input.current?.select();
-  }, [onScreen]);
+  }, [onScreen, again]);
+
+  /** Says why nothing was stored; the value is typed or measured again. */
+  const refuse = (message: string) => {
+    setProblem(message);
+    setAgain((n) => n + 1);
+  };
 
   const showStep = (
     at: Pick<Form, "setId" | "jobType" | "place">,
@@ -135,12 +145,12 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
     if (current.typed.trim() === "") {
       // A note lives with its value: it is not dropped without a word.
       if (sameNote || current.note.trim() === "") return { set };
-      setProblem(t("noteNeedsValue"));
+      refuse(t("noteNeedsValue"));
       return null;
     }
     const parsed = parseTyped(current.typed, current.unit);
     if (!parsed.ok) {
-      setProblem(t(`typed.${parsed.error}`, { max: MEASUREMENT_LIMITS.maxValueMm / 1000 }));
+      refuse(t(`typed.${parsed.error}`, { max: MEASUREMENT_LIMITS.maxValueMm / 1000 }));
       return null;
     }
     if (stored && stored.valueMm === parsed.valueMm && stored.unit === parsed.unit && sameNote)
@@ -151,7 +161,7 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
     const result = await save(job.id, field, { setId, jobType, place, field: field.key, typed, unit, note });
     setBusy(null);
     if (!result.ok) {
-      setProblem(result.message);
+      refuse(result.message);
       return null;
     }
     const value = result.set.values.find((v) => v.field === field.key);
@@ -181,7 +191,7 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
   const choosePhoto = async (file: File) => {
     if (!form || busy || !addPhoto) return;
     if (form.typed.trim() === "") {
-      setProblem(t("photoNeedsValue"));
+      refuse(t("photoNeedsValue"));
       return;
     }
     const done = await persist(form);
@@ -189,7 +199,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
     setBusy("photo");
     const result = await addPhoto(job.id, { setId: form.setId, field: form.field.key }, file);
     setBusy(null);
-    if (!result.ok) setProblem(result.message);
+    if (result.ok) setAgain((n) => n + 1);
+    else refuse(result.message);
   };
 
   /** Closing stores the field on screen first; if that fails, says why, and the next try closes. */
@@ -285,7 +296,7 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
                 if (template) setChosenUnits((c) => ({ ...c, [template.unit]: unit }));
                 setProblem(null);
                 setForm({ ...form, unit });
-                input.current?.focus();
+                setAgain((n) => n + 1);
               }}
               onNote={(note) => {
                 setProblem(null);
@@ -293,7 +304,7 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
               }}
               onSubmit={(at) => {
                 if (dropped(at)) return;
-                if (form.typed.trim() === "") setProblem(t("typed.empty"));
+                if (form.typed.trim() === "") refuse(t("typed.empty"));
                 else void move(1);
               }}
               onMove={(to) => void move(to)}
@@ -519,6 +530,8 @@ function FieldForm({
           value={form.typed}
           aria-invalid={problem ? true : undefined}
           aria-describedby={`${id}-says`}
+          // Back from the note: the next value replaces this one too.
+          onFocus={(event) => event.target.select()}
           onChange={(event) => onTyped(event.target.value, event.timeStamp)}
           onKeyDown={(event) => {
             // The tape can be set to press Tab after a value: the same as Enter.

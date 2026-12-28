@@ -168,7 +168,15 @@ test("an installer measures a window on the phone", async ({ page, context }, in
     await expect(field).toHaveAttribute("data-field", "altura-do-vao");
     await expect(sheet.getByTestId("measure-last")).toContainText("записано 1856 мм, округлено");
     await shoot(page, "next-field");
+    // No connection: the value is not stored, and measuring again replaces it («45» + «45» is not 4545).
+    await context.setOffline(true);
+    await page.keyboard.type("45");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByTestId("measure-problem")).toContainText("Нет связи");
+    await expect(field).toHaveAttribute("data-field", "altura-do-vao");
+    await context.setOffline(false);
     await page.keyboard.type("2,4 m");
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2,4 m");
     await page.keyboard.press("Enter");
     await expect(field).toHaveAttribute("data-field", "piso-ao-teto");
 
@@ -182,6 +190,12 @@ test("an installer measures a window on the phone", async ({ page, context }, in
     await expect(photo).toHaveJSProperty("complete", true);
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await shoot(page, "photo");
+    // Measured once more after the photo: the same value again, not the two in a row.
+    await expect(field).not.toHaveAttribute("data-busy");
+    await page.keyboard.type("2,4");
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2,4");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveAttribute("data-field", "piso-ao-teto");
     const src = (await photo.getAttribute("src"))!.replace("?size=thumb", "");
     const full = await page.request.get(src);
     expect(full.status()).toBe(200);

@@ -75,7 +75,11 @@ describe("a typed value in millimetres (C-08)", () => {
   it("never guesses: thousands signs, two values run together, inches, nothing, too much", () => {
     expect(mm("1.855", "mm")).toBe("ambiguous");
     expect(mm("1,855", "cm")).toBe("ambiguous");
-    expect(mm("0,125", "cm")).toEqual([1, true]);
+    // 85,5 cm from a tape set to metres.
+    expect(mm("0.855", "mm")).toBe("ambiguous");
+    expect(mm("0.855", "cm")).toBe("ambiguous");
+    expect(mm("1.8551855", "mm")).toBe("ambiguous");
+    expect(mm("0,85", "cm")).toEqual([9, true]);
     expect(mm("185.5186.2", "cm")).toBe("invalid");
     expect(mm("-5", "cm")).toBe("invalid");
     expect(mm(",", "cm")).toBe("invalid");

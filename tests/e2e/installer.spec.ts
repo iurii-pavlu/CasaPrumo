@@ -83,8 +83,15 @@ test.describe("installer app", () => {
     await sheet.getByRole("button", { name: "мм", exact: true }).click();
     await page.keyboard.type("2.400");
     await page.keyboard.press("Enter");
-    await expect(sheet.getByTestId("measure-problem")).toContainText("Впишите без неё");
-    await sheet.getByTestId("measure-value").fill("2400");
+    await expect(sheet.getByTestId("measure-problem")).toContainText("тысячи, дробь или метры");
+    // Measured again after a refusal: the new value replaces the refused one, it is not added to it.
+    await page.keyboard.type("2.400");
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2.400");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByTestId("measure-problem")).toBeVisible();
+    // By hand the refused value can still be corrected in place: the point goes, the digits stay.
+    for (const key of ["Home", "ArrowRight", "Delete"]) await page.keyboard.press(key);
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2400");
     await page.keyboard.press("Tab");
     await on("piso-ao-teto");
     await expect(sheet.getByRole("button", { name: "мм", exact: true })).toHaveAttribute(

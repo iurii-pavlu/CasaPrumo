@@ -155,7 +155,7 @@ export type TypedErrorCode =
   | "invalid"
   /** Feet or inches: the tape is not set to metric. */
   | "imperial"
-  /** «1.855 mm»: 1855 mm with a thousands sign, or not quite 2 mm? Never guessed. */
+  /** Three or more decimals of a mm or cm: «1.855» is 1855 with a thousands sign, or metres? Never guessed. */
   | "ambiguous"
   | "tooLarge";
 
@@ -186,8 +186,8 @@ export function parseTyped(text: string, unit: MeasurementUnit): TypedMeasuremen
   if (!parts || (parts[1] === "" && !parts[3])) return { ok: false, error: "invalid" };
   const [, whole, sign, fraction = "", suffix] = parts;
   const shownIn = suffix ? SUFFIX[suffix] : unit;
-  if (sign && shownIn !== "m" && /^[1-9]\d{0,2}$/.test(whole) && fraction.length === 3)
-    return { ok: false, error: "ambiguous" };
+  // No tape shows thousandths of a centimetre.
+  if (sign && shownIn !== "m" && fraction.length >= 3) return { ok: false, error: "ambiguous" };
 
   const shift = MM_DIGITS[shownIn];
   const digits = (whole + fraction.slice(0, shift).padEnd(shift, "0")).replace(/^0+(?=\d)/, "");
