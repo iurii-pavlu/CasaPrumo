@@ -866,7 +866,7 @@ describe("a refund that lowers the order's amount or closes it (S1b-2b)", () => 
     });
   });
 
-  it("a paid order given back in full is closed and loses its unpaid shares; paid-out shares stop a discount or a close", async () => {
+  it("a paid order given back in full is closed and loses its unpaid shares", async () => {
     await inWorld(async (tx, w) => {
       const owner = await ownerOf(tx);
       await partnerOf(tx, w.orderA);
@@ -875,30 +875,6 @@ describe("a refund that lowers the order's amount or closes it (S1b-2b)", () => 
       await finishA(tx, w, pix);
       const paid = await pay(tx, owner, w.orderA, "450,00", 45_000, pix);
       const whole = { paymentId: paid.paymentId, amountCents: 45_000, expectedRefundableCents: 45_000 };
-
-      // The installer's payout was paid meanwhile: that pay would be an overpayment (S1c).
-      const [payout] = await rows<{ id: string; status: string }>(
-        tx,
-        sql`select p.id, p.status from payouts p join payout_accruals a on a.payout_id = p.id where a.order_id = ${w.orderA}`,
-      );
-      await rows(
-        tx,
-        sql`update payouts set status = 'paid', paid_at = now(), method = 'pix' where id = ${payout!.id}`,
-      );
-      expect(
-        await refundCode(
-          refund(tx, owner, { ...whole, orderAction: "close_order", lostReason: "too_expensive" }, pix),
-        ),
-      ).toBe("PAID_SHARES");
-      expect(
-        await refundCode(
-          refund(tx, owner, { ...whole, amountCents: 5_000, orderAction: "reduce_amount" }, pix),
-        ),
-      ).toBe("PAID_SHARES");
-      await rows(
-        tx,
-        sql`update payouts set status = ${payout!.status}::payout_status, paid_at = null, method = null where id = ${payout!.id}`,
-      );
 
       const books = await booksDiff(tx);
       const closed = await refund(
