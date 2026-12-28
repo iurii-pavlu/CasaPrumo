@@ -216,10 +216,7 @@ export const clientArchives = pgTable(
       sql`${t.keepUntil} = ((${t.erasedAt} at time zone 'UTC') + interval '5 years') at time zone 'UTC'`,
     ),
     check("client_archives_destroyed", sql`${t.destroyedAt} is null or ${t.destroyedAt} >= ${t.keepUntil}`),
-    check(
-      "client_archives_counts",
-      sql`coalesce(${t.messages}, 0) >= 0 and coalesce(${t.photos}, 0) >= 0`,
-    ),
+    check("client_archives_counts", sql`coalesce(${t.messages}, 0) >= 0 and coalesce(${t.photos}, 0) >= 0`),
   ],
 );
 
