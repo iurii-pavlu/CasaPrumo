@@ -121,6 +121,17 @@ describe("drawer and LGPD export", () => {
     ]);
   });
 
+  it("exports the address with the building's access and the point on the map (MAP-1)", () => {
+    const row = rows.find((r) => r.client.id === "c-fernanda")!;
+    const point = { lat: -26.9189, lng: -49.0661 };
+    const exported = (extra: object) =>
+      JSON.parse(clientExport(row, orders, { exportedAt: "2026-12-07", ...extra })).client;
+    expect(
+      exported({ address: "Rua XV de Novembro, 100", place: { accessStatus: "house", point } }),
+    ).toMatchObject({ address: "Rua XV de Novembro, 100", buildingAccess: "house", mapPoint: point });
+    expect(exported({})).toMatchObject({ address: null, buildingAccess: null, mapPoint: null });
+  });
+
   it("exports an order whose client was not asked about the photos as no consent", () => {
     const row = rows.find((r) => r.client.id === "c-fernanda")!;
     const data = JSON.parse(clientExport(row, orders, { exportedAt: "2026-12-07" }));

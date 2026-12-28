@@ -1189,6 +1189,22 @@ $$;
 
 
 --
+-- Name: clients_erase_point(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."clients_erase_point"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  NEW.place_lat := NULL;
+  NEW.place_lng := NULL;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: clients_partner_owner_only(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2275,9 +2291,12 @@ CREATE TABLE "public"."clients" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
+    "place_lat" double precision,
+    "place_lng" double precision,
     CONSTRAINT "clients_campaign_code_format" CHECK ((("campaign_code" IS NULL) OR ("campaign_code" ~ '^[A-Z0-9]{2,12}$'::"text"))),
     CONSTRAINT "clients_consent_recorded" CHECK (("marketing_consent" = (("consent_at" IS NOT NULL) AND ("consent_source" IS NOT NULL)))),
     CONSTRAINT "clients_phone_e164_format" CHECK (("phone_e164" ~ '^\+[1-9][0-9]{7,14}$'::"text")),
+    CONSTRAINT "clients_place_point" CHECK (((("place_lat" IS NULL) = ("place_lng" IS NULL)) AND (("place_lat" IS NULL) OR ((("place_lat" >= ('-90'::integer)::double precision) AND ("place_lat" <= (90)::double precision)) AND (("place_lng" >= ('-180'::integer)::double precision) AND ("place_lng" <= (180)::double precision)))))),
     CONSTRAINT "clients_source_detail" CHECK ((("source_detail" IS NULL) OR ("source" = 'ai_assistant'::"public"."lead_source")))
 );
 
@@ -4388,7 +4407,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
-	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
+	(55, '68af36d42766c64677e5e4daac748fb38a5e3ad9e3331b333bbe82e6f00121e0', 1798489251310);
 
 
 --
@@ -4628,35 +4648,35 @@ INSERT INTO "public"."cities" ("id", "code", "slug", "name", "launched", "launch
 -- Data for Name: clients; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO "public"."clients" ("id", "name", "phone_e164", "city_id", "district", "condo", "address", "access_status", "source", "source_detail", "campaign_code", "channel", "partner_id", "tags", "birth_date", "marketing_consent", "consent_at", "consent_source", "notes", "created_at", "updated_at", "deleted_at") VALUES
-	('01a2b934-3642-7c25-8767-61a3d9a26f89', 'Marcos', '+5547900004410', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-03-22', true, '2026-12-06 15:00:00+00', 'whatsapp', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-72f2-9458-14c6986e6554', 'Patrícia', '+5547900001376', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', '1990-12-19', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-79e8-bcf8-37d83d0a6dd7', 'Studio Linha', '+5547300000920', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2B', '01a2b934-363c-76f1-b273-6740899d96ef', '{partner}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7456-8058-3d9649b8341e', 'Ana Ribeiro', '+5547900002218', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Ed. Atlântico Sul, apto 1802', NULL, 'pending', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-12-14', true, '2026-12-02 15:00:00+00', 'whatsapp', 'хочет монтаж до 15/12, ждёт гостей. Шторы уже куплены.', '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7d14-846b-bfca1e649dc5', 'Carlos', '+5547900008803', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-07-03', true, '2026-12-01 15:00:00+00', 'leadForm', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-72a6-b0b7-39ff13028dc4', 'Helena', '+5547900005521', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a2b934-363d-7083-bf31-501a2a41d577', '{}', '1990-12-28', true, '2026-12-03 15:00:00+00', 'whatsapp', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-74f3-bdf3-8943cce3740b', 'Juliana', '+5547900003307', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-05-11', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-79eb-819c-319a2948ecba', 'Roberto', '+5547900006612', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-702f-bf36-13327b72e654', 'Fernanda', '+5547900007045', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{review5,referrer}', '1990-12-09', true, '2026-12-05 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7697-ad9d-141c46cfa213', 'Lucas', '+5547900009184', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', '1990-09-30', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-72b0-8870-1e22f9198df4', 'Rafael', '+5547900002650', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{complaint}', '1990-01-17', true, '2026-11-27 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7ddb-b26a-b3c2d0db694b', 'Mariana', '+5547900004127', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{review5}', '1990-11-02', true, '2026-11-28 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-71c7-9ccc-c472663ec48a', 'Gustavo', '+5547900000383', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{referrer}', '1990-12-23', true, '2026-11-30 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7d23-87df-d9c6bbdabd97', 'Camila', '+5547900005896', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{review5}', '1990-06-14', true, '2026-12-01 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7b58-92d6-e3817fcacd6d', 'Eduardo', '+5547900007731', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-08-25', true, '2026-12-03 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7968-8c8a-ef63485c1101', 'Larissa', '+5547900001468', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a2b934-363c-76f1-b273-6740899d96ef', '{review5}', '1990-12-02', true, '2026-12-04 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7f76-9849-5edbae7e292d', 'Vinícius', '+5547900003359', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-04-08', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7236-a5e8-ae8f4582cb37', 'Beatriz', '+5547900006101', '01a2b934-3631-7217-a804-410e7670e816', 'Centro', 'Ed. Mar Azul, apto 1204', NULL, 'cleared', 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-74b8-bb6c-a3be2e232b2c', 'Cláudia', '+5547900006102', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Res. Jardim Atlântico, apto 702', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7b98-a075-987f008fbbd6', 'Thiago', '+5547900006103', '01a2b934-3631-7217-a804-410e7670e816', 'Ariribá', NULL, 'Rua das Gaivotas, 318', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7cf0-8c88-a503d95c1ebb', 'Sofia', '+5547900006104', '01a2b934-3631-7217-a804-410e7670e816', 'Centro', 'Ed. Costa Verde, apto 503', NULL, 'cleared', 'ig_ads', NULL, 'IG02', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-793a-adba-5527d27172bf', 'Daniel', '+5547900006105', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Ed. Porto Belo, apto 1101', NULL, 'cleared', 'google_ads', NULL, 'GA01', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-796f-850b-aed2b7c8a23f', 'Gabriela', '+5547900006106', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Victor Konder', 'Ed. Vale do Itajaí, apto 302', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-730a-8302-0429481238c9', 'Felipe', '+5547900006107', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Garcia', NULL, 'Rua Amazonas, 1450', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7fcd-b3e2-74883479844f', 'Renata', '+5547900006108', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Itoupava Seca', 'Ed. Bela Vista, apto 804', NULL, 'cleared', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-72bb-a9bc-7bb81a94023f', 'Marcelo', '+5547900006109', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Velha', NULL, 'Rua Hermann Huscher, 820', 'house', 'site', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7e23-8db9-a5b81edd0a59', 'Bruno', '+5547900006110', '01a2b934-3631-7217-a804-410e7670e816', 'Nações', 'Ed. Ilha Bela, apto 404', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL),
-	('01a2b934-3643-7dcb-90ab-7d2ed186ec3f', 'Aline', '+5547900006111', '01a2b934-3631-7217-a804-410e7670e816', 'Barra Sul', NULL, 'Rua 4500, 77', 'house', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL);
+INSERT INTO "public"."clients" ("id", "name", "phone_e164", "city_id", "district", "condo", "address", "access_status", "source", "source_detail", "campaign_code", "channel", "partner_id", "tags", "birth_date", "marketing_consent", "consent_at", "consent_source", "notes", "created_at", "updated_at", "deleted_at", "place_lat", "place_lng") VALUES
+	('01a2b934-3642-7c25-8767-61a3d9a26f89', 'Marcos', '+5547900004410', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-03-22', true, '2026-12-06 15:00:00+00', 'whatsapp', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-72f2-9458-14c6986e6554', 'Patrícia', '+5547900001376', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', '1990-12-19', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-79e8-bcf8-37d83d0a6dd7', 'Studio Linha', '+5547300000920', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2B', '01a2b934-363c-76f1-b273-6740899d96ef', '{partner}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7456-8058-3d9649b8341e', 'Ana Ribeiro', '+5547900002218', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Ed. Atlântico Sul, apto 1802', NULL, 'pending', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{newBuild}', '1990-12-14', true, '2026-12-02 15:00:00+00', 'whatsapp', 'хочет монтаж до 15/12, ждёт гостей. Шторы уже куплены.', '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7d14-846b-bfca1e649dc5', 'Carlos', '+5547900008803', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-07-03', true, '2026-12-01 15:00:00+00', 'leadForm', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-72a6-b0b7-39ff13028dc4', 'Helena', '+5547900005521', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a2b934-363d-7083-bf31-501a2a41d577', '{}', '1990-12-28', true, '2026-12-03 15:00:00+00', 'whatsapp', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-74f3-bdf3-8943cce3740b', 'Juliana', '+5547900003307', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-05-11', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-79eb-819c-319a2948ecba', 'Roberto', '+5547900006612', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-702f-bf36-13327b72e654', 'Fernanda', '+5547900007045', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{review5,referrer}', '1990-12-09', true, '2026-12-05 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7697-ad9d-141c46cfa213', 'Lucas', '+5547900009184', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', '1990-09-30', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-72b0-8870-1e22f9198df4', 'Rafael', '+5547900002650', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{complaint}', '1990-01-17', true, '2026-11-27 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7ddb-b26a-b3c2d0db694b', 'Mariana', '+5547900004127', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{review5}', '1990-11-02', true, '2026-11-28 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-71c7-9ccc-c472663ec48a', 'Gustavo', '+5547900000383', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{referrer}', '1990-12-23', true, '2026-11-30 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7d23-87df-d9c6bbdabd97', 'Camila', '+5547900005896', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'ig_ads', NULL, NULL, 'B2C', NULL, '{review5}', '1990-06-14', true, '2026-12-01 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7b58-92d6-e3817fcacd6d', 'Eduardo', '+5547900007731', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'google_maps', NULL, NULL, 'B2C', NULL, '{newBuild}', '1990-08-25', true, '2026-12-03 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7968-8c8a-ef63485c1101', 'Larissa', '+5547900001468', '01a2b934-3631-7217-a804-410e7670e816', NULL, NULL, NULL, NULL, 'partner', NULL, NULL, 'B2C', '01a2b934-363c-76f1-b273-6740899d96ef', '{review5}', '1990-12-02', true, '2026-12-04 15:00:00+00', 'afterJob', NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7f76-9849-5edbae7e292d', 'Vinícius', '+5547900003359', '01a2b934-3630-7ed9-88a0-ad19bd060778', NULL, NULL, NULL, NULL, 'referral', NULL, NULL, 'B2C', NULL, '{}', '1990-04-08', false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7236-a5e8-ae8f4582cb37', 'Beatriz', '+5547900006101', '01a2b934-3631-7217-a804-410e7670e816', 'Centro', 'Ed. Mar Azul, apto 1204', NULL, 'cleared', 'ig_ads', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-74b8-bb6c-a3be2e232b2c', 'Cláudia', '+5547900006102', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Res. Jardim Atlântico, apto 702', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7b98-a075-987f008fbbd6', 'Thiago', '+5547900006103', '01a2b934-3631-7217-a804-410e7670e816', 'Ariribá', NULL, 'Rua das Gaivotas, 318', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7cf0-8c88-a503d95c1ebb', 'Sofia', '+5547900006104', '01a2b934-3631-7217-a804-410e7670e816', 'Centro', 'Ed. Costa Verde, apto 503', NULL, 'cleared', 'ig_ads', NULL, 'IG02', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-793a-adba-5527d27172bf', 'Daniel', '+5547900006105', '01a2b934-3631-7217-a804-410e7670e816', 'Pioneiros', 'Ed. Porto Belo, apto 1101', NULL, 'cleared', 'google_ads', NULL, 'GA01', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-796f-850b-aed2b7c8a23f', 'Gabriela', '+5547900006106', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Victor Konder', 'Ed. Vale do Itajaí, apto 302', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-730a-8302-0429481238c9', 'Felipe', '+5547900006107', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Garcia', NULL, 'Rua Amazonas, 1450', 'house', 'referral', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7fcd-b3e2-74883479844f', 'Renata', '+5547900006108', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Itoupava Seca', 'Ed. Bela Vista, apto 804', NULL, 'cleared', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-72bb-a9bc-7bb81a94023f', 'Marcelo', '+5547900006109', '01a2b934-3630-7ed9-88a0-ad19bd060778', 'Velha', NULL, 'Rua Hermann Huscher, 820', 'house', 'site', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7e23-8db9-a5b81edd0a59', 'Bruno', '+5547900006110', '01a2b934-3631-7217-a804-410e7670e816', 'Nações', 'Ed. Ilha Bela, apto 404', NULL, 'pending', 'google_maps', NULL, NULL, 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL),
+	('01a2b934-3643-7dcb-90ab-7d2ed186ec3f', 'Aline', '+5547900006111', '01a2b934-3631-7217-a804-410e7670e816', 'Barra Sul', NULL, 'Rua 4500, 77', 'house', 'ig_ads', NULL, 'IG03', 'B2C', NULL, '{}', NULL, false, NULL, NULL, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00', NULL, NULL, NULL);
 
 
 --
@@ -5443,7 +5463,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
 
 
 --
@@ -7368,6 +7388,13 @@ CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "publi
 --
 
 CREATE TRIGGER "clients_erase_messages" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_messages"();
+
+
+--
+-- Name: clients clients_erase_point; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "clients_erase_point" BEFORE INSERT OR UPDATE ON "public"."clients" FOR EACH ROW WHEN (("new"."deleted_at" IS NOT NULL)) EXECUTE FUNCTION "public"."clients_erase_point"();
 
 
 --

@@ -11,10 +11,12 @@ import type { FollowUp } from "@/demo/leads";
 import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import type { PriceStepId } from "@/demo/pricing";
 import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo/types";
+import { mapsTarget, placeLine, type ClientPlace } from "@/features/orders/client-place";
 import type { OrderAgreement, OrderPaymentState, OrdersData, VisitPerson } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
 import { clientVersionOf } from "@/server/clients/phone";
+import { placeOf } from "@/server/clients/place";
 import { loadCampaignRefs } from "@/server/marketing/campaigns";
 import { receivedByOrder } from "@/server/payments/received";
 import { loadPhotoConsents } from "@/server/photo-consent/service";
@@ -158,11 +160,13 @@ export async function loadOrdersData(
 
   const ordersOf = (clientId: string) => orderRows.filter(({ order }) => order.clientId === clientId);
   const clientProfiles: Record<string, ClientProfile> = {};
+  const clientPlaces: Record<string, ClientPlace> = {};
   const clientRecords: Record<string, ClientRecord> = {};
   for (const c of clientRows) {
     const own = ordersOf(c.id);
     const open = own.filter(({ order }) => order.status !== "paid" && order.status !== "lost").at(-1);
-    const place = c.condo ?? c.address;
+    const place = placeLine(c);
+    clientPlaces[c.id] = placeOf(c);
     clientProfiles[c.id] = {
       ...(place && { address: place }),
       ...(c.accessStatus && { accessStatus: c.accessStatus }),
@@ -292,7 +296,7 @@ export async function loadOrdersData(
   for (const { order } of orderRows) {
     const c = clientById.get(order.clientId);
     const city = cityNames.get(order.cityId);
-    const destination = c?.address ? [c.address, c.district, city, "SC"].filter(Boolean).join(", ") : null;
+    const destination = c ? mapsTarget(placeOf(c), city ?? "") : null;
     travelOrders[orderNumber(order.number)] = {
       metres: order.travelDistanceM,
       destination,
@@ -311,6 +315,7 @@ export async function loadOrdersData(
     orders,
     defaultOrderNumber: firstOpen?.number ?? null,
     clientProfiles,
+    clientPlaces,
     clientRecords,
     orderServices,
     cases,

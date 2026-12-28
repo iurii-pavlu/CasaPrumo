@@ -28,6 +28,7 @@ export function clientDataFile(
   });
   const content = clientExport(row, data.orders, {
     address: data.clientProfiles[clientId]?.address,
+    place: data.clientPlaces?.[clientId],
     exportedAt: day,
     demo: source === "demo",
     photoConsents: data.photoConsents,

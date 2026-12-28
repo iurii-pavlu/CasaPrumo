@@ -8,6 +8,7 @@ import type { JobStatus, ScheduledJob } from "@/demo/jobs";
 import type { ChecklistItemId } from "@/demo/types";
 import type { JobPhoto } from "@/features/installer/job-flow";
 import type { JobsData } from "@/features/jobs/data";
+import { placeLine } from "@/features/orders/client-place";
 import { ownJobsOf, type RowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
 import { jobPhotosOf } from "@/server/installer/photo-list";
@@ -137,7 +138,7 @@ export async function loadJobsData(db: DbExecutor, scope: RowScope): Promise<Job
         plannedMinutes: job.plannedMinutes ?? DEFAULT_MINUTES,
         cityId: cities.get(order.cityId) ?? "blumenau",
         district: client.district ?? "",
-        place: client.condo ?? client.address ?? "",
+        place: placeLine(client),
         clientFirstName: client.name,
         accessStatus: client.accessStatus ?? "pending",
         title: typed(order.title),
