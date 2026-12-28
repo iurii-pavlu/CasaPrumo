@@ -14,6 +14,7 @@ import {
 } from "@/demo/clients";
 import type { CityId, Client, LocalizedText, Order } from "@/demo/types";
 import { consentAnswer, type PhotoConsent } from "@/features/photo-consent/consent";
+import type { ClientPlace } from "./client-place";
 
 export interface ClientRow {
   client: Client;
@@ -218,6 +219,8 @@ export function clientExport(
   orders: readonly Order[],
   extra: {
     address?: string;
+    /** The building's access and the point on the map (MAP-1). */
+    place?: Pick<ClientPlace, "accessStatus" | "point">;
     exportedAt: string;
     demo?: boolean;
     /** The answers about job photos by order number (C-03). */
@@ -235,6 +238,8 @@ export function clientExport(
         city: client.cityId,
         district: client.district ?? null,
         address: extra.address ?? null,
+        buildingAccess: extra.place?.accessStatus ?? null,
+        mapPoint: extra.place?.point ?? null,
         channel: client.channel,
         birthday: row.birthday,
         tags: row.tags,

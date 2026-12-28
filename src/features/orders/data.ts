@@ -12,6 +12,7 @@ import type { PriceStepId } from "@/demo/pricing";
 import type { Client, Order, Person } from "@/demo/types";
 import type { CampaignRef } from "@/features/marketing/campaign-logic";
 import type { PhotoConsent } from "@/features/photo-consent/consent";
+import type { ClientPlace } from "./client-place";
 
 /**
  * Money an order may still take (B-27c): an accepted order not yet paid in
@@ -65,6 +66,8 @@ export interface OrdersData {
   defaultOrderNumber: string | null;
   /** Drawer details by client id (address, access, source, note…). */
   clientProfiles: Readonly<Record<string, ClientProfile>>;
+  /** Where each client is, field by field, for «Адрес клиента» (MAP-1); absent in the demo. */
+  clientPlaces?: Readonly<Record<string, ClientPlace>>;
   /** Consent, birthday and tags by client id (Clients tab segments). */
   clientRecords: Readonly<Record<string, ClientRecord>>;
   /** Service kinds of each order, by order number (segments). */

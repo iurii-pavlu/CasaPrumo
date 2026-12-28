@@ -8,6 +8,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -82,7 +83,14 @@ export const clients = pgTable(
     district: text("district"),
     /** Building or condominium. */
     condo: text("condo"),
+    /** Street and number. */
     address: text("address"),
+    /**
+     * The point on the map (MAP-1), set by the office; null until then. Erased with the client by
+     * the trigger `clients_erase_point` (migration 0054).
+     */
+    placeLat: doublePrecision("place_lat"),
+    placeLng: doublePrecision("place_lng"),
     accessStatus: accessStatus("access_status"),
     source: leadSource("source").notNull().default("other"),
     /** For `ai_assistant`: chatgpt, gemini, perplexity, copilot, siri, other (BACKEND §22). */
@@ -117,6 +125,11 @@ export const clients = pgTable(
     check(
       "clients_consent_recorded",
       sql`${t.marketingConsent} = (${t.consentAt} is not null and ${t.consentSource} is not null)`,
+    ),
+    check(
+      "clients_place_point",
+      sql`(${t.placeLat} is null) = (${t.placeLng} is null)
+        and (${t.placeLat} is null or (${t.placeLat} between -90 and 90 and ${t.placeLng} between -180 and 180))`,
     ),
     check("clients_source_detail", sql`${t.sourceDetail} is null or ${t.source} = 'ai_assistant'`),
   ],

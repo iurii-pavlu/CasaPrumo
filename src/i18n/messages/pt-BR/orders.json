@@ -153,6 +153,54 @@
         "error": "Não foi possível salvar. Tente de novo."
       }
     },
+    "clientPlace": {
+      "none": "não informado",
+      "onMap": "· no mapa",
+      "change": "Alterar",
+      "add": "Informar",
+      "changeLabel": "Alterar o endereço do cliente",
+      "title": "Endereço do cliente: {name}",
+      "description": "O instalador vê o endereço nos serviços dele.",
+      "fields": {
+        "address": "Rua e número",
+        "condo": "Condomínio, bloco e apartamento",
+        "district": "Bairro",
+        "accessStatus": "Acesso ao prédio",
+        "point": "Ponto no mapa"
+      },
+      "placeholders": {
+        "address": "Rua XV de Novembro, 100",
+        "condo": "Ed. Mar Azul, apto 1204",
+        "district": "Centro"
+      },
+      "accessUnknown": "não sei",
+      "pointHint": "Opcional. No Google Maps, clique na casa com o botão direito (no celular, segure o dedo) e copie as coordenadas para cá.",
+      "pointDropped": "A rua mudou, o ponto anterior foi retirado.",
+      "pointKeep": "Manter o ponto",
+      "findPoint": "Procurar no Google Maps",
+      "checkPoint": "Conferir o ponto no Google Maps",
+      "note": "Escreva o endereço em português: assim o navegador entende.",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "saved": "Endereço salvo: {name}",
+      "savedDemo": "Na demonstração o endereço muda só nesta página",
+      "errors": {
+        "long": "Texto longo demais, no máximo {max} caracteres",
+        "point": {
+          "invalid": "São dois números, por exemplo -26.9189, -49.0661",
+          "link": "Este link não traz o ponto. Abra o link, copie as coordenadas da casa e cole aqui.",
+          "outside": "Este ponto não fica no Brasil. Confira os sinais de menos e a ordem: primeiro a latitude, depois a longitude."
+        }
+      },
+      "failed": {
+        "stale": "Outra pessoa acabou de alterar este cliente. Feche a janela, confira o endereço e salve de novo.",
+        "unchanged": "Nada mudou.",
+        "not_found": "Cliente não encontrado. Atualize a página.",
+        "signed_out": "A sessão terminou: entre de novo.",
+        "forbidden": "O endereço do cliente é alterado pelo dono e pelo gerente.",
+        "error": "Não foi possível salvar. Tente de novo."
+      }
+    },
     "dialog": {
       "cancel": "Cancelar",
       "ok": "Entendi"

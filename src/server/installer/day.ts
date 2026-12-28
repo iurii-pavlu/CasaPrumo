@@ -11,6 +11,7 @@ import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
 import { demoInstallerData, type InstallerData, type InstallerHelpVisit } from "@/features/installer/data";
 import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
 import type { PhoneMeasurements } from "@/features/installer/measure-form";
+import { placeLine } from "@/features/orders/client-place";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { requestAccess } from "@/server/access/session";
@@ -126,7 +127,7 @@ export async function loadInstallerDay(
         scheduledTime: job.scheduledAt ? localTime(job.scheduledAt) : "",
         // The installer is told the client's first name only.
         clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
-        place: client.condo ?? client.address ?? "",
+        place: placeLine(client),
         district,
         cityId,
         accessStatus,
@@ -201,7 +202,7 @@ export async function loadInstallerDay(
       date: localDate(job.scheduledAt!),
       time: localTime(job.scheduledAt!),
       clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
-      place: client.condo ?? client.address ?? "",
+      place: placeLine(client),
       district: client.district ?? "",
       cityId: cities.get(order.cityId) ?? "blumenau",
       accessStatus: client.accessStatus ?? "pending",

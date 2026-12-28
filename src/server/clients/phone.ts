@@ -58,8 +58,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The version of a client the screen shows and names back: when the row last changed. */
 export const clientVersionOf = (row: { updatedAt: Date }): string => row.updatedAt.toISOString();
 
-/** `now`, or a millisecond after the last change, so the version always moves on. */
-const nextVersion = (row: { updatedAt: Date }, now: Date) =>
+/** `now`, or a millisecond after the last change, so the version always moves on (also `./place.ts`). */
+export const nextVersion = (row: { updatedAt: Date }, now: Date) =>
   now.getTime() > row.updatedAt.getTime() ? now : new Date(row.updatedAt.getTime() + 1);
 
 const isUniqueViolation = (error: unknown): boolean =>

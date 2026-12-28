@@ -130,6 +130,55 @@ test("the client's phone is changed in the panel, with the lead form's rules (C-
   expect(errors).toEqual([]);
 });
 
+test("a client's address: checks the point, drops it for another street, saves in the demo (MAP-1)", async ({
+  page,
+  viewport,
+}) => {
+  const errors = collectErrors(page);
+  const width = viewport?.width ?? 0;
+  const shoot = (name: string) =>
+    page.screenshot({ path: `test-results/screens/map1-${name}-${width}.png`, animations: "disabled" });
+  await openOrders(page);
+  if (width < 1024) {
+    await page.getByRole("button", { name: "Смета отправлена 2" }).click();
+    await page.getByRole("button", { name: "Ana Ribeiro, заказ #0142" }).click();
+  }
+  const panel = page.getByTestId("client-panel");
+  await panel.getByTestId("change-place").click();
+  const form = page.getByTestId("client-place-form");
+  await expect(form.getByLabel("ЖК, корпус и квартира")).toHaveValue("Ed. Atlântico Sul, apto 1802");
+  await form.getByLabel("Улица и дом").fill("Rua 1500, 320");
+  const point = form.getByLabel("Точка на карте");
+  await point.fill("https://maps.app.goo.gl/AbCdEf123");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toContainText("В этой ссылке нет точки");
+  await expect(point).toHaveAttribute("aria-invalid", "true");
+  await shoot("invalid");
+  await point.fill("-26.9912, -48.6343");
+  await expect(form.getByRole("link", { name: "Проверить точку в Google Maps" })).toHaveAttribute(
+    "href",
+    /query=-26\.9912%2C-48\.6343$/,
+  );
+  await form.getByText("частный дом").click();
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(form).toBeHidden();
+  await expect(panel.getByTestId("client-address")).toHaveText(
+    "Ed. Atlântico Sul, apto 1802 · Rua 1500, 320",
+  );
+  await expect(panel).toContainText("частный дом");
+  await panel.getByTestId("client-address").scrollIntoViewIfNeeded();
+  await shoot("panel");
+
+  // Another street is another point; it can be kept with one tap.
+  await panel.getByTestId("change-place").click();
+  await expect(point).toHaveValue("-26.9912, -48.6343");
+  await form.getByLabel("Улица и дом").fill("Rua 1500, 322");
+  await expect(point).toHaveValue("");
+  await form.getByRole("button", { name: "Вернуть точку" }).click();
+  await expect(point).toHaveValue("-26.9912, -48.6343");
+  expect(errors).toEqual([]);
+});
+
 test.describe("phone pipeline", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) >= 768, "phone layout only");
 

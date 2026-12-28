@@ -38,6 +38,10 @@ interface Props {
   onClose?: () => void;
   /** «Изменить» next to the phone (C-29): the owner and a manager who may edit Orders. */
   onChangePhone?: () => void;
+  /** «Изменить» next to the address (MAP-1): the owner and a manager who may edit Orders. */
+  onChangePlace?: () => void;
+  /** The point on the map is known (MAP-1); undefined where the screen does not know. */
+  hasPoint?: boolean;
   /** LGPD actions (owner only): data export and erasure on request. */
   lgpd?: { onExport: () => void; onErase: () => void };
   /** The order's distance for the fuel (B-49b, owner and manager, database only). */
@@ -73,6 +77,8 @@ export function ClientPanel({
   onAgree,
   onChangeAmount,
   onChangePhone,
+  onChangePlace,
+  hasPoint,
 }: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
@@ -82,7 +88,27 @@ export function ClientPanel({
   const place = [tCities(client.cityId), client.district].filter(Boolean).join(" · ");
 
   const rows: { label: string; value: React.ReactNode }[] = [];
-  if (profile.address) rows.push({ label: t("drawer.address"), value: profile.address });
+  if (profile.address || onChangePlace)
+    rows.push({
+      label: t("drawer.address"),
+      value: (
+        <span className="flex flex-wrap items-center justify-end gap-x-2">
+          <span data-testid="client-address">{profile.address || t("clientPlace.none")}</span>
+          {hasPoint && <span className="text-xs text-muted-foreground">{t("clientPlace.onMap")}</span>}
+          {onChangePlace && (
+            <Button
+              variant="link"
+              onClick={onChangePlace}
+              className="-my-2 min-h-11 px-0 text-[13px]"
+              aria-label={t("clientPlace.changeLabel")}
+              data-testid="change-place"
+            >
+              {t(profile.address ? "clientPlace.change" : "clientPlace.add")}
+            </Button>
+          )}
+        </span>
+      ),
+    });
   if (profile.accessStatus)
     rows.push({
       label: t("drawer.access"),

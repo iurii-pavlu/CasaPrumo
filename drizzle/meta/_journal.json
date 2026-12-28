@@ -379,6 +379,13 @@
       "when": 1798416258995,
       "tag": "0053_ai_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798489251310,
+      "tag": "0054_client_place",
+      "breakpoints": true
     }
   ]
 }

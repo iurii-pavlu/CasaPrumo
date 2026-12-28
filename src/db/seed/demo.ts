@@ -51,6 +51,7 @@ import { quotes as demoQuotes, travelByCity } from "@/demo/quotes";
 import { inventoryItems as demoInventory, toolRecords } from "@/demo/stock";
 import type { CityId, KeyResult, OrderStatus } from "@/demo/types";
 import { demoUsers } from "@/demo/users";
+import { cityNamePt } from "@/lib/city-names";
 import { campaignChannelOf } from "@/features/marketing/campaign-logic";
 import { rolePermissionRows } from "@/lib/permissions";
 import { computeQuote } from "@/lib/quote-engine";
@@ -79,14 +80,6 @@ const orderNo = (number: string) => Number(number.replace("#", ""));
 export function demoPhone(masked: string): string {
   return `+${masked.replace(/·/g, "0").replace(/\D/g, "")}`;
 }
-
-const cityNames: Record<CityId, string> = {
-  blumenau: "Blumenau",
-  "balneario-camboriu": "Balneário Camboriú",
-  itajai: "Itajaí",
-  itapema: "Itapema",
-  florianopolis: "Florianópolis",
-};
 
 /**
  * Where each order's lead came from (the card's source line in Phase A is
@@ -227,7 +220,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
       demoCities.map((c) => ({
         code: c.code,
         slug: c.id,
-        name: cityNames[c.id],
+        name: cityNamePt[c.id],
         launched: c.status === "active",
         launchedAt: c.status === "active" ? local("2026-11-26", "00:00") : null,
       })),

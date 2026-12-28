@@ -24,6 +24,7 @@ import type { ClientProfile, RefusalReason } from "@/demo/orders-board";
 import { priceTestRule, priceTestStart, priceTestSteps } from "@/demo/price-test";
 import type { Client, Order, OrderStatus } from "@/demo/types";
 import { formatMoneyWhole } from "@/lib/format";
+import { cityNamePt } from "@/lib/city-names";
 import { canManageClientData, canSeeMargin } from "@/lib/permissions";
 import { useActivePriceStep } from "@/features/quote/use-active-price-step";
 import { answerCaseAction, resolveCaseAction } from "./case-actions";
@@ -31,6 +32,9 @@ import { markAnswered, openCaseCount, resolveCase } from "./cases";
 import type { OpenedCase } from "./new-case-sheet";
 import { ClientPanel } from "./client-panel";
 import { changeClientPhoneAction } from "./client-phone-actions";
+import { placeLine, type ClientPlace } from "./client-place";
+import { saveClientPlaceAction } from "./client-place-actions";
+import type { SavePlaceOutcome } from "./client-place-sheet";
 import type { SavePhoneOutcome } from "./client-phone-sheet";
 import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpRepliedAction, openFollowUpAction } from "./follow-up-actions";
@@ -89,6 +93,9 @@ const AmountSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.
   ssr: false,
 });
 const ClientPhoneSheet = dynamic(() => import("./client-phone-sheet").then((mod) => mod.ClientPhoneSheet), {
+  ssr: false,
+});
+const ClientPlaceSheet = dynamic(() => import("./client-place-sheet").then((mod) => mod.ClientPlaceSheet), {
   ssr: false,
 });
 const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
@@ -173,6 +180,10 @@ export function OrdersScreen({
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
   /** «Изменить телефон» open for this client (C-29). */
   const [phoneFor, setPhoneFor] = useState<string | null>(null);
+  /** «Адрес клиента» open for this client, with the version it was opened on (MAP-1). */
+  const [placeFor, setPlaceFor] = useState<{ clientId: string; version: string } | null>(null);
+  /** Demo: addresses changed on this page, by client id. */
+  const [demoPlaces, setDemoPlaces] = useState<Record<string, ClientPlace>>({});
   const [cases, setCases] = useState<ServiceCase[]>(() => [...data.cases]);
   // After a save on the server the page reloads its data (router.refresh): take the server's
   // board, clients, cases and follow-ups again, so a new lead or another device's change shows.
@@ -192,12 +203,27 @@ export function OrdersScreen({
   const clientById = useMemo(() => new Map(clientList.map((c) => [c.id, c])), [clientList]);
   const profileOf = (clientId: string): ClientProfile => {
     const record = clientRecords[clientId];
+    const demoPlace = demoPlaces[clientId];
     return {
       ...(record && { consentSince: record.consentSince, birthday: record.birthday }),
       ...clientProfiles[clientId],
       ...newProfiles[clientId],
+      ...(demoPlace && {
+        address: placeLine(demoPlace),
+        accessStatus: demoPlace.accessStatus ?? undefined,
+      }),
     };
   };
+  /** Where the client is, field by field; the demo keeps one line only, shown as the building. */
+  const placeOfClient = (client: Client): ClientPlace =>
+    demoPlaces[client.id] ??
+    data.clientPlaces?.[client.id] ?? {
+      address: null,
+      condo: clientProfiles[client.id]?.address ?? null,
+      district: client.district ?? null,
+      accessStatus: clientProfiles[client.id]?.accessStatus ?? null,
+      point: null,
+    };
 
   const tabParam = params.get("tab");
   const tab: TabId = (tabIds as readonly string[]).includes(tabParam ?? "")
@@ -423,6 +449,38 @@ export function OrdersScreen({
     toast(
       t("clientPhone.saved", { name: client.firstName }),
       data.onServer ? undefined : { description: t("clientPhone.savedDemo") },
+    );
+    return { ok: true };
+  };
+
+  const placeClient = placeFor ? clientById.get(placeFor.clientId) : undefined;
+  /** Saves where the client is (MAP-1): on the server, or in the demo on this page only. */
+  const savePlace = async (client: Client, place: ClientPlace): Promise<SavePlaceOutcome> => {
+    const refuse = (message: string): SavePlaceOutcome => ({ ok: false, errors: null, message });
+    if (data.onServer) {
+      const result = await saveClientPlaceAction(client.id, placeFor?.version ?? "", place).catch(() => ({
+        status: "error" as const,
+      }));
+      if (result.status === "invalid" && Object.keys(result.errors).length > 0)
+        return { ok: false, errors: result.errors };
+      if (result.status !== "ok") {
+        // Someone else changed the client: show their version behind the sheet. This sheet keeps the
+        // version it was opened on, so it cannot overwrite what the person has not seen.
+        if (result.status === "stale" || result.status === "not_found") router.refresh();
+        const reason = result.status === "demo" || result.status === "invalid" ? "error" : result.status;
+        return refuse(t(`clientPlace.failed.${reason}`));
+      }
+      router.refresh();
+    } else {
+      setDemoPlaces((places) => ({ ...places, [client.id]: place }));
+      setClientList((list) =>
+        list.map((c) => (c.id === client.id ? { ...c, district: place.district ?? undefined } : c)),
+      );
+    }
+    setPlaceFor(null);
+    toast(
+      t("clientPlace.saved", { name: client.firstName }),
+      data.onServer ? undefined : { description: t("clientPlace.savedDemo") },
     );
     return { ok: true };
   };
@@ -741,6 +799,12 @@ export function OrdersScreen({
             ? () => setPhoneFor(selectedClient.id)
             : undefined
         }
+        onChangePlace={
+          canEdit && (role === "owner" || role === "manager")
+            ? () => setPlaceFor({ clientId: selectedClient.id, version: selectedClient.version ?? "" })
+            : undefined
+        }
+        hasPoint={placeOfClient(selectedClient).point !== null}
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -972,6 +1036,16 @@ export function OrdersScreen({
             phoneMasked={phoneClient.phoneMasked}
             onSave={(phone) => savePhone(phoneClient, phone)}
             onClose={() => setPhoneFor(null)}
+          />
+        )}
+        {placeClient && (
+          <ClientPlaceSheet
+            key={placeClient.id}
+            name={placeClient.firstName}
+            place={placeOfClient(placeClient)}
+            city={cityNamePt[placeClient.cityId]}
+            onSave={(place) => savePlace(placeClient, place)}
+            onClose={() => setPlaceFor(null)}
           />
         )}
         {newCaseOpen && (
