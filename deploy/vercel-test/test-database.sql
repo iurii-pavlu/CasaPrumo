@@ -1098,6 +1098,18 @@ CREATE FUNCTION "pgboss"."job_table_run_async"("command_name" "text", "version" 
 
 
 --
+-- Name: app_funnel_counts(timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."app_funnel_counts"("p_from" timestamp with time zone, "p_until" timestamp with time zone) RETURNS TABLE("stage" "public"."funnel_stage", "n" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT e.stage, count(*)::integer FROM metric_events e WHERE e.ts >= p_from AND e.ts < p_until GROUP BY e.stage
+$$;
+
+
+--
 -- Name: app_scope_in("text"[]); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1484,6 +1496,37 @@ CREATE FUNCTION "public"."uuid_generate_v7"() RETURNS "uuid"
     ),
     'hex'
   )::uuid
+$$;
+
+
+--
+-- Name: contractor_campaign_results(); Type: FUNCTION; Schema: reporting; Owner: -
+--
+
+CREATE FUNCTION "reporting"."contractor_campaign_results"() RETURNS TABLE("day" "date", "campaign_code" "text", "spend_cents" bigint, "dialogs" integer, "leads" integer, "quotes" integer, "agreed" integer, "paid" integer, "revenue_cents" bigint)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  v_role text := app_scope_role();
+  v_codes text[];
+BEGIN
+  SELECT array_agg(c.code) INTO v_codes FROM campaigns c
+  WHERE c.contractor_id IS NOT NULL
+    AND (v_role IN ('owner', 'system') OR (v_role = 'contractor' AND c.contractor_id = app_scope_user()));
+  IF v_codes IS NULL THEN
+    RETURN;
+  END IF;
+  PERFORM set_config('casaprumo.scope_role', 'system', true);
+  RETURN QUERY
+    SELECT v.day, v.campaign_code, sum(v.spend_cents)::bigint, sum(v.dialogs)::integer, sum(v.leads)::integer,
+      sum(v.quotes)::integer, sum(v.agreed)::integer, sum(v.paid)::integer, sum(v.revenue_cents)::bigint
+    FROM reporting.v_channel_performance v
+    WHERE v.campaign_code = ANY (v_codes)
+    GROUP BY v.day, v.campaign_code;
+  PERFORM set_config('casaprumo.scope_role', v_role, true);
+END
 $$;
 
 
@@ -3752,6 +3795,31 @@ SELECT
 
 
 --
+-- Name: v_contractor_stats; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_contractor_stats" WITH ("security_barrier"='true') AS
+ SELECT "u"."name" AS "contractor",
+    "r"."day",
+    "c"."code" AS "campaign_code",
+    "c"."name" AS "campaign",
+    ("c"."channel")::"text" AS "channel",
+    "ci"."slug" AS "city",
+    "c"."active",
+    "r"."spend_cents",
+    "r"."dialogs",
+    "r"."leads",
+    "r"."quotes",
+    "r"."agreed",
+    "r"."paid",
+    "r"."revenue_cents"
+   FROM ((("public"."campaigns" "c"
+     JOIN "public"."users" "u" ON (("u"."id" = "c"."contractor_id")))
+     JOIN "reporting"."contractor_campaign_results"() "r"("day", "campaign_code", "spend_cents", "dialogs", "leads", "quotes", "agreed", "paid", "revenue_cents") ON (("r"."campaign_code" = "c"."code")))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = "c"."city_id")));
+
+
+--
 -- Name: v_expenses; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -4388,7 +4456,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
-	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
+	(55, '3237a2ebc101f96c68b80e957ec55e7b637bad9ccce11322f1cb356ccb299564', 1798418234026);
 
 
 --
@@ -5443,7 +5512,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
 
 
 --
@@ -8621,7 +8690,9 @@ ALTER TABLE "public"."ad_spend_daily" ENABLE ROW LEVEL SECURITY;
 -- Name: ad_spend_daily ad_spend_daily_read; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "ad_spend_daily_read" ON "public"."ad_spend_daily" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+CREATE POLICY "ad_spend_daily_read" ON "public"."ad_spend_daily" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'contractor'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."campaigns" "c"
+  WHERE (("c"."id" = "ad_spend_daily"."campaign_id") AND ("c"."contractor_id" = "public"."app_scope_user"())))))));
 
 
 --
@@ -8721,7 +8792,7 @@ ALTER TABLE "public"."campaigns" ENABLE ROW LEVEL SECURITY;
 -- Name: campaigns campaigns_read; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "campaigns_read" ON "public"."campaigns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+CREATE POLICY "campaigns_read" ON "public"."campaigns" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'contractor'::"text") AND ("contractor_id" = "public"."app_scope_user"()))));
 
 
 --
@@ -8971,6 +9042,26 @@ CREATE POLICY "message_queue_read" ON "public"."message_queue" FOR SELECT TO "ca
 --
 
 CREATE POLICY "message_queue_write" ON "public"."message_queue" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: metric_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."metric_events" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: metric_events metric_events_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_events_insert" ON "public"."metric_events" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_role"() IS DISTINCT FROM 'contractor'::"text"));
+
+
+--
+-- Name: metric_events metric_events_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_events_read" ON "public"."metric_events" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_role"() IS DISTINCT FROM 'contractor'::"text"));
 
 
 --
@@ -9702,6 +9793,14 @@ GRANT ALL ON FUNCTION "pgboss"."job_table_run_async"("command_name" "text", "ver
 
 
 --
+-- Name: FUNCTION "app_funnel_counts"("p_from" timestamp with time zone, "p_until" timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION "public"."app_funnel_counts"("p_from" timestamp with time zone, "p_until" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."app_funnel_counts"("p_from" timestamp with time zone, "p_until" timestamp with time zone) TO "casaprumo_app";
+
+
+--
 -- Name: FUNCTION "app_scope_in"(VARIADIC "roles" "text"[]); Type: ACL; Schema: public; Owner: -
 --
 
@@ -9755,6 +9854,15 @@ REVOKE ALL ON FUNCTION "public"."payment_refunds_check"("p_payment" "uuid") FROM
 --
 
 GRANT ALL ON FUNCTION "public"."uuid_generate_v7"() TO "casaprumo_app";
+
+
+--
+-- Name: FUNCTION "contractor_campaign_results"(); Type: ACL; Schema: reporting; Owner: -
+--
+
+REVOKE ALL ON FUNCTION "reporting"."contractor_campaign_results"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "reporting"."contractor_campaign_results"() TO "casaprumo_agent_owner";
+GRANT ALL ON FUNCTION "reporting"."contractor_campaign_results"() TO "casaprumo_agent_contractor";
 
 
 --
@@ -10539,6 +10647,14 @@ GRANT SELECT ON TABLE "reporting"."v_clients_agg" TO "casaprumo_agent_manager";
 
 
 --
+-- Name: TABLE "v_contractor_stats"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_contractor_stats" TO "casaprumo_agent_owner";
+GRANT SELECT ON TABLE "reporting"."v_contractor_stats" TO "casaprumo_agent_contractor";
+
+
+--
 -- Name: TABLE "v_expenses"; Type: ACL; Schema: reporting; Owner: -
 --
 
@@ -10734,13 +10850,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "neondb_owner" IN SCHEMA "public" GRANT SELECT
 -- PostgreSQL database dump complete
 --
 
--- The agents' reporting views read the tables as casaprumo_reporting (drizzle/0023).
+-- The agents' reporting views and their functions read the tables as casaprumo_reporting (drizzle/0023).
 DO $$
 DECLARE
   v record;
+  f regprocedure;
 BEGIN
   FOR v IN SELECT schemaname, viewname FROM pg_views WHERE schemaname = 'reporting' LOOP
     EXECUTE format('ALTER VIEW %I.%I OWNER TO casaprumo_reporting', v.schemaname, v.viewname);
+  END LOOP;
+  FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'reporting'::regnamespace LOOP
+    EXECUTE format('ALTER FUNCTION %s OWNER TO casaprumo_reporting', f);
   END LOOP;
 END
 $$;

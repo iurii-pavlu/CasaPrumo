@@ -18,10 +18,14 @@ import { company, people } from "@/demo/company";
 import { krShortLabels, type TaskStatus } from "@/demo/goals-week";
 import { NetworkName, PostStatusChip } from "@/features/social/parts";
 import { socialPosts } from "@/demo/social";
+import { MIN_N } from "@/features/metrics/logic";
 import { useSocialPosts } from "@/features/social/use-social-posts";
 import { downloadCsv } from "@/lib/csv";
-import { formatDate, formatDayParts } from "@/lib/dates";
+import { formatDate, formatDayMonth, formatDayParts } from "@/lib/dates";
+import { downloadFromServer } from "@/lib/download";
 import { formatMoneyWhole } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { panelPeriods, panelReportFileName, type ContractorPanelData } from "./data";
 import {
   contractorPanelFor,
   contractorPostsFor,
@@ -29,8 +33,10 @@ import {
   contractorReportFileName,
   contractorWork,
   panelContractorIds,
+  panelInCity,
   type PanelCampaign,
 } from "./panel";
+import { panelCsvLabels, type PanelTranslate } from "./panel-labels";
 
 const number = new Intl.NumberFormat("pt-BR");
 
@@ -46,15 +52,18 @@ const taskTone: Record<TaskStatus, StatusTone> = {
 /**
  * Contractor panel (S-25, GUESS): KPI strip, own campaigns, own tasks and
  * «Скачать отчёт» for an ad contractor; own posts and the way to the Social
- * calendar for a content contractor (A-34b). Reads only through
- * `contractorPanelFor` and `contractorPostsFor`, which return the viewer's own
- * rows (or any contractor's for the owner's preview, picked with `?c=`).
+ * calendar for a content contractor (A-34b). `data` comes from the server and
+ * holds one contractor's rows (C-15); null in the demo, where the screen reads
+ * through `contractorPanelFor` and `contractorPostsFor`. Both give the viewer's
+ * own rows, or any contractor's for the owner's preview, picked with `?c=`.
+ * Posts have no tables before D5, so with the database a content contractor
+ * sees where they will be.
  */
-export function ContractorPanelScreen() {
+export function ContractorPanelScreen({ data }: { data: ContractorPanelData | null }) {
   const t = useTranslations("contractorPanel");
-  const tMarketing = useTranslations("marketing");
   const tTasks = useTranslations("goals.tasks");
   const tCities = useTranslations("cities");
+  const tAll = useTranslations() as unknown as PanelTranslate;
   const locale = useLocale();
   const tSocial = useTranslations("social");
   const [role] = useDemoRole();
@@ -63,34 +72,44 @@ export function ContractorPanelScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  // The contractor panel moves to the repositories with B-11 (row-level access).
   const { posts: allPosts } = useSocialPosts(socialPosts);
-  const choices = panelContractorIds(viewer);
+  const demoChoices = data ? [] : panelContractorIds(viewer);
   const picked = params.get("c");
-  const contractorId =
-    role === "contractor" ? viewer.personId : (choices.find((id) => id === picked) ?? choices[0]);
-  const panel = contractorId ? contractorPanelFor(viewer, contractorId, city) : null;
-  const work = contractorId ? contractorWork(contractorId) : [];
+  const contractorId = data
+    ? data.shown?.panel.contractorId
+    : role === "contractor"
+      ? viewer.personId
+      : (demoChoices.find((id) => id === picked) ?? demoChoices[0]);
+  const panel = data
+    ? data.shown && panelInCity(data.shown.panel, city)
+    : contractorId
+      ? contractorPanelFor(viewer, contractorId, city)
+      : null;
+  const work = data ? (data.shown?.work ?? []) : contractorId ? contractorWork(contractorId) : [];
   const ads = work.includes("ads");
+  const choices = data
+    ? data.choices
+    : demoChoices.map((id) => ({ id, name: people.find((p) => p.id === id)?.displayName }));
+  const krLabels = data ? (data.shown?.krLabels ?? {}) : krShortLabels;
   const posts =
-    contractorId && work.includes("content")
+    !data && contractorId && work.includes("content")
       ? contractorPostsFor(viewer, contractorId, allPosts, company.today)
       : null;
-  const pick = (id: string) => {
+  const go = (key: "c" | "period", value: string) => {
     const sp = new URLSearchParams(params);
-    sp.set("c", id);
+    sp.set(key, value);
     router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
   };
 
   if (!panel) {
     return (
       <Card className="p-4" data-testid="contractor-panel-none">
-        <p className="text-sm text-muted-foreground">{t("none")}</p>
+        <p className="text-sm text-muted-foreground">{t(data ? "noContractors" : "none")}</p>
       </Card>
     );
   }
 
-  const name = people.find((p) => p.id === panel.contractorId)?.displayName[locale] ?? panel.contractorId;
+  const name = choices.find((c) => c.id === panel.contractorId)?.name?.[locale] ?? panel.contractorId;
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
   const ratio = (value: number | null) =>
     value === null
@@ -99,16 +118,24 @@ export function ContractorPanelScreen() {
   const from = formatDayParts(panel.period.from, locale).date;
   const to = formatDayParts(panel.period.to, locale).date;
   const { kpis } = panel;
+  // Honest small numbers (BACKEND §20.1), as Metrics: a CAC or ROAS of fewer than MIN_N orders is grey.
+  const few = (orders: number) => orders < MIN_N;
+  const greyIfFew = (orders: number, text: string) => (
+    <span className={cn(text !== dash && few(orders) && "text-muted-foreground")}>{text}</span>
+  );
+  const fewSub = (value: number | null) => (value !== null && few(kpis.orders) ? t("fewData") : undefined);
 
-  const tiles = [
+  const tiles: { id: string; label: string; value: string; sub?: string }[] = [
     { id: "spend", label: t("kpi.spend"), value: money(kpis.spendCents) },
     { id: "leads", label: t("kpi.leads"), value: String(kpis.leads) },
     { id: "quotes", label: t("kpi.quotes"), value: String(kpis.quotes) },
     { id: "orders", label: t("kpi.orders"), value: String(kpis.orders) },
     { id: "revenue", label: t("kpi.revenue"), value: money(kpis.revenueCents) },
-    { id: "cac", label: "CAC", value: money(kpis.cacCents) },
-    { id: "roas", label: "ROAS", value: ratio(kpis.roas) },
+    { id: "cac", label: "CAC", value: money(kpis.cacCents), sub: fewSub(kpis.cacCents) },
+    { id: "roas", label: "ROAS", value: ratio(kpis.roas), sub: fewSub(kpis.roas) },
   ];
+
+  const csvLabels = panelCsvLabels(tAll);
 
   const columns: Column<PanelCampaign>[] = [
     { id: "code", header: t("table.code"), cell: (c) => <span className="font-mono text-xs">{c.code}</span> },
@@ -119,7 +146,7 @@ export function ContractorPanelScreen() {
         <span className="flex flex-col">
           <span>{c.name}</span>
           <span className="text-xs text-muted-foreground">
-            {tMarketing(`channels.${c.channel}`)} · {tCities(c.cityId)}
+            {csvLabels.channel(c.channel)} · {csvLabels.city(c.cityId)}
           </span>
         </span>
       ),
@@ -148,33 +175,38 @@ export function ContractorPanelScreen() {
       sortValue: (c) => c.revenueCents,
       cell: (c) => money(c.revenueCents),
     },
-    { id: "cac", header: "CAC", align: "right", cell: (c) => money(c.cacCents) },
-    { id: "roas", header: "ROAS", align: "right", cell: (c) => ratio(c.roas) },
+    { id: "cac", header: "CAC", align: "right", cell: (c) => greyIfFew(c.orders, money(c.cacCents)) },
+    { id: "roas", header: "ROAS", align: "right", cell: (c) => greyIfFew(c.orders, ratio(c.roas)) },
     {
       id: "status",
       header: t("table.status"),
       cell: (c) => (
         <StatusChip tone={c.status === "active" ? "green" : "neutral"}>
-          {tMarketing(`campaignStatus.${c.status}`)}
+          {csvLabels.status(c.status)}
         </StatusChip>
       ),
     },
   ];
 
   const download = () => {
-    const file = contractorReportFileName(panel, city);
-    downloadCsv(
-      file,
-      contractorReportCsv(panel, {
-        column: (id) => t(`csv.${id}`),
-        channel: (id) => tMarketing(`channels.${id}`),
-        city: (id) => tCities(id),
-        status: (s) => tMarketing(`campaignStatus.${s}`),
-        total: t("table.total"),
-      }),
-    );
-    toast(t("downloaded", { file }));
+    if (!data) {
+      const file = contractorReportFileName(panel, city);
+      downloadCsv(file, contractorReportCsv(panel, csvLabels));
+      toast(t("downloaded", { file }));
+      return;
+    }
+    // Built and journalled on the server; the name is the server's own (`panelReportFileName`).
+    const file = panelReportFileName(panel.period, city);
+    const query = new URLSearchParams({ c: panel.contractorId, period: data.period, city });
+    downloadFromServer(`/api/exports/contractor-report?${query}`, file)
+      .then(() => toast(t("downloaded", { file })))
+      .catch(() => toast.error(t("downloadFailed")));
   };
+  const chip = (pressed: boolean) =>
+    cn(
+      "min-h-11 rounded-full border px-3 text-xs md:min-h-9",
+      pressed ? "border-primary bg-accent-soft text-primary" : "border-border bg-card",
+    );
 
   return (
     <ScreenState
@@ -197,7 +229,7 @@ export function ContractorPanelScreen() {
             </h1>
             {ads && (
               <span className="text-sm text-ink-soft" data-testid="contractor-period">
-                {t("period", { from, to, city: tCities(city) })}
+                {t(data ? "days" : "period", { from, to, city: tCities(city) })}
               </span>
             )}
           </div>
@@ -211,22 +243,51 @@ export function ContractorPanelScreen() {
 
         {choices.length > 1 && (
           <div className="flex flex-wrap gap-1" role="group" aria-label={t("pick")}>
-            {choices.map((id) => (
+            {choices.map((c) => (
               <button
-                key={id}
+                key={c.id}
                 type="button"
-                aria-pressed={id === contractorId}
-                onClick={() => pick(id)}
-                data-testid={`contractor-pick-${id}`}
-                className={
-                  id === contractorId
-                    ? "min-h-9 rounded-full border border-primary bg-accent-soft px-3 text-xs text-primary"
-                    : "min-h-9 rounded-full border border-border bg-card px-3 text-xs"
-                }
+                aria-pressed={c.id === contractorId}
+                onClick={() => go("c", c.id)}
+                data-testid={`contractor-pick-${c.id}`}
+                className={chip(c.id === contractorId)}
               >
-                {people.find((p) => p.id === id)?.displayName[locale] ?? id}
+                {c.name?.[locale] ?? c.id}
               </button>
             ))}
+          </div>
+        )}
+
+        {data && ads && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex gap-1" role="group" aria-label={t("pickPeriod")}>
+              {panelPeriods.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={p === data.period}
+                  onClick={() => go("period", p)}
+                  data-testid={`contractor-period-${p}`}
+                  className={chip(p === data.period)}
+                >
+                  {t("lastDays", { count: Number(p) })}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-muted-foreground" data-testid="contractor-spend-through">
+              {data.shown && data.shown.spendThrough.length > 0
+                ? t("spendThrough", {
+                    list: data.shown.spendThrough
+                      .map((s) =>
+                        t("spendThroughItem", {
+                          channel: csvLabels.channel(s.channel),
+                          date: formatDayMonth(s.date),
+                        }),
+                      )
+                      .join(", "),
+                  })
+                : t("spendNone")}
+            </span>
           </div>
         )}
 
@@ -243,7 +304,7 @@ export function ContractorPanelScreen() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7" data-testid="contractor-kpis">
             {tiles.map((k) => (
               <div key={k.id} className="group relative" data-testid={`contractor-kpi-${k.id}`}>
-                <KpiTile label={k.label} value={k.value} className="h-full" />
+                <KpiTile label={k.label} value={k.value} sub={k.sub} className="h-full" />
                 <DiscussButton
                   topic={t("discussKpi", { kpi: k.label, name })}
                   className="absolute top-2 right-2 hidden opacity-0 group-hover:opacity-100 focus-visible:opacity-100 md:inline-flex"
@@ -311,6 +372,12 @@ export function ContractorPanelScreen() {
               </Button>
             </Card>
           )}
+          {data && work.includes("content") && (
+            <Card className="min-w-0 gap-2 p-4 text-[13px]" data-testid="contractor-posts-later">
+              <CardLabel>{t("posts.laterTitle")}</CardLabel>
+              <p className="text-muted-foreground">{t("posts.later")}</p>
+            </Card>
+          )}
           {ads && (
             <Card className="min-w-0 gap-3 p-3 text-[13px]" data-testid="contractor-campaigns">
               <div className="flex items-center justify-between gap-2">
@@ -318,7 +385,9 @@ export function ContractorPanelScreen() {
                 <DiscussButton topic={t("discussCampaigns", { name })} />
               </div>
               {panel.campaigns.length === 0 ? (
-                <p className="text-muted-foreground">{t("noCampaigns")}</p>
+                <p className="text-muted-foreground">
+                  {t(city === "all" ? "noCampaignsYet" : "noCampaigns")}
+                </p>
               ) : (
                 <div className="overflow-x-auto">
                   <DataTable
@@ -332,10 +401,10 @@ export function ContractorPanelScreen() {
                       quotes: kpis.quotes,
                       orders: kpis.orders,
                       revenue: money(kpis.revenueCents),
-                      cac: money(kpis.cacCents),
-                      roas: ratio(kpis.roas),
+                      cac: greyIfFew(kpis.orders, money(kpis.cacCents)),
+                      roas: greyIfFew(kpis.orders, ratio(kpis.roas)),
                     }}
-                    footnote={t("footnote")}
+                    footnote={t("footnote", { min: MIN_N })}
                   />
                 </div>
               )}
@@ -356,9 +425,11 @@ export function ContractorPanelScreen() {
                   >
                     <span className="flex flex-col">
                       <span>{task.title[locale]}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {tTasks("kr", { kr: krShortLabels[task.krId]?.[locale] ?? task.krId })}
-                      </span>
+                      {task.krId !== "" && (
+                        <span className="text-xs text-muted-foreground">
+                          {tTasks("kr", { kr: krLabels[task.krId]?.[locale] ?? task.krId })}
+                        </span>
+                      )}
                     </span>
                     <StatusChip tone={taskTone[task.status]}>{tTasks(`status.${task.status}`)}</StatusChip>
                   </li>

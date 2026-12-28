@@ -23,6 +23,7 @@ import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
 import { loadMetricsData } from "./metrics";
 import { loadCampaigns } from "@/server/marketing/campaigns";
+import { loadContractorPanel } from "@/server/marketing/contractor-panel";
 import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
@@ -119,6 +120,8 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
           ? read("portfolio", (tx) => loadPortfolio(tx))
           : Promise.reject(new AccessDenied(403)),
     },
+    // Own campaigns and tasks for a contractor, anyone's for the owner (C-15); the loader refuses the rest.
+    contractor: { load: (query) => read("contractor", (tx) => loadContractorPanel(tx, scope, query)) },
     // No tables before D5: the demo set until then, cut to the reader's own posts for a contractor.
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
     reports: {

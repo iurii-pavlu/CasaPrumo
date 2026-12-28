@@ -19,7 +19,7 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0048). */
+/** Every table that has row-level security: migration 0013 and the ones added since. */
 const RLS_TABLES = [
   "ad_csv_columns",
   "ad_spend_daily",
@@ -39,6 +39,7 @@ const RLS_TABLES = [
   "measurement_sets",
   "measurements",
   "message_queue",
+  "metric_events",
   "notification_outbox",
   "notification_rules",
   "objectives",
@@ -79,6 +80,8 @@ const PER_COMMAND: Record<string, string[]> = {
   key_results: ["delete", "insert", "read", "update"],
   // History: nobody changes or deletes a check-in.
   checkins: ["insert", "read"],
+  // The event stream is only added to; closed to contractors (C-15).
+  metric_events: ["insert", "read"],
 };
 
 interface People {
@@ -382,7 +385,17 @@ describe("row-level security (B-11)", () => {
   it("shows a contractor no clients, orders or jobs, and only own tasks", () =>
     asApp(async (tx, p) => {
       await as(tx, person("contractor", p.contractorAds), async (t) => {
-        for (const table of ["clients", "orders", "jobs", "leads", "payouts", "ledger_entries"])
+        for (const table of [
+          "clients",
+          "orders",
+          "jobs",
+          "leads",
+          "quotes",
+          "payments",
+          "payouts",
+          "ledger_entries",
+          "metric_events",
+        ])
           expect(await count(t, table), table).toBe(0);
         const tasks = await t.execute<{ assignee_id: string | null }>(sql`select assignee_id from tasks`);
         expect(tasks.rows.length).toBeGreaterThan(0);

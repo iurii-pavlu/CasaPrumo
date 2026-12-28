@@ -1,21 +1,25 @@
 /**
  * Contractor panel (S-25, docs/PLANNER_DEV.md §4): how one contractor's
  * campaigns turned into leads, quotes, orders and revenue, their tasks and
- * their report. The only way the screen reads these figures: every call
- * checks `canSeeContractorPanel` and keeps only the rows of that contractor
- * (docs/BACKEND.md §7 row-level access), so a screen that forgets to hide
- * something still gets nothing it may not show. Phase B repeats the same
- * filter in the repository layer and in Postgres RLS.
+ * their report. With the database the rows come from the server
+ * (`src/server/marketing/contractor-panel.ts`, C-15), which keeps to that
+ * contractor in the repository and in Postgres RLS; the rules of this file add
+ * them up. In the demo `contractorPanelFor` is the only way the screen reads
+ * them: it checks `canSeeContractorPanel` and keeps only that contractor's rows
+ * (docs/BACKEND.md §7 row-level access).
  *
  * Nothing here carries a client's name or phone, and no company figure
  * (cash, P&L, other channels): only the contractor's own campaigns.
  */
 import { people } from "@/demo/company";
 import { weekTasks, type WeekTask } from "@/demo/goals-week";
-import { campaigns as demoCampaigns, marketingPeriod, type Campaign, type ChannelId } from "@/demo/marketing";
+import { campaigns as demoCampaigns, marketingPeriod, type Campaign } from "@/demo/marketing";
 import type { SocialNetworkId, SocialPost } from "@/demo/social";
 import type { CityId, ContractorWork, LocalizedText } from "@/demo/types";
-import { cac, roas, type CityFilter } from "@/features/marketing/logic";
+import { costPerLead } from "@/features/marketing/ad-spend";
+import { campaignChannelOf, type CampaignChannel } from "@/features/marketing/campaign-logic";
+import { roas, type CityFilter } from "@/features/marketing/logic";
+import { cacCents } from "@/features/metrics/logic";
 import { csvMoney, toCsv } from "@/lib/csv";
 import { canSeeContractorPanel } from "@/lib/permissions";
 import type { Viewer } from "@/lib/viewer";
@@ -34,24 +38,36 @@ export function panelContractorIds(viewer: Viewer): string[] {
 export interface PanelCampaign {
   code: string;
   name: string;
-  channel: ChannelId;
-  cityId: CityId;
-  status: Campaign["status"];
-  spendCents: number;
+  channel: CampaignChannel;
+  /** Where the ad is shown; null for every city. */
+  cityId: CityId | null;
+  status: PanelCampaignStatus;
+  /** Null: no spend was entered for the period, which is not R$ 0. */
+  spendCents: number | null;
   leads: number;
+  /** Quotes sent. */
   quotes: number;
+  /** Orders paid. */
   orders: number;
+  /** Their agreed amount. */
   revenueCents: number;
-  /** spend ÷ leads; null without leads. */
+  /** spend ÷ leads; null without leads or spend entered. */
   costPerLeadCents: number | null;
-  /** spend ÷ orders; null without orders. */
+  /** spend ÷ orders, as Metrics counts it; null without orders or spend entered. */
   cacCents: number | null;
   /** revenue ÷ spend, one decimal; null without spend. */
   roas: number | null;
 }
 
+/** `paused` only in the demo; a campaign of the database is active or closed (C-01). */
+export type PanelCampaignStatus = Campaign["status"] | "closed";
+
+/** A campaign's own figures, before the ratios are worked out. */
+export type PanelCampaignFigures = Omit<PanelCampaign, "costPerLeadCents" | "cacCents" | "roas">;
+
 export interface PanelKpis {
-  spendCents: number;
+  /** Null: none of the campaigns has spend entered. */
+  spendCents: number | null;
   leads: number;
   quotes: number;
   orders: number;
@@ -62,7 +78,7 @@ export interface PanelKpis {
 
 export interface ContractorPanel {
   contractorId: string;
-  /** The week the campaign figures cover (the Marketing week). */
+  /** The São Paulo days the figures cover, both included (in the demo the Marketing week). */
   period: { from: string; to: string };
   kpis: PanelKpis;
   campaigns: PanelCampaign[];
@@ -77,7 +93,8 @@ interface Sources {
 
 const demoSources: Sources = { campaigns: demoCampaigns, tasks: weekTasks };
 
-function toPanelCampaign(c: Campaign): PanelCampaign {
+/** Adds the ratios. Fields are copied one by one, so a new field of the source never leaks. */
+export function toPanelCampaign(c: PanelCampaignFigures): PanelCampaign {
   return {
     code: c.code,
     name: c.name,
@@ -89,15 +106,15 @@ function toPanelCampaign(c: Campaign): PanelCampaign {
     quotes: c.quotes,
     orders: c.orders,
     revenueCents: c.revenueCents,
-    costPerLeadCents: c.leads > 0 ? Math.round(c.spendCents / c.leads) : null,
-    cacCents: cac(c.spendCents, c.orders),
+    costPerLeadCents: costPerLead(c.spendCents, c.leads),
+    cacCents: cacCents({ spendCents: c.spendCents, paid: c.orders }),
     roas: roas(c.revenueCents, c.spendCents),
   };
 }
 
 export function panelKpis(rows: readonly PanelCampaign[]): PanelKpis {
   const sum = (pick: (c: PanelCampaign) => number) => rows.reduce((n, c) => n + pick(c), 0);
-  const spendCents = sum((c) => c.spendCents);
+  const spendCents = rows.every((c) => c.spendCents === null) ? null : sum((c) => c.spendCents ?? 0);
   const orders = sum((c) => c.orders);
   const revenueCents = sum((c) => c.revenueCents);
   return {
@@ -106,9 +123,19 @@ export function panelKpis(rows: readonly PanelCampaign[]): PanelKpis {
     quotes: sum((c) => c.quotes),
     orders,
     revenueCents,
-    cacCents: cac(spendCents, orders),
+    cacCents: cacCents({ spendCents, paid: orders }),
     roas: roas(revenueCents, spendCents),
   };
+}
+
+/**
+ * The panel under one city tab: the campaigns shown in that city and those of
+ * every city, as Marketing → «Кампании» filters them. A campaign keeps all its
+ * results, whatever the client's city, so its CAC stands against its whole spend.
+ */
+export function panelInCity(panel: ContractorPanel, city: CityFilter): ContractorPanel {
+  const rows = panel.campaigns.filter((c) => city === "all" || c.cityId === null || c.cityId === city);
+  return { ...panel, campaigns: rows, kpis: panelKpis(rows) };
 }
 
 /**
@@ -123,15 +150,18 @@ export function contractorPanelFor(
 ): ContractorPanel | null {
   if (!canSeeContractorPanel(viewer.role, viewer.personId, contractorId)) return null;
   const rows = sources.campaigns
-    .filter((c) => c.contractorId === contractorId && (city === "all" || c.cityId === city))
-    .map(toPanelCampaign);
-  return {
-    contractorId,
-    period: { ...marketingPeriod },
-    kpis: panelKpis(rows),
-    campaigns: rows,
-    tasks: sources.tasks.filter((t) => t.assigneeId === contractorId),
-  };
+    .filter((c) => c.contractorId === contractorId)
+    .map((c) => toPanelCampaign({ ...c, channel: campaignChannelOf(c.channel) }));
+  return panelInCity(
+    {
+      contractorId,
+      period: { ...marketingPeriod },
+      kpis: panelKpis(rows),
+      campaigns: rows,
+      tasks: sources.tasks.filter((t) => t.assigneeId === contractorId),
+    },
+    city,
+  );
 }
 
 /** What a contractor does (ads, content): which parts of the panel apply. */
@@ -191,9 +221,10 @@ export function contractorPostsFor(
 
 export interface PanelCsvLabels {
   column: (id: PanelCsvColumn) => string;
-  channel: (id: ChannelId) => string;
-  city: (id: CityId) => string;
-  status: (status: Campaign["status"]) => string;
+  channel: (id: CampaignChannel) => string;
+  /** Null: the campaign runs in every city. */
+  city: (id: CityId | null) => string;
+  status: (status: PanelCampaignStatus) => string;
   total: string;
 }
 
@@ -217,6 +248,8 @@ export type PanelCsvColumn = (typeof panelCsvColumns)[number];
  */
 export function contractorReportCsv(panel: ContractorPanel, labels: PanelCsvLabels): string {
   const count = (n: number) => String(n);
+  // No spend entered is an empty cell: a zero would say the ad was free.
+  const spend = (cents: number | null) => (cents === null ? "" : csvMoney(cents));
   return toCsv([
     panelCsvColumns.map((c) => labels.column(c)),
     ...panel.campaigns.map((c) => [
@@ -225,7 +258,7 @@ export function contractorReportCsv(panel: ContractorPanel, labels: PanelCsvLabe
       labels.channel(c.channel),
       labels.city(c.cityId),
       labels.status(c.status),
-      csvMoney(c.spendCents),
+      spend(c.spendCents),
       count(c.leads),
       count(c.quotes),
       count(c.orders),
@@ -237,7 +270,7 @@ export function contractorReportCsv(panel: ContractorPanel, labels: PanelCsvLabe
       "",
       "",
       "",
-      csvMoney(panel.kpis.spendCents),
+      spend(panel.kpis.spendCents),
       count(panel.kpis.leads),
       count(panel.kpis.quotes),
       count(panel.kpis.orders),
@@ -246,7 +279,7 @@ export function contractorReportCsv(panel: ContractorPanel, labels: PanelCsvLabe
   ]);
 }
 
-/** e.g. casa-prumo-contractor-contractor-ads-2026-11-30-2026-12-06-all.csv */
+/** The demo's file name, e.g. casa-prumo-contractor-contractor-ads-2026-11-30-2026-12-06-all.csv */
 export function contractorReportFileName(panel: ContractorPanel, city: CityFilter): string {
   return `casa-prumo-contractor-${panel.contractorId}-${panel.period.from}-${panel.period.to}-${city}.csv`;
 }

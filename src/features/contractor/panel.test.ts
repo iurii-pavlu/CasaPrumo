@@ -5,6 +5,7 @@ import { campaigns, channelWeeks, type Campaign } from "@/demo/marketing";
 import { socialPosts } from "@/demo/social";
 import { channelRows } from "@/features/marketing/logic";
 import { roles } from "@/lib/permissions";
+import { panelRange, panelReportFileName, parsePanelPeriod } from "./data";
 import {
   contractorPanelFor,
   contractorPostsFor,
@@ -14,6 +15,10 @@ import {
   demoViewer,
   panelContractorIds,
   panelCsvColumns,
+  panelInCity,
+  panelKpis,
+  toPanelCampaign,
+  type PanelCampaignFigures,
 } from "./panel";
 
 const me = demoViewer("contractor");
@@ -37,7 +42,7 @@ const otherCampaign: Campaign = {
 const labels = {
   column: (id: string) => id,
   channel: (id: string) => id,
-  city: (id: string) => id,
+  city: (id: string | null) => id ?? "every",
   status: (s: string) => s,
   total: "Total",
 };
@@ -194,6 +199,61 @@ describe("contractor panel (S-25)", () => {
   });
 });
 
+/** A campaign as the server reads it (C-15). */
+const real: PanelCampaignFigures = {
+  code: "IG09",
+  name: "Teste",
+  channel: "meta",
+  cityId: "blumenau",
+  status: "active",
+  spendCents: 30_000,
+  leads: 4,
+  quotes: 2,
+  orders: 2,
+  revenueCents: 90_000,
+};
+
+describe("figures of the database (C-15)", () => {
+  it("does not know a CAC without spend entered, and takes a zero as zero", () => {
+    expect(toPanelCampaign(real)).toMatchObject({ costPerLeadCents: 7_500, cacCents: 15_000, roas: 3 });
+    expect(toPanelCampaign({ ...real, spendCents: null })).toMatchObject({
+      costPerLeadCents: null,
+      cacCents: null,
+      roas: null,
+    });
+    expect(toPanelCampaign({ ...real, spendCents: 0 })).toMatchObject({ cacCents: 0, roas: null });
+    const rows = [toPanelCampaign(real), toPanelCampaign({ ...real, code: "IG10", spendCents: null })];
+    expect(panelKpis(rows)).toMatchObject({ spendCents: 30_000, orders: 4, cacCents: 7_500, roas: 6 });
+    expect(panelKpis(rows.slice(1)).spendCents).toBeNull();
+  });
+
+  it("shows a campaign of every city under each city tab", () => {
+    const rows = [
+      toPanelCampaign(real),
+      toPanelCampaign({ ...real, code: "GA09", cityId: null }),
+      toPanelCampaign({ ...real, code: "IG08", cityId: "balneario-camboriu" }),
+    ];
+    const panel = { ...contractorPanelFor(me, me.personId, "all")!, campaigns: rows, kpis: panelKpis(rows) };
+    const codes = (city: Parameters<typeof panelInCity>[1]) =>
+      panelInCity(panel, city).campaigns.map((c) => c.code);
+    expect(codes("all")).toEqual(["IG09", "GA09", "IG08"]);
+    expect(codes("blumenau")).toEqual(["IG09", "GA09"]);
+    expect(codes("itajai")).toEqual(["GA09"]);
+    expect(panelInCity(panel, "blumenau").kpis.spendCents).toBe(60_000);
+  });
+
+  it("counts the period's days up to today, both included", () => {
+    expect(panelRange("7", "2027-03-03")).toEqual({ from: "2027-02-25", to: "2027-03-03" });
+    expect(panelRange("30", "2027-01-15")).toEqual({ from: "2026-12-17", to: "2027-01-15" });
+    expect(parsePanelPeriod(null)).toBe("7");
+    expect(parsePanelPeriod("30")).toBe("30");
+    expect(parsePanelPeriod("365")).toBeNull();
+    expect(panelReportFileName(panelRange("7", "2027-03-03"), "blumenau")).toBe(
+      "casa-prumo-contractor-2027-02-25-2027-03-03-blumenau.csv",
+    );
+  });
+});
+
 describe("contractor report CSV", () => {
   it("lists the panel's campaigns and the totals, money as plain decimals", () => {
     const panel = contractorPanelFor(me, me.personId, "all")!;
@@ -205,5 +265,13 @@ describe("contractor report CSV", () => {
     expect(contractorReportFileName(panel, "all")).toBe(
       "casa-prumo-contractor-contractor-ads-2026-11-30-2026-12-06-all.csv",
     );
+  });
+
+  it("leaves a spend nobody entered empty, not zero", () => {
+    const panel = contractorPanelFor(me, me.personId, "all")!;
+    const rows = [toPanelCampaign({ ...real, cityId: null, status: "closed", spendCents: null })];
+    const csv = contractorReportCsv({ ...panel, campaigns: rows, kpis: panelKpis(rows) }, labels);
+    expect(csv).toContain("IG09;Teste;meta;every;closed;;4;2;2;900,00");
+    expect(csv).toContain("Total;;;;;;4;2;2;900,00");
   });
 });

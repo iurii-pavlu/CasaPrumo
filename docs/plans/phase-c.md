@@ -118,7 +118,7 @@ Nothing here is bought or opened by us: each line is the owner's decision. Price
 `phase-b.md` §7: the consent flag of BACKEND §10 becomes a gate. C-03 stores the answer per order and gives the one check every later feature calls before a photo leaves the panel (the portfolio download now; social posts in D5).
 
 ### 5.3 Database write policy for the OKR tables (C-05)
-ADR 0011 says «`metric_events` and objectives stay without RLS (no personal rows; staff-only modules)». Today only the server stops a manager or contractor from changing a sprint or a check-in (B-28, B-51b); the reviewer of #196 advised a database rule too. Change in ADR 0011: «objectives stay without RLS» is replaced by «`sprints`, `objectives`, `key_results` and `checkins` have RLS: every staff role that may open Goals reads them; only `owner` and `system` write». `metric_events` stays without RLS.
+ADR 0011 says «`metric_events` and objectives stay without RLS (no personal rows; staff-only modules)». Today only the server stops a manager or contractor from changing a sprint or a check-in (B-28, B-51b); the reviewer of #196 advised a database rule too. Change in ADR 0011: «objectives stay without RLS» is replaced by «`sprints`, `objectives`, `key_results` and `checkins` have RLS: every staff role that may open Goals reads them; only `owner` and `system` write». `metric_events` stays without RLS. (Changed by C-15: closed to contractors, because its rows name every campaign; ADR 0011.)
 
 ## 6. Phase C exit gate (roadmap §2)
 

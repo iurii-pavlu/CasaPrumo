@@ -40,7 +40,7 @@ describe("chat scripts", () => {
       [script.intro, ...script.chips].flatMap((a) => a.lines.flatMap((l) => Object.values(l))).join(" ");
     for (const page of visiblePages("contractor")) {
       const text = all(chatScriptFor(page, "contractor", ["ads"]));
-      expect(text, page).toContain(formatMoneyWhole(panel.kpis.spendCents));
+      expect(text, page).toContain(formatMoneyWhole(panel.kpis.spendCents!));
       expect(text, page).toContain(formatMoneyWhole(panel.kpis.revenueCents));
       // No client names and no company totals (paid orders and reviews of the sprint, cash).
       for (const word of [
