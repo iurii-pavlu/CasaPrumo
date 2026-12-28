@@ -11,6 +11,7 @@ import {
   thisPanel,
   type ArchiveCopier,
 } from "@/server/backups";
+import { archivedKey } from "@/server/clients/archive-store";
 import { closeErasedCharges } from "@/server/clients/erase-charges";
 import { eraseClientFiles } from "@/server/clients/erase-files";
 import {
@@ -60,8 +61,19 @@ const PC = { APP_BASE_URL: "http://localhost:3000", ...KEY_ENV };
 const job = systemContext("job");
 const byHand = systemContext("system");
 
-/** The closed archive is offsite already (its own tests: archive.test.ts). */
-const copied: ArchiveCopier = () => Promise.resolve(true);
+/** Stands for the closed archive offsite, with every photo that is there (its own tests: archive.test.ts). */
+const copied =
+  (store: MemoryOffsiteStore): ArchiveCopier =>
+  async (clientId) => {
+    for (const key of [...store.objects.keys()]) {
+      const photo = /^files\/[^/]+\/(jobs\/.*)\.age$/.exec(key)?.[1];
+      if (photo) store.objects.set(filesOffsiteKey(BUCKET, archivedKey(clientId, photo)), Buffer.alloc(300));
+    }
+    return true;
+  };
+/** What is offsite besides that archive. */
+const besides = (store: MemoryOffsiteStore) =>
+  [...store.objects.keys()].filter((key) => !key.includes("/archive/")).sort();
 
 /** Moves or removes the files, as the owner's action does right after the erasure. */
 const filesGone = (tx: DbExecutor, clientId: string) =>
@@ -138,7 +150,7 @@ describe("an erased client outside this server (C-30b)", () => {
         await run(
           clientErasuresOffsiteJob(
             () => store,
-            () => copied,
+            () => copied(store),
           ),
           tx,
         );
@@ -148,7 +160,7 @@ describe("an erased client outside this server (C-30b)", () => {
         offsite: true,
         copies: folders.length * 2,
       });
-      expect([...store.objects.keys()].sort()).toEqual(
+      expect(besides(store)).toEqual(
         [
           `erasures/${clientId}.json`,
           filesOffsiteKey(BUCKET, other),
@@ -187,7 +199,7 @@ describe("an erased client outside this server (C-30b)", () => {
           run(
             clientErasuresOffsiteJob(
               () => store,
-              () => copied,
+              () => copied(store),
             ),
             tx,
           ),
@@ -200,7 +212,7 @@ describe("an erased client outside this server (C-30b)", () => {
         await run(
           clientErasuresOffsiteJob(
             () => store,
-            () => copied,
+            () => copied(store),
           ),
           tx,
         );
@@ -235,7 +247,9 @@ describe("an erased client outside this server (C-30b)", () => {
       expect(await marks(tx, clientId)).toMatchObject({ offsite: false });
 
       // The same on the server itself does both.
-      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied })).toMatchObject({
+      expect(
+        await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied(store) }),
+      ).toMatchObject({
         done: 1,
         files: 1,
       });
@@ -249,10 +263,12 @@ describe("an erased client outside this server (C-30b)", () => {
       await erase(tx, await personOf(tx, "owner"), { clientId });
       await filesGone(tx, clientId);
       const store = new MemoryOffsiteStore();
-      await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied });
+      await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied(store) });
       store.objects.clear();
       // Marked as done long ago, so the 5-minute job does not look at it again.
-      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied })).toMatchObject({
+      expect(
+        await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied(store) }),
+      ).toMatchObject({
         done: 0,
       });
       const hourly = clientFilesEraseJob(
@@ -309,18 +325,16 @@ describe("an erased client outside this server (C-30b)", () => {
         [filesOffsiteKey(BUCKET, other), filesOffsiteKey(BUCKET, `${folder}1.webp`)].sort(),
       );
       await filesGone(tx, clientId);
-      expect(await eraseOffsiteCopies(tx, store, job, { copyArchive: copied })).toMatchObject({ files: 1 });
-      expect([...store.objects.keys()].filter((k) => k.startsWith("files/"))).toEqual([
-        filesOffsiteKey(BUCKET, other),
-      ]);
+      expect(await eraseOffsiteCopies(tx, store, job, { copyArchive: copied(store) })).toMatchObject({
+        files: 1,
+      });
+      expect(besides(store).filter((k) => k.startsWith("files/"))).toEqual([filesOffsiteKey(BUCKET, other)]);
 
       // Left over from anywhere, in the storage and offsite: neither copied nor kept.
       source.objects.set(`${folder}3.webp`, Buffer.alloc(1_000));
       store.objects.set(filesOffsiteKey(BUCKET, `${folder}4.webp`), Buffer.alloc(300));
       expect(await runFilesCopy(tx, options)).toMatchObject({ uploaded: 0, present: 1, erased: 1 });
-      expect([...store.objects.keys()].filter((k) => k.startsWith("files/"))).toEqual([
-        filesOffsiteKey(BUCKET, other),
-      ]);
+      expect(besides(store).filter((k) => k.startsWith("files/"))).toEqual([filesOffsiteKey(BUCKET, other)]);
     });
   });
 });

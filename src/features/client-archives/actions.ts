@@ -57,7 +57,7 @@ export async function openArchiveAction(request: z.input<typeof input>): Promise
           sent: m.sentAt !== null,
         })),
         photos: record.photos.map((p) => ({
-          orderLabel: orderNumber(p.orderNumber),
+          orderLabel: p.orderNumber === null ? null : orderNumber(p.orderNumber),
           kind: p.kind === "before" || p.kind === "after" ? p.kind : "measurement",
           at: p.takenAt,
         })),

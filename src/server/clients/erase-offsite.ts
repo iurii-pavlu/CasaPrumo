@@ -26,6 +26,8 @@ import * as schema from "@/db/schema";
 import { setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
 import {
+  AGE_SUFFIX,
+  archiveFolder,
   archiveUntil,
   ERASED_FOLDER,
   erasedFolders,
@@ -49,7 +51,7 @@ import type { FileStorage } from "@/server/files/storage";
 import { orderNumber } from "@/server/repositories/db/shared";
 import { addArchiveRow, gatherArchive, keptArchives } from "./archive";
 import { destroyExpiredArchives } from "./archive-expire";
-import { archiveStore, recordKey, writeRecord } from "./archive-store";
+import { archivedKey, archiveStore, recordKey, writeRecord } from "./archive-store";
 import { emptyFolder, eraseClientFiles } from "./erase-files";
 
 export interface ErasedOffsite {
@@ -80,6 +82,34 @@ async function emptyOffsite(
     }
   }
   return files;
+}
+
+/**
+ * Whether every photo of a visit that is offsite in `folders` is in the client's archive there too. If
+ * not, the copy is the only one left (files not restored yet on a new server): it must stay.
+ */
+async function photosArchived(
+  store: OffsiteStore,
+  buckets: readonly string[],
+  clientId: string,
+  folders: readonly string[],
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const archived = new Set<string>();
+  for (const bucket of buckets) {
+    const prefix = `${OFFSITE_FILES}/${bucket}/`;
+    for (const key of (await store.list(prefix + archiveFolder(clientId), signal)).keys())
+      archived.add(key.slice(prefix.length));
+  }
+  for (const folder of folders.filter((f) => f.startsWith("jobs/")))
+    for (const bucket of buckets) {
+      const prefix = `${OFFSITE_FILES}/${bucket}/`;
+      for (const copy of (await store.list(prefix + folder, signal)).keys()) {
+        const key = copy.slice(prefix.length, -AGE_SUFFIX.length);
+        if (!archived.has(archivedKey(clientId, key) + AGE_SUFFIX)) return false;
+      }
+    }
+  return true;
 }
 
 type Env = Record<string, string | undefined>;
@@ -130,7 +160,10 @@ export async function eraseOffsiteCopies(
         signal,
       );
       if (erasure.archiveUntil && erasure.archiveUntil > now()) {
-        const offsite = erasure.filesErasedAt !== null && (await copyArchive?.(erasure.clientId, signal));
+        const offsite =
+          erasure.filesErasedAt !== null &&
+          (await copyArchive?.(erasure.clientId, signal)) &&
+          (await photosArchived(store, buckets, erasure.clientId, entry.folders, signal));
         if (!offsite) {
           // The photos went into the archive a day ago and it is still not offsite: somebody must look.
           if (erasure.filesErasedAt && now().getTime() - erasure.filesErasedAt.getTime() > 24 * 3_600_000)

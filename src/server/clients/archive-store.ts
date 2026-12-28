@@ -33,10 +33,11 @@ export interface ArchivedPhoto {
   /** Its key in the storage before, e.g. `jobs/<job id>/after/1.webp`. */
   key: string;
   mime: string;
-  orderNumber: number;
+  /** Null, as `takenAt`, for a photo that no table knew when the record was written. */
+  orderNumber: number | null;
   /** `before`, `after`, or `measurement`. */
   kind: string;
-  takenAt: string;
+  takenAt: string | null;
 }
 
 /** What the record holds: enough to tell in a dispute whose photos and messages these are, no more. */
@@ -105,6 +106,27 @@ export async function archivedPhotos(storage: FileStorage, clientId: string): Pr
     .filter((key) => key !== recordKey(clientId) && key.endsWith(SEALED))
     .map((key) => key.slice(folder.length, -SEALED.length))
     .sort();
+}
+
+/**
+ * The photos that are in the archive: as the record lists them, then the ones it does not know (an
+ * upload that failed half-way, a visit planned after the backup the record was made from).
+ */
+export async function photosOf(storage: FileStorage, record: ArchiveRecord): Promise<ArchivedPhoto[]> {
+  const there = new Set(await archivedPhotos(storage, record.clientId));
+  const listed = record.photos.filter((p) => there.delete(p.key));
+  const others = [...there].map((key): ArchivedPhoto => {
+    const kind = key.split("/")[2] ?? "";
+    return {
+      key,
+      // The app stores every photo as WebP.
+      mime: key.endsWith(".webp") ? "image/webp" : "application/octet-stream",
+      orderNumber: null,
+      kind: kind === "before" || kind === "after" ? kind : "measurement",
+      takenAt: null,
+    };
+  });
+  return [...listed, ...others];
 }
 
 export const readPhoto = (store: ArchiveStore, clientId: string, key: string) =>

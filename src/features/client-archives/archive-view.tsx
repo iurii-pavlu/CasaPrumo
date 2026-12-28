@@ -42,7 +42,9 @@ export function ArchiveView({ archive, onClose }: { archive: OpenedArchive; onCl
         <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {archive.photos.map((p, i) => {
             const src = `/api/client-archives/${archive.openingId}/${i}`;
-            const caption = `${p.orderLabel} · ${t(`view.kinds.${p.kind}`)} · ${when(p.at)}`;
+            const caption = [p.orderLabel, t(`view.kinds.${p.kind}`), p.at && when(p.at)]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <li key={i} className="flex flex-col gap-1">
                 <a href={src} target="_blank" rel="noreferrer">

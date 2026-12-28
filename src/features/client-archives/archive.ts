@@ -26,7 +26,7 @@ export interface OpenedArchive {
   name: string;
   phone: string | null;
   messages: { orderLabel: string | null; text: string; at: string; sent: boolean }[];
-  photos: { orderLabel: string; kind: "before" | "after" | "measurement"; at: string }[];
+  photos: { orderLabel: string | null; kind: "before" | "after" | "measurement"; at: string | null }[];
 }
 
 /** The archives with this order: «142» finds #0142 and #1420, «0142» only #0142; all for nothing typed. */

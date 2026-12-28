@@ -19,6 +19,7 @@ export {
   type OffsiteState,
 } from "./config";
 export {
+  AGE_SUFFIX,
   checkRestoredBackups,
   offsiteKey,
   offsiteSystems,

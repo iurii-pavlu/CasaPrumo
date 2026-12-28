@@ -149,7 +149,7 @@ describe("the closed archive of an erased client (C-30c)", () => {
 
   it("opens for the owner who names a reason, for half an hour, with an entry in the journal", async () => {
     await inWorld(async (tx) => {
-      const { clientId, owner, store } = await erased(tx);
+      const { clientId, storage, owner, store } = await erased(tx);
       const opening = await open(tx, owner, clientId);
       const record = await readArchive(tx, store, owner, opening);
       expect(record).toMatchObject({ name: PLANTED.name, phone: PLANTED.phone });
@@ -163,6 +163,16 @@ describe("the closed archive of an erased client (C-30c)", () => {
         expect(Uint8Array.from(found!.bytes)).toEqual(AFTER);
       }
       expect(await readArchivedPhoto(tx, store, owner, opening, 2)).toBeNull();
+      // One that no table knew (an upload that failed half-way) is shown too, without its order.
+      const [visit] = (await foldersOf(tx, clientId)).filter((f) => f.startsWith("jobs/"));
+      await storage.put(`${visit}before/stray.webp`, AFTER, "image/webp");
+      await eraseClientFiles(tx, storage, contextOf(owner, "owner"), { clientId, again: true, env: SERVER });
+      expect((await readArchive(tx, store, owner, opening)).photos[2]).toMatchObject({
+        kind: "before",
+        orderNumber: null,
+        mime: "image/webp",
+      });
+      expect((await readArchivedPhoto(tx, store, owner, opening, 2))!.bytes.equals(AFTER)).toBe(true);
       const [entry] = await rows<{ summary_ru: string; actor_id: string }>(
         tx,
         sql`select summary_ru, actor_id from audit_events where action = 'archive_open' and entity_id = ${clientId}`,
@@ -477,10 +487,14 @@ describe("the archive outside this server (C-30c)", () => {
         const theirs = await foldersOf(tx, clientId);
         for (const folder of theirs) expect(folders.has(folder)).toBe(folder.startsWith("quotes/"));
 
-        // `files-restore` brought both, then moves the photo in and counts.
+        // `files-restore` brings the archive first; the 5-minute job in between must not take the photo.
         const folder = (await jobFolder(tx, clientId))!;
-        await storage.put(`${folder}after/late.webp`, AFTER, "image/webp");
         await storage.put(recordKey(clientId), AFTER, "application/octet-stream");
+        const between = { env: SERVER, copyArchive: copierOf(storage, store) };
+        expect(await eraseOffsiteCopies(tx, store, job, between)).toMatchObject({ done: 0, waiting: 1 });
+        expect(store.objects.has(original)).toBe(true);
+        // Then the photo, moves it in and counts.
+        await storage.put(`${folder}after/late.webp`, AFTER, "image/webp");
         expect(await eraseClientFiles(tx, storage, byHand, { again: true, env: SERVER })).toMatchObject({
           archived: 1,
           failed: 0,

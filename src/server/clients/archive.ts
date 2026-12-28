@@ -21,6 +21,7 @@ import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
 import { archiveUntil } from "@/server/backups/erasure-list";
 import { orderNumber } from "@/server/repositories/db/shared";
 import {
+  photosOf,
   readPhoto,
   readRecord,
   type ArchivedPhoto,
@@ -317,10 +318,10 @@ export async function readArchive(
 ): Promise<ArchiveRecord> {
   const record = await readRecord(store, await openedClient(db, actorId, openingId));
   if (!record) throw new ArchiveError("NOT_FOUND", "The archive is not in the file storage");
-  return record;
+  return { ...record, photos: await photosOf(store.storage, record) };
 }
 
-/** One photo of an opened archive, by its place in the record's list. */
+/** One photo of an opened archive, by its place in the list of `readArchive`. */
 export async function readArchivedPhoto(
   db: DbExecutor,
   store: ArchiveStore,
@@ -329,7 +330,8 @@ export async function readArchivedPhoto(
   index: number,
 ): Promise<{ photo: ArchivedPhoto; bytes: Buffer } | null> {
   const clientId = await openedClient(db, actorId, openingId);
-  const photo = (await readRecord(store, clientId))?.photos[index];
+  const record = await readRecord(store, clientId);
+  const photo = record && (await photosOf(store.storage, record))[index];
   const bytes = photo ? await readPhoto(store, clientId, photo.key) : null;
   return photo && bytes ? { photo, bytes } : null;
 }
