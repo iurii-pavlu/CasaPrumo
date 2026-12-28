@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  archiveFolder,
+  archiveUntil,
   ERASED_FOLDER,
   erasedHere,
+  foldersOfErasure,
   inFolders,
   isPracticeCopy,
   panelOf,
   readErasureList,
   saveErasure,
+  type ErasedFolders,
   type ErasurePanel,
 } from "./erasure-list";
 import { MemoryOffsiteStore } from "./offsite-store";
@@ -26,16 +30,19 @@ const PC: ErasurePanel = { database: "7449", panel: panelOf("http://localhost:30
 describe("the list of erased clients in the offsite bucket", () => {
   it("holds random ids, a time and which panel, nothing else", async () => {
     const store = new MemoryOffsiteStore();
-    expect(await saveErasure(store, SERVER, { clientId: CLIENT, erasedAt, folders: [JOB] })).toBe(true);
+    expect(await saveErasure(store, SERVER, { clientId: CLIENT, erasedAt, folders: [JOB] })).toMatchObject({
+      changed: true,
+    });
     expect([...store.objects.keys()]).toEqual([KEY]);
     expect(JSON.parse(store.objects.get(KEY)!.toString())).toEqual({
       clientId: CLIENT,
       folders: [JOB],
+      archived: false,
       erasedOn: [{ database: "7449", panel: SERVER.panel, erasedAt: "2027-01-10T12:00:00.000Z" }],
     });
     expect(SERVER.panel).toMatch(/^[0-9a-f]{16}$/);
     expect(await readErasureList(store, SERVER)).toEqual({
-      entries: [{ clientId: CLIENT, folders: [JOB], erasedOn: [{ ...SERVER, erasedAt }] }],
+      entries: [{ clientId: CLIENT, folders: [JOB], archived: false, erasedOn: [{ ...SERVER, erasedAt }] }],
       unreadable: [],
       unexpected: [],
       checkedAt: null,
@@ -48,12 +55,17 @@ describe("the list of erased clients in the offsite bucket", () => {
     await saveErasure(store, SERVER, { clientId: CLIENT, erasedAt: later, folders: [JOB] });
     const { entries } = await readErasureList(store, SERVER);
     expect(entries).toEqual([
-      { clientId: CLIENT, folders: [JOB, QUOTE], erasedOn: [{ ...SERVER, erasedAt }] },
+      { clientId: CLIENT, folders: [JOB, QUOTE], archived: false, erasedOn: [{ ...SERVER, erasedAt }] },
     ]);
-    expect(await saveErasure(store, SERVER, { clientId: CLIENT, erasedAt: later, folders: [JOB] })).toBe(
-      false,
-    );
+    const again = { clientId: CLIENT, erasedAt: later, folders: [JOB] };
+    expect(await saveErasure(store, SERVER, again)).toMatchObject({ changed: false });
     expect(store.puts).toBe(2);
+    // That there was an archive is written once and stays, whatever a restored database knows.
+    expect(await saveErasure(store, SERVER, { ...again, archived: true })).toMatchObject({ changed: true });
+    expect(await saveErasure(store, SERVER, again)).toMatchObject({
+      changed: false,
+      entry: { archived: true },
+    });
   });
 
   it("knows which panel an erasure is from: a copy on a PC never speaks for the server", async () => {
@@ -125,6 +137,31 @@ describe("the list of erased clients in the offsite bucket", () => {
     await saveErasure(store, SERVER, { clientId: CLIENT, erasedAt, folders: [JOB] });
     store.get = () => Promise.reject(new Error("timeout"));
     await expect(readErasureList(store, SERVER)).rejects.toThrow("timeout");
+  });
+
+  it("counts the five years of an archive to the day, as the database does", () => {
+    expect(archiveUntil(new Date("2026-12-28T15:14:42.123Z"))).toEqual(new Date("2031-12-28T15:14:42.123Z"));
+    // 29 February: 2033 has none, and PostgreSQL answers the 28th.
+    expect(archiveUntil(new Date("2028-02-29T23:59:59Z"))).toEqual(new Date("2033-02-28T23:59:59Z"));
+    expect(archiveFolder(CLIENT)).toBe(`archive/${CLIENT}/`);
+    expect(() => archiveFolder("../jobs")).toThrow();
+  });
+
+  it("says of each erasure what is never copied, what goes offsite now and what a restore leaves out", () => {
+    const of = (archive: Date | null, offsiteDone: boolean) => {
+      const sets: ErasedFolders = { never: new Set(), sweep: new Set(), leaveOut: new Set() };
+      foldersOfErasure(sets, { clientId: CLIENT, folders: [JOB, QUOTE], archive, offsiteDone }, later);
+      return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, [...(v as Set<string>)]]));
+    };
+    const all = [JOB, QUOTE];
+    expect(of(null, false)).toEqual({ never: all, sweep: all, leaveOut: all });
+    // With an archive the copies of the visits stay until it is offsite, and a restore brings them back.
+    const until = archiveUntil(erasedAt);
+    expect(of(until, false)).toEqual({ never: all, sweep: [], leaveOut: [QUOTE] });
+    expect(of(until, true)).toEqual({ never: all, sweep: all, leaveOut: [QUOTE] });
+    // Its day has come: nothing of the client is copied, kept or restored.
+    const over = [...all, archiveFolder(CLIENT)];
+    expect(of(erasedAt, false)).toEqual({ never: over, sweep: over, leaveOut: over });
   });
 
   it("matches a file by its whole folder", () => {

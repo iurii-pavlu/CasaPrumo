@@ -14,6 +14,7 @@
  */
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import type { CityId } from "@/demo/types";
 import type { ArchiveListItem, ArchiveReason } from "@/features/client-archives/archive";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
@@ -224,7 +225,7 @@ export async function listArchives(tx: DbExecutor, actorId: string): Promise<Arc
         label: orderNumber(o.number),
         createdAt: o.createdAt.toISOString(),
         amountCents: o.amountCents,
-        citySlug: o.citySlug,
+        citySlug: o.citySlug as CityId,
       })),
     openings: openings
       .filter((o) => o.clientId === a.clientId)

@@ -1,3 +1,5 @@
+import type { CityId } from "@/demo/types";
+
 /** Why the owner may open the closed archive of an erased client (C-30c). The database has the same list. */
 export const ARCHIVE_REASONS = ["claim", "payment", "authority", "client_request"] as const;
 export type ArchiveReason = (typeof ARCHIVE_REASONS)[number];
@@ -14,7 +16,7 @@ export interface ArchiveListItem {
   /** Null while they are being moved. */
   photos: number | null;
   /** The orders it is found by, as they stay in the books. */
-  orders: { label: string; createdAt: string; amountCents: number | null; citySlug: string }[];
+  orders: { label: string; createdAt: string; amountCents: number | null; citySlug: CityId }[];
   openings: { at: string; by: string; reason: ArchiveReason }[];
 }
 
@@ -27,9 +29,13 @@ export interface OpenedArchive {
   photos: { orderLabel: string; kind: "before" | "after" | "measurement"; at: string }[];
 }
 
-/** The archives with an order whose number holds what was typed («142», «#0142»); all for nothing typed. */
+/** The archives with this order: «142» finds #0142 and #1420, «0142» only #0142; all for nothing typed. */
 export function findArchives(archives: readonly ArchiveListItem[], typed: string): ArchiveListItem[] {
-  const digits = typed.replace(/\D/g, "").replace(/^0+/, "");
+  const digits = typed.replace(/\D/g, "");
   if (digits === "") return typed.trim() === "" ? [...archives] : [];
-  return archives.filter((a) => a.orders.some((o) => o.label.replace(/\D/g, "").includes(digits)));
+  const matches = (label: string) => {
+    const number = label.replace(/\D/g, "");
+    return digits.startsWith("0") ? Number(number) === Number(digits) : number.includes(digits);
+  };
+  return archives.filter((a) => a.orders.some((o) => matches(o.label)));
 }

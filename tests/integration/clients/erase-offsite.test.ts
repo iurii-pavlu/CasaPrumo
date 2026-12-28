@@ -1,20 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { recordAuditEvent, systemContext, withAudit, type DbExecutor } from "@/server/audit";
 import {
-  encryptedSize,
   filesOffsiteKey,
   MemoryOffsiteStore,
   readErasureList,
   runFilesCopy,
   saveErasure,
   thisPanel,
-  type DecryptSession,
-  type FilesCryptoDriver,
+  type ArchiveCopier,
 } from "@/server/backups";
 import { closeErasedCharges } from "@/server/clients/erase-charges";
+import { eraseClientFiles } from "@/server/clients/erase-files";
 import {
   checkErasureList,
   eraseOffsiteCopies,
@@ -27,7 +25,17 @@ import { clientFilesEraseJob } from "@/server/jobs/client-files";
 import { moveOrder, MoveError } from "@/server/orders/moves";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments/mock-adapter";
 import { asOwner, inWorld } from "../installer/world";
-import { contextOf, erase, foldersOf, leaks, personOf, planted, rows } from "./erasure-world";
+import {
+  contextOf,
+  erase,
+  FakeAge,
+  foldersOf,
+  KEY_ENV,
+  leaks,
+  personOf,
+  planted,
+  rows,
+} from "./erasure-world";
 import { PLANTED } from "./plant";
 
 // C-30b on a real PostgreSQL: what an erasure leaves outside the server (the copies of the files at
@@ -47,26 +55,17 @@ const ENV = {
   S3_SECRET_ACCESS_KEY: "storage-secret",
 };
 /** The panel's address, on the server and on a PC. */
-const SERVER = { APP_BASE_URL: "https://painel.example.com" };
-const PC = { APP_BASE_URL: "http://localhost:3000" };
+const SERVER = { APP_BASE_URL: "https://painel.example.com", ...KEY_ENV };
+const PC = { APP_BASE_URL: "http://localhost:3000", ...KEY_ENV };
 const job = systemContext("job");
 const byHand = systemContext("system");
 
-/** "Encryption" pads each file to its real age size. */
-class FakeAge implements FilesCryptoDriver {
-  encryptStream(input: Readable): Readable {
-    return Readable.from(
-      (async function* () {
-        let size = 0;
-        for await (const chunk of input) size += (chunk as Buffer).length;
-        yield Buffer.alloc(encryptedSize(size));
-      })(),
-    );
-  }
-  async openDecrypt(): Promise<DecryptSession> {
-    throw new Error("not used here");
-  }
-}
+/** The closed archive is offsite already (its own tests: archive.test.ts). */
+const copied: ArchiveCopier = () => Promise.resolve(true);
+
+/** Moves or removes the files, as the owner's action does right after the erasure. */
+const filesGone = (tx: DbExecutor, clientId: string) =>
+  eraseClientFiles(tx, new MemoryFileStorage(), job, { clientId, env: SERVER });
 
 const run = (definition: { run: (c: never) => Promise<void> }, tx: DbExecutor) =>
   definition.run({ db: tx, data: {}, attempt: 1, signal: new AbortController().signal } as never);
@@ -119,6 +118,7 @@ describe("an erased client outside this server (C-30b)", () => {
     await inWorld(async (tx) => {
       const clientId = await planted(tx);
       await erase(tx, await personOf(tx, "owner"), { clientId });
+      await filesGone(tx, clientId);
       const folders = await foldersOf(tx, clientId);
       const store = new MemoryOffsiteStore();
       const other = `jobs/${randomUUID()}/after/a.webp`;
@@ -134,14 +134,17 @@ describe("an erased client outside this server (C-30b)", () => {
           clientErasuresOffsiteJob(() => null),
           tx,
         );
-        expect(await marks(tx, clientId)).toEqual({ files: false, offsite: false, copies: null });
+        expect(await marks(tx, clientId)).toEqual({ files: true, offsite: false, copies: null });
         await run(
-          clientErasuresOffsiteJob(() => store),
+          clientErasuresOffsiteJob(
+            () => store,
+            () => copied,
+          ),
           tx,
         );
       });
       expect(await marks(tx, clientId)).toEqual({
-        files: false,
+        files: true,
         offsite: true,
         copies: folders.length * 2,
       });
@@ -165,7 +168,7 @@ describe("an erased client outside this server (C-30b)", () => {
       expect(journal!.summary_ru).toContain("убраны из внешнего хранилища");
       // Nothing waits any more: the bucket is not even asked.
       const list = vi.spyOn(store, "list");
-      expect(await eraseOffsiteCopies(tx, store, job)).toEqual({ done: 0, files: 0, failed: 0 });
+      expect(await eraseOffsiteCopies(tx, store, job)).toEqual({ done: 0, files: 0, waiting: 0, failed: 0 });
       expect(list).not.toHaveBeenCalled();
     });
   });
@@ -174,6 +177,7 @@ describe("an erased client outside this server (C-30b)", () => {
     await inWorld(async (tx) => {
       const clientId = await planted(tx);
       await erase(tx, await personOf(tx, "owner"), { clientId });
+      await filesGone(tx, clientId);
       const [folder] = await foldersOf(tx, clientId);
       const store = new MemoryOffsiteStore();
       store.objects.set(filesOffsiteKey(BUCKET, `${folder}a.webp`), Buffer.alloc(300));
@@ -181,7 +185,10 @@ describe("an erased client outside this server (C-30b)", () => {
       await quiet(async (logged) => {
         await expect(
           run(
-            clientErasuresOffsiteJob(() => store),
+            clientErasuresOffsiteJob(
+              () => store,
+              () => copied,
+            ),
             tx,
           ),
         ).rejects.toThrow(/not done offsite yet/);
@@ -191,7 +198,10 @@ describe("an erased client outside this server (C-30b)", () => {
         expect(await marks(tx, clientId)).toMatchObject({ offsite: false });
         down.mockRestore();
         await run(
-          clientErasuresOffsiteJob(() => store),
+          clientErasuresOffsiteJob(
+            () => store,
+            () => copied,
+          ),
           tx,
         );
       });
@@ -203,6 +213,7 @@ describe("an erased client outside this server (C-30b)", () => {
     await inWorld(async (tx) => {
       const clientId = await planted(tx);
       await erase(tx, await personOf(tx, "owner"), { clientId });
+      await filesGone(tx, clientId);
       const [folder] = await foldersOf(tx, clientId);
       const store = new MemoryOffsiteStore();
       const copy = filesOffsiteKey(BUCKET, `${folder}a.webp`);
@@ -210,7 +221,12 @@ describe("an erased client outside this server (C-30b)", () => {
       await compared(tx, store);
       const before = [...store.objects.keys()].sort();
 
-      expect(await eraseOffsiteCopies(tx, store, job, { env: PC })).toEqual({ done: 0, files: 0, failed: 0 });
+      expect(await eraseOffsiteCopies(tx, store, job, { env: PC })).toEqual({
+        done: 0,
+        files: 0,
+        waiting: 0,
+        failed: 0,
+      });
       expect(await checkErasureList(tx, store, { env: PC })).toMatchObject({ putBack: 0 });
       const source = new MemoryOffsiteStore("memory/files");
       const options = { driver: new FakeAge(), store: () => store, source: () => source };
@@ -219,7 +235,10 @@ describe("an erased client outside this server (C-30b)", () => {
       expect(await marks(tx, clientId)).toMatchObject({ offsite: false });
 
       // The same on the server itself does both.
-      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER })).toMatchObject({ done: 1, files: 1 });
+      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied })).toMatchObject({
+        done: 1,
+        files: 1,
+      });
       expect(store.objects.has(copy)).toBe(false);
     });
   });
@@ -228,11 +247,14 @@ describe("an erased client outside this server (C-30b)", () => {
     await inWorld(async (tx) => {
       const clientId = await planted(tx);
       await erase(tx, await personOf(tx, "owner"), { clientId });
+      await filesGone(tx, clientId);
       const store = new MemoryOffsiteStore();
-      await eraseOffsiteCopies(tx, store, job, { env: SERVER });
+      await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied });
       store.objects.clear();
       // Marked as done long ago, so the 5-minute job does not look at it again.
-      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER })).toMatchObject({ done: 0 });
+      expect(await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copied })).toMatchObject({
+        done: 0,
+      });
       const hourly = clientFilesEraseJob(
         () => null,
         () => store,
@@ -281,14 +303,24 @@ describe("an erased client outside this server (C-30b)", () => {
         return body;
       });
       const options = { driver: new FakeAge(), store: () => store, source: () => source, env: ENV };
-      expect(await runFilesCopy(tx, options)).toMatchObject({ state: "ok", uploaded: 1, erased: 1 });
-      expect([...store.objects.keys()]).toEqual([filesOffsiteKey(BUCKET, other)]);
+      expect(await runFilesCopy(tx, options)).toMatchObject({ state: "ok", uploaded: 2, erased: 0 });
+      // The one already sent stays until the archive with these photos is offsite, then it goes.
+      expect([...store.objects.keys()].sort()).toEqual(
+        [filesOffsiteKey(BUCKET, other), filesOffsiteKey(BUCKET, `${folder}1.webp`)].sort(),
+      );
+      await filesGone(tx, clientId);
+      expect(await eraseOffsiteCopies(tx, store, job, { copyArchive: copied })).toMatchObject({ files: 1 });
+      expect([...store.objects.keys()].filter((k) => k.startsWith("files/"))).toEqual([
+        filesOffsiteKey(BUCKET, other),
+      ]);
 
       // Left over from anywhere, in the storage and offsite: neither copied nor kept.
       source.objects.set(`${folder}3.webp`, Buffer.alloc(1_000));
       store.objects.set(filesOffsiteKey(BUCKET, `${folder}4.webp`), Buffer.alloc(300));
       expect(await runFilesCopy(tx, options)).toMatchObject({ uploaded: 0, present: 1, erased: 1 });
-      expect([...store.objects.keys()]).toEqual([filesOffsiteKey(BUCKET, other)]);
+      expect([...store.objects.keys()].filter((k) => k.startsWith("files/"))).toEqual([
+        filesOffsiteKey(BUCKET, other),
+      ]);
     });
   });
 });

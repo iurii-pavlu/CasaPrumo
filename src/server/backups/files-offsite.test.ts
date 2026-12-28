@@ -111,6 +111,16 @@ describe("file copy plan", () => {
     });
   });
 
+  it("but sends the record of a closed archive again when it was written anew (LGPD, C-30c)", () => {
+    const key = "archive/c1/record.json.sealed";
+    const remote = new Map([[filesOffsiteKey(BUCKET, key), encryptedSize(299)]]);
+    expect(planFilesCopy(new Map([[key, 300]]), remote, BUCKET)).toEqual({
+      upload: [{ key, size: 300 }],
+      present: 0,
+      conflicts: [],
+    });
+  });
+
   it("names objects files/<bucket>/<key>.age and restores them with a usable content type", () => {
     expect(filesOffsiteKey(BUCKET, "jobs/j1/before/p1.webp")).toBe(
       "files/casa-prumo-files/jobs/j1/before/p1.webp.age",

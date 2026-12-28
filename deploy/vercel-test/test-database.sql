@@ -1172,6 +1172,23 @@ $$;
 
 
 --
+-- Name: client_archives_of_erased(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."client_archives_of_erased"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM clients WHERE id = NEW.client_id AND deleted_at = NEW.erased_at) THEN
+    RAISE EXCEPTION 'an archive is made only with the erasure of its client' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: clients_erase_linked(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1362,6 +1379,33 @@ BEGIN
   RETURN CASE WHEN length(trim(t)) >= min_length THEN t ELSE 'Удалено (LGPD)' END;
 END;
 $_$;
+
+
+--
+-- Name: open_client_archive("uuid", "text"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."open_client_archive"("p_client" "uuid", "p_reason" "text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  opening uuid;
+BEGIN
+  IF NOT app_scope_is_owner() THEN
+    RAISE EXCEPTION 'a client archive is opened by the owner only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM client_archives WHERE client_id = p_client AND destroyed_at IS NULL AND keep_until > now()
+  ) THEN
+    RAISE EXCEPTION 'there is no such client archive' USING ERRCODE = 'no_data_found';
+  END IF;
+  INSERT INTO client_archive_openings (client_id, opened_by, reason)
+  VALUES (p_client, app_scope_user(), p_reason)
+  RETURNING id INTO opening;
+  RETURN opening;
+END;
+$$;
 
 
 --
@@ -2419,6 +2463,37 @@ CREATE TABLE "public"."cities" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     CONSTRAINT "cities_code_format" CHECK (("code" ~ '^[A-Z]{2,4}$'::"text")),
     CONSTRAINT "cities_launched_at" CHECK (("launched" OR ("launched_at" IS NULL)))
+);
+
+
+--
+-- Name: client_archive_openings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."client_archive_openings" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "client_id" "uuid" NOT NULL,
+    "opened_by" "uuid" NOT NULL,
+    "reason" "text" NOT NULL,
+    "opened_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "client_archive_openings_reason" CHECK (("reason" = ANY (ARRAY['claim'::"text", 'payment'::"text", 'authority'::"text", 'client_request'::"text"])))
+);
+
+
+--
+-- Name: client_archives; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."client_archives" (
+    "client_id" "uuid" NOT NULL,
+    "erased_at" timestamp with time zone NOT NULL,
+    "keep_until" timestamp with time zone NOT NULL,
+    "messages" integer,
+    "photos" integer,
+    "destroyed_at" timestamp with time zone,
+    CONSTRAINT "client_archives_counts" CHECK (((COALESCE("messages", 0) >= 0) AND (COALESCE("photos", 0) >= 0))),
+    CONSTRAINT "client_archives_destroyed" CHECK ((("destroyed_at" IS NULL) OR ("destroyed_at" >= "keep_until"))),
+    CONSTRAINT "client_archives_five_years" CHECK (("keep_until" = ((("erased_at" AT TIME ZONE 'UTC'::"text") + '5 years'::interval) AT TIME ZONE 'UTC'::"text")))
 );
 
 
@@ -3878,7 +3953,7 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "e"."city_id",
-            NULL::bigint,
+            NULL::bigint AS "int8",
             "e"."stage",
             0,
             0
@@ -3897,8 +3972,8 @@ CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true')
                     ELSE "l"."campaign_code"
                 END AS "campaign_code",
             "o"."city_id",
-            NULL::bigint,
-            NULL::"public"."funnel_stage",
+            NULL::bigint AS "int8",
+            NULL::"public"."funnel_stage" AS "funnel_stage",
             1,
             COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
            FROM (("public"."orders" "o"
@@ -4588,7 +4663,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
 	(55, 'bffb0e764f7932d1bf44a4c2d7393e378f01685b348ab55dcb615548d2330cd7', 1798417384758),
-	(56, '8cab98b7b4ebd0c1a1ab81d77bf0f48be1c685d70e7c2824be9ab00bbef6166c', 1798434848596);
+	(56, '8cab98b7b4ebd0c1a1ab81d77bf0f48be1c685d70e7c2824be9ab00bbef6166c', 1798434848596),
+	(57, 'f667056bf9359bfacfeeceb06f3edcba7dfb7d67ee30d672c4a4e829f66e200c', 1798474800000);
 
 
 --
@@ -4822,6 +4898,18 @@ INSERT INTO "public"."cities" ("id", "code", "slug", "name", "launched", "launch
 	('01a2b934-3631-767c-955f-fbe294f739ea', 'ITJ', 'itajai', 'Itajaí', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00'),
 	('01a2b934-3631-7841-99eb-190a20d7eb42', 'ITP', 'itapema', 'Itapema', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00'),
 	('01a2b934-3631-7448-b4f7-4f952eec1ac3', 'FLN', 'florianopolis', 'Florianópolis', false, NULL, '2026-12-27 20:32:16.424301+00', '2026-12-27 20:32:16.424301+00');
+
+
+--
+-- Data for Name: client_archive_openings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: client_archives; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -5649,7 +5737,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 56, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 57, true);
 
 
 --
@@ -5936,6 +6024,22 @@ ALTER TABLE ONLY "public"."checkins"
 
 ALTER TABLE ONLY "public"."cities"
     ADD CONSTRAINT "cities_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: client_archive_openings client_archive_openings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_archive_openings"
+    ADD CONSTRAINT "client_archive_openings_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: client_archives client_archives_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_archives"
+    ADD CONSTRAINT "client_archives_pkey" PRIMARY KEY ("client_id");
 
 
 --
@@ -6791,6 +6895,20 @@ CREATE UNIQUE INDEX "cities_slug_key" ON "public"."cities" USING "btree" ("slug"
 
 
 --
+-- Name: client_archive_openings_client_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "client_archive_openings_client_idx" ON "public"."client_archive_openings" USING "btree" ("client_id", "opened_at");
+
+
+--
+-- Name: client_archives_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "client_archives_due_idx" ON "public"."client_archives" USING "btree" ("keep_until") WHERE ("destroyed_at" IS NULL);
+
+
+--
 -- Name: client_erasures_client_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7592,6 +7710,13 @@ CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "publi
 
 
 --
+-- Name: client_archives client_archives_of_erased; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "client_archives_of_erased" BEFORE INSERT ON "public"."client_archives" FOR EACH ROW EXECUTE FUNCTION "public"."client_archives_of_erased"();
+
+
+--
 -- Name: clients clients_erase_linked; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7925,6 +8050,30 @@ ALTER TABLE ONLY "public"."checkins"
 
 ALTER TABLE ONLY "public"."checkins"
     ADD CONSTRAINT "checkins_kr_id_key_results_id_fk" FOREIGN KEY ("kr_id") REFERENCES "public"."key_results"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: client_archive_openings client_archive_openings_client_id_client_archives_client_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_archive_openings"
+    ADD CONSTRAINT "client_archive_openings_client_id_client_archives_client_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."client_archives"("client_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: client_archive_openings client_archive_openings_opened_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_archive_openings"
+    ADD CONSTRAINT "client_archive_openings_opened_by_users_id_fk" FOREIGN KEY ("opened_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: client_archives client_archives_client_id_clients_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."client_archives"
+    ADD CONSTRAINT "client_archives_client_id_clients_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."clients"("id") ON DELETE RESTRICT;
 
 
 --
@@ -9044,6 +9193,46 @@ CREATE POLICY "checkins_read" ON "public"."checkins" FOR SELECT TO "casaprumo_ap
 
 
 --
+-- Name: client_archive_openings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."client_archive_openings" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: client_archive_openings client_archive_openings_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_archive_openings_read" ON "public"."client_archive_openings" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: client_archive_openings client_archive_openings_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_archive_openings_write" ON "public"."client_archive_openings" TO "casaprumo_app" USING (false) WITH CHECK (false);
+
+
+--
+-- Name: client_archives; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."client_archives" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: client_archives client_archives_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_archives_read" ON "public"."client_archives" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: client_archives client_archives_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "client_archives_write" ON "public"."client_archives" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
 -- Name: client_erasures; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -10029,6 +10218,14 @@ GRANT ALL ON FUNCTION "public"."app_write_unmarked"("rel" "oid") TO "casaprumo_a
 
 
 --
+-- Name: FUNCTION "open_client_archive"("p_client" "uuid", "p_reason" "text"); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION "public"."open_client_archive"("p_client" "uuid", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."open_client_archive"("p_client" "uuid", "p_reason" "text") TO "casaprumo_app";
+
+
+--
 -- Name: FUNCTION "order_payment_state_check"("p_order" "uuid"); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10383,6 +10580,34 @@ GRANT SELECT,INSERT ON TABLE "public"."checkins" TO "casaprumo_app";
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."cities" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "client_archive_openings"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE "public"."client_archive_openings" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "client_archives"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."client_archives" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_archives"."photos"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("photos") ON TABLE "public"."client_archives" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_archives"."destroyed_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("destroyed_at") ON TABLE "public"."client_archives" TO "casaprumo_app";
 
 
 --
