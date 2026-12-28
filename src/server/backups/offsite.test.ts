@@ -169,9 +169,31 @@ describe("what the offsite copy uploads", () => {
       [offsiteKey(SYSTEM, part), 12],
     ]);
     const plan = planOffsiteCopy(local, remote, SYSTEM);
-    expect(plan.upload.map((f) => f.path)).toEqual([sentinel]);
+    // Not even the sentinel: with it the backup would count as complete offsite.
+    expect(plan.upload).toEqual([]);
+    expect(plan.completes).toEqual([]);
     expect(plan.present).toBe(2);
     expect(plan.conflicts).toEqual([part]);
+  });
+
+  it("sends everything else when a file clashes, and tells two histories of one size apart", () => {
+    const history = "wal_005/00000002.history.lz4";
+    const uploaded = new Date("2026-12-28T18:30:00Z");
+    const key = offsiteKey(SYSTEM, history);
+    const remote = new Map([
+      [offsiteKey(SYSTEM, wal), 12],
+      [key, encryptedSize(60)],
+    ]);
+    const at = (modifiedAt: string) => [
+      ...local,
+      { path: history, size: 60, modifiedAt: new Date(modifiedAt) },
+    ];
+    const same = planOffsiteCopy(at("2026-12-28T18:29:00Z"), remote, SYSTEM, new Map([[key, uploaded]]));
+    expect(same.conflicts).toEqual([wal]);
+    expect(same.upload.map((f) => f.path)).toEqual([meta, part, sentinel]);
+    // Written here hours after the one offsite: another restore's history under the same number.
+    const other = planOffsiteCopy(at("2026-12-28T21:00:00Z"), remote, SYSTEM, new Map([[key, uploaded]]));
+    expect(other.conflicts).toEqual([history, wal].sort());
   });
 
   it("keeps the copies of two databases apart (a new server starts a new folder)", () => {

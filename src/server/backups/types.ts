@@ -22,6 +22,8 @@ export interface BaseBackup {
   uncompressedSize: number;
   /** WAL position where the backup ended (`finish_lsn`), when WAL-G lists it. */
   finishLsn?: number;
+  /** The database cluster it was made of (a number too big for JavaScript, so a string). */
+  systemId?: string;
   /** What we attached with `--add-user-data` (see `BackupUserData`), or null. */
   userData: BackupUserData | null;
 }
@@ -70,6 +72,8 @@ export interface LocalFile {
   /** Path relative to the store's root, e.g. `wal_005/000000010000000000000003.lz4`. */
   path: string;
   size: number;
+  /** When it was last written. */
+  modifiedAt?: Date;
 }
 
 /** Writes decrypted files from the offsite copy into a folder of the backup volume (B-36b). */
@@ -158,6 +162,8 @@ export interface RestoreTestDriver {
   readonly prefix: string;
   /** Base backups of a WAL-G store on the backup volume (the live one or a copy), oldest first. */
   listBaseAt(store: string, signal?: AbortSignal): Promise<BaseBackup[]>;
+  /** The histories in a store and in the other folders of the backup volume. */
+  timelinesAt(store: string, signal?: AbortSignal): Promise<StoreTimelines>;
   restoreSnapshot(
     store: string,
     backup: string,
@@ -167,7 +173,28 @@ export interface RestoreTestDriver {
   ): Promise<{ output: string; replayedWal: number }>;
 }
 
+/** One history of the database: every restore starts a new one (`timelines.ts`). */
+export interface Timeline {
+  id: number;
+  /** The folder of the backup volume that holds it, e.g. `/backups/pg`. */
+  folder: string;
+  /** The database cluster it belongs to, or null when its first WAL files are not kept any more. */
+  systemId: string | null;
+  /** The timelines it came from, oldest first, each with the WAL position where it was left. */
+  from: { timeline: number; until: bigint }[];
+  /** Its first transaction, or null when its first WAL files are not kept any more. */
+  began: Date | null;
+}
+
+export interface StoreTimelines {
+  timelines: Timeline[];
+  /** The highest number in any folder of the backup volume. */
+  highest: number;
+}
+
 export interface RestoreSnapshotOptions {
+  /** The timeline to replay (`restorePoint`); by default the one the backup was made on. */
+  timeline?: number;
   /**
    * Free space the scratch folder's disk must have before anything is fetched; less refuses the
    * test, so the copy can never fill the disk the live database writes to.

@@ -58,7 +58,16 @@ describe("wal-g backup-list", () => {
     expect(list[0].userData).toBeNull();
     expect(list[1].userData).toEqual({ day: "2026-12-15", runId: RUN_ID, source: "schedule" });
     expect(list[1].compressedSize).toBe(6092515);
+    expect(list[1].finishLsn).toBe(50331936);
     expect(list[1].finishTime.toISOString()).toBe("2026-12-15T06:01:00.000Z");
+  });
+
+  it("reads the cluster's number exactly, although it does not fit a JavaScript number", () => {
+    const out = JSON.stringify([listed("base_000000010000000000000003", "2026-12-14T06:01:00Z")]).replace(
+      /"system_identifier":\d+/,
+      '"system_identifier":7719632750200889379',
+    );
+    expect(parseBackupList(out)[0].systemId).toBe("7719632750200889379");
   });
 
   it("treats no output as no backups and refuses anything unexpected", () => {

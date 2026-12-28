@@ -21,7 +21,9 @@ export type BackupAlert =
   | { kind: "wal_recovered" }
   /** The encrypted offsite copy failed (B-36b): backups are only on this machine. */
   | { kind: "offsite_failing"; detail: string }
-  /** The offsite copy works again after `offsite_failing`. */
+  /** Some files are offsite with other content and are not overwritten; the rest is copied. */
+  | { kind: "offsite_clash"; detail: string }
+  /** The offsite copy works again after `offsite_failing` or `offsite_clash`. */
   | { kind: "offsite_recovered" }
   /**
    * The daily check of the newest base backup (B-36b `backup_verify`) found a problem, or could
@@ -99,6 +101,10 @@ export function alertText(alert: BackupAlert, locale: BotLocale): string {
       return ru
         ? `Casa Prumo: бэкапы не копируются во внешнее хранилище, они есть только на этом сервере. Причина: ${cut(alert.detail)}\nПроверьте ключи BACKUP_S3_* в .env и доступ к хранилищу.`
         : `Casa Prumo: os backups não estão sendo copiados para o armazenamento externo; existem só neste servidor. Motivo: ${cut(alert.detail)}\nVerifique as chaves BACKUP_S3_* no .env e o acesso ao armazenamento.`;
+    case "offsite_clash":
+      return ru
+        ? `Casa Prumo: часть файлов бэкапа не скопирована во внешнее хранилище: там уже есть файлы с такими именами, но с другим содержимым. Они не перезаписаны, всё остальное копируется. ${cut(alert.detail)}\nЧто делать: инструкция по восстановлению, «already holds».`
+        : `Casa Prumo: parte dos arquivos do backup não foi copiada para o armazenamento externo: já existem lá arquivos com os mesmos nomes e outro conteúdo. Eles não foram sobrescritos; todo o resto é copiado. ${cut(alert.detail)}\nO que fazer: guia de restauração, «already holds».`;
     case "offsite_recovered":
       return ru
         ? "Casa Prumo: копирование бэкапов во внешнее хранилище снова работает."

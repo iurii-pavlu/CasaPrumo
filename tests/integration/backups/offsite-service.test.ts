@@ -232,8 +232,10 @@ describe("offsite copy", () => {
     });
   });
 
-  it("never overwrites a file that is offsite with another size", async () => {
+  it("never overwrites a file that is offsite with other content, copies the rest and tells the owner", async () => {
     await rolledBack(async (tx) => {
+      await owner(tx);
+      const since = await lastSeq(tx);
       const store = new MemoryOffsiteStore();
       store.objects.set(`pg/${SYSTEM}/wal_005/000000010000000000000003.lz4.age`, Buffer.alloc(10));
       await expect(
@@ -242,8 +244,19 @@ describe("offsite copy", () => {
           store: () => store,
           env: ENV,
         }),
-      ).rejects.toThrow(/another size, not overwritten/);
-      expect(store.puts).toBe(0);
+      ).rejects.toThrow(
+        /1 file\(s\) with other content, not overwritten.*Everything else was copied \(2 file\(s\) now\)/,
+      );
+      expect(store.puts).toBe(2);
+      const [alert] = await queuedAlerts(tx);
+      expect(alert.text).toContain("всё остальное копируется");
+      expect(alert.text).not.toContain("только на этом сервере");
+      expect((await journal(tx, since)).at(-1)).toMatchObject({
+        result: "error",
+        errorCode: "OFFSITE_COPY_FAILED",
+      });
+      // The state stays «failed»: it is not «working again» while a file is not offsite.
+      expect((await offsiteRows(tx)).map((r) => r.status).sort()).toEqual(["failed", "ok"]);
       expect(store.objects.get(`pg/${SYSTEM}/wal_005/000000010000000000000003.lz4.age`)).toHaveLength(10);
     });
   });

@@ -26,6 +26,10 @@ const listSchema = z.array(
     compressed_size: z.number().int().nonnegative(),
     uncompressed_size: z.number().int().nonnegative(),
     finish_lsn: z.number().int().nonnegative().optional(),
+    system_identifier: z
+      .string()
+      .regex(/^\d{1,20}$/)
+      .optional(),
     user_data: z.unknown().optional(),
   }),
 );
@@ -43,7 +47,8 @@ export function parseBackupList(stdout: string): BaseBackup[] {
   if (text === "" || text === "null") return [];
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    // The cluster's number does not fit a JavaScript number: read as text.
+    json = JSON.parse(text.replace(/("system_identifier":\s*)(\d+)/g, '$1"$2"'));
   } catch {
     throw new Error("wal-g backup-list did not print JSON");
   }
@@ -60,6 +65,7 @@ export function parseBackupList(stdout: string): BaseBackup[] {
         compressedSize: row.compressed_size,
         uncompressedSize: row.uncompressed_size,
         ...(row.finish_lsn === undefined ? {} : { finishLsn: row.finish_lsn }),
+        ...(row.system_identifier === undefined ? {} : { systemId: row.system_identifier }),
         userData: userData.success ? userData.data : null,
       };
     })

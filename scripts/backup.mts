@@ -45,7 +45,6 @@ import { parseArgs } from "node:util";
 import { createDb } from "@/db/client";
 import { recordAuditEvent, systemContext, verifyAuditChain } from "@/server/audit";
 import {
-  backupForRestore,
   businessRows,
   parseRestoreTime,
   checkRestoredBackups,
@@ -54,12 +53,14 @@ import {
   evaluateWal,
   identityLine,
   keepErasureList,
+  lastChangeOf,
   keyFileText,
   offsiteSystems,
   readArchiverStatus,
   readOffsiteSettings,
   restoreFilesFromOffsite,
   restoreFromOffsite,
+  findRestorePoint,
   RESTORE_ROOT,
   runFilesCopy,
   runBackupRetention,
@@ -73,6 +74,7 @@ import {
   thisPanel,
   type BaseBackup,
   type OffsiteCopyResult,
+  type RestorePoint,
   type StoreOutcome,
 } from "@/server/backups";
 import {
@@ -115,16 +117,15 @@ function readKey(path: string): Buffer {
   return path === "-" ? readFileSync(0) : readFileSync(path);
 }
 
-interface RestorePlan {
+interface RestorePlan extends RestorePoint {
   store: string;
   at: Date | null;
-  backup: BaseBackup;
   holdsData: boolean;
 }
 
 /**
- * Which base backup a restore uses, and whether it may go ahead (B-37b): the newest of the store,
- * or the newest that finished before --to-time; refused over a database with people or orders
+ * What a restore brings back, and whether it may go ahead (B-37b): the newest state of the store, or
+ * the moment --to-time on the history that was live then (`findRestorePoint`); refused over a database with people or orders
  * unless --replace (that database is then kept, not deleted).
  */
 async function planRestore(args: string[]): Promise<RestorePlan> {
@@ -140,14 +141,7 @@ async function planRestore(args: string[]): Promise<RestorePlan> {
   const at = values["to-time"] ? parseRestoreTime(values["to-time"]) : null;
   if (at && at.getTime() > Date.now())
     throw new Error(`--to-time ${values["to-time"]} is in the future: pick a moment before the mistake.`);
-  const list = await driver.listBaseAt(store);
-  const backup = backupForRestore(list, at);
-  if (!backup)
-    throw new Error(
-      list.length === 0
-        ? `There is no base backup in ${store}: run the offsite-restore step first (docs/RUNBOOK_RESTORE.md).`
-        : `No base backup in ${store} finished before ${at?.toISOString()}.`,
-    );
+  const point = await findRestorePoint(driver, store, at);
   // A database that does not answer (a restore before this one failed to start) cannot be
   // counted: it is replaced only with --replace, and its folder is then kept, never deleted.
   const rows = await businessRows(db).catch((error: unknown) => {
@@ -163,7 +157,7 @@ async function planRestore(args: string[]): Promise<RestorePlan> {
       `This database already holds ${rows.users} person(s) and ${rows.orders} order(s). A restore replaces all of it. If that is what you want, run the same command with --replace.`,
     );
   if (rows && holdsData) await saveErasuresFirst();
-  return { store, at, backup: backup, holdsData };
+  return { ...point, store, at, holdsData };
 }
 
 const REPEAT_BY_HAND =
@@ -238,8 +232,12 @@ async function repeatAfterRestore(): Promise<void> {
 
 function announceRestore(plan: RestorePlan): void {
   console.log(
-    `Restoring ${plan.backup.name} (finished ${plan.backup.finishTime.toISOString()}) from ${plan.store}${plan.at ? `, replaying changes up to ${plan.at.toISOString()}` : ", replaying every archived change"}. The database stops for this.`,
+    `Restoring ${plan.backup.name} (finished ${plan.backup.finishTime.toISOString()}) from ${plan.store}${plan.at ? `, replaying changes up to ${plan.at.toISOString()}` : ", replaying every archived change"}, along history ${plan.timeline}. The database stops for this.`,
   );
+  if (plan.leftOut !== null)
+    console.log(
+      `Note: history ${plan.leftOut}, started by an earlier restore on this machine, never reached the offsite copy. What was changed on it does not come back with this restore; it stays in the database folder that is kept aside.`,
+    );
 }
 
 /** After the database came back and the migrations ran: the journal check, its entry, the result. */
@@ -249,10 +247,15 @@ async function recordRestore(done: {
   at: Date | null;
   replayedWal: number;
   seconds: number;
+  lastChange: Date | null;
   archiveAside: string | null;
   databaseAside: string | null;
   next: string;
 }): Promise<void> {
+  if (done.lastChange)
+    console.log(
+      `The last change that came back was made on ${new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", dateStyle: "medium", timeStyle: "medium" }).format(done.lastChange)} (São Paulo time).`,
+    );
   if (done.databaseAside)
     console.log(
       `The database that was replaced is kept in ${done.databaseAside} on the backup volume; delete it once the restored one is checked.`,
@@ -456,9 +459,9 @@ try {
     db.$client.on("error", () => {});
     announceRestore(plan);
     const started = Date.now();
-    const { replayedWal, archiveAside, databaseAside } = await driver.restoreDatabase(
+    const { replayedWal, archiveAside, databaseAside, lastChange } = await driver.restoreDatabase(
       plan.store,
-      plan.backup.name,
+      { backup: plan.backup.name, timeline: plan.timeline, highest: plan.highest },
       plan.at,
       undefined,
       { keepOld: plan.holdsData },
@@ -473,6 +476,7 @@ try {
       at: plan.at,
       replayedWal,
       seconds: Math.round((Date.now() - started) / 1000),
+      lastChange,
       archiveAside,
       databaseAside,
       next: "npm run backup -- files-restore --key <file>, then start the app and the worker (docs/RUNBOOK_RESTORE.md).",
@@ -486,6 +490,8 @@ try {
     console.log(`@@target@@ ${plan.at ? recoveryTargetTime(plan.at) : ""}`);
     console.log(`@@at@@ ${plan.at?.toISOString() ?? ""}`);
     console.log(`@@keep@@ ${plan.holdsData ? "1" : ""}`);
+    console.log(`@@timeline@@ ${plan.timeline}`);
+    console.log(`@@highest@@ ${plan.highest}`);
   } else if (command === "restore-record") {
     // deploy/restore.sh, after the database came back and the migrations ran.
     const { values } = parseArgs({
@@ -496,6 +502,7 @@ try {
         at: { type: "string", default: "" },
         replayed: { type: "string", default: "0" },
         seconds: { type: "string", default: "0" },
+        "last-change": { type: "string", default: "" },
         "archive-aside": { type: "string", default: "" },
         "database-aside": { type: "string", default: "" },
       },
@@ -507,6 +514,7 @@ try {
       at: values.at ? new Date(values.at) : null,
       replayedWal: Number(values.replayed) || 0,
       seconds: Number(values.seconds) || 0,
+      lastChange: lastChangeOf(`@@last@@ ${values["last-change"]}`),
       archiveAside: values["archive-aside"] || null,
       databaseAside: values["database-aside"] || null,
       next: "sh deploy/backup.sh files-restore --key - < ~/owner.key, then start the panel (docs/RUNBOOK_RESTORE.md).",

@@ -24,7 +24,7 @@ const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
 const NAME = "base_000000010000000000000007";
-const backup = { name: NAME } as BaseBackup;
+const backup = { name: NAME, finishTime: new Date("2026-12-20T06:01:00Z") } as BaseBackup;
 
 async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> {
   try {
@@ -55,6 +55,7 @@ function fakeDriver(tx: DbExecutor, change: (snapshot: Record<string, unknown>) 
     target: "local",
     prefix: "/backups/pg",
     listBaseAt: async (store) => (calls.push(`list ${store}`), [backup]),
+    timelinesAt: async () => ({ timelines: [], highest: 1 }),
     restoreSnapshot: async (store, name, snapshotSql) => {
       calls.push(`restore ${store} ${name}`);
       const { rows } = await tx.execute<{ s: string }>(sql.raw(`select (${snapshotSql}) as s`));

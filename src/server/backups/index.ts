@@ -81,7 +81,8 @@ export {
   type RetentionResult,
   type StoreOutcome,
 } from "./retention";
-export { backupForRestore, businessRows, parseRestoreTime } from "./restore";
+export { businessRows, findRestorePoint, parseRestoreTime } from "./restore";
+export { parseTimelines, restorePoint, type RestorePoint, type RestoreSource } from "./timelines";
 export {
   compareRestore,
   isFirstSunday,
@@ -98,6 +99,7 @@ export {
 export {
   DockerComposeDriver,
   failureReason,
+  lastChangeOf,
   localBackupDriver,
   recoveryTargetTime,
   type DockerComposeDriverOptions,

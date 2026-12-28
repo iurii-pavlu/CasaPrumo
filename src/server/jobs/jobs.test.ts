@@ -76,6 +76,7 @@ describe("job registry (B-07)", () => {
         calls.push("list");
         return [];
       },
+      timelinesAt: async () => ({ timelines: [], highest: 1 }),
       restoreSnapshot: async () => ({ output: "{}", replayedWal: 0 }),
     };
     // 2026-12-13 is the second Sunday: nothing runs, nothing touches the database.

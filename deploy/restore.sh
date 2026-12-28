@@ -41,7 +41,8 @@ fi
 plan=$(cli restore-plan "$@") || { printf '%s\n' "$plan"; exit 1; }
 printf '%s\n' "$plan" | grep -v '^@@' || true
 backup=$(field backup); store=$(field store); target=$(field target); at=$(field at); keep=$(field keep)
-[ -n "$backup" ] && [ -n "$store" ] || { echo "The plan names no backup: nothing was changed." >&2; exit 1; }
+timeline=$(field timeline); highest=$(field highest)
+[ -n "$backup" ] && [ -n "$store" ] && [ -n "$timeline" ] && [ -n "$highest" ] || { echo "The plan is not complete: nothing was changed." >&2; exit 1; }
 
 # Nobody writes while the database is replaced.
 dc stop app worker > /dev/null 2>&1 || true
@@ -49,7 +50,7 @@ started=$(date +%s)
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 dc stop backup-agent postgres
 if ! fetched=$(dc run --rm --no-deps -T --user postgres --entrypoint cp-restore-fetch postgres \
-  /var/lib/postgresql/data "$store" "$backup" "$target" /backups/pg "$keep"); then
+  /var/lib/postgresql/data "$store" "$backup" "$target" /backups/pg "$keep" "$timeline" "$highest"); then
   printf '%s\n' "$fetched"
   dc up -d postgres backup-agent || true
   echo "The restore stopped before the database was replaced or while it was fetched: see above. docs/RUNBOOK_RESTORE.md says what next." >&2
@@ -78,10 +79,11 @@ until [ "$(dc exec -T --user postgres postgres psql -X -Atc 'select pg_is_in_rec
   if [ "$i" -gt 1500 ]; then echo "The database did not start in 50 minutes." >&2; exit 1; fi
   sleep 2
 done
-dc exec -T --user postgres postgres cp-restore-settle
+settled=$(dc exec -T --user postgres postgres cp-restore-settle)
+last=$(printf '%s\n' "$settled" | sed -n 's/^@@last@@ //p')
 replayed=$(dc logs --no-log-prefix --since "$since" postgres | grep -c 'restored log file' || true)
 echo "Database restored: $replayed WAL file(s) replayed. Bringing the schema up to this version…"
 dc run --rm --no-deps migrate
 dc up -d --wait backup-agent
 cli restore-record --backup "$backup" --from "$store" --at "$at" --replayed "$replayed" \
-  --seconds "$(($(date +%s) - started))" --archive-aside "$aside" --database-aside "$kept"
+  --seconds "$(($(date +%s) - started))" --last-change "$last" --archive-aside "$aside" --database-aside "$kept"

@@ -13,6 +13,7 @@ import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { AgentShell, type CommandShell, type ShellProcess } from "./agent-shell";
 import { AGE_IDENTITY, AGE_RECIPIENT } from "./age";
+import { backupTimeline, parseTimelines, type RestorePoint } from "./timelines";
 import {
   BASE_BACKUP_FOLDER,
   BASE_BACKUP_NAME,
@@ -32,6 +33,7 @@ import type {
   RestoreSnapshotOptions,
   RestoreTestDriver,
   RetentionDriver,
+  StoreTimelines,
 } from "./types";
 
 export interface DockerComposeDriverOptions {
@@ -162,6 +164,10 @@ export class DockerComposeDriver
     );
   }
 
+  async timelinesAt(store: string, signal?: AbortSignal): Promise<StoreTimelines> {
+    return parseTimelines(await this.exec(["cp-restore-timelines", checkedRoot(store)], signal));
+  }
+
   /**
    * The restore test (B-37a). A fixed script, values only as positional arguments: a scratch
    * folder in the container (not on the data or backup volume), `wal-g backup-fetch`, then
@@ -186,9 +192,10 @@ export class DockerComposeDriver
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
     const needKb = Math.ceil(Math.max(0, options.minFreeBytes ?? 0) / 1024);
     if (!Number.isSafeInteger(needKb)) throw new Error("Bad free space figure");
+    const timeline = String(checkedTimeline(options.timeline ?? backupTimeline(backup)));
     const script = [
       "set -eu",
-      'store="$1"; backup="$2"; sql="$3"; need_kb="$4"',
+      'store="$1"; backup="$2"; sql="$3"; need_kb="$4"; timeline="$5"',
       // A copy of an earlier run: one still running and younger than the job's 2-hour limit is
       // another test; anything else was left by a run that was killed, and is stopped and deleted.
       "for old in /var/lib/postgresql/casa-prumo-restore-test.*; do",
@@ -208,7 +215,7 @@ export class DockerComposeDriver
       'mkdir -m 700 "$d/data"',
       'wal-g backup-fetch "$d/data" "$backup" >"$d/fetch.log" 2>&1 || { tail -n 20 "$d/fetch.log" >&2; exit 1; }',
       'touch "$d/data/recovery.signal"',
-      `printf "restore_command = 'wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = 'latest'\\n" >> "$d/data/postgresql.auto.conf"`,
+      `printf "restore_command = 'wal-g wal-fetch %%f %%p'\\nrecovery_target_timeline = '%s'\\n" "$timeline" >> "$d/data/postgresql.auto.conf"`,
       'if ! pg_ctl -D "$d/data" -l "$d/pg.log" -w -t 3000 -o "-c port=5499 -c listen_addresses= -c unix_socket_directories=$d -c archive_mode=off -c hot_standby=off -c shared_buffers=32MB" start >/dev/null; then tail -n 20 "$d/pg.log" >&2; exit 1; fi',
       // Without hot standby the copy refuses connections until every WAL file is replayed and it is promoted.
       'i=0; until psql -X -h "$d" -p 5499 -Atc "select 1" >/dev/null 2>&1; do if ! pg_ctl -D "$d/data" status >/dev/null 2>&1; then tail -n 20 "$d/pg.log" >&2; exit 1; fi; i=$((i + 1)); if [ "$i" -gt 3000 ]; then echo "recovery did not finish in 50 minutes" >&2; exit 1; fi; sleep 1; done',
@@ -217,7 +224,7 @@ export class DockerComposeDriver
       'echo "@@replayed@@ $(grep -c "restored log file" "$d/pg.log" || true)"',
     ].join("\n");
     const stdout = await this.exec(
-      ["sh", "-c", script, "sh", checkedRoot(store), backup, snapshotSql, String(needKb)],
+      ["sh", "-c", script, "sh", checkedRoot(store), backup, snapshotSql, String(needKb), timeline],
       signal,
     );
     const output = /@@snapshot@@\n([^\n]*)\n/.exec(stdout)?.[1];
@@ -230,7 +237,7 @@ export class DockerComposeDriver
    * Replaces this machine's database with a base backup of `store` (B-37b, docs/RUNBOOK_RESTORE.md):
    * the database container is stopped; a one-off container of the same image, on the same
    * volumes, empties the data folder, runs `wal-g backup-fetch` and sets archive recovery from
-   * `store` (to its end, or to `targetTime`); the container starts again, replays the WAL and is
+   * `store` (along `point.timeline`, to its end or to `targetTime`; `timelines.ts` says which); the container starts again, replays the WAL and is
    * promoted. The settings for the recovery are then removed again, and the owner login gets the
    * password of this machine's `.env` (the backup holds the old one). This machine's own WAL
    * archive, which belongs to the database being replaced, is moved aside first (not deleted), so
@@ -244,11 +251,18 @@ export class DockerComposeDriver
    */
   async restoreDatabase(
     store: string,
-    backup: string,
+    point: Pick<RestorePoint, "timeline" | "highest"> & { backup: string },
     targetTime: Date | null,
     signal?: AbortSignal,
     options: { keepOld?: boolean } = {},
-  ): Promise<{ replayedWal: number; archiveAside: string | null; databaseAside: string | null }> {
+  ): Promise<{
+    replayedWal: number;
+    archiveAside: string | null;
+    databaseAside: string | null;
+    /** When the last change that came back was made. */
+    lastChange: Date | null;
+  }> {
+    const { backup } = point;
     if (!BASE_BACKUP_NAME.test(backup)) throw new Error(`Not a base backup name: ${backup}`);
     if (this.shell)
       throw new Error(
@@ -277,6 +291,8 @@ export class DockerComposeDriver
           target,
           checkedRoot(this.prefix),
           options.keepOld ? "1" : "",
+          String(checkedTimeline(point.timeline)),
+          String(checkedTimeline(point.highest)),
         ],
         ["wal-g", "backup-fetch"],
         signal,
@@ -288,7 +304,7 @@ export class DockerComposeDriver
     // Recovery: the server answers read-only while it replays, and leaves recovery once promoted;
     // cp-restore-settle then removes the recovery settings and sets the owner login's password.
     await this.waitPromoted(signal);
-    await this.exec(["cp-restore-settle"], signal);
+    const settled = await this.exec(["cp-restore-settle"], signal);
     const logs = await this.docker(
       ["compose", "logs", "--no-log-prefix", "--since", "2h", this.service],
       ["docker", "compose logs"],
@@ -298,6 +314,7 @@ export class DockerComposeDriver
       replayedWal: (logs.match(/restored log file/g) ?? []).length,
       archiveAside: /@@aside@@ (\S+)/.exec(fetched)?.[1] ?? null,
       databaseAside: /@@kept@@ (\S+)/.exec(fetched)?.[1] ?? null,
+      lastChange: lastChangeOf(settled),
     };
   }
 
@@ -354,16 +371,20 @@ export class DockerComposeDriver
 
   async listFiles(root: string, signal?: AbortSignal): Promise<LocalFile[]> {
     const folder = checkedRoot(root);
-    // `stat -c '%s %n'` prints "<bytes> <path>"; a missing folder is an empty list.
+    // `stat -c '%s %Y %n'` prints "<bytes> <seconds> <path>"; a missing folder is an empty list.
     const out = await this.exec(
-      ["sh", "-c", 'if [ -d "$1" ]; then find "$1" -type f -exec stat -c "%s %n" {} +; fi', "sh", folder],
+      ["sh", "-c", 'if [ -d "$1" ]; then find "$1" -type f -exec stat -c "%s %Y %n" {} +; fi', "sh", folder],
       signal,
     );
     const files: LocalFile[] = [];
     for (const line of out.split("\n")) {
-      const match = /^(\d+) (.+)$/.exec(line.trim());
-      if (!match || !match[2].startsWith(`${folder}/`)) continue;
-      files.push({ path: match[2].slice(folder.length + 1), size: Number(match[1]) });
+      const match = /^(\d+) (\d+) (.+)$/.exec(line.trim());
+      if (!match || !match[3].startsWith(`${folder}/`)) continue;
+      files.push({
+        path: match[3].slice(folder.length + 1),
+        size: Number(match[1]),
+        modifiedAt: new Date(Number(match[2]) * 1000),
+      });
     }
     return files;
   }
@@ -585,6 +606,18 @@ export class DockerComposeDriver
 function checkedRoot(root: string): string {
   if (!/^\/backups\/[a-z0-9][a-z0-9-]{0,39}$/.test(root)) throw new Error(`Not a backup folder: ${root}`);
   return root;
+}
+
+/** A PostgreSQL timeline number. */
+function checkedTimeline(id: number): number {
+  if (!Number.isSafeInteger(id) || id < 1 || id > 999_999_999) throw new Error(`Not a timeline: ${id}`);
+  return id;
+}
+
+/** The `@@last@@` line of `cp-restore-settle`: the time of the last transaction that came back. */
+export function lastChangeOf(settled: string): Date | null {
+  const at = new Date(/^@@last@@ (\S+)$/m.exec(settled)?.[1] ?? "");
+  return Number.isNaN(at.getTime()) ? null : at;
 }
 
 /** Resolves when the spawned command exits with 0; rejects with its stderr otherwise. */

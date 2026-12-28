@@ -24,6 +24,7 @@ import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
 import { errorText } from "@/server/jobs/runner";
 import { sendAlert } from "./service";
+import { restorePoint } from "./timelines";
 import type { BackupDb, DatabaseSnapshot, RestoreTestDriver } from "./types";
 import { BASE_BACKUP_FOLDER } from "./walg";
 
@@ -288,10 +289,16 @@ export async function runRestoreTest(db: BackupDb, options: RestoreTestOptions):
     const list = await driver.listBaseAt(store, signal);
     backup = list.at(-1)?.name ?? null;
     if (!backup) throw new Error(`there is no base backup in ${store}`);
+    // The newest backup and the history it leads to; never «the latest» number, which can be a history
+    // that this backup is not part of (after a restore back in time).
+    const known = await driver.timelinesAt(store, signal);
+    const point = restorePoint({ store, backups: list, known, files: [] }, null);
+    backup = point.backup.name;
     live = await liveSnapshot(db);
     const archived = local ? await archiveNow(db, sleep) : true;
     const { output, replayedWal } = await driver.restoreSnapshot(store, backup, SNAPSHOT_SQL, signal, {
       minFreeBytes: restoreFreeBytesNeeded(live.bytes),
+      timeline: point.timeline,
     });
     const restored = parseSnapshot(output);
     const hashAt =

@@ -5,6 +5,8 @@
  * owner's public key inside the database container and streamed to an S3-compatible bucket at
  * another provider: `pg/<database system identifier>/<path>.age`. The copy only adds files: it
  * never overwrites or deletes offsite, so a wiped or new server can never wipe the offsite copy.
+ * A file that is there with other content stays as it is and is reported, after everything else has
+ * been copied: one such file must never stop the copy.
  * A base backup's sentinel goes last, so a backup whose sentinel is offsite is complete there.
  * A restore downloads and decrypts it all again with the owner's private key.
  */
@@ -30,6 +32,9 @@ export const RESTORE_ROOT = "/backups/offsite-restore";
 const SENTINEL = /^basebackups_005\/(base_[0-9A-F]{24}(?:_D_[0-9A-F]{24})?)_backup_stop_sentinel\.json$/;
 const BASE_FILE = /^basebackups_005\/(base_[0-9A-F]{24}(?:_D_[0-9A-F]{24})?)\//;
 
+const backupOf = (path: string): string | null =>
+  BASE_FILE.exec(path)?.[1] ?? SENTINEL.exec(path)?.[1] ?? null;
+
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
 
 /** The object key of a local backup file. */
@@ -50,7 +55,7 @@ export interface OffsitePlan {
   upload: LocalFile[];
   /** Files already offsite with the right size. */
   present: number;
-  /** Files offsite with another size than this file encrypted: never overwritten, an error. */
+  /** Files offsite with other content than this file: never overwritten, an error. */
   conflicts: string[];
   /** Base backups still being made (no sentinel yet): their files wait for the next run. */
   waiting: string[];
@@ -58,14 +63,23 @@ export interface OffsitePlan {
   completes: string[];
 }
 
+const HISTORY = /^wal_005\/[0-9A-F]{8}\.history\./;
+/** The clocks of this machine and of the provider may differ by this much. */
+const CLOCKS_MS = 60_000;
+
 /**
  * What to upload: every finished file of the local store that is not offsite yet. Skips WAL-G's
  * temporary files and the files of a base backup still being made. Pure, unit-tested.
+ *
+ * The content offsite cannot be read here (only the owner's key opens it), so a file of the same size
+ * counts as copied. Except a `.history` file, small and often of the same size in two different
+ * histories: with `uploadedAt`, one written here after it was uploaded is another file.
  */
 export function planOffsiteCopy(
   local: readonly LocalFile[],
   remote: ReadonlyMap<string, number>,
   systemId: string,
+  uploadedAt: ReadonlyMap<string, Date> = new Map(),
 ): OffsitePlan {
   const files = local.filter((f) => isBackupFilePath(f.path) && !WALG_TEMP_FILE.test(f.path));
   const sentinels = new Set(files.map((f) => SENTINEL.exec(f.path)?.[1]).filter(Boolean));
@@ -77,11 +91,17 @@ export function planOffsiteCopy(
       waiting.add(backup);
       continue;
     }
-    const size = remote.get(offsiteKey(systemId, file.path));
+    const key = offsiteKey(systemId, file.path);
+    const size = remote.get(key);
+    const uploaded = HISTORY.test(file.path) ? uploadedAt.get(key) : undefined;
+    const other = uploaded && file.modifiedAt && file.modifiedAt.getTime() > uploaded.getTime() + CLOCKS_MS;
     if (size === undefined) plan.upload.push(file);
-    else if (size === encryptedSize(file.size)) plan.present += 1;
+    else if (size === encryptedSize(file.size) && !other) plan.present += 1;
     else plan.conflicts.push(file.path);
   }
+  // A base backup with such a file would be complete offsite by its sentinel but not restore.
+  const mixed = new Set(plan.conflicts.map((path) => backupOf(path)).filter((name) => name !== null));
+  plan.upload = plan.upload.filter((f) => !mixed.has(backupOf(f.path)));
   plan.upload.sort(byRank);
   plan.waiting = [...waiting].sort();
   plan.completes = plan.upload.map((f) => SENTINEL.exec(f.path)?.[1]).filter((n): n is string => !!n);
@@ -143,6 +163,9 @@ export async function upload(
   if (failure) throw failure;
 }
 
+/** Files offsite under the same names with other content; everything else was copied. */
+class OffsiteClash extends Error {}
+
 export interface OffsiteCopyOptions {
   driver: OffsiteDriver;
   /** Tests pass an in-memory bucket; by default the bucket of the BACKUP_S3_* variables. */
@@ -172,7 +195,7 @@ export type OffsiteCopyResult =
  * offsite`). Off without the variables. Writes `backup_runs` (kind `offsite`) and the journal for
  * each base backup that became complete offsite and when the state changes (first run, failing,
  * working again); a failure alerts the owner once, not every 5 minutes. Throws on failure, after
- * recording it.
+ * recording it; for files that clash, after everything else has been copied.
  */
 export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions): Promise<OffsiteCopyResult> {
   const now = options.now ?? (() => new Date());
@@ -191,11 +214,13 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
       driver.listFiles(driver.prefix, signal),
       store.list(`${OFFSITE_PG}/${systemId}/`, signal),
     ]);
-    const plan = planOffsiteCopy(local, remote, systemId);
-    if (plan.conflicts.length > 0)
-      throw new Error(
-        `The offsite bucket already holds ${plan.conflicts.length} file(s) of another size, not overwritten: ${plan.conflicts.slice(0, 3).join(", ")}`,
-      );
+    // A restore leaves one or two of these files here: one small request each.
+    const uploadedAt = new Map<string, Date>();
+    for (const file of local.filter((f) => HISTORY.test(f.path))) {
+      const key = offsiteKey(systemId, file.path);
+      if (remote.has(key)) for (const [k, at] of await store.uploadedAt(key, signal)) uploadedAt.set(k, at);
+    }
+    const plan = planOffsiteCopy(local, remote, systemId, uploadedAt);
     let bytes = 0;
     for (const file of plan.upload) {
       const length = encryptedSize(file.size);
@@ -207,10 +232,17 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
       }
       bytes += length;
     }
+    // Only now: what does not clash is safe offsite, and the owner is told about the rest.
+    const clash =
+      plan.conflicts.length === 0
+        ? null
+        : new OffsiteClash(
+            `The offsite bucket already holds ${plan.conflicts.length} file(s) with other content, not overwritten: ${plan.conflicts.slice(0, 3).join(", ")}. Everything else was copied (${plan.upload.length} file(s) now). See docs/RUNBOOK_RESTORE.md, «already holds»`,
+          );
 
     const finishedAt = now();
     const last = await lastOffsiteStatus(db);
-    if (last !== "ok") {
+    if (last !== "ok" && !clash) {
       await db.insert(backupRuns).values({
         kind: "offsite",
         startedAt,
@@ -260,6 +292,7 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
         },
       });
     }
+    if (clash) throw clash;
     return {
       state: "ok",
       location,
@@ -277,13 +310,19 @@ export async function runOffsiteCopy(db: BackupDb, options: OffsiteCopyOptions):
       await db
         .insert(backupRuns)
         .values({ kind: "offsite", startedAt, finishedAt, status: "failed", location, error: message });
-      const alert = await sendAlert(db, { kind: "offsite_failing", detail: message });
+      const alert = await sendAlert(db, {
+        kind: error instanceof OffsiteClash ? "offsite_clash" : "offsite_failing",
+        detail: message,
+      });
       await recordAuditEvent(db, context, {
         section: "reports",
         action: "backup",
         entityType: "backup_runs",
         entityId: "offsite",
-        summaryRu: `Копия бэкапов во внешнее хранилище не удалась: ${message}`,
+        summaryRu:
+          error instanceof OffsiteClash
+            ? `Копия бэкапов во внешнее хранилище: часть файлов не скопирована, остальные скопированы: ${message}`
+            : `Копия бэкапов во внешнее хранилище не удалась: ${message}`,
         diff: { after: { kind: "offsite", location, error: message, alert } },
         result: "error",
         errorCode: "OFFSITE_COPY_FAILED",

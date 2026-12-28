@@ -186,7 +186,11 @@ describe("DockerComposeDriver over the backup agent", () => {
     const agent = start();
     const driver = new DockerComposeDriver({ shell: new AgentShell(agent.path) });
     await expect(
-      driver.restoreDatabase("/backups/offsite-restore", "base_000000010000000000000003", null),
+      driver.restoreDatabase(
+        "/backups/offsite-restore",
+        { backup: "base_000000010000000000000003", timeline: 1, highest: 1 },
+        null,
+      ),
     ).rejects.toThrow(/RUNBOOK_RESTORE/);
     expect(agent.seen.argv).toEqual([]);
   });
