@@ -7,6 +7,7 @@ export const settingsTabs = [
   "marketing",
   "server",
   "backups",
+  "archive",
 ] as const;
 export type SettingsTab = (typeof settingsTabs)[number];
 

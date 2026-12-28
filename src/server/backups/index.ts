@@ -19,6 +19,7 @@ export {
   type OffsiteState,
 } from "./config";
 export {
+  AGE_SUFFIX,
   checkRestoredBackups,
   offsiteKey,
   offsiteSystems,
@@ -35,9 +36,12 @@ export {
 } from "./offsite";
 export { MemoryOffsiteStore, S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 export {
+  archiveFolder,
+  archiveUntil,
   ERASED_FOLDER,
   erasedFolders,
   erasedHere,
+  foldersOfErasure,
   ERASURES,
   inFolders,
   isPracticeCopy,
@@ -45,11 +49,13 @@ export {
   readErasureList,
   saveErasure,
   thisPanel,
+  type ErasedFolders,
   type ErasureList,
   type ErasurePanel,
   type SavedErasure,
 } from "./erasure-list";
 export {
+  archiveCopier,
   contentTypeOf,
   filesOffsiteKey,
   offsiteFileBuckets,
@@ -58,6 +64,7 @@ export {
   restoreFilesFromOffsite,
   runFilesCopy,
   storageBucket,
+  type ArchiveCopier,
   type FilesCopyOptions,
   type FilesCopyPlan,
   type FilesCopyResult,

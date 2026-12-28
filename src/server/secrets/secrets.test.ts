@@ -1,6 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { decryptSecret, encryptSecret, maskedSecret, readMasterKey, SecretError, secretLast4 } from ".";
+import {
+  decryptSecret,
+  encryptSecret,
+  maskedSecret,
+  openBytes,
+  readMasterKey,
+  sealBytes,
+  SecretError,
+  secretLast4,
+} from ".";
 
 const key = randomBytes(32);
 const codeOf = (fn: () => unknown) => {
@@ -33,6 +42,19 @@ describe("secrets", () => {
     const flipped = stored.slice(0, -2) + (stored.at(-2) === "A" ? "B" : "A") + stored.at(-1);
     expect(codeOf(() => decryptSecret(flipped, "telegram_bot.token", key))).toBe("SECRET_UNREADABLE");
     expect(codeOf(() => decryptSecret("plain", "telegram_bot.token", key))).toBe("SECRET_UNREADABLE");
+  });
+
+  it("seals a file for one place only", () => {
+    const file = Uint8Array.from({ length: 5_000 }, (_, i) => i % 251);
+    const sealed = sealBytes(file, "client_archive:a", key);
+    expect(sealed.length).toBe(file.length + 28);
+    expect(sealed.includes(Buffer.from(file.subarray(0, 16)))).toBe(false);
+    expect(Uint8Array.from(openBytes(sealed, "client_archive:a", key))).toEqual(file);
+    expect(codeOf(() => openBytes(sealed, "client_archive:b", key))).toBe("SECRET_UNREADABLE");
+    expect(codeOf(() => openBytes(sealed.subarray(0, -1), "client_archive:a", key))).toBe(
+      "SECRET_UNREADABLE",
+    );
+    expect(codeOf(() => openBytes(new Uint8Array(3), "client_archive:a", key))).toBe("SECRET_UNREADABLE");
   });
 
   it("reads the master key as hex or base64 and refuses anything else", () => {

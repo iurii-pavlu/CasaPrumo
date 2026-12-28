@@ -10,8 +10,10 @@ export interface ErasurePreview {
   name: string;
   /** Kept without the person: the numbers stay for the books. */
   orders: string[];
-  /** What disappears: counts only. */
+  /** What disappears from the panel: counts only. Photos and messages go into the closed archive. */
   counts: { quotes: number; photos: number; measurements: number; messages: number; cases: number };
+  /** ISO time until which the photos and messages stay in the archive; null when there are none. */
+  archiveUntil: string | null;
   /** Orders not closed yet: close them first. Nothing is erased while any is here. */
   openOrders: string[];
   /** Orders with a case (complaint, warranty) not resolved yet: the same. */

@@ -168,7 +168,7 @@ describe("loadStartingData", () => {
     expect(Object.keys(await loadTravelByCity(appDb, at)).sort()).toEqual(["balneario-camboriu", "blumenau"]);
     expect(await loadTravelFeeCents(appDb, "balneario-camboriu", at)).toBe(0);
 
-    const journal = await ownerDb.select().from(schema.auditEvents).orderBy(asc(schema.auditEvents.id));
+    const journal = await ownerDb.select().from(schema.auditEvents).orderBy(asc(schema.auditEvents.seq));
     const mine = journal.filter((e) => e.action === "starting_data_loaded" || e.entityType === "setting");
     expect(mine.map((e) => `${e.section} ${e.action} ${e.entityId}`)).toEqual([
       "settings create quote.rules",

@@ -386,7 +386,8 @@ jobs:
           if npm run backup -- restore --replace --to-time 2026-12-20T18:30:00 > bare.txt 2>&1; then cat bare.txt; echo "a time without offset must be refused"; exit 1; fi
           grep -q 'not a time with its offset' bare.txt
           # A client erased at their request after that moment (LGPD, C-30b): the older database does not
-          # know, so the restore erases them again, and their files' copies are gone offsite and here.
+          # know, so the restore erases them again, and their files' copies are gone offsite and here. The
+          # photo and the message are in their closed archive (C-30c), here and offsite, for five years.
           client=$(psql_live "select o.client_id from orders o join jobs j on j.order_id = o.id order by o.number limit 1")
           job=$(psql_live "select j.id from orders o join jobs j on j.order_id = o.id where o.client_id = '$client' limit 1")
           s3() { curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$@"; }
@@ -395,7 +396,11 @@ jobs:
           npm run backup -- files | tee files2.txt
           grep -q ': 1 file(s) sent now' files2.txt
           offsite "?list-type=2&prefix=files%2F$S3_BUCKET%2Fjobs%2F$job%2F" | grep -q '<Key>'
-          psql_live "update clients set deleted_at = now() where id = '$client'" > /dev/null
+          psql_live "insert into message_queue (client_id, kind, rendered_text, wa_link) values ('$client', 'service', 'ci archive', 'https://wa.me/5547900000000')" > /dev/null
+          archive() { node --import ./scripts/ts-paths.mts .github/ci/client-archive.mts "$@"; }
+          archive erase "$client"
+          archive check "$client" photo.webp
+          expect "messages emptied" "select count(*) from message_queue where client_id = '$client' and rendered_text <> '—'" 0
           timeout 600 npm run backup -- restore --replace --to-time "$(cat "$RUNNER_TEMP/before-change.txt")" | tee pitr.txt
           grep -q 'activity journal intact' pitr.txt
           grep -q '1 on the list, 1 erased again' pitr.txt
@@ -404,6 +409,12 @@ jobs:
           if s3 -o /dev/null "$S3_ENDPOINT/$S3_BUCKET/jobs/$job/after/photo.webp" 2> /dev/null; then echo "the erased client's photo is still here"; exit 1; fi
           offsite "/erasures/$client.json" | tee erasure.json; echo
           grep -q "$job" erasure.json
+          grep -q '"archived":true' erasure.json
+          # The archive went offsite before the photo left, came through the restore, and still opens.
+          offsite "?list-type=2&prefix=files%2F$S3_BUCKET%2Farchive%2F$client%2F" | grep -o '<Key>[^<]*' | tee archived.txt
+          test "$(wc -l < archived.txt)" = 2
+          archive check "$client" photo.webp
+          expect "the archive ends five years after the erasure" "select count(*) from client_archives a join clients c on c.id = a.client_id where a.client_id = '$client' and a.erased_at = c.deleted_at and a.keep_until = c.deleted_at + interval '5 years' and a.destroyed_at is null" 1
           npm run backup -- repeat-erasures | tee again.txt
           grep -q '1 on the list, 0 erased again' again.txt
           # A list that is gone is not «nobody was erased»: the step fails until the list is there again.

@@ -9,6 +9,8 @@ import { passSecondFactor } from "./two-factor";
  * запросу» of a client whose order is still open and is told to close it; once
  * the order is closed the window says what goes and what stays, asks for the
  * client's name, and erases. The order stays on the board without the person.
+ * The photos and messages would be in the closed archive (C-30c); this server has
+ * no file storage, so the page of the archives is looked at with a row of its own.
  * The client is this spec's own, removed at the end.
  */
 
@@ -36,6 +38,8 @@ async function cleanUp(clientId: string): Promise<void> {
       clientId,
     ]);
     await db.query(`delete from orders where client_id = $1`, [clientId]);
+    await db.query(`delete from client_archive_openings where client_id = $1`, [clientId]);
+    await db.query(`delete from client_archives where client_id = $1`, [clientId]);
     await db.query(`delete from client_erasures where client_id = $1`, [clientId]);
     await db.query(`delete from clients where id = $1`, [clientId]);
   });
@@ -130,7 +134,7 @@ test("owner: a client is erased only after the orders are closed and the name is
     await expect(confirm).toBeEnabled();
     await shoot(page, "confirm");
     await confirm.click();
-    await expect(page.getByText("Данные клиента удалены.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Данные клиента удалены из панели.", { exact: false })).toBeVisible();
 
     const left = await withOwnerDb(async (db) => {
       const { rows } = await db.query<Record<string, unknown>>(
@@ -161,6 +165,36 @@ test("owner: a client is erased only after the orders are closed and the name is
     await expect(page.getByTestId(`order-card-${number}`)).toContainText("Клиент удалён");
     await expect(page.getByText(NAME)).toHaveCount(0);
     await shoot(page, "after");
+
+    // The archive is found by the order, says when it ends, and opens only with a reason.
+    await withOwnerDb((db) =>
+      db.query(
+        `insert into client_archives (client_id, erased_at, keep_until, messages, photos)
+         select id, deleted_at, ((deleted_at at time zone 'UTC') + interval '5 years') at time zone 'UTC', 2, 3
+           from clients where id = $1`,
+        [clientId],
+      ),
+    );
+    await page.goto("/settings/archive");
+    await page.getByLabel("Номер заказа").fill(number);
+    const archive = page.getByTestId("client-archive");
+    await expect(archive).toHaveCount(1);
+    await expect(archive).toContainText(`Заказы #${number}`);
+    await expect(archive).toContainText(`Сотрётся`);
+    await expect(archive).toContainText("Фото: 3. Сообщения: 2.");
+    await shoot(page, "archive");
+    await archive.getByRole("button", { name: "Открыть архив" }).click();
+    const ask = page.getByTestId("open-archive");
+    const confirmOpen = ask.getByRole("button", { name: "Открыть архив" });
+    await expect(confirmOpen).toBeDisabled();
+    await ask.getByLabel("Претензия к работе").check();
+    await shoot(page, "archive-ask");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shoot(page, "archive-ask");
+    await confirmOpen.click();
+    await expect(ask.getByRole("alert")).toBeVisible();
+    await ask.getByRole("button", { name: "Отмена" }).click();
+    await shoot(page, "archive");
   } finally {
     await cleanUp(clientId);
   }

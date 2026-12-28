@@ -170,7 +170,7 @@ From here until step 12, keep this window open: if a later step locks you out, i
     ```bash
     cat deploy/.env
     ```
-    Select the whole text in the window with the mouse, copy it (Ctrl+C in PowerShell copies a selection), and save it in the password manager as a secure note «deploy/.env». It holds `SECRETS_MASTER_KEY`: without it, a restore makes everyone set up Google Authenticator again (`RUNBOOK_2FA.md`). Update this copy every time you change the file.
+    Select the whole text in the window with the mouse, copy it (Ctrl+C in PowerShell copies a selection), and save it in the password manager as a secure note «deploy/.env». It holds `SECRETS_MASTER_KEY`: without it, a restore makes everyone set up Google Authenticator again (`RUNBOOK_2FA.md`), and the closed archives of erased clients never open again. Update this copy every time you change the file.
 
 ## Part 6. Start the panel
 

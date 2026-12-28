@@ -92,7 +92,9 @@ export function clientFilesEraseJob(
       const context = systemContext("job");
       const target = storage();
       // Without a storage there are no files to remove either.
-      const files = target ? await eraseClientFiles(db, target, context) : { done: 0, files: 0, failed: 0 };
+      const files = target
+        ? await eraseClientFiles(db, target, context, { env })
+        : { done: 0, files: 0, archived: 0, failed: 0 };
       const charges = await closeErasedCharges(db, provider, context);
       if (files.done > 0 || files.failed > 0 || charges.closed > 0 || charges.left > 0)
         console.log(JSON.stringify({ level: "info", msg: "erased clients", ...files, charges }));

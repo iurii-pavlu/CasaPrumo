@@ -11,7 +11,7 @@ import { clientFilesEraseJob } from "@/server/jobs/client-files";
 import { moveOrder } from "@/server/orders/moves";
 import { bookPix } from "@/server/payments/booking";
 import { inWorld } from "../installer/world";
-import { contextOf, erase, foldersOf, leaks, personOf, planted, rows } from "./erasure-world";
+import { contextOf, erase, foldersOf, KEY_ENV, leaks, personOf, planted, rows } from "./erasure-world";
 import { PLANTED } from "./plant";
 
 // C-30 on a real PostgreSQL, as the app role with row-level security: a client
@@ -97,6 +97,7 @@ const KEPT = [
   "bot_conversations.last_step",
   "bot_conversations.service",
   "bot_step_events.step",
+  "client_archive_openings.reason",
   "client_erasures.file_prefixes",
   "clients.campaign_code",
   "clients.source_detail",
@@ -136,7 +137,7 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
         openOrders: [],
         openCases: [],
         moneyOrders: [],
-        counts: { photos: 1, measurements: 1 },
+        counts: { photos: 2, measurements: 1, messages: 2 },
       });
       expect(preview.orders).toContain("#0125");
 
@@ -402,7 +403,7 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
     });
   });
 
-  it("empties the client's folders in the storage, orphans included, and nobody else's", async () => {
+  it("moves the visits' folders into the archive and empties the quotes', orphans included, and nobody else's", async () => {
     await inWorld(async (tx) => {
       const owner = await personOf(tx, "owner");
       const clientId = await planted(tx);
@@ -426,16 +427,31 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
       for (const key of others) await storage.put(key, bytes, "image/webp");
 
       const context = contextOf(owner, "owner");
-      const result = await eraseClientFiles(tx, storage, context, clientId);
-      expect(result).toEqual({ done: 1, files: folders.length * 2, failed: 0 });
-      expect([...storage.files.keys()].sort()).toEqual([...others].sort());
+      const visits = folders.filter((f) => f.startsWith("jobs/"));
+      const quotes = folders.length - visits.length;
+      const result = await eraseClientFiles(tx, storage, context, { clientId, env: KEY_ENV });
+      expect(result).toEqual({ done: 1, files: quotes * 2, archived: visits.length * 2, failed: 0 });
+      expect([...storage.files.keys()].sort()).toEqual(
+        [
+          ...others,
+          ...visits.flatMap((f) => [
+            `archive/${clientId}/${f}listed.webp.sealed`,
+            `archive/${clientId}/${f}measurements/orphan.webp.sealed`,
+          ]),
+        ].sort(),
+      );
       const [erasure] = await rows(
         tx,
         sql`select files_erased, files_erased_at is not null as done, erased_by from client_erasures where client_id = ${clientId}`,
       );
-      expect(erasure).toEqual({ files_erased: folders.length * 2, done: true, erased_by: owner });
+      expect(erasure).toEqual({ files_erased: quotes * 2, done: true, erased_by: owner });
       // A second run finds nothing left to do.
-      expect(await eraseClientFiles(tx, storage, context)).toEqual({ done: 0, files: 0, failed: 0 });
+      expect(await eraseClientFiles(tx, storage, context, { env: KEY_ENV })).toEqual({
+        done: 0,
+        files: 0,
+        archived: 0,
+        failed: 0,
+      });
     });
   });
 
@@ -455,6 +471,8 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
           clientFilesEraseJob(
             () => storage,
             () => null,
+            undefined,
+            KEY_ENV,
           ).run({
             db: tx as never,
             data: {},
@@ -466,7 +484,8 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
         expect(JSON.stringify(logged.mock.calls)).not.toContain(folder);
         down.mockRestore();
         await run();
-        expect(storage.files.size).toBe(0);
+        // Of a visit: in the archive now, and nowhere else.
+        expect([...storage.files.keys()]).toEqual([`archive/${clientId}/${folder}a.webp.sealed`]);
         // Nothing to do, and no storage set up at all: both quiet.
         await run();
         await clientFilesEraseJob(

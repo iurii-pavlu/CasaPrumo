@@ -1,6 +1,6 @@
 /**
  * Write-only secrets at rest (docs/BACKEND.md §16): the Telegram bot token
- * now (B-30), AI keys and 2FA secrets later. AES-256-GCM with the master key
+ * now (B-30), AI keys and 2FA secrets later; and the archives of erased clients (C-30c). AES-256-GCM with the master key
  * from `SECRETS_MASTER_KEY`; the stored value is
  * `v1:<base64url(iv 12 B | tag 16 B | ciphertext)>`. The purpose (e.g.
  * "telegram_bot.token") is bound as associated data, so a value copied into
@@ -49,33 +49,41 @@ export function readMasterKey(env: Env = process.env): Buffer {
   return key;
 }
 
-export function encryptSecret(plain: string, purpose: string, key: Buffer): string {
+/** `iv 12 B | tag 16 B | ciphertext` of a file, for `purpose` only: 28 bytes longer than the file. */
+export function sealBytes(plain: Uint8Array, purpose: string, key: Buffer): Buffer {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(purpose, "utf8"));
-  const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return PREFIX + Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
 
-export function decryptSecret(stored: string, purpose: string, key: Buffer): string {
+export function openBytes(sealed: Uint8Array, purpose: string, key: Buffer): Buffer {
   const unreadable = () =>
     new SecretError(
       "SECRET_UNREADABLE",
       "Stored secret cannot be decrypted (other master key or damaged value)",
     );
-  if (!stored.startsWith(PREFIX)) throw unreadable();
-  const raw = Buffer.from(stored.slice(PREFIX.length), "base64url");
+  const raw = Buffer.from(sealed);
   if (raw.length < IV_BYTES + TAG_BYTES) throw unreadable();
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES));
     decipher.setAAD(Buffer.from(purpose, "utf8"));
     decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
-    return Buffer.concat([decipher.update(raw.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString(
-      "utf8",
-    );
+    return Buffer.concat([decipher.update(raw.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]);
   } catch {
     throw unreadable();
   }
+}
+
+export function encryptSecret(plain: string, purpose: string, key: Buffer): string {
+  return PREFIX + sealBytes(Buffer.from(plain, "utf8"), purpose, key).toString("base64url");
+}
+
+export function decryptSecret(stored: string, purpose: string, key: Buffer): string {
+  // Without the prefix nothing is a stored secret: opened as empty, it is refused the same way.
+  const raw = stored.startsWith(PREFIX) ? stored.slice(PREFIX.length) : "";
+  return openBytes(Buffer.from(raw, "base64url"), purpose, key).toString("utf8");
 }
 
 /** The last four characters, the only part of a secret a screen may show (`••••abcd`). */

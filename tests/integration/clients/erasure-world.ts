@@ -1,7 +1,16 @@
+import { Readable } from "node:stream";
 import { sql } from "drizzle-orm";
 import type { Role } from "@/demo/types";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import {
+  encryptedSize,
+  MemoryOffsiteStore,
+  type DecryptSession,
+  type FilesCryptoDriver,
+} from "@/server/backups";
+import { archiveStore } from "@/server/clients/archive-store";
 import { eraseClient, type ClientErasureRequest } from "@/server/clients/erase";
+import { MemoryFileStorage } from "@/server/files";
 import { asOwner } from "../installer/world";
 import { PLANTED, plantSql } from "./plant";
 
@@ -31,15 +40,51 @@ export const contextOf = (actorId: string, actorRole: Role): AuditContext => ({
   channel: "web",
 });
 
+/** The master key of these tests, invented. */
+export const KEY_ENV = { SECRETS_MASTER_KEY: "7".repeat(64) };
+
+/** Erases as `eraseClientAction` does. `storage`: where the messages and photos are kept (C-30c). */
 export const erase = (
   tx: DbExecutor,
   actorId: string,
   request: Partial<ClientErasureRequest> & { clientId: string },
   role: Role = "owner",
+  storage: MemoryFileStorage | null = new MemoryFileStorage(),
+  now?: Date,
 ) =>
   withAudit(tx, contextOf(actorId, role), (inner, audit) =>
-    eraseClient(inner, audit, actorId, { typedName: PLANTED.name, moneySettled: false, ...request }),
+    eraseClient(
+      inner,
+      audit,
+      actorId,
+      { typedName: PLANTED.name, moneySettled: false, ...request },
+      archiveStore(storage, KEY_ENV),
+      now,
+    ),
   );
+
+/** "Encryption" pads each file to its real age size. */
+export class FakeAge implements FilesCryptoDriver {
+  encryptStream(input: Readable): Readable {
+    return Readable.from(
+      (async function* () {
+        let size = 0;
+        for await (const chunk of input) size += (chunk as Buffer).length;
+        yield Buffer.alloc(encryptedSize(size));
+      })(),
+    );
+  }
+  async openDecrypt(): Promise<DecryptSession> {
+    throw new Error("not used here");
+  }
+}
+
+/** The file storage as the copy offsite reads it: the same objects, as they are now. */
+export function bucketOf(storage: MemoryFileStorage): MemoryOffsiteStore {
+  const bucket = new MemoryOffsiteStore("memory/files");
+  for (const [key, { body }] of storage.files) bucket.objects.set(key, Buffer.from(body));
+  return bucket;
+}
 
 /** Plants the marker words and returns the client's id. */
 export async function planted(tx: DbExecutor): Promise<string> {
