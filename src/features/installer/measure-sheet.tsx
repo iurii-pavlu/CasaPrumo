@@ -284,6 +284,8 @@ export function MeasureSheet({ job, canMeasure }: { job: InstallerJob; canMeasur
               onTyped={(typed, at) => {
                 if (dropped(at)) {
                   setTooSoon(true);
+                  // The old text is back with the caret at its end: select it, so the next value replaces it.
+                  setAgain((n) => n + 1);
                   return;
                 }
                 setTooSoon(false);

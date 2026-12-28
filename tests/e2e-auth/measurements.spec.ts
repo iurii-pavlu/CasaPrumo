@@ -176,9 +176,28 @@ test("an installer measures a window on the phone", async ({ page, context }, in
     await expect(field).toHaveAttribute("data-field", "altura-do-vao");
     await context.setOffline(false);
     await page.keyboard.type("2,4 m");
-    await expect(sheet.getByTestId("measure-value")).toHaveValue("2,4 m");
+    const value = sheet.getByTestId("measure-value");
+    await expect(value).toHaveValue("2,4 m");
+    // Keys that arrive while the value is being saved are dropped, and the old text stays selected, so
+    // the next measurement replaces it. The save is held back to keep that moment still.
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const saving = (url: URL) => url.pathname === "/m";
+    await page.route(saving, async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
     await page.keyboard.press("Enter");
+    await expect(field).toHaveAttribute("data-busy", "value");
+    await page.keyboard.type("7");
+    await expect(sheet.getByTestId("measure-problem")).toContainText("Измерьте его ещё раз");
+    await expect(value).toHaveValue("2,4 m");
+    expect(
+      await value.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart!, el.selectionEnd!)),
+    ).toBe("2,4 m");
+    answer();
     await expect(field).toHaveAttribute("data-field", "piso-ao-teto");
+    await page.unroute(saving);
 
     // A note and a photo of a value that is stored already.
     await sheet.getByTestId("measure-last").click();
