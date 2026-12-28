@@ -4,6 +4,7 @@
  * his own bot exactly what each event looks like. Invented data only (LGPD). Each sample is marked
  * «[Образец]» / «[Exemplo]» so it is never taken for a real event.
  */
+import { aiAlertTexts } from "@/server/ai-visibility/weekly-rules";
 import { booksAlertTexts } from "@/server/finance/books-check";
 import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
@@ -222,6 +223,11 @@ export function notificationSamples(): NotificationSample[] {
           l,
         ),
       ),
+    },
+    {
+      event: "aiVisibility",
+      label: "ИИ-ассистент впервые назвал Casa Prumo",
+      text: aiAlertTexts({ rule: "first_mention", mentions: 2, answers: 42 }),
     },
   ];
   return samples.map((s) => ({

@@ -53,7 +53,14 @@ export interface AiPromptValue {
   segment: AiPromptSegment;
 }
 
-export type AiFieldError = "required" | "tooShort" | "tooLong" | "tooMany" | "invalid";
+/**
+ * Whether a question looks as if it held somebody's phone, e-mail or document: it goes to other
+ * companies' servers (C-25), so it must name nobody. A price or a year is fine.
+ */
+export const looksPersonal = (text: string): boolean =>
+  /\S@\S/.test(text) || /(?:\d[\s().\/-]{0,2}){8,}/.test(text);
+
+export type AiFieldError = "required" | "tooShort" | "tooLong" | "tooMany" | "invalid" | "personal";
 export type AiPromptErrors = Partial<Record<keyof AiPromptForm, AiFieldError>>;
 
 export function parsePromptForm(
@@ -64,6 +71,7 @@ export function parsePromptForm(
   if (!text) errors.text = "required";
   else if (chars(text) < AI_LIMITS.minQuestion) errors.text = "tooShort";
   else if (chars(text) > AI_LIMITS.maxQuestion) errors.text = "tooLong";
+  else if (looksPersonal(text)) errors.text = "personal";
   const service = oneLine(form.service);
   if (!service) errors.service = "required";
   else if (chars(service) > AI_LIMITS.maxService) errors.service = "tooLong";

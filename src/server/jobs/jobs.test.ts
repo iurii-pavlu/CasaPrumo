@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { aiVisibilityCheck } from "./ai-visibility";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
 import { notificationDispatch } from "./notifications";
@@ -41,6 +42,13 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(pixLateRefunds);
     expect(pixLateRefunds.name).toBe("inter_pix_late_refunds");
     expect(pixLateRefunds.schedule).toBe("10 2 * * *");
+  });
+
+  it("has the check of AI assistants on Mondays at 06:00, with an hour to finish (BACKEND §5, C-25)", () => {
+    expect(jobs).toContain(aiVisibilityCheck);
+    expect(aiVisibilityCheck.name).toBe("ai_visibility_check");
+    expect(aiVisibilityCheck.schedule).toBe("0 6 * * 1");
+    expect(aiVisibilityCheck.timeoutSeconds).toBe(3600);
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

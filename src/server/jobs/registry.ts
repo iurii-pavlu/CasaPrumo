@@ -1,3 +1,4 @@
+import { aiVisibilityCheck } from "./ai-visibility";
 import { auditChainCheck } from "./audit-chain-check";
 import { booksCheck } from "./books-check";
 import { auditDailyExport } from "./journal-file";
@@ -45,6 +46,7 @@ export const jobs: readonly JobDefinition[] = [
   reviewRequestDispatch,
   metricEventsSync,
   morningDigest,
+  aiVisibilityCheck,
   serverMetricsCollect,
   serverMetricsRollup,
   updaterSync,
