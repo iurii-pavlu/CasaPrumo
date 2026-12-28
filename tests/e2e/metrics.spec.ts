@@ -70,6 +70,8 @@ test("every metrics tab renders with seed data", async ({ page }) => {
   await expect(page.getByTestId("ai-visibility")).toContainText("0 из 56 ответов");
   await expect(page.getByTestId("unit-economics")).toContainText("R$ 357 · 44%");
   await expect(page.getByTestId("data-sources")).toContainText("ждём доступ к API");
+  await expect(page.getByTestId("source-meta")).toContainText("сегодня 06:00");
+  await expect(page.getByTestId("data-sources")).not.toContainText("проверьте");
 
   const tabs = [
     ["Каналы", "metrics-tab-channels", "R$ 3.380"],

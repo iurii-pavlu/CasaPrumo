@@ -252,10 +252,38 @@
     },
     "sources": {
       "title": "Fontes de dados",
+      "today": "hoje {time}",
+      "day": "{date} {time}",
+      "name": {
+        "meta": "Meta Ads",
+        "googleAds": "Google Ads",
+        "ga4": "GA4",
+        "manychat": "ManyChat · Instagram Direct",
+        "ai": "ChatGPT · Gemini · Perplexity · Claude",
+        "pix": "Banco Inter Pix",
+        "whatsapp": "WhatsApp",
+        "gbp": "Google Business Profile",
+        "panel": "Cálculo das métricas"
+      },
       "status": {
         "ok": "atualizado",
-        "manual": "manual",
-        "waiting": "aguardando"
+        "manual": "à mão",
+        "waiting": "aguardando",
+        "stale": "verifique"
+      },
+      "note": {
+        "synced": "{when}",
+        "typed": "à mão, lançado {when}, dados até {through}",
+        "csv": "de CSV, lançado {when}, dados até {through}",
+        "leads": "pedidos lançados à mão, o último {when}",
+        "noLeads": "pedidos lançados à mão, nenhum ainda",
+        "noSpend": "gasto ainda não lançado",
+        "runningNoSpend": "anúncio no ar, gasto não lançado",
+        "notConnected": "não conectado",
+        "waitingApi": "aguardando acesso à API",
+        "testMode": "modo de teste, sem banco",
+        "noJobs": "não funciona no site de teste",
+        "never": "ainda não rodou nenhuma vez"
       }
     },
     "thresholds": {

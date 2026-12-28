@@ -3,14 +3,13 @@
  * set or the database) and handed to the screen through `MetricsDataProvider`.
  * With the database the 7-day funnel and the OMTM card with its trend are
  * counted from `metric_events` (B-34), the channels and unit economics from
- * `v_channel_performance` and the margin snapshots (C-07); GA4, AI visibility,
- * alerts, experiments and the freshness strip stay on the demo set until their
- * Phase C tasks.
+ * `v_channel_performance` and the margin snapshots (C-07); the freshness strip
+ * from the sources themselves (C-13); GA4, AI visibility, alerts and
+ * experiments stay on the demo set until their Phase C tasks.
  */
 import type {
   aiVisibility,
   closedAlerts,
-  dataSources,
   Experiment,
   leadingIndicators,
   MetricsAlert,
@@ -79,6 +78,46 @@ export interface UnitEconomics {
   marginToCacNorm: number;
 }
 
+export const dataSourceIds = [
+  "meta",
+  "googleAds",
+  "ga4",
+  "manychat",
+  "ai",
+  "pix",
+  "whatsapp",
+  "gbp",
+  "panel",
+] as const;
+export type DataSourceId = (typeof dataSourceIds)[number];
+
+/** One source of the freshness strip (BACKEND §20.3); its text is `metrics.sources.note.<note>`. */
+export interface DataSource {
+  id: DataSourceId;
+  /**
+   * `ok`: it syncs and is on time; `manual`: people type it; `waiting`: nothing comes from it yet;
+   * `stale`: it should be fresher than it is (the warning).
+   */
+  status: "ok" | "manual" | "waiting" | "stale";
+  note:
+    | "synced"
+    | "typed"
+    | "csv"
+    | "leads"
+    | "noSpend"
+    | "runningNoSpend"
+    | "noLeads"
+    | "notConnected"
+    | "waitingApi"
+    | "testMode"
+    | "noJobs"
+    | "never";
+  /** The last sync or entry, null when there was none. */
+  at?: string | null;
+  /** The last day with ad spend (ISO date). */
+  through?: string | null;
+}
+
 export interface MetricsData {
   /** The registry (C-11), for «Как считается»; a manager gets it without the margin and profit. */
   definitions: readonly MetricDefinition[];
@@ -95,7 +134,10 @@ export interface MetricsData {
   experimentOfWeek: Experiment;
   pastExperiments: readonly Experiment[];
   unitEconomics: UnitEconomics;
-  dataSources: typeof dataSources;
+  /** São Paulo day the page was read (ISO date), so «сегодня» needs no clock in the browser. */
+  today: string;
+  /** Where the numbers come from and how fresh they are (C-13). */
+  dataSources: readonly DataSource[];
   thresholds: typeof thresholds;
   closedAlerts: typeof closedAlerts;
 }

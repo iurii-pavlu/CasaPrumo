@@ -1,4 +1,4 @@
-import type { UnitEconomics } from "@/features/metrics/data";
+import type { DataSource, UnitEconomics } from "@/features/metrics/data";
 import type { LocalizedText } from "./types";
 
 /**
@@ -264,43 +264,17 @@ export const unitEconomics: UnitEconomics = {
   marginToCacNorm: 3,
 };
 
-export type SourceStatus = "ok" | "manual" | "waiting";
-
-/** Data-source freshness strip. */
-export const dataSources: readonly {
-  id: string;
-  label: string;
-  freshness: LocalizedText;
-  status: SourceStatus;
-}[] = [
-  { id: "meta", label: "Meta Ads", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
-  { id: "googleAds", label: "Google Ads", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
-  { id: "ga4", label: "GA4", freshness: t("сегодня 06:00", "hoje 06:00"), status: "ok" },
-  {
-    id: "manychat",
-    label: "ManyChat · Instagram Direct",
-    freshness: t("2 мин назад", "há 2 min"),
-    status: "ok",
-  },
-  {
-    id: "ai",
-    label: "ChatGPT · Gemini · Perplexity · Claude",
-    freshness: t("пн 06:00", "seg 06:00"),
-    status: "ok",
-  },
-  { id: "pix", label: "Banco Inter Pix", freshness: t("11:15", "11:15"), status: "ok" },
-  {
-    id: "whatsapp",
-    label: "WhatsApp",
-    freshness: t("заявки вносятся вручную", "pedidos lançados à mão"),
-    status: "manual",
-  },
-  {
-    id: "gbp",
-    label: "Google Business Profile",
-    freshness: t("ждём доступ к API", "aguardando acesso à API"),
-    status: "waiting",
-  },
+/** Data-source freshness strip: how it looks once every source is connected. */
+export const dataSources: readonly DataSource[] = [
+  { id: "meta", status: "ok", note: "synced", at: "2026-12-07T06:00:00-03:00" },
+  { id: "googleAds", status: "ok", note: "synced", at: "2026-12-07T06:00:00-03:00" },
+  { id: "ga4", status: "ok", note: "synced", at: "2026-12-07T06:00:00-03:00" },
+  { id: "manychat", status: "ok", note: "synced", at: "2026-12-07T17:40:00-03:00" },
+  { id: "ai", status: "ok", note: "synced", at: "2026-12-07T06:00:00-03:00" },
+  { id: "pix", status: "ok", note: "synced", at: "2026-12-07T11:15:00-03:00" },
+  { id: "whatsapp", status: "manual", note: "leads", at: "2026-12-07T16:20:00-03:00" },
+  { id: "gbp", status: "waiting", note: "waitingApi" },
+  { id: "panel", status: "ok", note: "synced", at: "2026-12-07T17:30:00-03:00" },
 ];
 
 export type ThresholdId = "cacMeta" | "omtmAlert" | "firstReply" | "botToWhatsapp" | "pixWaiting";
