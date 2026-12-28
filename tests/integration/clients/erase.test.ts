@@ -1,23 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import type { Role } from "@/demo/types";
 import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
-import { systemContext, withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import { systemContext, withAudit, type DbExecutor } from "@/server/audit";
 import { openCase } from "@/server/cases/service";
-import {
-  ClientErasureError,
-  eraseClient,
-  previewClientErasure,
-  type ClientErasureRequest,
-} from "@/server/clients/erase";
+import { ClientErasureError, previewClientErasure, type ClientErasureRequest } from "@/server/clients/erase";
 import { eraseClientFiles } from "@/server/clients/erase-files";
 import { MemoryFileStorage } from "@/server/files";
 import { clientFilesEraseJob } from "@/server/jobs/client-files";
 import { moveOrder } from "@/server/orders/moves";
 import { bookPix } from "@/server/payments/booking";
-import { asOwner, inWorld } from "../installer/world";
-import { contextOf, erase, foldersOf, leaks, personOf, planted, rows, type Rows } from "./erasure-world";
+import { inWorld } from "../installer/world";
+import { contextOf, erase, foldersOf, leaks, personOf, planted, rows } from "./erasure-world";
 import { PLANTED } from "./plant";
 
 // C-30 on a real PostgreSQL, as the app role with row-level security: a client
