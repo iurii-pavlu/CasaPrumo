@@ -46,6 +46,8 @@ export async function loadAiVisibility(db: DbExecutor, now: Date = new Date()): 
   const earlier = month && (await lastMonth(db, month.from));
   const previous = earlier && roundOf(earlier.answers);
   return {
+    onServer: true,
+    today: localDateOf(now),
     prompts: (await loadPrompts(db)).filter((p) => p.active),
     round: month && roundOf(month.answers),
     previous: previous && { lastCheckedAt: previous.lastCheckedAt, ...roundTotals(previous) },
