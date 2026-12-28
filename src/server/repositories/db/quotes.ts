@@ -2,7 +2,7 @@
  * The quote calculator's order, client and saved draft from PostgreSQL
  * (B-06a), in the shape the Phase A screen reads (`QuoteSource`).
  */
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { noModifiers, travelByCity, type QuoteModifiers, type QuoteSeed } from "@/demo/quotes";
 import type { QuoteSource, ServerDraftState, ServerSentState } from "@/features/quote/data";
@@ -10,6 +10,7 @@ import { DEFAULT_SLOTS_PT } from "@/features/quote/message";
 import type { DbExecutor } from "@/server/audit/types";
 import { MarginError } from "@/server/margin/errors";
 import { loadOrderMarginContext } from "@/server/margin/inputs";
+import { ERASED_MESSAGE } from "@/server/messaging/erased";
 import { boardStatus } from "./orders";
 import { citySlugs, displayPhone, localDate, orderNumber, sourceLabel, typed } from "./shared";
 
@@ -110,18 +111,26 @@ export async function loadQuoteSource(
         (draft.stepTo !== null && draft.stepTo.getTime() <= now.getTime()),
     };
   } else if (newest?.quote.sentAt && newest.quote.validUntil) {
-    // The chat prepared when it was sent (B-17b): the quote's own message in the log.
+    // The chat prepared when it was sent (B-17b): the quote's own message in the log. The screen
+    // asks the server for its link when it opens (C-29), so no phone goes to the browser before.
     const [chat] = await db
-      .select({ waLink: schema.messageQueue.waLink })
+      .select({ id: schema.messageQueue.id })
       .from(schema.messageQueue)
-      .where(and(eq(schema.messageQueue.quoteId, newest.quote.id), eq(schema.messageQueue.kind, "service")))
+      .where(
+        and(
+          eq(schema.messageQueue.quoteId, newest.quote.id),
+          eq(schema.messageQueue.kind, "service"),
+          ne(schema.messageQueue.waLink, ERASED_MESSAGE.waLink),
+        ),
+      )
       .orderBy(asc(schema.messageQueue.createdAt))
       .limit(1);
     serverSent = {
+      quoteId: newest.quote.id,
       sentAt: newest.quote.sentAt.toISOString(),
       validUntil: newest.quote.validUntil.toISOString(),
       totalCents: newest.quote.totalCents,
-      waLink: chat?.waLink ?? null,
+      hasChat: chat !== undefined,
     };
   }
   if (newest) {

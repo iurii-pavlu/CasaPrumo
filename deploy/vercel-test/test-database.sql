@@ -100,6 +100,38 @@ CREATE TYPE "public"."access_status" AS ENUM (
 
 
 --
+-- Name: ad_spend_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ad_spend_source" AS ENUM (
+    'manual',
+    'csv'
+);
+
+
+--
+-- Name: ai_engine; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ai_engine" AS ENUM (
+    'chatgpt',
+    'gemini',
+    'perplexity',
+    'claude'
+);
+
+
+--
+-- Name: ai_prompt_lang; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."ai_prompt_lang" AS ENUM (
+    'pt',
+    'en'
+);
+
+
+--
 -- Name: app_module; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -188,6 +220,43 @@ CREATE TYPE "public"."backup_kind" AS ENUM (
     'verify',
     'restore_test',
     'offsite'
+);
+
+
+--
+-- Name: bot_conversation_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_conversation_status" AS ENUM (
+    'active',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
+-- Name: bot_event; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."bot_event" AS ENUM (
+    'started',
+    'step',
+    'wa_clicked',
+    'human_requested',
+    'out_of_area'
+);
+
+
+--
+-- Name: campaign_channel; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."campaign_channel" AS ENUM (
+    'meta',
+    'google_ads',
+    'google_maps',
+    'other'
 );
 
 
@@ -374,6 +443,28 @@ CREATE TYPE "public"."ledger_type" AS ENUM (
 
 
 --
+-- Name: measurement_job_type; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."measurement_job_type" AS ENUM (
+    'curtains_blinds',
+    'tv_mount',
+    'furniture_assembly'
+);
+
+
+--
+-- Name: measurement_unit; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."measurement_unit" AS ENUM (
+    'mm',
+    'cm',
+    'm'
+);
+
+
+--
 -- Name: message_kind; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -520,6 +611,28 @@ CREATE TYPE "public"."payment_status" AS ENUM (
 CREATE TYPE "public"."payout_status" AS ENUM (
     'due',
     'paid'
+);
+
+
+--
+-- Name: photo_consent_answer; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."photo_consent_answer" AS ENUM (
+    'no',
+    'anonymous'
+);
+
+
+--
+-- Name: photo_consent_via; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE "public"."photo_consent_via" AS ENUM (
+    'on_site',
+    'whatsapp',
+    'phone',
+    'in_person'
 );
 
 
@@ -1055,6 +1168,23 @@ BEGIN
   RAISE EXCEPTION 'audit_events is append-only: % is not allowed', TG_OP
     USING ERRCODE = 'insufficient_privilege';
 END
+$$;
+
+
+--
+-- Name: clients_erase_messages(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION "public"."clients_erase_messages"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE message_queue
+     SET rendered_text = '—', wa_link = 'https://wa.me/', updated_at = now()
+   WHERE client_id = NEW.id;
+  RETURN NULL;
+END;
 $$;
 
 
@@ -1733,6 +1863,86 @@ CREATE TABLE "pgboss"."warning" (
 
 
 --
+-- Name: ad_csv_columns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_csv_columns" (
+    "channel" "public"."campaign_channel" NOT NULL,
+    "columns" "jsonb" NOT NULL,
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+--
+-- Name: ad_spend_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_spend_daily" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "campaign_id" "uuid" NOT NULL,
+    "date" "date" NOT NULL,
+    "spend_cents" bigint NOT NULL,
+    "impressions" integer,
+    "clicks" integer,
+    "conversations" integer,
+    "source" "public"."ad_spend_source" NOT NULL,
+    "version" integer DEFAULT 1 NOT NULL,
+    "updated_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ad_spend_daily_clicks" CHECK (("clicks" >= 0)),
+    CONSTRAINT "ad_spend_daily_conversations" CHECK (("conversations" >= 0)),
+    CONSTRAINT "ad_spend_daily_impressions" CHECK (("impressions" >= 0)),
+    CONSTRAINT "ad_spend_daily_spend" CHECK ((("spend_cents" >= 0) AND ("spend_cents" <= 10000000))),
+    CONSTRAINT "ad_spend_daily_version" CHECK (("version" > 0))
+);
+
+
+--
+-- Name: ai_visibility_prompts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_visibility_prompts" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "text" "text" NOT NULL,
+    "lang" "public"."ai_prompt_lang" NOT NULL,
+    "city_id" "uuid",
+    "service" "text" NOT NULL,
+    "segment" "public"."client_channel" NOT NULL,
+    "active" boolean DEFAULT true NOT NULL,
+    "position" integer NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ai_visibility_prompts_service" CHECK ((("char_length"("service") >= 1) AND ("char_length"("service") <= 40))),
+    CONSTRAINT "ai_visibility_prompts_text" CHECK ((("char_length"("text") >= 5) AND ("char_length"("text") <= 200)))
+);
+
+
+--
+-- Name: ai_visibility_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_visibility_runs" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "prompt_id" "uuid" NOT NULL,
+    "question" "text" NOT NULL,
+    "engine" "public"."ai_engine" NOT NULL,
+    "ran_at" timestamp with time zone NOT NULL,
+    "mentioned" boolean NOT NULL,
+    "position" smallint,
+    "competitors" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "excerpt" "text",
+    "checked_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "deleted_at" timestamp with time zone,
+    CONSTRAINT "ai_visibility_runs_competitors" CHECK (("cardinality"("competitors") <= 10)),
+    CONSTRAINT "ai_visibility_runs_excerpt" CHECK (("char_length"("excerpt") <= 300)),
+    CONSTRAINT "ai_visibility_runs_position" CHECK ((("position" IS NULL) OR ("mentioned" AND (("position" >= 1) AND ("position" <= 50)))))
+);
+
+
+--
 -- Name: audit_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1905,6 +2115,74 @@ CREATE TABLE "public"."backup_runs" (
     "error" "text",
     CONSTRAINT "backup_runs_finished" CHECK ((("status" = 'running'::"public"."run_status") = ("finished_at" IS NULL))),
     CONSTRAINT "backup_runs_size" CHECK ((("size_bytes" IS NULL) OR ("size_bytes" >= 0)))
+);
+
+
+--
+-- Name: bot_conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_conversations" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "manychat_contact_id" "text" NOT NULL,
+    "ig_username" "text",
+    "first_name" "text",
+    "city" "text",
+    "city_id" "uuid",
+    "district" "text",
+    "service" "text",
+    "photo_url" "text",
+    "status" "public"."bot_conversation_status" DEFAULT 'active'::"public"."bot_conversation_status" NOT NULL,
+    "started_at" timestamp with time zone NOT NULL,
+    "last_event_at" timestamp with time zone NOT NULL,
+    "last_step" "text" NOT NULL,
+    "qualified_at" timestamp with time zone,
+    "wa_clicked_at" timestamp with time zone,
+    "human_requested_at" timestamp with time zone,
+    "lead_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_conversations_contact_format" CHECK (("manychat_contact_id" ~ '^[A-Za-z0-9_-]{1,64}$'::"text")),
+    CONSTRAINT "bot_conversations_lead_made" CHECK (((("wa_clicked_at" IS NULL) AND ("human_requested_at" IS NULL)) OR ("lead_id" IS NOT NULL))),
+    CONSTRAINT "bot_conversations_order" CHECK (("last_event_at" >= "started_at")),
+    CONSTRAINT "bot_conversations_photo_https" CHECK ((("photo_url" IS NULL) OR ("photo_url" ~~ 'https://%'::"text")))
+);
+
+
+--
+-- Name: bot_step_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."bot_step_events" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "event" "public"."bot_event" NOT NULL,
+    "step" "text" NOT NULL,
+    "ts" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "bot_step_events_step_format" CHECK (("step" ~ '^[a-z0-9_]{1,40}$'::"text"))
+);
+
+
+--
+-- Name: campaigns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."campaigns" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "code" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "channel" "public"."campaign_channel" NOT NULL,
+    "city_id" "uuid",
+    "contractor_id" "uuid",
+    "active" boolean DEFAULT true NOT NULL,
+    "closed_at" timestamp with time zone,
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "campaigns_closed" CHECK (("active" = ("closed_at" IS NULL))),
+    CONSTRAINT "campaigns_code_format" CHECK (("code" ~ '^[A-Z]{2,5}[0-9]{0,3}$'::"text")),
+    CONSTRAINT "campaigns_name_length" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 80)))
 );
 
 
@@ -2153,7 +2431,7 @@ CREATE TABLE "public"."key_results" (
 
 CREATE TABLE "public"."leads" (
     "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
-    "client_id" "uuid" NOT NULL,
+    "client_id" "uuid",
     "source" "public"."lead_source" NOT NULL,
     "campaign_code" "text",
     "utm" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
@@ -2163,6 +2441,7 @@ CREATE TABLE "public"."leads" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "deleted_at" timestamp with time zone,
     CONSTRAINT "leads_campaign_code_format" CHECK ((("campaign_code" IS NULL) OR ("campaign_code" ~ '^[A-Z0-9]{2,12}$'::"text"))),
+    CONSTRAINT "leads_client_known" CHECK ((("client_id" IS NOT NULL) OR ("source" = 'instagram_dm'::"public"."lead_source"))),
     CONSTRAINT "leads_utm_object" CHECK (("jsonb_typeof"("utm") = 'object'::"text"))
 );
 
@@ -2203,6 +2482,50 @@ CASE "type"
 END),
     CONSTRAINT "ledger_entries_payment_income" CHECK ((("payment_id" IS NULL) OR ("type" = 'income'::"public"."ledger_type"))),
     CONSTRAINT "ledger_entries_payout_expense" CHECK ((("payout_id" IS NULL) OR (("type" = 'expense'::"public"."ledger_type") AND ("category" = 'payouts'::"public"."ledger_category"))))
+);
+
+
+--
+-- Name: measurement_sets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."measurement_sets" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "job_id" "uuid",
+    "job_type" "public"."measurement_job_type" NOT NULL,
+    "place" "text",
+    "taken_by" "uuid" NOT NULL,
+    "taken_at" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "deleted_at" timestamp with time zone,
+    CONSTRAINT "measurement_sets_place" CHECK ((("place" IS NULL) OR (("length"(TRIM(BOTH FROM "place")) > 0) AND ("length"("place") <= 80))))
+);
+
+
+--
+-- Name: measurements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."measurements" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "set_id" "uuid" NOT NULL,
+    "position" integer NOT NULL,
+    "field" "text" NOT NULL,
+    "label_ru" "text" NOT NULL,
+    "label_pt" "text" NOT NULL,
+    "value_mm" integer NOT NULL,
+    "unit" "public"."measurement_unit" NOT NULL,
+    "note" "text",
+    "photo_file_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "measurements_field_format" CHECK (("field" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::"text")),
+    CONSTRAINT "measurements_labels" CHECK ((("length"(TRIM(BOTH FROM "label_ru")) > 0) AND ("length"(TRIM(BOTH FROM "label_pt")) > 0))),
+    CONSTRAINT "measurements_note" CHECK ((("note" IS NULL) OR (("length"(TRIM(BOTH FROM "note")) > 0) AND ("length"("note") <= 500)))),
+    CONSTRAINT "measurements_position" CHECK (("position" >= 0)),
+    CONSTRAINT "measurements_value" CHECK ((("value_mm" >= 0) AND ("value_mm" <= 100000)))
 );
 
 
@@ -2389,6 +2712,21 @@ CREATE TABLE "public"."order_margins" (
     CONSTRAINT "order_margins_reason" CHECK (("reason" = ANY (ARRAY['close'::"text", 'nightly'::"text"]))),
     CONSTRAINT "order_margins_revenue" CHECK (("revenue_cents" >= 0)),
     CONSTRAINT "order_margins_revenue_source" CHECK (("revenue_source" = ANY (ARRAY['final_amount'::"text", 'quote'::"text"])))
+);
+
+
+--
+-- Name: order_photo_consents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."order_photo_consents" (
+    "order_id" "uuid" NOT NULL,
+    "answer" "public"."photo_consent_answer" NOT NULL,
+    "via" "public"."photo_consent_via" NOT NULL,
+    "answered_at" timestamp with time zone NOT NULL,
+    "recorded_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
 );
 
 
@@ -3319,6 +3657,82 @@ CREATE VIEW "reporting"."v_cases" WITH ("security_barrier"='true') AS
 
 
 --
+-- Name: v_channel_performance; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_channel_performance" WITH ("security_barrier"='true') AS
+ WITH "steps" AS (
+         SELECT "a"."date" AS "day",
+            NULL::"text" AS "source",
+            "ca_1"."code" AS "campaign_code",
+            "ca_1"."city_id",
+            "a"."spend_cents",
+            NULL::"public"."funnel_stage" AS "stage",
+            0 AS "paid",
+            (0)::bigint AS "revenue_cents"
+           FROM ("public"."ad_spend_daily" "a"
+             JOIN "public"."campaigns" "ca_1" ON (("ca_1"."id" = "a"."campaign_id")))
+        UNION ALL
+         SELECT (("e"."ts" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            ("e"."channel")::"text" AS "channel",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "e"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "e"."city_id",
+            NULL::bigint,
+            "e"."stage",
+            0,
+            0
+           FROM ("public"."metric_events" "e"
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "e"."lead_id")))
+          WHERE ("e"."stage" = ANY (ARRAY['dialog_started'::"public"."funnel_stage", 'lead_qualified'::"public"."funnel_stage", 'quote_sent'::"public"."funnel_stage", 'quote_accepted'::"public"."funnel_stage"]))
+        UNION ALL
+         SELECT (("o"."paid_at" AT TIME ZONE 'America/Sao_Paulo'::"text"))::"date" AS "timezone",
+            (
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."source"
+                    ELSE "l"."source"
+                END)::"text" AS "source",
+                CASE
+                    WHEN ("l"."id" IS NULL) THEN "c"."campaign_code"
+                    ELSE "l"."campaign_code"
+                END AS "campaign_code",
+            "o"."city_id",
+            NULL::bigint,
+            NULL::"public"."funnel_stage",
+            1,
+            COALESCE("o"."final_amount_cents", (0)::bigint) AS "coalesce"
+           FROM (("public"."orders" "o"
+             JOIN "public"."clients" "c" ON (("c"."id" = "o"."client_id")))
+             LEFT JOIN "public"."leads" "l" ON (("l"."id" = "o"."lead_id")))
+          WHERE (("o"."status" = 'paid'::"public"."order_status") AND ("o"."deleted_at" IS NULL))
+        )
+ SELECT "s"."day",
+        CASE "ca"."channel"
+            WHEN 'meta'::"public"."campaign_channel" THEN 'ig_ads'::"text"
+            ELSE COALESCE(("ca"."channel")::"text", "s"."source")
+        END AS "channel",
+    "s"."campaign_code",
+    "ci"."slug" AS "city",
+    ("sum"("s"."spend_cents"))::bigint AS "spend_cents",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'dialog_started'::"public"."funnel_stage")))::integer AS "dialogs",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'lead_qualified'::"public"."funnel_stage")))::integer AS "leads",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_sent'::"public"."funnel_stage")))::integer AS "quotes",
+    ("count"(*) FILTER (WHERE ("s"."stage" = 'quote_accepted'::"public"."funnel_stage")))::integer AS "agreed",
+    ("sum"("s"."paid"))::integer AS "paid",
+    ("sum"("s"."revenue_cents"))::bigint AS "revenue_cents"
+   FROM (("steps" "s"
+     LEFT JOIN "public"."campaigns" "ca" ON (("ca"."code" = "s"."campaign_code")))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = "s"."city_id")))
+  GROUP BY "s"."day",
+        CASE "ca"."channel"
+            WHEN 'meta'::"public"."campaign_channel" THEN 'ig_ads'::"text"
+            ELSE COALESCE(("ca"."channel")::"text", "s"."source")
+        END, "s"."campaign_code", "ci"."slug";
+
+
+--
 -- Name: v_clients_agg; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -3410,8 +3824,9 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
     "o"."number" AS "order_number",
     "q"."first_sent_at" AS "first_quote_sent_at",
     ((EXTRACT("epoch" FROM ("q"."first_sent_at" - "l"."first_message_at")) / (60)::numeric))::integer AS "minutes_to_first_quote"
-   FROM (((("public"."leads" "l"
-     JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+   FROM ((((("public"."leads" "l"
+     LEFT JOIN "public"."clients" "c" ON (("c"."id" = "l"."client_id")))
+     LEFT JOIN "public"."bot_conversations" "b" ON (("b"."lead_id" = "l"."id")))
      LEFT JOIN LATERAL ( SELECT "orders"."id",
             "orders"."number",
             "orders"."city_id"
@@ -3419,7 +3834,7 @@ CREATE VIEW "reporting"."v_leads" WITH ("security_barrier"='true') AS
           WHERE (("orders"."lead_id" = "l"."id") AND ("orders"."deleted_at" IS NULL))
           ORDER BY "orders"."created_at"
          LIMIT 1) "o" ON (true))
-     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id"))))
+     LEFT JOIN "public"."cities" "ci" ON (("ci"."id" = COALESCE("o"."city_id", "c"."city_id", "b"."city_id"))))
      LEFT JOIN LATERAL ( SELECT "min"("quotes"."sent_at") AS "first_sent_at"
            FROM "public"."quotes"
           WHERE (("quotes"."order_id" = "o"."id") AND ("quotes"."deleted_at" IS NULL))) "q" ON (true))
@@ -3963,7 +4378,17 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(42, '5ace5096d9c6ccdf213147e4a4305bd4bef23dc0cc6a75e87c93e3a252cced1c', 1798389932727),
 	(43, '52d338bad031fbe2be5eac5087be4c9eebde92b8efc7a95e9ea49af932c138e2', 1798391496460),
 	(44, 'a3b667055e95bd97a05da4e78538cb530f7fc1086c9857278bda62ad227c2524', 1798392698021),
-	(45, '09fba4c7267d3e5998bbbca19bea6098eeb98193a152b9fa419d895e29f6a2e6', 1798403220795);
+	(45, '09fba4c7267d3e5998bbbca19bea6098eeb98193a152b9fa419d895e29f6a2e6', 1798403220795),
+	(46, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798407435098),
+	(47, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798408610667),
+	(48, 'c98adf2515a93e5c264dadecce1660363799571b65285a2118ee6dc22bf0240d', 1798409576577),
+	(49, 'd15d835bcb5ab95d5e6869fcfbcbd45ca39f48c2e1892ce674ca85291e70f218', 1798410623652),
+	(50, '0815be503ecdde6aaa647d24895f1c3c11750102aadb2bb2496b63721de775b7', 1798411680972);
+INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
+	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
+	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
+	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
 
 
 --
@@ -4035,6 +4460,66 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 
 
 --
+-- Data for Name: ad_csv_columns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ad_spend_daily; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents", "impressions", "clicks", "conversations", "source", "version", "updated_by", "created_at", "updated_at") VALUES
+	('01a2b981-a9ad-7632-a2fa-c30e9ec57544', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-11-30', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7a76-8986-a41ea6d00d0c', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-01', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f4a-be76-add509d2b30e', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-02', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7dee-b195-438f212168df', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-03', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-78cf-a3e7-9beb646d5def', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-04', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-77f4-99d2-d010237e0f62', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-05', 1714, 857, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-72c7-bbbd-8e1a63e5aa37', '01a2b96f-b973-75e6-90c7-67b85867ddf0', '2026-12-06', 1716, 858, 14, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74cb-aa29-77db9c2e04fb', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-11-30', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-758d-ad44-b7cd5a4103a6', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-01', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-725c-b88e-8a1026dd6b6f', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-02', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-751f-9832-037551c21201', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-03', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7fc1-9f01-a89db7c3365b', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-04', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-73d4-840f-cdec3a7802d0', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-05', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f7b-bfdd-5365d787d776', '01a2b96f-b974-766b-aa32-9756067f2255', '2026-12-06', 1290, 645, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-767b-be18-ce6dc9199dfc', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-11-30', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7afe-b080-7557cf735832', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-01', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7945-8518-d874132d3c16', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-02', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-71f3-9320-fb6bb8fb9c56', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-03', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74b9-a295-dc2596c1adbf', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-04', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7ba3-b8d7-7bc813816467', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-05', 1285, 642, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f1a-ba96-9443978d18b2', '01a2b96f-b974-71af-a466-f6807f07470c', '2026-12-06', 1290, 645, 10, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7825-ba78-6aa3a4eaa6df', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-11-30', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-74e9-bdbd-826ce4b8a102', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-01', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f21-8c31-b611e9244345', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-02', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7c34-8b7a-e6ce52cadcbd', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-03', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-71b9-ae44-5b0c485df0e3', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-04', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7e1b-97e7-ccfeb89663f7', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-05', 3428, 1714, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7497-99c8-c0590cbbb079', '01a2b96f-b974-7284-8f00-37fe79cde4af', '2026-12-06', 3432, 1716, 28, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7b37-a622-e3f3bf06e59f', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-11-30', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-70c8-861d-2149e7d2d83a', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-01', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f2e-b69f-f3412fb76600', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-02', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-78fd-8aa5-78c8a2a85956', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-03', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-7f89-a327-3df0023b9a10', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-04', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-766b-ab27-36ba75d25f6a', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-05', 857, 428, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00'),
+	('01a2b981-a9ae-79b3-ac6d-afab40aa4998', '01a2b96f-b974-7b85-9b49-a3cb154a6fb0', '2026-12-06', 858, 429, 7, NULL, 'manual', 1, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-06 23:00:00+00', '2026-12-06 23:00:00+00');
+
+
+--
+-- Data for Name: ai_visibility_prompts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_visibility_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: audit_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -4086,6 +4571,30 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 -- Data for Name: backup_runs; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+
+
+--
+-- Data for Name: bot_conversations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: bot_step_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: campaigns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO "public"."campaigns" ("id", "code", "name", "channel", "city_id", "contractor_id", "active", "closed_at", "created_by", "created_at", "updated_at") VALUES
+	('01a2b96f-b973-75e6-90c7-67b85867ddf0', 'IG03', 'Cortineiro embutido · Reels', 'meta', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-766b-aa32-9756067f2255', 'IG02', 'Cortinas sob medida · carrossel', 'meta', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-71af-a466-f6807f07470c', 'GA01', 'Pesquisa: instalação de cortina Blumenau', 'google_ads', '01a2b934-3630-7ed9-88a0-ad19bd060778', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-7284-8f00-37fe79cde4af', 'IG04', 'Persianas · BC · Reels', 'meta', '01a2b934-3631-7217-a804-410e7670e816', '01a2b934-3636-7eeb-a836-6dd8afd81967', true, NULL, '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00'),
+	('01a2b96f-b974-7b85-9b49-a3cb154a6fb0', 'GA02', 'Pesquisa: suporte de TV BC', 'google_ads', '01a2b934-3631-7217-a804-410e7670e816', '01a2b934-3636-7eeb-a836-6dd8afd81967', false, '2026-12-06 21:00:00+00', '01a2b934-3634-7075-80e1-7b05e01358b6', '2026-12-27 21:37:16.657358+00', '2026-12-27 21:37:16.657358+00');
 
 
 --
@@ -4289,6 +4798,18 @@ INSERT INTO "public"."ledger_entries" ("id", "type", "category", "amount_cents",
 
 
 --
+-- Data for Name: measurement_sets; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: measurements; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: message_queue; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -4479,6 +5000,12 @@ INSERT INTO "public"."order_installers" ("order_id", "user_id", "share_bp", "cre
 
 --
 -- Data for Name: order_margins; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: order_photo_consents; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -4695,7 +5222,6 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('manager', 'jobs', true, true, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'finance', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'team', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('manager', 'marketing', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'metrics', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'social', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('manager', 'partners', true, true, false, '2026-12-27 20:32:15.189307+00'),
@@ -4726,9 +5252,9 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('contractor', 'social', true, false, false, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'partners', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'mailing', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('contractor', 'reports', false, false, false, '2026-12-27 20:32:15.189307+00');
+	('contractor', 'reports', false, false, false, '2026-12-27 20:32:15.189307+00'),
+	('contractor', 'partner-panel', true, false, true, '2026-12-27 20:32:15.189307+00');
 INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit", "can_export", "updated_at") VALUES
-	('contractor', 'partner-panel', true, false, true, '2026-12-27 20:32:15.189307+00'),
 	('contractor', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'goals', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'orders', false, false, false, '2026-12-27 20:32:15.189307+00'),
@@ -4742,7 +5268,8 @@ INSERT INTO "public"."role_permissions" ("role", "module", "can_view", "can_edit
 	('accountant', 'mailing', false, false, false, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'reports', true, false, true, '2026-12-27 20:32:15.189307+00'),
 	('accountant', 'partner-panel', false, false, false, '2026-12-27 20:32:15.189307+00'),
-	('accountant', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00');
+	('accountant', 'settings', false, false, false, '2026-12-27 20:32:15.189307+00'),
+	('manager', 'marketing', true, true, false, '2026-12-27 20:32:15.189307+00');
 
 
 --
@@ -4916,7 +5443,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 45, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
 
 
 --
@@ -5046,6 +5573,38 @@ ALTER TABLE ONLY "pgboss"."warning"
 
 
 --
+-- Name: ad_csv_columns ad_csv_columns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_csv_columns"
+    ADD CONSTRAINT "ad_csv_columns_pkey" PRIMARY KEY ("channel");
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_prompts"
+    ADD CONSTRAINT "ai_visibility_prompts_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_pkey" PRIMARY KEY ("id");
+
+
+--
 -- Name: audit_events audit_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5126,6 +5685,30 @@ ALTER TABLE ONLY "public"."backup_runs"
 
 
 --
+-- Name: bot_conversations bot_conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: bot_step_events bot_step_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: campaigns campaigns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_pkey" PRIMARY KEY ("id");
+
+
+--
 -- Name: cases cases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5190,6 +5773,14 @@ ALTER TABLE ONLY "public"."job_runs"
 
 
 --
+-- Name: jobs jobs_id_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."jobs"
+    ADD CONSTRAINT "jobs_id_order_key" UNIQUE ("id", "order_id");
+
+
+--
 -- Name: jobs jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5219,6 +5810,22 @@ ALTER TABLE ONLY "public"."leads"
 
 ALTER TABLE ONLY "public"."ledger_entries"
     ADD CONSTRAINT "ledger_entries_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: measurement_sets measurement_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: measurements measurements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -5283,6 +5890,14 @@ ALTER TABLE ONLY "public"."order_installers"
 
 ALTER TABLE ONLY "public"."order_margins"
     ADD CONSTRAINT "order_margins_pkey" PRIMARY KEY ("order_id");
+
+
+--
+-- Name: order_photo_consents order_photo_consents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_pkey" PRIMARY KEY ("order_id");
 
 
 --
@@ -5752,6 +6367,27 @@ CREATE INDEX "warning_i1" ON "pgboss"."warning" USING "btree" ("created_on" DESC
 
 
 --
+-- Name: ad_spend_daily_campaign_date_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ad_spend_daily_campaign_date_key" ON "public"."ad_spend_daily" USING "btree" ("campaign_id", "date");
+
+
+--
+-- Name: ai_visibility_runs_prompt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ai_visibility_runs_prompt_idx" ON "public"."ai_visibility_runs" USING "btree" ("prompt_id");
+
+
+--
+-- Name: ai_visibility_runs_ran_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ai_visibility_runs_ran_idx" ON "public"."ai_visibility_runs" USING "btree" ("ran_at");
+
+
+--
 -- Name: audit_events_actor_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5854,6 +6490,55 @@ CREATE INDEX "auth_verifications_identifier_idx" ON "public"."auth_verifications
 --
 
 CREATE INDEX "backup_runs_kind_started_idx" ON "public"."backup_runs" USING "btree" ("kind", "started_at");
+
+
+--
+-- Name: bot_conversations_contact_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_contact_key" ON "public"."bot_conversations" USING "btree" ("manychat_contact_id");
+
+
+--
+-- Name: bot_conversations_lead_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_conversations_lead_key" ON "public"."bot_conversations" USING "btree" ("lead_id");
+
+
+--
+-- Name: bot_conversations_started_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_conversations_started_idx" ON "public"."bot_conversations" USING "btree" ("started_at");
+
+
+--
+-- Name: bot_step_events_once_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "bot_step_events_once_key" ON "public"."bot_step_events" USING "btree" ("conversation_id", "event", "step");
+
+
+--
+-- Name: bot_step_events_ts_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "bot_step_events_ts_idx" ON "public"."bot_step_events" USING "btree" ("ts");
+
+
+--
+-- Name: campaigns_code_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "campaigns_code_key" ON "public"."campaigns" USING "btree" ("code");
+
+
+--
+-- Name: campaigns_contractor_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "campaigns_contractor_idx" ON "public"."campaigns" USING "btree" ("contractor_id");
 
 
 --
@@ -6029,6 +6714,34 @@ CREATE UNIQUE INDEX "ledger_entries_payout_key" ON "public"."ledger_entries" USI
 --
 
 CREATE UNIQUE INDEX "ledger_entries_refund_key" ON "public"."ledger_entries" USING "btree" ("refund_id") WHERE ("deleted_at" IS NULL);
+
+
+--
+-- Name: measurement_sets_job_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "measurement_sets_job_idx" ON "public"."measurement_sets" USING "btree" ("job_id");
+
+
+--
+-- Name: measurement_sets_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "measurement_sets_order_idx" ON "public"."measurement_sets" USING "btree" ("order_id", "taken_at");
+
+
+--
+-- Name: measurements_photo_file_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "measurements_photo_file_key" ON "public"."measurements" USING "btree" ("photo_file_id");
+
+
+--
+-- Name: measurements_set_field_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "measurements_set_field_key" ON "public"."measurements" USING "btree" ("set_id", "field");
 
 
 --
@@ -6651,6 +7364,13 @@ CREATE TRIGGER "audit_events_no_update_delete" BEFORE DELETE OR UPDATE ON "publi
 
 
 --
+-- Name: clients clients_erase_messages; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "clients_erase_messages" AFTER UPDATE OF "deleted_at" ON "public"."clients" FOR EACH ROW WHEN ((("old"."deleted_at" IS NULL) AND ("new"."deleted_at" IS NOT NULL))) EXECUTE FUNCTION "public"."clients_erase_messages"();
+
+
+--
 -- Name: clients clients_partner_owner_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6768,6 +7488,54 @@ ALTER TABLE ONLY "pgboss"."subscription"
 
 
 --
+-- Name: ad_csv_columns ad_csv_columns_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_csv_columns"
+    ADD CONSTRAINT "ad_csv_columns_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_campaign_id_campaigns_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_spend_daily"
+    ADD CONSTRAINT "ad_spend_daily_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_prompts"
+    ADD CONSTRAINT "ai_visibility_prompts_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_checked_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_checked_by_users_id_fk" FOREIGN KEY ("checked_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_visibility_runs"
+    ADD CONSTRAINT "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk" FOREIGN KEY ("prompt_id") REFERENCES "public"."ai_visibility_prompts"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: auth_accounts auth_accounts_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6813,6 +7581,54 @@ ALTER TABLE ONLY "public"."auth_two_factor"
 
 ALTER TABLE ONLY "public"."auth_two_factor"
     ADD CONSTRAINT "auth_two_factor_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+--
+-- Name: bot_conversations bot_conversations_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_conversations bot_conversations_lead_id_leads_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_conversations"
+    ADD CONSTRAINT "bot_conversations_lead_id_leads_id_fk" FOREIGN KEY ("lead_id") REFERENCES "public"."leads"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: bot_step_events bot_step_events_conversation_id_bot_conversations_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."bot_step_events"
+    ADD CONSTRAINT "bot_step_events_conversation_id_bot_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."bot_conversations"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: campaigns campaigns_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: campaigns campaigns_contractor_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_contractor_id_users_id_fk" FOREIGN KEY ("contractor_id") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: campaigns campaigns_created_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."campaigns"
+    ADD CONSTRAINT "campaigns_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
 
 
 --
@@ -6984,6 +7800,46 @@ ALTER TABLE ONLY "public"."ledger_entries"
 
 
 --
+-- Name: measurement_sets measurement_sets_job_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_job_fk" FOREIGN KEY ("job_id", "order_id") REFERENCES "public"."jobs"("id", "order_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurement_sets measurement_sets_order_id_orders_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurement_sets measurement_sets_taken_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurement_sets"
+    ADD CONSTRAINT "measurement_sets_taken_by_users_id_fk" FOREIGN KEY ("taken_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurements measurements_photo_file_id_files_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_photo_file_id_files_id_fk" FOREIGN KEY ("photo_file_id") REFERENCES "public"."files"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: measurements measurements_set_id_measurement_sets_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."measurements"
+    ADD CONSTRAINT "measurements_set_id_measurement_sets_id_fk" FOREIGN KEY ("set_id") REFERENCES "public"."measurement_sets"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: message_queue message_queue_client_id_clients_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7109,6 +7965,22 @@ ALTER TABLE ONLY "public"."order_installers"
 
 ALTER TABLE ONLY "public"."order_margins"
     ADD CONSTRAINT "order_margins_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: order_photo_consents order_photo_consents_order_id_orders_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: order_photo_consents order_photo_consents_recorded_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."order_photo_consents"
+    ADD CONSTRAINT "order_photo_consents_recorded_by_users_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
 
 
 --
@@ -7720,6 +8592,146 @@ ALTER TABLE ONLY "public"."updater_requests"
 
 
 --
+-- Name: ad_csv_columns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_csv_columns" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_csv_columns ad_csv_columns_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_csv_columns_read" ON "public"."ad_csv_columns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_csv_columns ad_csv_columns_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_csv_columns_write" ON "public"."ad_csv_columns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_spend_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_spend_daily" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_spend_daily ad_spend_daily_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_spend_daily_read" ON "public"."ad_spend_daily" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_spend_daily ad_spend_daily_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_spend_daily_write" ON "public"."ad_spend_daily" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_prompts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_visibility_prompts" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_prompts_read" ON "public"."ai_visibility_prompts" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_prompts ai_visibility_prompts_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_prompts_write" ON "public"."ai_visibility_prompts" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_runs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_visibility_runs" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_runs_read" ON "public"."ai_visibility_runs" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_visibility_runs ai_visibility_runs_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_visibility_runs_write" ON "public"."ai_visibility_runs" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_conversations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_conversations" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_conversations bot_conversations_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_read" ON "public"."bot_conversations" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_conversations bot_conversations_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_conversations_write" ON "public"."bot_conversations" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: bot_step_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."bot_step_events" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bot_step_events bot_step_events_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_read" ON "public"."bot_step_events" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: bot_step_events bot_step_events_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "bot_step_events_write" ON "public"."bot_step_events" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: campaigns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."campaigns" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: campaigns campaigns_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "campaigns_read" ON "public"."campaigns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: campaigns campaigns_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "campaigns_write" ON "public"."campaigns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
 -- Name: cases; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7737,6 +8749,26 @@ CREATE POLICY "cases_read" ON "public"."cases" FOR SELECT TO "casaprumo_app" USI
 --
 
 CREATE POLICY "cases_write" ON "public"."cases" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: checkins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."checkins" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checkins checkins_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_insert" ON "public"."checkins" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: checkins checkins_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "checkins_read" ON "public"."checkins" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
 
 
 --
@@ -7804,6 +8836,40 @@ CREATE POLICY "jobs_write" ON "public"."jobs" TO "casaprumo_app" USING ("public"
 
 
 --
+-- Name: key_results; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."key_results" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: key_results key_results_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_delete" ON "public"."key_results" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_insert" ON "public"."key_results" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: key_results key_results_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_read" ON "public"."key_results" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: key_results key_results_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "key_results_update" ON "public"."key_results" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
 -- Name: leads; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7841,6 +8907,50 @@ CREATE POLICY "ledger_entries_read" ON "public"."ledger_entries" FOR SELECT TO "
 --
 
 CREATE POLICY "ledger_entries_write" ON "public"."ledger_entries" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: measurement_sets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."measurement_sets" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurement_sets measurement_sets_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurement_sets_read" ON "public"."measurement_sets" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."orders" "o"
+  WHERE ("o"."id" = "measurement_sets"."order_id"))))));
+
+
+--
+-- Name: measurement_sets measurement_sets_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurement_sets_write" ON "public"."measurement_sets" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: measurements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."measurements" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurements measurements_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurements_read" ON "public"."measurements" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."measurement_sets" "s"
+  WHERE ("s"."id" = "measurements"."set_id"))))));
+
+
+--
+-- Name: measurements measurements_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "measurements_write" ON "public"."measurements" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
 
 
 --
@@ -7904,6 +9014,40 @@ CREATE POLICY "notification_rules_write" ON "public"."notification_rules" TO "ca
 
 
 --
+-- Name: objectives; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."objectives" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: objectives objectives_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_delete" ON "public"."objectives" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_insert" ON "public"."objectives" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: objectives objectives_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_read" ON "public"."objectives" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'system'::"text"]));
+
+
+--
+-- Name: objectives objectives_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "objectives_update" ON "public"."objectives" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
 -- Name: order_installers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7941,6 +9085,28 @@ CREATE POLICY "order_margins_read" ON "public"."order_margins" FOR SELECT TO "ca
 --
 
 CREATE POLICY "order_margins_write" ON "public"."order_margins" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: order_photo_consents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."order_photo_consents" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: order_photo_consents order_photo_consents_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "order_photo_consents_read" ON "public"."order_photo_consents" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]) OR (("public"."app_scope_role"() = 'installer'::"text") AND (EXISTS ( SELECT 1
+   FROM "public"."order_installers" "oi"
+  WHERE (("oi"."order_id" = "order_photo_consents"."order_id") AND ("oi"."user_id" = "public"."app_scope_user"())))))));
+
+
+--
+-- Name: order_photo_consents order_photo_consents_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "order_photo_consents_write" ON "public"."order_photo_consents" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ((("public"."app_scope_role"() = 'system'::"text") OR ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text"]) AND ("recorded_by" = "public"."app_scope_user"()))));
 
 
 --
@@ -8291,6 +9457,40 @@ CREATE POLICY "server_metrics_read" ON "public"."server_metrics" FOR SELECT TO "
 --
 
 CREATE POLICY "server_metrics_write" ON "public"."server_metrics" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: sprints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."sprints" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sprints sprints_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_delete" ON "public"."sprints" FOR DELETE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_insert" ON "public"."sprints" FOR INSERT TO "casaprumo_app" WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
+
+
+--
+-- Name: sprints sprints_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_read" ON "public"."sprints" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'contractor'::"text", 'accountant'::"text", 'system'::"text"]));
+
+
+--
+-- Name: sprints sprints_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "sprints_update" ON "public"."sprints" FOR UPDATE TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"())) WITH CHECK (("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]) OR "public"."app_scope_is_owner"()));
 
 
 --
@@ -8649,6 +9849,97 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "pgboss"."warning" TO "casaprumo_app"
 
 
 --
+-- Name: TABLE "ad_csv_columns"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ad_csv_columns" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ad_spend_daily"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."spend_cents"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("spend_cents") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."impressions"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("impressions") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."clicks"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("clicks") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."conversations"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("conversations") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."source"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("source") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."version"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("version") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."updated_by"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_by") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ad_spend_daily"."updated_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_at") ON TABLE "public"."ad_spend_daily" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_visibility_prompts"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_visibility_prompts" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_visibility_runs"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "ai_visibility_runs"."deleted_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("deleted_at") ON TABLE "public"."ai_visibility_runs" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "audit_events"; Type: ACL; Schema: public; Owner: -
 --
 
@@ -8716,6 +10007,69 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."auth_verifications" TO "cas
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."backup_runs" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_conversations"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."bot_conversations" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "bot_step_events"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."bot_step_events" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "campaigns"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."name"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("name") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."city_id"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("city_id") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."contractor_id"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("contractor_id") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."active"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("active") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."closed_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("closed_at") ON TABLE "public"."campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "campaigns"."updated_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("updated_at") ON TABLE "public"."campaigns" TO "casaprumo_app";
 
 
 --
@@ -8803,6 +10157,20 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ledger_entries" TO "casaprumo_app"
 
 
 --
+-- Name: TABLE "measurement_sets"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."measurement_sets" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "measurements"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."measurements" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "message_queue"; Type: ACL; Schema: public; Owner: -
 --
 
@@ -8856,6 +10224,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."order_installers" TO "casap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."order_margins" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "order_photo_consents"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."order_photo_consents" TO "casaprumo_app";
 
 
 --
@@ -9145,6 +10520,14 @@ GRANT SELECT ON TABLE "reporting"."v_broadcasts" TO "casaprumo_agent_manager";
 
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_owner";
 GRANT SELECT ON TABLE "reporting"."v_cases" TO "casaprumo_agent_manager";
+
+
+--
+-- Name: TABLE "v_channel_performance"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_owner";
+GRANT SELECT ON TABLE "reporting"."v_channel_performance" TO "casaprumo_agent_manager";
 
 
 --

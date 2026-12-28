@@ -20,15 +20,7 @@ import { checkInAction } from "./actions";
 import { CheckInSheet, type CheckIn } from "./checkin-sheet";
 import type { FirstStepsData, StepKeyResult, StepObjective, StepSprint } from "./first-steps-data";
 import { FirstStepsForms, LaunchPlanCard, type StepsEdit } from "./first-steps-forms";
-import {
-  doneOf,
-  inReadingOrder,
-  isDone,
-  isLaterObjective,
-  percentOf,
-  sprintPhase,
-  sprintScore,
-} from "./first-steps-logic";
+import { inReadingOrder, isLaterObjective, percentOf, sprintPhase } from "./first-steps-logic";
 import { formatKrValue, krProgress, storedCheckInValue } from "./logic";
 import { BackToGoals, OwnerOnly } from "./planner-shared";
 
@@ -139,8 +131,7 @@ function SprintSection({ sprint, today, onMark, onEdit }: { sprint: StepSprint; 
   const t = useTranslations("goals.steps");
   const locale = useLocale() as Locale;
   const phase = sprintPhase(sprint, today);
-  const { done, total } = doneOf(sprint.objectives.flatMap((o) => o.keyResults));
-  const score = sprintScore(sprint);
+  const { done, total, score } = sprint.progress;
   // «Later» objectives stand last: they are not part of the progress above.
   const objectives = [
     ...sprint.objectives.filter((o) => !isLaterObjective(o)),
@@ -260,7 +251,7 @@ function KeyResultRow({
   const t = useTranslations("goals.steps");
   const tKr = useTranslations("goals.kr");
   const locale = useLocale() as Locale;
-  const done = !kr.later && isDone(kr);
+  const { done } = kr;
   const Mark = done ? CheckCircle2 : Circle;
   const value = formatKrValue(kr, { yes: tKr("yes"), no: tKr("no") });
   const row = (

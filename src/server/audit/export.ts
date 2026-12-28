@@ -13,7 +13,7 @@ export interface ExportRequest {
   entityType: string;
   /** File name shown to the user, e.g. "lancamentos-2026-12.csv". */
   fileName: string;
-  format: "csv" | "xlsx" | "pdf" | "json" | "jsonl" | "zip";
+  format: "csv" | "xlsx" | "pdf" | "json" | "jsonl" | "zip" | "jpeg";
   /** The filters the file was built with (period, city, person); masked like any diff. */
   filters?: Record<string, unknown>;
 }
@@ -21,6 +21,10 @@ export interface ExportRequest {
 export interface ExportFile<T> {
   content: T;
   rowCount: number;
+  /** The journal's sentence when «N строк» would not say what left (a photo, C-03). */
+  summaryRu?: string;
+  /** More about what left, for the journal: ids only; masked like any diff. */
+  details?: Record<string, unknown>;
 }
 
 /**
@@ -41,8 +45,17 @@ export async function auditedExport<T>(
       action: "export",
       entityType: request.entityType,
       entityId: request.fileName,
-      summaryRu: `Экспорт ${request.format.toUpperCase()} «${request.fileName}»: ${file.rowCount} строк`,
-      diff: { after: { format: request.format, rows: file.rowCount, filters: request.filters ?? {} } },
+      summaryRu:
+        file.summaryRu ??
+        `Экспорт ${request.format.toUpperCase()} «${request.fileName}»: ${file.rowCount} строк`,
+      diff: {
+        after: {
+          format: request.format,
+          rows: file.rowCount,
+          filters: request.filters ?? {},
+          ...file.details,
+        },
+      },
     });
     return file;
   });

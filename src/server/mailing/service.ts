@@ -9,7 +9,9 @@
  * `marketing_consent = true`. The screen's segment is a suggestion; the
  * server reads the consent again in the same transaction, both when the
  * chats are prepared and when one is opened (consent may be withdrawn in
- * between), and an erased client (LGPD) gets nothing.
+ * between), and an erased client (LGPD) gets nothing. The link is built from
+ * the client's phone as it is when the chat is opened (C-27), so a number that
+ * changed since, and may belong to someone else now, is never written to.
  *
  * Each call runs in the caller's `withAudit` (invariant 7); the person is
  * checked again (an active owner or manager) and works in their own row
@@ -23,6 +25,7 @@ import { waMeLink } from "@/features/quote/message";
 import { firstNameOf } from "@/features/reviews/review-request";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { ERASED_MESSAGE } from "@/server/messaging/erased";
 import { displayPhone } from "@/server/repositories/db/shared";
 
 export type MailingErrorCode =
@@ -236,7 +239,7 @@ export async function prepareMailing(
   return { templateCode: template.code, chats, skippedNoConsent, skippedRecent: recentIds.size };
 }
 
-/** A marketing chat of the queue, locked, with its client's consent read again. */
+/** A marketing chat of the queue, locked, with its client's consent and phone read again. */
 async function lockedChat(tx: DbExecutor, messageId: string) {
   if (!UUID.test(messageId)) throw new MailingError("NOT_FOUND", "No such chat");
   // The client first, then the chat: the same order as prepareMailing.
@@ -246,7 +249,11 @@ async function lockedChat(tx: DbExecutor, messageId: string) {
     .where(and(eq(schema.messageQueue.id, messageId), eq(schema.messageQueue.kind, "marketing")));
   if (!peek) throw new MailingError("NOT_FOUND", "No such chat");
   const [client] = await tx
-    .select({ consent: schema.clients.marketingConsent, deletedAt: schema.clients.deletedAt })
+    .select({
+      consent: schema.clients.marketingConsent,
+      deletedAt: schema.clients.deletedAt,
+      phone: schema.clients.phoneE164,
+    })
     .from(schema.clients)
     .where(eq(schema.clients.id, peek.clientId))
     .for("share");
@@ -254,6 +261,7 @@ async function lockedChat(tx: DbExecutor, messageId: string) {
     .select({
       id: schema.messageQueue.id,
       status: schema.messageQueue.status,
+      text: schema.messageQueue.renderedText,
       waLink: schema.messageQueue.waLink,
       openedAt: schema.messageQueue.openedAt,
       campaign: schema.messageQueue.campaign,
@@ -262,13 +270,19 @@ async function lockedChat(tx: DbExecutor, messageId: string) {
     .where(eq(schema.messageQueue.id, messageId))
     .for("update");
   if (!chat) throw new MailingError("NOT_FOUND", "No such chat");
-  return { chat, consents: !!client && client.consent && client.deletedAt === null };
+  // The client who may get the message now, or null: no consent any more, erased, or the chat's
+  // text went with an erasure.
+  const consents =
+    !!client && client.consent && client.deletedAt === null && chat.waLink !== ERASED_MESSAGE.waLink;
+  return { chat, recipient: consents ? client : null };
 }
 
 /**
- * «Открыть чат»: returns the wa.me link and marks the chat opened (the first
- * time; opening it again only returns the link). Refused with NO_CONSENT when
- * the client has withdrawn consent (or was erased) since it was prepared.
+ * «Открыть чат»: returns the wa.me link, built from the client's current phone
+ * and the prepared text, and marks the chat opened (the first time; opening it
+ * again only returns the link). The row keeps the link last opened, until the
+ * chat is marked as sent. Refused with NO_CONSENT when the client has withdrawn
+ * consent (or was erased) since it was prepared.
  */
 export async function openMailingChat(
   tx: DbExecutor,
@@ -278,13 +292,19 @@ export async function openMailingChat(
   now: Date = new Date(),
 ): Promise<{ waLink: string; status: QueuedStatus }> {
   await assertMailingWorker(tx, actorId);
-  const { chat, consents } = await lockedChat(tx, messageId);
-  if (!consents) throw new MailingError("NO_CONSENT", "The client no longer consents to marketing");
+  const { chat, recipient } = await lockedChat(tx, messageId);
+  if (!recipient) throw new MailingError("NO_CONSENT", "The client no longer consents to marketing");
+  const waLink = waMeLink(recipient.phone, chat.text);
   const status: QueuedStatus = chat.status === "prepared" ? "opened" : chat.status;
   if (chat.status === "prepared")
     await tx
       .update(schema.messageQueue)
-      .set({ status: "opened", openedAt: now, updatedAt: now })
+      .set({ status: "opened", openedAt: now, waLink, updatedAt: now })
+      .where(eq(schema.messageQueue.id, chat.id));
+  else if (chat.status === "opened" && waLink !== chat.waLink)
+    await tx
+      .update(schema.messageQueue)
+      .set({ waLink, updatedAt: now })
       .where(eq(schema.messageQueue.id, chat.id));
   audit.record({
     section: "mailing",
@@ -294,7 +314,7 @@ export async function openMailingChat(
     summaryRu: `Рассылка ${chat.campaign ?? "—"}: чат открыт в WhatsApp`,
     diff: { before: { status: chat.status }, after: { status } },
   });
-  return { waLink: chat.waLink, status };
+  return { waLink, status };
 }
 
 /**

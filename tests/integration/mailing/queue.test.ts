@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
 import {
   loadLatestBatch,
@@ -9,6 +10,7 @@ import {
   openMailingChat,
   prepareMailing,
 } from "@/server/mailing/service";
+import { ERASED_MESSAGE } from "@/server/messaging/erased";
 import { asOwner, inWorld } from "../installer/world";
 
 // B-35a on a real PostgreSQL, as the app role with row-level security: the
@@ -199,6 +201,160 @@ describe("wa.me mailing queue (B-35a)", () => {
           ),
         ).toBe("NO_CONSENT");
       }
+    });
+  });
+
+  it("opens the chat with the client's phone of that moment, not the one it was prepared with (C-27)", async () => {
+    await inWorld(async (tx) => {
+      const manager = await personOf(tx, "manager");
+      const { yes, no } = await clientsByConsent(tx);
+      const batch = await as(tx, manager, (inner, audit) =>
+        prepareMailing(
+          inner,
+          audit,
+          manager,
+          { templateCode: "VERAO", clientIds: yes.map((c) => c.id) },
+          NOW,
+        ),
+      );
+      const chat = batch.chats[0]!;
+      const open = () =>
+        as(tx, manager, (inner, audit) => openMailingChat(inner, audit, manager, chat.messageId, NOW));
+      const stored = async () =>
+        (
+          await rows<{ wa_link: string; rendered_text: string }>(
+            tx,
+            sql`select wa_link, rendered_text from message_queue where id = ${chat.messageId}`,
+          )
+        )[0]!;
+      const linkTo = (digits: string) => `https://wa.me/${digits}?text=${encodeURIComponent(chat.text)}`;
+      const [before] = await rows<{ phone: string }>(
+        tx,
+        sql`select phone_e164 as phone from clients where id = ${chat.clientId}`,
+      );
+      const oldPhone = before!.phone;
+      expect((await stored()).wa_link).toBe(linkTo(oldPhone.slice(1)));
+
+      // The client changes the number, and the old one now belongs to a client without consent.
+      await rows(
+        tx,
+        sql`update clients set phone_e164 = '+5547900007777' where id = ${chat.clientId} returning id`,
+      );
+      await rows(tx, sql`update clients set phone_e164 = ${oldPhone} where id = ${no[0]!.id} returning id`);
+      const opened = await open();
+      expect(opened).toEqual({ waLink: linkTo("5547900007777"), status: "opened" });
+      // The row keeps the link that was opened; the text is the prepared one.
+      expect(await stored()).toEqual({ wa_link: linkTo("5547900007777"), rendered_text: chat.text });
+
+      // Changed again after the first opening: the next one follows.
+      await rows(
+        tx,
+        sql`update clients set phone_e164 = '+5547900008888' where id = ${chat.clientId} returning id`,
+      );
+      expect((await open()).waLink).toBe(linkTo("5547900008888"));
+      expect((await stored()).wa_link).toBe(linkTo("5547900008888"));
+
+      // Once marked as sent, the row says where it went, whatever the phone is later.
+      await as(tx, manager, (inner, audit) => markMailingSent(inner, audit, manager, chat.messageId, NOW));
+      await rows(
+        tx,
+        sql`update clients set phone_e164 = '+5547900009999' where id = ${chat.clientId} returning id`,
+      );
+      expect((await open()).waLink).toBe(linkTo("5547900009999"));
+      expect((await stored()).wa_link).toBe(linkTo("5547900008888"));
+
+      // Consent withdrawn after the chat was opened: opening it again is refused too.
+      await rows(
+        tx,
+        sql`update clients set marketing_consent = false, consent_at = null, consent_source = null
+            where id = ${chat.clientId}`,
+      );
+      expect(await code(open())).toBe("NO_CONSENT");
+
+      // No phone reaches the journal.
+      const journal = await rows<{ entry: string }>(
+        tx,
+        sql`select concat(summary_ru, diff::text) as entry from audit_events where entity_id = ${chat.messageId}`,
+      );
+      expect(journal.length).toBeGreaterThan(0);
+      for (const { entry } of journal) expect(entry).not.toMatch(/55\d{10}/);
+    });
+  });
+
+  it("a client's phone cannot be removed, only changed, so a chat always has a number (C-27)", async () => {
+    await inWorld(async (tx) => {
+      const manager = await personOf(tx, "manager");
+      const { yes } = await clientsByConsent(tx);
+      const batch = await as(tx, manager, (inner, audit) =>
+        prepareMailing(inner, audit, manager, { templateCode: "VERAO", clientIds: [yes[0]!.id] }, NOW),
+      );
+      const chat = batch.chats[0]!;
+      for (const [phone, sqlState] of [
+        [null, "23502"],
+        ["", "23514"],
+      ] as const)
+        await expect(
+          asOwner(tx, () =>
+            tx.transaction((inner) =>
+              inner.execute(sql`update clients set phone_e164 = ${phone} where id = ${chat.clientId}`),
+            ),
+          ),
+        ).rejects.toMatchObject({ cause: { code: sqlState } });
+      const opened = await as(tx, manager, (inner, audit) =>
+        openMailingChat(inner, audit, manager, chat.messageId, NOW),
+      );
+      expect(opened.waLink).toMatch(/^https:\/\/wa\.me\/55\d+\?text=/);
+    });
+  });
+
+  it("erasing a client takes the text and the phone out of all their messages, and only theirs (C-27)", async () => {
+    await inWorld(async (tx) => {
+      const manager = await personOf(tx, "manager");
+      const { yes } = await clientsByConsent(tx);
+      expect(yes.length).toBeGreaterThan(1);
+      const batch = await as(tx, manager, (inner, audit) =>
+        prepareMailing(
+          inner,
+          audit,
+          manager,
+          { templateCode: "VERAO", clientIds: yes.map((c) => c.id) },
+          NOW,
+        ),
+      );
+      const [erased, kept] = [batch.chats[0]!, batch.chats[1]!];
+      const open = () =>
+        as(tx, manager, (inner, audit) => openMailingChat(inner, audit, manager, erased.messageId, NOW));
+      // One opened marketing chat and one service message already sent.
+      await open();
+      await rows(
+        tx,
+        sql`insert into message_queue (client_id, kind, rendered_text, wa_link, status, opened_at, sent_marked_at)
+            values (${erased.clientId}, 'service', 'Olá!', 'https://wa.me/5547900000000?text=Ol%C3%A1', 'sent_marked', now(), now())
+            returning id`,
+      );
+      const messagesOf = (clientId: string) =>
+        rows<{ kind: string; status: string; rendered_text: string; wa_link: string }>(
+          tx,
+          sql`select kind, status, rendered_text, wa_link from message_queue where client_id = ${clientId} order by id`,
+        );
+      const keptBefore = await messagesOf(kept.clientId);
+      const before = await messagesOf(erased.clientId);
+      expect(before.length).toBeGreaterThanOrEqual(2);
+
+      // As the app's own role; the trigger does not depend on who erases.
+      await setRowScope(tx, rowScopeOf({ role: "manager", personId: manager }));
+      await tx.execute(sql`update clients set deleted_at = now() where id = ${erased.clientId}`);
+
+      expect(await messagesOf(erased.clientId)).toEqual(
+        before.map((m) => ({ ...m, rendered_text: ERASED_MESSAGE.text, wa_link: ERASED_MESSAGE.waLink })),
+      );
+      expect(await messagesOf(kept.clientId)).toEqual(keptBefore);
+      expect(await code(open())).toBe("NO_CONSENT");
+      expect((await loadLatestBatch(tx, NOW)).map((c) => c.clientId)).not.toContain(erased.clientId);
+
+      // Even if the deletion is taken back by hand, the emptied chat is not opened.
+      await rows(tx, sql`update clients set deleted_at = null where id = ${erased.clientId} returning id`);
+      expect(await code(open())).toBe("NO_CONSENT");
     });
   });
 

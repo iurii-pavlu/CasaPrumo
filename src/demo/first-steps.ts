@@ -8,7 +8,7 @@ import type {
   StepObjective,
   StepSprint,
 } from "@/features/goals/first-steps-data";
-import { sprintTitle } from "@/features/goals/first-steps-logic";
+import { isDone, sprintProgress, sprintTitle } from "@/features/goals/first-steps-logic";
 import type { KeyResult, LocalizedText } from "./types";
 import { objectives } from "./goals";
 
@@ -19,11 +19,17 @@ const step = (kr: KeyResult, later = false): StepKeyResult => ({
   texts: texts(kr.label),
   metric: null,
   later,
+  done: isDone({ ...kr, later }),
 });
 
 const objective = (o: Omit<StepObjective, "texts">): StepObjective => ({ ...o, texts: texts(o.title) });
 
-const preparation: StepSprint = {
+const counted = (s: Omit<StepSprint, "progress">): StepSprint => ({
+  ...s,
+  progress: sprintProgress(s.objectives),
+});
+
+const preparation = counted({
   id: "demo-preparation",
   title: sprintTitle("Подготовка"),
   name: "Подготовка",
@@ -72,9 +78,9 @@ const preparation: StepSprint = {
       ],
     }),
   ],
-};
+});
 
-const sprint: StepSprint = {
+const sprint = counted({
   id: "demo-sprint-1",
   title: sprintTitle("Спринт 1"),
   name: "Спринт 1",
@@ -102,7 +108,7 @@ const sprint: StepSprint = {
       ],
     }),
   ],
-};
+});
 
 export const demoFirstSteps: FirstStepsData = {
   today: "2026-12-07",

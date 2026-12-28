@@ -26,7 +26,8 @@ export type ServerEvent =
   | "serverUpdate"
   | "serverUpdateFailed"
   | "booksMismatch"
-  | "jobProblem";
+  | "jobProblem"
+  | "humanRequested";
 
 export interface Rule {
   event: ServerEvent;
@@ -104,6 +105,17 @@ const serverRules: readonly Rule[] = [
     at: null,
     urgent: false,
   },
+  // BACKEND §21 (C-09): someone in the Instagram Direct bot asks for a person. The owner's, cannot be
+  // switched off; the bot's service marks it urgent inside the working hours, otherwise it waits for
+  // the end of the quiet hours.
+  {
+    event: "humanRequested",
+    enabled: true,
+    recipients: "owner",
+    delivery: "instant",
+    at: null,
+    urgent: false,
+  },
 ];
 
 export const DEFAULT_RULES: ReadonlyMap<ServerEvent, Rule> = new Map(
@@ -119,6 +131,7 @@ export const FIXED_EVENTS: ReadonlySet<ServerEvent> = new Set([
   "serverUpdateFailed",
   "booksMismatch",
   "jobProblem",
+  "humanRequested",
 ]);
 
 export const QUIET_HOURS = { from: notificationTime.quietFrom, to: notificationTime.quietTo } as const;

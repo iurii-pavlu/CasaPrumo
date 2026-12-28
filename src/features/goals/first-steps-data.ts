@@ -2,7 +2,8 @@
  * What the page «Первые шаги» reads (B-51c, S-03a): every sprint with its
  * objectives and key results, the finished and the future ones included. The
  * same rows, counted values and scores as Goals (`data.ts`), which shows the
- * current sprint only.
+ * current sprint only. The done marks and the progress come with the data
+ * (C-05): the page shows them and counts nothing.
  */
 import type { KeyResult, LocalizedText } from "@/demo/types";
 
@@ -13,6 +14,8 @@ export interface StepKeyResult extends KeyResult {
   metric: string | null;
   /** «Позже»: waits for a third party, outside every score. */
   later: boolean;
+  /** Its target is reached; never while it is «later». */
+  done: boolean;
 }
 
 export interface StepObjective {
@@ -26,6 +29,15 @@ export interface StepObjective {
   keyResults: readonly StepKeyResult[];
 }
 
+/** What a sprint has reached, «later» key results left out. */
+export interface SprintProgress {
+  /** Key results done, out of those that count now. */
+  done: number;
+  total: number;
+  /** 0–1: the average of its objectives, the figure Goals shows as the OKR score. */
+  score: number;
+}
+
 export interface StepSprint {
   id: string;
   /** Shown name; the plan's own names are translated, a name the owner typed stays as typed. */
@@ -35,6 +47,7 @@ export interface StepSprint {
   startsOn: string;
   endsOn: string;
   preparation: boolean;
+  progress: SprintProgress;
   objectives: readonly StepObjective[];
 }
 

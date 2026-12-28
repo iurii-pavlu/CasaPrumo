@@ -1,0 +1,12 @@
+{
+  "event": "step",
+  "step": "city",
+  "contact_id": "1000000001",
+  "ig_username": "cliente.exemplo",
+  "first_name": "Marina",
+  "city": "Blumenau",
+  "district": "",
+  "service": "",
+  "photo_url": "",
+  "timestamp": "2026-12-21T13:00:20+00:00"
+}
