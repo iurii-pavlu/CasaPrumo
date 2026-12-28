@@ -356,7 +356,8 @@ Login (email, password), 2FA code from Google Authenticator (every user, owner d
 - Header "Hoje · 3 serviços", "rota por BC".
 - **Current job card** `09:00 · SERVIÇO 1 DE 3`: Beatriz · Ed. Mar Azul, apto 1204, Centro, Balneário Camboriú; access chip "Portaria liberada"; Serviço / Teto / Fixação lines; checklist (Aspirador ligado ao furar, Proteção no piso e propés, Fotos antes e depois).
 - **Flow (one big button at a time, ≥ 48 px):**
-  1. **Iniciar serviço** — "Registra o horário de início no seu cartão" → state "Em andamento · início 09:02"; before-photos prompt.
+  1. **Cheguei ao cliente, iniciar serviço** (C-08; "Iniciar serviço" in the mockup) — "Registra o horário de início no seu cartão" → state "No cliente desde 09:02 · em andamento"; before-photos prompt.
+     - **«Произвести замеры»** (C-08), from the start to the finish, never needed for Finish: the order's measurements and «Новый замер» → job type (guessed from the order's title) and place («Sala, janela 1») → one field at a time: name, value, unit mm / cm / m, the millimetres it makes, «Сохранить и дальше» (Enter), «Назад», «Пропустить», note and photo. The value stored last stays on top and opens again with a tap. Before the start and after the finish the button only shows what was measured.
   2. **«Можно показать фото этой работы?»** (C-03), above the finish button: the phrase to say to the client, always in PT-BR, and the answers «Нет» / «Да, без имени и адреса». Nothing is preselected and it never blocks Finish; without an answer the photos stay private. If the client declined at the office, the card says so instead of asking, and only the owner or a manager can change it.
   3. **Finalizar serviço** — requires ≥ 2 after photos (setting) and the checklist; consumables used (optional quick picker).
   4. **Pix para Casa Prumo R$ 980,00** — QR + copy code, "Aguardando pagamento…". Phase A: button "Simular pagamento (protótipo)".

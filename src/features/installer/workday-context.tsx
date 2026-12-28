@@ -15,7 +15,7 @@ import {
   type WorkdayAction,
 } from "./job-flow";
 
-type PhotoErrorCode =
+export type PhotoErrorCode =
   | "TOO_LARGE"
   | "UNSUPPORTED_IMAGE"
   | "NOT_AN_IMAGE"
@@ -36,7 +36,7 @@ export interface PhotoUpload {
 }
 
 /** Codes the photo upload answers (BACKEND §6), each with its message under `installer.photos.errors`. */
-const PHOTO_ERRORS: ReadonlySet<string> = new Set<PhotoErrorCode>([
+export const PHOTO_ERRORS: ReadonlySet<string> = new Set<PhotoErrorCode>([
   "TOO_LARGE",
   "UNSUPPORTED_IMAGE",
   "NOT_AN_IMAGE",

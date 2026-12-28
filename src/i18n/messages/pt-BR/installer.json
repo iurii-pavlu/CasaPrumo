@@ -20,9 +20,9 @@
       "floorProtection": "Proteção no piso e propés",
       "photos": "Fotos antes e depois"
     },
-    "start": "Iniciar serviço",
+    "start": "Cheguei ao cliente, iniciar serviço",
     "startHint": "Registra o horário de início no seu cartão",
-    "running": "Em andamento · início {time}",
+    "running": "No cliente desde {time} · em andamento",
     "photosBefore": "Fotos antes: {count}",
     "photos": {
       "addBefore": "Foto do antes",

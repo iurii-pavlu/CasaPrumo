@@ -10,10 +10,12 @@ import * as schema from "@/db/schema";
 import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
 import { demoInstallerData, type InstallerData, type InstallerHelpVisit } from "@/features/installer/data";
 import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
+import type { PhoneMeasurements } from "@/features/installer/measure-form";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { requestAccess } from "@/server/access/session";
 import type { DbExecutor } from "@/server/audit/types";
+import { phoneMeasurementsOf } from "@/server/measurements/service";
 import { pixTestMode } from "@/server/payments/app-provider";
 import { orderPixViews } from "@/server/payments/charges";
 import { receivedByOrder } from "@/server/payments/received";
@@ -21,6 +23,7 @@ import { phoneConsentsOf } from "@/server/photo-consent/service";
 import { appDb, dataSource } from "@/server/repositories";
 import { citySlugs, localDate, localTime, orderNumber } from "@/server/repositories/db/shared";
 import { monthBounds } from "@/server/repositories/db/team";
+import { loadMeasurementTemplates } from "@/server/settings/measurement-templates";
 import { jobPhotosOf } from "./photo-list";
 import { loadJobRules } from "./rules";
 import { progressOf } from "./service";
@@ -48,7 +51,11 @@ export async function loadInstallerDay(
   const lastAgendaDay = addDays(today, AGENDA_DAYS);
   // Up to the end of the last agenda day, São Paulo time.
   const until = new Date(`${addDays(lastAgendaDay, 1)}T00:00:00-03:00`);
-  const [cities, rules] = await Promise.all([citySlugs(db), loadJobRules(db, now)]);
+  const [cities, rules, { templates }] = await Promise.all([
+    citySlugs(db),
+    loadJobRules(db, now),
+    loadMeasurementTemplates(db, now),
+  ]);
 
   const rows = await db
     .select({ job: schema.jobs, order: schema.orders, client: schema.clients })
@@ -83,6 +90,17 @@ export async function loadInstallerDay(
   // What each order's client answered about the photos (C-03): asked before Finish.
   const consents = await phoneConsentsOf(db, orderIds);
 
+  /** On Today: a job of the day, or one started earlier and still running. */
+  const onToday = (job: (typeof rows)[number]["job"]) =>
+    !job.scheduledAt ||
+    localDate(job.scheduledAt) === today ||
+    (job.startedAt !== null && job.finishedAt === null);
+
+  // What was measured on the orders of Today (C-08), on this visit or an earlier one.
+  const measured = await phoneMeasurementsOf(db, personId, [
+    ...new Set(rows.filter((r) => onToday(r.job)).map((r) => r.order.id)),
+  ]);
+
   // The Pix charge of each order that waits for money (B-23): the QR on the phone.
   const pixByOrder = await orderPixViews(
     db,
@@ -92,15 +110,15 @@ export async function loadInstallerDay(
 
   const jobs: InstallerJob[] = [];
   const progress: Record<string, JobProgress> = {};
+  const measurements: PhoneMeasurements = { templates, byJob: {} };
   const agenda: InstallerAgendaJob[] = [];
   for (const { job, order, client } of rows) {
     const date = job.scheduledAt ? localDate(job.scheduledAt) : today;
-    const running = job.startedAt !== null && job.finishedAt === null;
     const district = client.district ?? "";
     const cityId = cities.get(order.cityId) ?? "blumenau";
     const accessStatus = client.accessStatus ?? "pending";
     const summary = district ? `${order.title} · ${district}` : order.title;
-    if (date === today || running) {
+    if (onToday(job)) {
       if (order.status === "lost") continue;
       jobs.push({
         id: job.id,
@@ -130,6 +148,11 @@ export async function loadInstallerDay(
       };
       const pix = jobProgress.status === "awaitingPayment" ? pixByOrder.get(order.id) : undefined;
       progress[job.id] = pix ? { ...jobProgress, pix } : jobProgress;
+      measurements.byJob[job.id] = (measured.get(order.id) ?? []).map((set) => ({
+        ...set,
+        // Only what this person took on this very visit is continued here (`saveMeasurements`).
+        mine: set.jobId === job.id && set.takenBy.id === personId,
+      }));
     } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {
       agenda.push({
         id: job.id,
@@ -238,6 +261,7 @@ export async function loadInstallerDay(
     today,
     jobs,
     progress,
+    measurements,
     agenda,
     helping,
     doneThisMonth: Number(done?.n ?? 0),

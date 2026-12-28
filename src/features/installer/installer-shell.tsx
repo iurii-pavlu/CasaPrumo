@@ -9,6 +9,7 @@ import { MapBackground } from "@/components/common/map-background";
 import { useSwitchLocale } from "@/components/common/locale-switch";
 import type { InstallerData } from "./data";
 import { InstallerChat } from "./installer-chat";
+import { MeasurementsProvider } from "./measurements-context";
 import { PixTestModeBadge } from "./pix-charge";
 import { WorkdayProvider } from "./workday-context";
 import { formatDayParts } from "@/lib/dates";
@@ -79,7 +80,9 @@ export function InstallerShell({ data, children }: { data: InstallerData; childr
             </button>
           </header>
 
-          <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-3.5 pb-24">{children}</main>
+          <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-3.5 pb-24">
+            <MeasurementsProvider data={data}>{children}</MeasurementsProvider>
+          </main>
 
           <nav
             aria-label={t("nav.label")}
