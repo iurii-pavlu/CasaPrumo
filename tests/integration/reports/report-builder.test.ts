@@ -250,10 +250,10 @@ describe("report builder on the database (C-18)", () => {
 
   it("refuses before reading: ad reports to the accountant, every report to the other roles", async () => {
     await inWorld(async (tx) => {
-      const accountant = dbRepositories(tx, {
-        role: "accountant",
-        personId: await personOf(tx, "accountant"),
-      });
+      // Both people exist before the first request: in the accountant's scope nobody can be added.
+      const accountantId = await personOf(tx, "accountant");
+      const managerId = await personOf(tx, "manager");
+      const accountant = dbRepositories(tx, { role: "accountant", personId: accountantId });
       for (const type of ["ads", "contractors"] as const)
         await expect(accountant.reports.load({ type, range: RANGE })).rejects.toBeInstanceOf(AccessDenied);
       await expect(accountant.reports.load({ type: "pnl", range: RANGE })).resolves.toMatchObject({
@@ -261,7 +261,7 @@ describe("report builder on the database (C-18)", () => {
         campaigns: [],
         team: [],
       });
-      const manager = dbRepositories(tx, { role: "manager", personId: await personOf(tx, "manager") });
+      const manager = dbRepositories(tx, { role: "manager", personId: managerId });
       await expect(manager.reports.load({ type: "pnl", range: RANGE })).rejects.toBeInstanceOf(AccessDenied);
     });
   });
