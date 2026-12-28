@@ -12,7 +12,7 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
-import { closeActiveCharge, ManualPaymentError } from "@/server/payments/manual";
+import { closeActiveCharge, ManualPaymentError } from "@/server/payments/close-charge";
 import type { PixProvider } from "@/server/payments/types";
 import { orderNumber } from "@/server/repositories/db/shared";
 

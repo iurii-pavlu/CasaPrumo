@@ -44,14 +44,13 @@ export type LedgerErrorCode =
   | "NO_RECEIPT";
 
 export class LedgerError extends Error {
-  readonly code: LedgerErrorCode;
-  readonly errors: LedgerErrors;
-  // No parameter properties: plain Node (the worker) strips types but does not transform them.
-  constructor(code: LedgerErrorCode, message: string, errors: LedgerErrors = {}) {
+  constructor(
+    readonly code: LedgerErrorCode,
+    message: string,
+    readonly errors: LedgerErrors = {},
+  ) {
     super(message);
     this.name = "LedgerError";
-    this.code = code;
-    this.errors = errors;
   }
 }
 
