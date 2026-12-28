@@ -11,7 +11,9 @@
  * where the key is missing, and never overwrites a file that is there.
  *
  * The one exception is a client erased at their request (LGPD, C-30b): the files of their visits and
- * quotes are not copied, a copy that is still there is deleted, and a restore leaves them out.
+ * quotes are not copied, a copy that is still there is deleted, and a restore leaves them out. Their
+ * closed archive (C-30c, `archive/<client id>/`) is copied like any file, by `archiveCopier` within
+ * minutes, and only then do the copies of the visits go; on its day its copy is deleted too.
  */
 import type { Readable } from "node:stream";
 import { and, desc, eq } from "drizzle-orm";
@@ -21,7 +23,7 @@ import { s3SettingsFromEnv, type S3Settings } from "@/server/files/storage";
 import { errorText } from "@/server/jobs/runner";
 import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
-import { erasedFolders, inFolders, isPracticeCopy, thisPanel } from "./erasure-list";
+import { ARCHIVE, archiveFolder, erasedFolders, inFolders, isPracticeCopy, thisPanel } from "./erasure-list";
 import { AGE_SUFFIX, exactly, upload } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 import { sendAlert } from "./service";
@@ -69,7 +71,7 @@ export interface FilesCopyPlan {
   upload: { key: string; size: number }[];
   /** Objects already offsite with the right size. */
   present: number;
-  /** Objects offsite with another size than this file encrypted: never overwritten, an error. */
+  /** Objects offsite with another size than this file encrypted: never overwritten, an error (but see `archive/`). */
   conflicts: string[];
 }
 
@@ -88,6 +90,8 @@ export function planFilesCopy(
     const offsite = remote.get(filesOffsiteKey(bucket, key));
     if (offsite === undefined) plan.upload.push({ key, size });
     else if (offsite === encryptedSize(size)) plan.present += 1;
+    // The record of an archive is written again when an erasure that failed at its very end is repeated.
+    else if (key.startsWith(`${ARCHIVE}/`)) plan.upload.push({ key, size });
     else plan.conflicts.push(key);
   }
   return plan;
@@ -105,6 +109,60 @@ export function storageBucket(settings: S3Settings, bucket = settings.bucket): O
     recipient: "",
     host: url.host,
   });
+}
+
+/** Encrypts one file of the storage and sends it to the offsite bucket; answers the bytes sent. */
+async function sendFile(
+  { driver, store, recipient }: { driver: FilesCryptoDriver; store: OffsiteStore; recipient: string },
+  bucket: string,
+  file: { key: string; size: number },
+  plain: Readable,
+  signal?: AbortSignal,
+): Promise<number> {
+  const length = encryptedSize(file.size);
+  // The size from the listing is checked on the way: a file changed since it was listed fails
+  // here instead of leaving a copy that does not match.
+  const body = exactly(driver.encryptStream(plain, recipient, signal), length, file.key);
+  try {
+    await upload(store, filesOffsiteKey(bucket, file.key), body, length, signal);
+  } catch (error) {
+    throw new Error(`Upload of ${file.key} failed: ${errorText(error)}`);
+  }
+  return length;
+}
+
+/** Copies the closed archive of one erased client offsite; true once all of it is there. */
+export type ArchiveCopier = (clientId: string, signal?: AbortSignal) => Promise<boolean>;
+
+/**
+ * The copier of closed archives (LGPD, C-30c), or null while the offsite copy or the storage is off. It
+ * does not wait for the night: until the archive is offsite, a lost server would lose the messages.
+ */
+export function archiveCopier(
+  options: Pick<FilesCopyOptions, "driver" | "store" | "source" | "env">,
+): ArchiveCopier | null {
+  // Also asked during a restore, where the public key may be missing: then nothing can be sent.
+  const settings = readOffsiteSettings(options.env, { forRestore: true });
+  const storage = s3SettingsFromEnv(options.env ?? process.env);
+  if (!settings?.recipient || !storage || !BUCKET_NAME.test(storage.bucket)) return null;
+  const store = (options.store ?? ((s) => new S3OffsiteStore(s)))(settings);
+  const source = (options.source ?? ((s) => storageBucket(s)))(storage);
+  return async (clientId, signal) => {
+    const folder = archiveFolder(clientId);
+    const objects = await source.list(folder, signal);
+    // Not in this storage: a new server whose files are not restored yet.
+    if (objects.size === 0) return false;
+    const remote = await store.list(`${OFFSITE_FILES}/${storage.bucket}/${folder}`, signal);
+    for (const file of planFilesCopy(objects, remote, storage.bucket).upload)
+      await sendFile(
+        { driver: options.driver, store, recipient: settings.recipient },
+        storage.bucket,
+        file,
+        await source.get(file.key, signal),
+        signal,
+      );
+    return true;
+  };
 }
 
 export interface FilesCopyOptions {
@@ -181,8 +239,11 @@ export async function runFilesCopy(db: BackupDb, options: FilesCopyOptions): Pro
     const here = await thisPanel(db, options.env);
     const sweeps = !(await isPracticeCopy(store, here, signal));
     const erased = await erasedFolders(db);
-    for (const key of [...objects.keys()]) if (inFolders(key, erased)) objects.delete(key);
-    const gone = [...remote.keys()].filter((key) => sweeps && inFolders(key.slice(prefix.length), erased));
+    for (const key of [...objects.keys()])
+      if (inFolders(key, erased.never) || (!sweeps && key.startsWith(`${ARCHIVE}/`))) objects.delete(key);
+    const gone = [...remote.keys()].filter(
+      (key) => sweeps && inFolders(key.slice(prefix.length), erased.sweep),
+    );
     await store.delete(gone, signal);
     const plan = planFilesCopy(objects, remote, storage.bucket);
     if (plan.conflicts.length > 0)
@@ -192,28 +253,26 @@ export async function runFilesCopy(db: BackupDb, options: FilesCopyOptions): Pro
     let bytes = 0;
     const sent: string[] = [];
     for (const file of plan.upload) {
-      const length = encryptedSize(file.size);
       let plain: Readable;
       try {
         plain = await source.get(file.key, signal);
       } catch (error) {
         // The client was erased since the listing: the file is gone, as it should be.
-        if (inFolders(file.key, await erasedFolders(db))) continue;
+        if (inFolders(file.key, (await erasedFolders(db)).never)) continue;
         throw error;
       }
-      // The size from the listing is checked on the way: a file changed since it was listed fails
-      // here instead of leaving a copy that does not match.
-      const body = exactly(driver.encryptStream(plain, settings.recipient, signal), length, file.key);
-      try {
-        await upload(store, filesOffsiteKey(storage.bucket, file.key), body, length, signal);
-      } catch (error) {
-        throw new Error(`Upload of ${file.key} failed: ${errorText(error)}`);
-      }
-      bytes += length;
+      bytes += await sendFile(
+        { driver, store, recipient: settings.recipient },
+        storage.bucket,
+        file,
+        plain,
+        signal,
+      );
       sent.push(file.key);
     }
     // A client erased while this ran: their copies may have been sent after the erasure looked here.
-    const since = await erasedFolders(db);
+    // Those of an archive that is not offsite yet stay for `eraseOffsiteCopies`.
+    const since = (await erasedFolders(db)).sweep;
     const late = sent.filter((key) => inFolders(key, since));
     await store.delete(
       late.map((key) => filesOffsiteKey(storage.bucket, key)),

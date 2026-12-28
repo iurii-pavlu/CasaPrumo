@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { eraseClientAction, previewErasureAction, type ErasureRefusal } from "./client-erasure-actions";
+import { formatDate, localDateOf } from "@/lib/dates";
 import { nameConfirmed, type ErasurePreview } from "./erasure";
 
 interface Props {
@@ -25,7 +26,7 @@ interface Props {
 
 /**
  * «Удалить по запросу» with the database (LGPD, C-30; docs/LGPD.md): what goes,
- * what stays, what the owner does by hand, then the client's name typed as the
+ * what goes into the closed archive and until when (C-30c), what stays, what the owner does by hand, then the client's name typed as the
  * confirmation. Open orders and cases stop it; money that does not match is
  * confirmed on its own.
  */
@@ -75,6 +76,7 @@ export function EraseClientDialog({ clientId, name, onClose, onErased }: Props) 
   const ready =
     !!preview && !blocked && requested && (!money || settled) && nameConfirmed(preview.name, typed) && !busy;
   const shown = preview?.name ?? name;
+  const until = preview?.archiveUntil ? formatDate(localDateOf(preview.archiveUntil)) : null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -109,6 +111,12 @@ export function EraseClientDialog({ clientId, name, onClose, onErased }: Props) 
                 <dt className="font-semibold">{t("server.goesTitle")}</dt>
                 <dd>{t("server.goes", preview.counts)}</dd>
               </div>
+              {until && (
+                <div data-testid="erase-archive">
+                  <dt className="font-semibold">{t("server.archiveTitle", { date: until })}</dt>
+                  <dd>{t("server.archive", preview.counts)}</dd>
+                </div>
+              )}
               <div>
                 <dt className="font-semibold">{t("server.staysTitle")}</dt>
                 <dd>
@@ -120,6 +128,7 @@ export function EraseClientDialog({ clientId, name, onClose, onErased }: Props) 
               <div>
                 <dt className="font-semibold">{t("server.byHandTitle")}</dt>
                 <dd>{t("server.byHand")}</dd>
+                <dd>{until ? t("server.tellArchive", { date: until }) : t("server.tell")}</dd>
               </div>
             </dl>
             <p className="rounded-md bg-warning-soft px-3 py-2">{t("server.dispute")}</p>

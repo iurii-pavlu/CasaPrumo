@@ -2,6 +2,7 @@ import ptAiVisibility from "./pt-BR/aiVisibility.json";
 import ptBackupSettings from "./pt-BR/backupSettings.json";
 import ptBackups from "./pt-BR/backups.json";
 import ptBlocks from "./pt-BR/blocks.json";
+import ptClientArchives from "./pt-BR/clientArchives.json";
 import ptCommon from "./pt-BR/common.json";
 import ptCompanySettings from "./pt-BR/companySettings.json";
 import ptContractorPanel from "./pt-BR/contractorPanel.json";
@@ -33,6 +34,7 @@ import ruAiVisibility from "./ru/aiVisibility.json";
 import ruBackupSettings from "./ru/backupSettings.json";
 import ruBackups from "./ru/backups.json";
 import ruBlocks from "./ru/blocks.json";
+import ruClientArchives from "./ru/clientArchives.json";
 import ruCommon from "./ru/common.json";
 import ruCompanySettings from "./ru/companySettings.json";
 import ruContractorPanel from "./ru/contractorPanel.json";
@@ -70,6 +72,7 @@ import ruAccount from "./ru/account.json";
  */
 export const messages = {
   ru: {
+    ...ruClientArchives,
     ...ruCommon,
     ...ruShell,
     ...ruBlocks,
@@ -103,6 +106,7 @@ export const messages = {
     ...ruAccount,
   },
   "pt-BR": {
+    ...ptClientArchives,
     ...ptCommon,
     ...ptShell,
     ...ptBlocks,

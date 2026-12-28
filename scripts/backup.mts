@@ -45,6 +45,7 @@ import { parseArgs } from "node:util";
 import { createDb } from "@/db/client";
 import { recordAuditEvent, systemContext, verifyAuditChain } from "@/server/audit";
 import {
+  archiveCopier,
   backupForRestore,
   businessRows,
   parseRestoreTime,
@@ -81,6 +82,7 @@ import {
   repeatErasures,
   saidToBeListed,
 } from "@/server/clients/erase-offsite";
+import { eraseClientFiles } from "@/server/clients/erase-files";
 import { fileStorage, s3SettingsFromEnv } from "@/server/files/storage";
 
 if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
@@ -178,7 +180,9 @@ async function saveErasuresFirst(): Promise<void> {
     const settings = readOffsiteSettings(process.env, { forRestore: true });
     if (!settings) return;
     const store = new S3OffsiteStore(settings);
-    const { failed } = await eraseOffsiteCopies(db, store, manual);
+    const { failed } = await eraseOffsiteCopies(db, store, manual, {
+      copyArchive: archiveCopier({ driver }),
+    });
     await keepErasureList(db, store, await thisPanel(db));
     if (failed > 0) throw new Error(`${failed} erasure(s) not finished`);
   } catch (error) {
@@ -211,7 +215,9 @@ async function repeatAfterRestore(): Promise<void> {
       );
       return;
     }
-    const result = await repeatErasures(db, new S3OffsiteStore(settings), fileStorage(), manual);
+    const result = await repeatErasures(db, new S3OffsiteStore(settings), fileStorage(), manual, {
+      copyArchive: archiveCopier({ driver }),
+    });
     console.log(`Erased clients (LGPD): ${result.listed} on the list, ${result.repeated} erased again.`);
     if (result.openOrders.length > 0)
       console.log(
@@ -444,6 +450,19 @@ try {
     console.log(
       `Done: files of ${result.from}, ${result.restored} file(s) decrypted (${size(result.bytes)}), ${result.skipped} already there${result.erased > 0 ? `, ${result.erased} left out (clients erased at their request)` : ""}.`,
     );
+    const app = values["to-bucket"] === undefined ? fileStorage() : null;
+    if (app) {
+      // Photos of an erased client whose closed archive was not all offsite: into the archive (C-30c).
+      const moved = await eraseClientFiles(db, app, manual, { again: true });
+      if (moved.archived > 0)
+        console.log(`Erased clients (LGPD): ${moved.archived} photo(s) moved into their closed archive.`);
+      if (moved.failed > 0) {
+        console.log(
+          `Files of ${moved.failed} erased client(s) (LGPD) are not in their place. Run files-restore again before you start the panel.`,
+        );
+        process.exitCode = 1;
+      }
+    }
     if (problems.length > 0) {
       for (const problem of problems) console.log(`  - ${problem}: files of theirs may have been restored.`);
       process.exitCode = 1;

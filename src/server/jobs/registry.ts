@@ -11,6 +11,7 @@ import {
   backupWalCheck,
   restoreTest,
 } from "./backups";
+import { clientArchivesExpire } from "./client-archives-expire";
 import { clientErasuresOffsite } from "./client-erasures-offsite";
 import { clientFilesErase } from "./client-files";
 import { jobsMissedCheck } from "./job-alerts";
@@ -48,6 +49,7 @@ export const jobs: readonly JobDefinition[] = [
   metricEventsSync,
   clientFilesErase,
   clientErasuresOffsite,
+  clientArchivesExpire,
   morningDigest,
   serverMetricsCollect,
   serverMetricsRollup,

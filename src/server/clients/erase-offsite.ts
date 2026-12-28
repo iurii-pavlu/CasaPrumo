@@ -10,6 +10,10 @@
  * - `checkErasureList`: every hour (job `client_files_erase`) puts back what the list lacks and finds
  *   clients on it who are not erased here.
  *
+ * The photos and messages kept in a closed archive (C-30c, `archive.ts`) go the same way: they are
+ * copied offsite first, then the copies of the visits' files go; a restore puts them back into the
+ * archive; and the five years end on the same day whatever was restored.
+ *
  * An erasure cannot be undone, so it is repeated only when it is certain: the entry was made on this
  * panel (`erasedHere`) and this database was restored after it. Any other entry changes nothing and
  * is reported, for a person to decide.
@@ -22,9 +26,12 @@ import * as schema from "@/db/schema";
 import { setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
 import {
+  archiveUntil,
   ERASED_FOLDER,
   erasedFolders,
   erasedHere,
+  filesOffsiteKey,
+  foldersOfErasure,
   isPracticeCopy,
   keepErasureList,
   offsiteFileBuckets,
@@ -32,6 +39,7 @@ import {
   readErasureList,
   saveErasure,
   thisPanel,
+  type ArchiveCopier,
   type ErasureList,
   type ErasurePanel,
   type OffsiteStore,
@@ -39,13 +47,18 @@ import {
 } from "@/server/backups";
 import type { FileStorage } from "@/server/files/storage";
 import { orderNumber } from "@/server/repositories/db/shared";
-import { eraseClientFiles } from "./erase-files";
+import { addArchiveRow, gatherArchive, keptArchives } from "./archive";
+import { destroyExpiredArchives } from "./archive-expire";
+import { archiveStore, recordKey, writeRecord } from "./archive-store";
+import { emptyFolder, eraseClientFiles } from "./erase-files";
 
 export interface ErasedOffsite {
   /** Erasures on the list, with no copy of their files left offsite. */
   done: number;
   /** Encrypted copies deleted by this run. */
   files: number;
+  /** Erasures on the list whose closed archive is not all offsite yet: their copies stay until then. */
+  waiting: number;
   /** Erasures still waiting: the next run takes them again. */
   failed: number;
 }
@@ -72,14 +85,20 @@ async function emptyOffsite(
 type Env = Record<string, string | undefined>;
 
 /**
- * Lists offsite every erasure that is not there yet and deletes the offsite copies of its files. On a
+ * Lists offsite every erasure that is not there yet and deletes the offsite copies of its files; those
+ * of a client with a closed archive only once `copyArchive` says that the archive is offsite. On a
  * copy of the server's database (a PC) they wait: practising there must not reach the server's list.
  */
 export async function eraseOffsiteCopies(
   db: DbExecutor,
   store: OffsiteStore,
   context: AuditContext,
-  { now = () => new Date(), env, signal }: { now?: () => Date; env?: Env; signal?: AbortSignal } = {},
+  {
+    now = () => new Date(),
+    copyArchive = null,
+    env,
+    signal,
+  }: { now?: () => Date; copyArchive?: ArchiveCopier | null; env?: Env; signal?: AbortSignal } = {},
 ): Promise<ErasedOffsite> {
   const waiting = await withRowScope(db, systemScope, (tx) =>
     tx
@@ -88,12 +107,15 @@ export async function eraseOffsiteCopies(
         clientId: schema.clientErasures.clientId,
         erasedAt: schema.clientErasures.erasedAt,
         folders: schema.clientErasures.filePrefixes,
+        filesErasedAt: schema.clientErasures.filesErasedAt,
+        archiveUntil: schema.clientArchives.keepUntil,
       })
       .from(schema.clientErasures)
+      .leftJoin(schema.clientArchives, eq(schema.clientArchives.clientId, schema.clientErasures.clientId))
       .where(isNull(schema.clientErasures.offsiteErasedAt))
       .orderBy(asc(schema.clientErasures.erasedAt)),
   );
-  const result: ErasedOffsite = { done: 0, files: 0, failed: 0 };
+  const result: ErasedOffsite = { done: 0, files: 0, waiting: 0, failed: 0 };
   if (waiting.length === 0) return result;
   const here = await thisPanel(db, env);
   if (await isPracticeCopy(store, here, signal)) return result;
@@ -101,8 +123,23 @@ export async function eraseOffsiteCopies(
   for (const erasure of waiting) {
     try {
       // The list first: without it a restore would bring the person back.
-      await saveErasure(store, here, erasure, signal);
-      const files = await emptyOffsite(store, buckets, erasure.folders, signal);
+      const { entry } = await saveErasure(
+        store,
+        here,
+        { ...erasure, archived: erasure.archiveUntil !== null },
+        signal,
+      );
+      if (erasure.archiveUntil && erasure.archiveUntil > now()) {
+        const offsite = erasure.filesErasedAt !== null && (await copyArchive?.(erasure.clientId, signal));
+        if (!offsite) {
+          // The photos went into the archive a day ago and it is still not offsite: somebody must look.
+          if (erasure.filesErasedAt && now().getTime() - erasure.filesErasedAt.getTime() > 24 * 3_600_000)
+            result.failed += 1;
+          else result.waiting += 1;
+          continue;
+        }
+      }
+      const files = await emptyOffsite(store, buckets, entry.folders, signal);
       result.files += files;
       await withAudit(db, context, async (tx, audit) => {
         await setRowScope(tx, systemScope);
@@ -196,13 +233,40 @@ export interface RepeatedErasures {
   problems: string[];
 }
 
-/** Erases one client again, as the first time (the database empties every linked row, migration 0054). */
+/** Where the closed archives are while a restore repeats the erasures. */
+interface ArchivePlaces {
+  storage: FileStorage | null;
+  store: OffsiteStore;
+  buckets: readonly string[];
+  env?: Env;
+  signal?: AbortSignal;
+}
+
+/** Whether the record of the client's archive is still in the storage or offsite. */
+async function archiveThere(clientId: string, places: ArchivePlaces): Promise<boolean> {
+  const key = recordKey(clientId);
+  if ((await places.storage?.list(key))?.includes(key)) return true;
+  for (const bucket of places.buckets) {
+    const copy = filesOffsiteKey(bucket, key);
+    if ((await places.store.list(copy, places.signal)).has(copy)) return true;
+  }
+  return false;
+}
+
+/**
+ * Erases one client again, as the first time (the database empties every linked row, migration 0054).
+ * `archived`: their photos and messages were kept then, so they are kept again until the same day. The
+ * archive made then is the fuller one; only when it is nowhere is it made anew from this backup.
+ */
 async function eraseAgain(
   db: DbExecutor,
   context: AuditContext,
   clientId: string,
   erasedAt: Date,
+  archived: boolean,
+  places: ArchivePlaces,
 ): Promise<string[]> {
+  const anew = archived && !(await archiveThere(clientId, places));
   return withAudit(db, context, async (tx, audit) => {
     await setRowScope(tx, systemScope);
     await tx
@@ -211,10 +275,15 @@ async function eraseAgain(
       .where(eq(schema.orders.clientId, clientId))
       .orderBy(asc(schema.orders.id))
       .for("update");
+    const record = anew ? await gatherArchive(tx, clientId, erasedAt) : null;
+    const target = record && archiveStore(places.storage, places.env);
+    if (record && !target) throw new Error("ArchiveStorageMissing");
     await tx
       .update(schema.clients)
       .set({ deletedAt: erasedAt, updatedAt: new Date() })
       .where(and(eq(schema.clients.id, clientId), isNull(schema.clients.deletedAt)));
+    if (record || (archived && !anew))
+      await addArchiveRow(tx, clientId, erasedAt, record?.messages.length ?? null);
     const open = await openOrdersOf(tx, clientId);
     audit.record({
       section: "orders",
@@ -222,8 +291,9 @@ async function eraseAgain(
       entityType: "client",
       entityId: clientId,
       summaryRu: `Персональные данные клиента удалены повторно после восстановления из бэкапа (LGPD)${open.length > 0 ? `. Закройте заказы: ${open.join(", ")}` : ""}`,
-      diff: { after: { erased: true, erasedAt: erasedAt.toISOString(), openOrders: open } },
+      diff: { after: { erased: true, erasedAt: erasedAt.toISOString(), openOrders: open, archived } },
     });
+    if (record && target) await writeRecord(target, record);
     return open;
   });
 }
@@ -240,7 +310,11 @@ export async function repeatErasures(
   store: OffsiteStore,
   storage: FileStorage | null,
   context: AuditContext,
-  { env, signal }: { env?: Env; signal?: AbortSignal } = {},
+  {
+    copyArchive = null,
+    env,
+    signal,
+  }: { copyArchive?: ArchiveCopier | null; env?: Env; signal?: AbortSignal } = {},
 ): Promise<RepeatedErasures> {
   const here = await thisPanel(db, env);
   const restores = await restoresOf(db);
@@ -273,7 +347,9 @@ export async function repeatErasures(
         continue;
       }
       if (state === "live") {
-        result.openOrders.push(...(await eraseAgain(db, context, clientId, erasedAt)));
+        const archived = entry.archived && archiveUntil(erasedAt) > new Date();
+        const places = { storage, store, buckets, env, signal };
+        result.openOrders.push(...(await eraseAgain(db, context, clientId, erasedAt, archived, places)));
         result.repeated += 1;
       }
     } catch (error) {
@@ -283,16 +359,20 @@ export async function repeatErasures(
     // Also folders this database does not know (a visit planned after the backup was made), and again
     // on a second run, in case the first one could not remove them.
     try {
-      for (const folder of folders)
-        for (const key of (await storage?.list(folder)) ?? []) await storage?.delete(key);
-      if (!practice) await emptyOffsite(store, buckets, folders, signal);
+      const kept = (await keptArchives(db, [clientId])).has(clientId);
+      const archive = kept ? archiveStore(storage, env) : null;
+      if (storage) for (const folder of folders) await emptyFolder(storage, clientId, folder, archive);
+      // With an archive, `eraseOffsiteCopies` below: not before the archive itself is offsite.
+      if (!practice && !kept) await emptyOffsite(store, buckets, folders, signal);
     } catch (error) {
       result.filesLeft += 1;
       console.error(`[lgpd] files of erased client ${clientId} not removed yet:`, (error as Error).name);
     }
   }
-  if (storage) result.filesLeft += (await eraseClientFiles(db, storage, context)).failed;
-  result.filesLeft += (await eraseOffsiteCopies(db, store, context, { env, signal })).failed;
+  if (storage) result.filesLeft += (await eraseClientFiles(db, storage, context, { env })).failed;
+  result.filesLeft += (await eraseOffsiteCopies(db, store, context, { copyArchive, env, signal })).failed;
+  // The backup may be from before the day of an archive that was deleted since.
+  result.filesLeft += (await destroyExpiredArchives(db, storage, store, context, { env, signal })).failed;
   return result;
 }
 
@@ -411,6 +491,8 @@ export async function checkErasureList(
 /**
  * The storage folders a restore of the files leaves out: of the clients erased in this database, and
  * of those on this panel's list who are not in it (they came after the backup). Never of a live one.
+ * With a closed archive, photos of the visits that are still offsite are not all in it: they come back,
+ * and `eraseClientFiles` moves them there.
  */
 export async function foldersToLeaveOut(
   db: DbExecutor,
@@ -418,10 +500,13 @@ export async function foldersToLeaveOut(
   { env, signal }: { env?: Env; signal?: AbortSignal } = {},
 ): Promise<{ folders: Set<string>; problems: string[] }> {
   const here = await thisPanel(db, env);
-  const folders = await erasedFolders(db);
+  const erased = await erasedFolders(db);
   const list = await readErasureList(store, here, signal);
-  for (const entry of list.entries)
-    if (erasedHere(entry, here) && (await clientState(db, entry.clientId)) !== "live")
-      for (const folder of entry.folders) folders.add(folder);
-  return { folders, problems: list.unreadable.map(unreadable) };
+  for (const entry of list.entries) {
+    const erasedAt = erasedHere(entry, here);
+    if (!erasedAt || (await clientState(db, entry.clientId)) === "live") continue;
+    const archive = entry.archived ? archiveUntil(erasedAt) : null;
+    foldersOfErasure(erased, { ...entry, archive, offsiteDone: false });
+  }
+  return { folders: erased.leaveOut, problems: list.unreadable.map(unreadable) };
 }

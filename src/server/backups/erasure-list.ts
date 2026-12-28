@@ -7,7 +7,8 @@
  * One small object per client in the offsite bucket, `erasures/<client id>.json`: the client's
  * random id, the storage folders of their visits and quotes (random ids too, already readable in
  * the names of the offsite files), and which panel erased them when. Never a name, a phone or an
- * order number. It is the one thing sent there without age: the server has no private key, and the
+ * order number. Also whether their photos and messages were kept in a closed archive (C-30c), so that a
+ * restore keeps them again, for the same five years. It is the one thing sent there without age: the server has no private key, and the
  * list must be readable to check a restore without the owner's key.
  *
  * Two things can be wrong with a list, and neither may pass quietly:
@@ -19,7 +20,7 @@
  */
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import { sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { systemScope, withRowScope } from "@/server/access/rows";
 import type { OffsiteStore } from "./offsite-store";
@@ -35,6 +36,28 @@ const CHECKED_KEY = new RegExp(`^${ERASURES}/list-(\\d{1,20})-(local|[0-9a-f]{16
 /** The only storage folders an erasure may empty. */
 export const ERASED_FOLDER = new RegExp(`^(jobs|quotes)/${UUID}/$`);
 
+/** Folder of the closed archives of erased clients in the file storage (C-30c). */
+export const ARCHIVE = "archive";
+const ARCHIVE_FOLDER = new RegExp(`^${ARCHIVE}/${UUID}/$`);
+
+/** Where a client's closed archive is: `archive/<client id>/`. */
+export function archiveFolder(clientId: string): string {
+  const folder = `${ARCHIVE}/${clientId}/`;
+  if (!ARCHIVE_FOLDER.test(folder)) throw new Error("Not the id of a client");
+  return folder;
+}
+
+/** Until when the archive of a client erased at `erasedAt` is kept: the day the database checks too. */
+export function archiveUntil(erasedAt: Date): Date {
+  const until = new Date(erasedAt);
+  until.setUTCFullYear(until.getUTCFullYear() + ARCHIVE_YEARS);
+  // Erased on 29 February: five years later that is 28 February, as PostgreSQL counts.
+  if (until.getUTCMonth() !== erasedAt.getUTCMonth()) until.setUTCDate(0);
+  return until;
+}
+/** How long photos and messages are kept for a claim (the owner's word, Dec 28). */
+export const ARCHIVE_YEARS = 5;
+
 /** Which panel an erasure was made on. */
 export interface ErasurePanel {
   /** PostgreSQL's system identifier: the same in every copy restored from this database's backups. */
@@ -47,6 +70,8 @@ export interface SavedErasure {
   clientId: string;
   /** e.g. `jobs/<job id>/`, `quotes/<quote id>/`. */
   folders: string[];
+  /** Whether photos and messages were kept in the closed archive, `archive/<client id>/`, until `archiveUntil`. */
+  archived: boolean;
   /** The panels that erased this client, each with its time. */
   erasedOn: (ErasurePanel & { erasedAt: Date })[];
 }
@@ -124,7 +149,7 @@ async function readErasure(
   clientId: string,
   signal?: AbortSignal,
 ): Promise<SavedErasure | null> {
-  const { clientId: id, folders, erasedOn } = await fieldsOf(store, keyOf(clientId), signal);
+  const { clientId: id, folders, erasedOn, archived } = await fieldsOf(store, keyOf(clientId), signal);
   if (id !== clientId || !Array.isArray(folders) || !Array.isArray(erasedOn)) return null;
   if (!folders.every((f): f is string => typeof f === "string" && ERASED_FOLDER.test(f))) return null;
   const on: SavedErasure["erasedOn"] = [];
@@ -134,7 +159,7 @@ async function readErasure(
     if (typeof e.database !== "string" || typeof e.panel !== "string" || !isTime(erasedAt)) return null;
     on.push({ database: e.database, panel: e.panel, erasedAt });
   }
-  return on.length > 0 ? { clientId, folders, erasedOn: on } : null;
+  return on.length > 0 ? { clientId, folders, archived: archived === true, erasedOn: on } : null;
 }
 
 /** The whole list as `here` sees it. What cannot be read is named, never skipped silently. */
@@ -179,26 +204,37 @@ const putJson = (store: OffsiteStore, key: string, value: unknown, signal?: Abor
   return store.put(key, Readable.from([body]), body.length, signal, "application/json");
 };
 
+/** One erasure as the database knows it. */
+export interface KnownErasure {
+  clientId: string;
+  erasedAt: Date;
+  folders: readonly string[];
+  archived?: boolean;
+}
+
 /**
- * Puts one erasure of the panel `here` on the list; true when that changed it. An entry that is
+ * Puts one erasure of the panel `here` on the list; answers the entry as it is there now. An entry that is
  * there keeps its folders and its times: after a restore the database may know fewer of them than
  * the list does. One that cannot be read is written anew.
  */
 export async function saveErasure(
   store: OffsiteStore,
   here: ErasurePanel,
-  erasure: { clientId: string; erasedAt: Date; folders: readonly string[] },
+  erasure: KnownErasure,
   signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<{ changed: boolean; entry: SavedErasure }> {
   const { clientId, erasedAt } = erasure;
   const key = keyOf(clientId);
   const there = (await store.list(key, signal)).has(key) ? await readErasure(store, clientId, signal) : null;
   const folders = [...new Set([...(there?.folders ?? []), ...erasure.folders])].sort();
   const known = there?.erasedOn.some((e) => e.database === here.database && e.panel === here.panel);
-  if (there && known && folders.length === there.folders.length) return false;
+  const archived = (there?.archived ?? false) || (erasure.archived ?? false);
+  if (there && known && folders.length === there.folders.length && archived === there.archived)
+    return { changed: false, entry: there };
   const erasedOn = [...(there?.erasedOn ?? []), ...(known ? [] : [{ ...here, erasedAt }])];
-  await putJson(store, key, { clientId, folders, erasedOn }, signal);
-  return true;
+  const entry: SavedErasure = { clientId, folders, archived, erasedOn };
+  await putJson(store, key, entry, signal);
+  return { changed: true, entry };
 }
 
 /**
@@ -221,21 +257,64 @@ export async function keepErasureList(
         clientId: schema.clientErasures.clientId,
         erasedAt: schema.clientErasures.erasedAt,
         folders: schema.clientErasures.filePrefixes,
+        archived: isNotNull(schema.clientArchives.clientId).mapWith(Boolean),
       })
-      .from(schema.clientErasures),
+      .from(schema.clientErasures)
+      .leftJoin(schema.clientArchives, eq(schema.clientArchives.clientId, schema.clientErasures.clientId)),
   );
   let saved = 0;
-  for (const row of rows) if (await saveErasure(store, here, row, signal)) saved += 1;
+  for (const row of rows) if ((await saveErasure(store, here, row, signal)).changed) saved += 1;
   await putJson(store, checkedKeyOf(here), { checkedAt: at.toISOString() }, signal);
   return saved;
 }
 
+export interface ErasedFolders {
+  /** Nothing of these is copied offsite: folders of erased clients, and archives past their day. */
+  never: Set<string>;
+  /**
+   * Of those, the ones whose copies offsite go now. Not the visits of a client whose closed archive is
+   * not offsite yet: until then these copies are the only ones, and `eraseOffsiteCopies` deletes them.
+   */
+  sweep: Set<string>;
+  /** Of those, the ones a restore of the files leaves out: photos not in an archive offsite come back to go there. */
+  leaveOut: Set<string>;
+}
+
+/** What `never`, `sweep` and `leaveOut` hold of one erasure. `archive`: until when it is kept, or null without one. */
+export function foldersOfErasure(
+  folders: ErasedFolders,
+  erasure: { clientId: string; folders: readonly string[]; archive: Date | null; offsiteDone: boolean },
+  now: Date = new Date(),
+): void {
+  const { archive } = erasure;
+  const kept = archive !== null && archive > now;
+  for (const folder of erasure.folders) {
+    folders.never.add(folder);
+    if (!kept || erasure.offsiteDone) folders.sweep.add(folder);
+    if (!kept || !folder.startsWith("jobs/")) folders.leaveOut.add(folder);
+  }
+  if (archive !== null && !kept)
+    for (const set of [folders.never, folders.sweep, folders.leaveOut])
+      set.add(archiveFolder(erasure.clientId));
+}
+
 /** The storage folders of every erased client the database knows. */
-export async function erasedFolders(db: BackupDb): Promise<Set<string>> {
+export async function erasedFolders(db: BackupDb, now: Date = new Date()): Promise<ErasedFolders> {
   const rows = await withRowScope(db, systemScope, (tx) =>
-    tx.select({ folders: schema.clientErasures.filePrefixes }).from(schema.clientErasures),
+    tx
+      .select({
+        clientId: schema.clientErasures.clientId,
+        folders: schema.clientErasures.filePrefixes,
+        offsiteErasedAt: schema.clientErasures.offsiteErasedAt,
+        archive: schema.clientArchives.keepUntil,
+      })
+      .from(schema.clientErasures)
+      .leftJoin(schema.clientArchives, eq(schema.clientArchives.clientId, schema.clientErasures.clientId)),
   );
-  return new Set(rows.flatMap((row) => row.folders));
+  const folders: ErasedFolders = { never: new Set(), sweep: new Set(), leaveOut: new Set() };
+  for (const { offsiteErasedAt, ...row } of rows)
+    foldersOfErasure(folders, { ...row, offsiteDone: offsiteErasedAt !== null }, now);
+  return folders;
 }
 
 /** Whether the storage object `key` is in one of `folders`. */

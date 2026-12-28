@@ -1,0 +1,52 @@
+{
+  "clientArchives": {
+    "title": "Arquivo de clientes excluídos",
+    "intro": "O cliente pediu a exclusão dos dados e eles sumiram do painel. As fotos do serviço e as mensagens ficam aqui, fechadas, por cinco anos, só para o caso de reclamação ou disputa; depois são apagadas sozinhas, com as cópias. Para achar um arquivo, use o número do pedido.",
+    "empty": "Não há arquivos: nenhum cliente excluído tinha fotos ou mensagens.",
+    "find": "Número do pedido",
+    "nothingFound": "Não há arquivo com esse pedido.",
+    "orders": "Pedidos {orders}",
+    "keptUntil": "Será apagado em {date}",
+    "destroyed": "Apagado em {date}",
+    "erased": "Cliente excluído em {date}.",
+    "holds": "Fotos: {photos}. Mensagens: {messages}.",
+    "moving": "ainda sendo movidas",
+    "openings": "Quem abriu",
+    "open": "Abrir arquivo",
+    "reasons": {
+      "claim": "Reclamação sobre o serviço",
+      "payment": "Disputa sobre pagamento",
+      "authority": "Pedido da Justiça, do Procon ou de outro órgão",
+      "client_request": "O cliente pediu para ver os dados dele"
+    },
+    "ask": {
+      "title": "Abrir o arquivo: {orders}?",
+      "body": "O log registra quem abriu, quando e por quê. O arquivo fica aberto por meia hora.",
+      "reason": "Por que você está abrindo",
+      "cancel": "Cancelar",
+      "busy": "Abrindo…"
+    },
+    "view": {
+      "close": "Fechar arquivo",
+      "note": "Use só para esse motivo. Salve o que precisar para a disputa antes do dia em que o arquivo será apagado.",
+      "messages": "Mensagens ({n})",
+      "photos": "Fotos ({n})",
+      "sent": "enviada",
+      "notSent": "não enviada",
+      "kinds": {
+        "before": "antes do serviço",
+        "after": "depois do serviço",
+        "measurement": "medição"
+      }
+    },
+    "failed": {
+      "demo": "Na demonstração não há arquivos.",
+      "signed_out": "A sessão terminou. Entre de novo.",
+      "forbidden": "Só o dono abre um arquivo.",
+      "not_found": "O arquivo não está aqui: já foi apagado ou os arquivos ainda não foram restaurados da cópia.",
+      "storage": "O armazenamento de arquivos não está configurado neste servidor.",
+      "unreadable": "Esta chave não abre o arquivo. Confira SECRETS_MASTER_KEY: precisa ser a mesma do dia da exclusão.",
+      "error": "Não foi possível abrir. Tente de novo."
+    }
+  }
+}

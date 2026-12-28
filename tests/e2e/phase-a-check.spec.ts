@@ -77,6 +77,7 @@ const ownerScreens: Record<string, readonly string[]> = {
     "/settings/marketing",
     "/settings/server",
     "/settings/backups",
+    "/settings/archive",
   ],
   "installer app and screens outside the shell": [
     "/m",
