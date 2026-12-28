@@ -332,3 +332,11 @@ export const photoConsentAnswer = pgEnum("photo_consent_answer", ["no", "anonymo
 
 /** How the client answered (`photoConsentVias`, C-03): `on_site` is the installer's phone before Finish. */
 export const photoConsentVia = pgEnum("photo_consent_via", ["on_site", "whatsapp", "phone", "in_person"]);
+
+// ── AI visibility (C-21, BACKEND §22); values match src/lib/ai-visibility.ts ──
+
+/** Assistants whose answers are checked; C-25 asks the same ones over their APIs. */
+export const aiEngine = pgEnum("ai_engine", ["chatgpt", "gemini", "perplexity", "claude"]);
+
+/** The language a question is asked in. */
+export const aiPromptLang = pgEnum("ai_prompt_lang", ["pt", "en"]);
