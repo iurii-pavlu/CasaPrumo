@@ -8,13 +8,14 @@ import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import type { Experiment } from "@/demo/metrics";
+import { AiVisibilityCard } from "@/features/ai-visibility/ai-visibility-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { AlertsTab } from "./alerts-tab";
 import type { MetricsData } from "./data";
 import { MetricsDataProvider, useMetricsData } from "./metrics-context";
 import { AlertsCard, ChannelsCard, FunnelCard, LeadingCard } from "./main-blocks";
-import { AiVisibilityCard, ExperimentCard, SourcesStrip, UnitEconomicsCard } from "./more-blocks";
+import { ExperimentCard, SourcesStrip, UnitEconomicsCard } from "./more-blocks";
 import { OmtmCard } from "./omtm-card";
 
 const tabIds = ["funnel", "channels", "unit", "alerts", "experiments"] as const;
@@ -31,7 +32,7 @@ export function MetricsScreen({ data }: { data: MetricsData }) {
 }
 
 function MetricsTabs() {
-  const { experimentOfWeek, pastExperiments } = useMetricsData();
+  const { experimentOfWeek, pastExperiments, aiVisibility } = useMetricsData();
   const t = useTranslations("metrics");
   const tExp = useTranslations("metrics.experiment");
   const locale = useLocale();
@@ -115,7 +116,7 @@ function MetricsTabs() {
               <ChannelsCard />
             </div>
             <div className="lg:col-span-2">
-              <AiVisibilityCard />
+              <AiVisibilityCard data={aiVisibility} />
             </div>
             {experimentCard}
             <UnitEconomicsCard />
@@ -128,7 +129,7 @@ function MetricsTabs() {
 
       <TabsContent value="channels" className="flex flex-col gap-4" data-testid="metrics-tab-channels">
         <ChannelsCard />
-        <AiVisibilityCard />
+        <AiVisibilityCard data={aiVisibility} />
         <SourcesStrip />
       </TabsContent>
 

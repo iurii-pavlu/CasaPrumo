@@ -30,6 +30,7 @@ export function clientDataFile(
     address: data.clientProfiles[clientId]?.address,
     exportedAt: day,
     demo: source === "demo",
+    photoConsents: data.photoConsents,
   });
   return { content, rowCount: 1 + data.orders.filter((o) => o.clientId === clientId).length };
 }

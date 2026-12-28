@@ -684,6 +684,11 @@ export function OrdersScreen({
               }
             : undefined
         }
+        photoConsent={
+          data.photoConsents && (role === "owner" || role === "manager")
+            ? { consent: data.photoConsents[selectedOrder.number] ?? null, readOnly: !canEdit }
+            : undefined
+        }
         onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         agreement={data.agreements?.[selectedOrder.number]}
         onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}
@@ -965,6 +970,7 @@ export function OrdersScreen({
           onOpenChange={onLeadOpenChange}
           openOnArrival={leadOnArrival}
           clients={clientList}
+          campaigns={data.campaigns}
           defaultCityId={city === "all" ? "blumenau" : city}
           onSave={saveLead}
         />

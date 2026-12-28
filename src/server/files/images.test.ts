@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { ImageError, MAX_UPLOAD_BYTES, prepareImage, thumbnailOf } from "./images";
+import { ImageError, jpegOf, MAX_UPLOAD_BYTES, prepareImage, thumbnailOf } from "./images";
 
 /** A camera-like JPEG: `width` × `height` pixels, EXIF with GPS and the given orientation. */
 async function cameraJpeg(width: number, height: number, orientation = 1): Promise<Uint8Array> {
@@ -85,6 +85,13 @@ describe("prepareImage (B-21b, BACKEND §10)", () => {
     );
     expect(huge.byteLength).toBeLessThan(MAX_UPLOAD_BYTES);
     expect(await codeOf(prepareImage(huge))).toBe("TOO_LARGE");
+  });
+
+  it("turns a stored photo into a JPEG of the same size without metadata (C-03)", async () => {
+    const out = await prepareImage(await cameraJpeg(1200, 800));
+    const jpeg = await sharp(await jpegOf(out.bytes)).metadata();
+    expect([jpeg.format, jpeg.width, jpeg.height]).toEqual(["jpeg", 1200, 800]);
+    expect(jpeg.exif ?? jpeg.xmp ?? jpeg.iptc).toBeUndefined();
   });
 
   it("makes a thumbnail within the asked side", async () => {

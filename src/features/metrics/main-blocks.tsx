@@ -7,10 +7,11 @@ import { useChat } from "@/components/shell/chat-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { MetricsChannel } from "@/demo/metrics";
+import { formatDayMonth } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMetricsData } from "./metrics-context";
-import { biggestLoss, funnelRows, pct } from "./logic";
+import { biggestLoss, cacCents, funnelRows, MIN_N, pct } from "./logic";
 
 const dash = "—";
 
@@ -141,28 +142,46 @@ export function LeadingCard() {
   );
 }
 
-/** Channels for 7 days, all cities. CAC above the owner's limit is red. */
+/**
+ * Channels for 7 days, all cities. A CAC on fewer than MIN_N paid orders and a
+ * share of fewer than MIN_N leads are grey (BACKEND §20.1); a CAC above the
+ * owner's limit is red.
+ */
 export function ChannelsCard() {
   const t = useTranslations("metrics.channels");
   const tShort = useTranslations("metrics.channelsLong");
   const { channels: metricsChannels, cacLimitsCents } = useMetricsData();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
-  const cac = (c: Pick<MetricsChannel, "spendCents" | "paid">) =>
-    c.spendCents && c.paid > 0 ? Math.round(c.spendCents / c.paid) : null;
+  const grey = "text-muted-foreground";
+  const cac = (c: Pick<MetricsChannel, "spendCents" | "paid">, limit?: number) => {
+    const value = cacCents(c);
+    return (
+      <span
+        className={cn(
+          value !== null &&
+            (c.paid < MIN_N
+              ? grey
+              : limit !== undefined && value > limit && "font-semibold text-destructive"),
+        )}
+      >
+        {money(value)}
+      </span>
+    );
+  };
   const total = metricsChannels.reduce(
     (a, c) => ({
-      spendCents: a.spendCents + (c.spendCents ?? 0),
+      spendCents: c.spendCents === null ? a.spendCents : (a.spendCents ?? 0) + c.spendCents,
       dialogs: a.dialogs + c.dialogs,
       leads: a.leads + c.leads,
       agreed: a.agreed + c.agreed,
       paid: a.paid + c.paid,
       revenueCents: a.revenueCents + c.revenueCents,
     }),
-    { spendCents: 0, dialogs: 0, leads: 0, agreed: 0, paid: 0, revenueCents: 0 },
+    { spendCents: null as number | null, dialogs: 0, leads: 0, agreed: 0, paid: 0, revenueCents: 0 },
   );
   const share = (agreed: number, leads: number) => {
     const p = pct(agreed, leads);
-    return p === null ? dash : `${p}%`;
+    return p === null ? dash : <span className={cn(leads < MIN_N && grey)}>{p}%</span>;
   };
 
   const columns: Column<MetricsChannel>[] = [
@@ -178,7 +197,16 @@ export function ChannelsCard() {
       header: t("spend"),
       align: "right",
       sortValue: (c) => c.spendCents,
-      cell: (c) => money(c.spendCents),
+      cell: (c) => (
+        <span className="flex flex-col items-end">
+          {money(c.spendCents)}
+          {c.spendLate && (
+            <span className="text-xs text-warning">
+              {t("spendLate", { date: formatDayMonth(c.spendLate) })}
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       id: "dialogs",
@@ -208,19 +236,8 @@ export function ChannelsCard() {
       id: "cac",
       header: "CAC",
       align: "right",
-      cell: (c) => {
-        const value = cac(c);
-        const limit = cacLimitsCents[c.channel];
-        return (
-          <span
-            className={cn(
-              value !== null && limit !== undefined && value > limit && "font-semibold text-destructive",
-            )}
-          >
-            {money(value)}
-          </span>
-        );
-      },
+      sortValue: (c) => cacCents(c),
+      cell: (c) => cac(c, cacLimitsCents[c.channel]),
     },
   ];
 
@@ -244,8 +261,9 @@ export function ChannelsCard() {
             share: share(total.agreed, total.leads),
             paid: total.paid,
             revenue: money(total.revenueCents),
-            cac: money(cac(total)),
+            cac: cac(total),
           }}
+          footnote={t("fewData", { min: MIN_N })}
         />
       </div>
     </Card>
