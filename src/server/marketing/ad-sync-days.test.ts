@@ -4,7 +4,7 @@ import type { AdsDay, AdsReport } from "@/server/ads/types";
 import { linkCampaigns, planSync, syncRange, type KnownLink } from "./ad-sync-days";
 
 const TODAY = "2027-01-15";
-const RANGE = syncRange(TODAY, null);
+const RANGE = syncRange(TODAY, null, 28);
 const campaigns = [
   { id: "c5", code: "IG05", name: "Cortinas", channel: "meta" as const },
   { id: "c6", code: "IG06", name: "TV", channel: "meta" as const },
@@ -58,11 +58,12 @@ const plan = (r: AdsReport, known: KnownLink[] = [], days: SpendDay[] = []) => {
 };
 
 describe("the days a read covers", () => {
-  it("is the 28 days up to yesterday, longer after a pause, at most 90", () => {
+  it("is the platform's days up to yesterday, longer after a pause, at most 90", () => {
     expect(RANGE).toEqual({ from: "2026-12-18", to: "2027-01-14" });
-    expect(syncRange(TODAY, "2027-01-13")).toEqual(RANGE);
-    expect(syncRange(TODAY, "2026-12-01")).toEqual({ from: "2026-12-02", to: "2027-01-14" });
-    expect(syncRange(TODAY, "2026-01-01")).toEqual({ from: "2026-10-17", to: "2027-01-14" });
+    expect(syncRange(TODAY, "2027-01-13", 28)).toEqual(RANGE);
+    expect(syncRange(TODAY, "2026-12-01", 28)).toEqual({ from: "2026-12-02", to: "2027-01-14" });
+    expect(syncRange(TODAY, "2026-01-01", 28)).toEqual({ from: "2026-10-17", to: "2027-01-14" });
+    expect(syncRange(TODAY, null, 35)).toEqual({ from: "2026-12-11", to: "2027-01-14" });
   });
 });
 
@@ -208,6 +209,51 @@ describe("a campaign that gets another code", () => {
       "c5 2027-01-13": 300,
       "c5 2026-12-01": 200,
     });
+  });
+
+  it("takes along a number the platform does not give, and leaves «not known» behind, never 0", () => {
+    const typed = (campaignId: string, conversations: number | null) =>
+      saved(campaignId, "2027-01-14", 5000, { source: "csv", conversations });
+    const counts = (days: SpendDay[], of: AdsReport = r) =>
+      Object.fromEntries(run(of, known, days).changed.map((d) => [d.campaignId, d.conversations]));
+    expect(counts([typed("c5", 5)])).toEqual({ c5: null, c6: 5 });
+    expect(counts([typed("c5", null)])).toEqual({ c5: null, c6: null });
+    // Views and clicks were given for the new campaign, so none are left at the old one.
+    expect(run(r, known, [typed("c5", 5)]).changed.find((d) => d.campaignId === "c5")).toMatchObject({
+      spendCents: 0,
+      impressions: 0,
+      clicks: 0,
+    });
+    // The new campaign has a number of its own: both stay where they were.
+    expect(counts([typed("c5", 5), typed("c6", 3)])).toEqual({ c5: 5, c6: 3 });
+    // Another campaign keeps the old code on that day: the number stays with it.
+    const shared = report([
+      day("1", "IG06 Reels", "2027-01-14", 5000),
+      day("2", "IG05 Outra", "2027-01-14", 2000),
+    ]);
+    expect(counts([typed("c5", 5)], shared)).toEqual({ c5: 5, c6: null });
+    // The platform gives the number itself: it is not added to the typed one.
+    const given = report([day("1", "IG06 Reels", "2027-01-14", 5000, { conversations: 4 })]);
+    expect(counts([typed("c5", 5)], given)).toEqual({ c5: 0, c6: 4 });
+  });
+
+  it("leaves such a number where it was when the day goes to two campaigns", () => {
+    const two = [...known, { externalId: "2", campaignId: "c5", lastSpendDay: "2027-01-14" }];
+    const split = report([day("1", "IG06", "2027-01-14", 100), day("2", "IG07", "2027-01-14", 200)]);
+    const { changed } = planSync({
+      report: split,
+      known: two,
+      campaigns: [...campaigns, { id: "c7", code: "IG07", name: "Nichos", channel: "meta" }],
+      channel: "meta",
+      saved: [saved("c5", "2027-01-14", 300, { conversations: 5 })],
+      range: RANGE,
+      today: TODAY,
+    });
+    expect(changed.map((d) => [d.campaignId, d.spendCents, d.conversations])).toEqual([
+      ["c6", 100, null],
+      ["c7", 200, null],
+      ["c5", 0, 5],
+    ]);
   });
 
   it("waits, whole, while one of its days cannot be read, so no money disappears or doubles", () => {

@@ -1,6 +1,6 @@
 /**
- * Reads the spend of an ad platform into `ad_spend_daily` (C-20,
- * docs/BACKEND.md §20.1), called by the job `ads_spend_sync`.
+ * Reads the spend of an ad platform into `ad_spend_daily` (C-20, C-23,
+ * docs/BACKEND.md §20.1), called by the jobs of `src/server/jobs/ads-spend.ts`.
  *
  * - The platform is read first, whole; only then one transaction writes the
  *   days, the links, the state and the journal. A read that fails half way
@@ -11,7 +11,12 @@
  */
 import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import { spendKey, type AdSyncErrorCode, type CsvChannel } from "@/features/marketing/ad-spend";
+import {
+  SPEND_REREAD_DAYS,
+  spendKey,
+  type AdSyncErrorCode,
+  type CsvChannel,
+} from "@/features/marketing/ad-spend";
 import { formatDate, localDateOf } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
@@ -58,7 +63,7 @@ export async function syncAdSpend(
         .from(state)
         .where(eq(state.channel, platform.channel));
     });
-    const range = syncRange(today, last?.through ?? null);
+    const range = syncRange(today, last?.through ?? null, SPEND_REREAD_DAYS[platform.channel]);
     const report = await platform.dailySpend(range, signal);
     signal?.throwIfAborted();
 

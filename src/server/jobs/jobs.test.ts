@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { adsSpendSync } from "./ads-spend";
+import { adsSpendSync, googleAdsSpendSync } from "./ads-spend";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
 import { notificationDispatch } from "./notifications";
@@ -44,11 +44,13 @@ describe("job registry (B-07)", () => {
     expect(pixLateRefunds.schedule).toBe("10 2 * * *");
   });
 
-  it("reads ad spend at 06:00, with retries (BACKEND §5, C-20)", () => {
+  it("reads ad spend from 06:00, each platform in its own job with retries (BACKEND §5, C-20, C-23)", () => {
     expect(jobs).toContain(adsSpendSync);
-    expect(adsSpendSync.name).toBe("ads_spend_sync");
-    expect(adsSpendSync.schedule).toBe("0 6 * * *");
-    expect(adsSpendSync.retryLimit).toBe(3);
+    expect(jobs).toContain(googleAdsSpendSync);
+    expect([adsSpendSync, googleAdsSpendSync].map((j) => [j.name, j.schedule, j.retryLimit])).toEqual([
+      ["ads_spend_sync", "0 6 * * *", 3],
+      ["google_ads_spend_sync", "5 6 * * *", 3],
+    ]);
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

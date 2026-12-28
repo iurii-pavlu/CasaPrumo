@@ -5,14 +5,16 @@ import { E2E_PASSWORD } from "./global-setup";
 import { passSecondFactor } from "./two-factor";
 
 /**
- * C-20 on the real database: what Marketing → «Кампании» says about ad spend
- * read from Meta. The rows are the ones the job writes (its own tests:
- * tests/integration/marketing/ad-sync.test.ts); nothing here talks to Meta.
+ * C-20 and C-23 on the real database: what Marketing → «Кампании» says about
+ * ad spend read from Meta Ads and Google Ads. The rows are the ones the jobs
+ * write (their own tests: tests/integration/marketing/ad-sync.test.ts);
+ * nothing here talks to a platform.
  */
 
 const DB_PORT = Number(process.env.AUTH_E2E_DB_PORT ?? 3102);
 const OWNER = "iurii@casaprumo.example";
 const CODE = "CPE20";
+const GOOGLE_CODE = "CPE23";
 
 test.use({ baseURL: `http://localhost:${DB_PORT}` });
 
@@ -32,10 +34,10 @@ const cleanUp = () =>
     await db.query("delete from ad_platform_campaigns");
     await db.query("delete from ad_platform_sync");
     await db.query(
-      "delete from ad_spend_daily where campaign_id in (select id from campaigns where code = $1)",
-      [CODE],
+      "delete from ad_spend_daily where campaign_id in (select id from campaigns where code in ($1, $2))",
+      [CODE, GOOGLE_CODE],
     );
-    await db.query("delete from campaigns where code = $1", [CODE]);
+    await db.query("delete from campaigns where code in ($1, $2)", [CODE, GOOGLE_CODE]);
   });
 
 async function shoot(page: Page, name: string) {
@@ -45,7 +47,7 @@ async function shoot(page: Page, name: string) {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow, `${name} at ${width}`).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: `test-results/screens/c20-db-${name}-${width}.png`, fullPage: true });
+    await page.screenshot({ path: `test-results/screens/${name}-${width}.png`, fullPage: true });
   }
 }
 
@@ -92,7 +94,7 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await expect(notes).toContainText("данные по 20/12");
     await expect(notes).toContainText("Vídeo da loja");
     await expect(notes).toContainText("R$ 19,90");
-    await shoot(page, "working");
+    await shoot(page, "c20-db-working");
 
     // Correcting a day that came from Meta says the next read will replace it.
     await page.getByTestId("add-spend").click();
@@ -100,8 +102,9 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await form.getByLabel("Кампания").selectOption({ label: `${CODE} · Teste E2E C-20` });
     await form.getByLabel("День").fill("2026-12-20");
     await expect(form.getByTestId("spend-saved-now")).toContainText("R$ 40,00 (автоматически)");
-    await expect(form.getByTestId("spend-from-api")).toBeVisible();
-    await shoot(page, "day");
+    await expect(form.getByTestId("spend-from-api")).toContainText("Последние 28 дней");
+    await expect(form.getByTestId("spend-from-api")).not.toContainText("переписок");
+    await shoot(page, "c20-db-day");
 
     await withOwnerDb((db) =>
       db.query(
@@ -112,8 +115,64 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await expect(notes).toContainText("Доступ закрыт: ключ истёк");
     await expect(notes).toContainText("дней с нечитаемыми цифрами: 2");
     await expect(notes).toContainText("на R$ 120,50 меньше, чем в рекламном кабинете (дней: 3)");
+    await expect(notes).toContainText("Обычно это удалённая кампания.");
     await expect(notes).toContainText("на R$ 30,00 больше, чем в рекламном кабинете (дней: 1)");
-    await shoot(page, "failed");
+    await shoot(page, "c20-db-failed");
+
+    // Google Ads has its own lines and its own number of days, whatever Meta's state is (C-23).
+    await withOwnerDb(async (db) => {
+      await db.query("delete from ad_platform_campaigns");
+      await db.query("delete from ad_platform_sync where channel = 'meta'");
+      await db.query(
+        "insert into ad_platform_sync (channel, last_ok_at, covered_through) values ('meta', now(), '2026-12-20')",
+      );
+      await db.query(
+        "insert into campaigns (code, name, channel) values ($1, 'Teste E2E C-23', 'google_ads')",
+        [GOOGLE_CODE],
+      );
+      await db.query(
+        `insert into ad_spend_daily (campaign_id, date, spend_cents, impressions, clicks, conversations, source)
+         select id, '2026-12-20', 3724, 400, 16, null, 'api' from campaigns where code = $1`,
+        [GOOGLE_CODE],
+      );
+      await db.query(
+        `insert into ad_platform_sync (channel, last_ok_at, covered_through, missing_cents, missing_days)
+         values ('google_ads', now(), '2026-12-20', 1950, 2)`,
+      );
+      await db.query(
+        `insert into ad_platform_campaigns (channel, external_id, name, recent_spend_cents, last_spend_day, last_seen_at)
+         select channel, '703', 'Pesquisa marca', 990, '2026-12-20', last_ok_at
+         from ad_platform_sync where channel = 'google_ads'`,
+      );
+    });
+    await openTab();
+    await expect(notes).toContainText("Meta Ads: автоматически, обновлено");
+    await expect(notes).toContainText("Google Ads: автоматически, обновлено");
+    await expect(notes).toContainText(
+      "Google Ads: в панели на R$ 19,50 меньше, чем в рекламном кабинете (дней: 2)",
+    );
+    // Google lists removed campaigns, so they are not given as the reason.
+    await expect(notes).not.toContainText("удалённая кампания");
+    await expect(notes).toContainText("Pesquisa marca");
+    await expect(notes).toContainText("например «GA02 TV»");
+    await shoot(page, "c23-db-both");
+
+    await page.getByTestId("add-spend").click();
+    await form.getByLabel("Кампания").selectOption({ label: `${GOOGLE_CODE} · Teste E2E C-23` });
+    await form.getByLabel("День").fill("2026-12-20");
+    await expect(form.getByTestId("spend-from-api")).toContainText("Последние 35 дней");
+    await expect(form.getByTestId("spend-from-api")).toContainText("Это не касается переписок");
+    await shoot(page, "c23-db-day");
+
+    await withOwnerDb((db) =>
+      db.query(
+        "update ad_platform_sync set error_code = 'CONFIG_INVALID', error_at = now() where channel = 'google_ads'",
+      ),
+    );
+    await openTab();
+    await expect(notes).toContainText("Google Ads: расход не загружается с");
+    await expect(notes).toContainText("не все ключи этой платформы");
+    await shoot(page, "c23-db-failed");
   } finally {
     await cleanUp();
   }

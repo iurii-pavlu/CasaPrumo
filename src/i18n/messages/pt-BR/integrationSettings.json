@@ -27,7 +27,7 @@
       "googleAds": {
         "name": "Google Ads",
         "purpose": "Gasto, impressões e cliques das campanhas por dia.",
-        "note": "Precisa do developer token do Google Ads."
+        "note": "Precisa de um projeto no Google Cloud com acesso à Google Ads API e do login de quem tem a conta de anúncios."
       },
       "ga4": {
         "name": "Google Analytics 4",

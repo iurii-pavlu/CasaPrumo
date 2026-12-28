@@ -27,7 +27,7 @@
       "googleAds": {
         "name": "Google Ads",
         "purpose": "Расход, показы и клики кампаний по дням.",
-        "note": "Нужен developer token Google Ads."
+        "note": "Нужен проект Google Cloud с доступом к Google Ads API и вход под аккаунтом, у которого есть рекламный кабинет."
       },
       "ga4": {
         "name": "Google Analytics 4",

@@ -1,4 +1,4 @@
-import { adsSpendSync } from "./ads-spend";
+import { adsSpendSync, googleAdsSpendSync } from "./ads-spend";
 import { auditChainCheck } from "./audit-chain-check";
 import { booksCheck } from "./books-check";
 import { auditDailyExport } from "./journal-file";
@@ -47,6 +47,7 @@ export const jobs: readonly JobDefinition[] = [
   metricEventsSync,
   morningDigest,
   adsSpendSync,
+  googleAdsSpendSync,
   serverMetricsCollect,
   serverMetricsRollup,
   updaterSync,

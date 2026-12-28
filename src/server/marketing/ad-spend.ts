@@ -11,7 +11,7 @@
  *   the same day cannot overwrite each other unseen.
  * - Every campaign touched has one journal entry with the days before and
  *   after, in the same transaction (invariant 7).
- * - The job `ads_spend_sync` (C-20, `ad-sync.ts`) writes through `writeDays` too.
+ * - The automatic reads (C-20, C-23, `ad-sync.ts`) write through `writeDays` too.
  * - Never a ledger row: the card charge is the ledger expense, so the P&L
  *   counts the money once (docs/BACKEND.md §20.1).
  */
@@ -99,7 +99,7 @@ async function saveDays(
 /**
  * Writes days that differ from `before`, one journal entry per campaign. The
  * caller holds `lockSpend` and read `before` under it. `actorId` is null for
- * the job `ads_spend_sync` (C-20); its entries say what each replaced day was
+ * the automatic reads (C-20, C-23); their entries say what each replaced day was
  * entered by.
  */
 export async function writeDays(

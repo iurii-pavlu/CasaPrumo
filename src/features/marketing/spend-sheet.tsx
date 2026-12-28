@@ -7,7 +7,14 @@ import { Button } from "@/components/ui/button";
 import { openingCashField } from "@/features/finance/opening-cash";
 import { localDateOf } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { spendKey, type SpendDay, type SpendForm, type SpendFormErrors } from "./ad-spend";
+import {
+  csvChannels,
+  SPEND_REREAD_DAYS,
+  spendKey,
+  type SpendDay,
+  type SpendForm,
+  type SpendFormErrors,
+} from "./ad-spend";
 import { sortCampaigns, type CampaignRow } from "./campaign-logic";
 import type { SaveSpendOutcome } from "./use-campaigns";
 
@@ -53,6 +60,10 @@ export function SpendSheet({ campaigns, days, day, onSave, onClose }: Props) {
   const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState(false);
   const saved = savedDay(campaignId, date);
+  /** The platform that reads this day again, when it came from one. */
+  const readFrom =
+    saved?.source === "api" &&
+    csvChannels.find((c) => c === campaigns.find(({ id }) => id === campaignId)?.channel);
 
   const open = (id: string, on: string) => {
     setCampaignId(id);
@@ -166,9 +177,10 @@ export function SpendSheet({ campaigns, days, day, onSave, onClose }: Props) {
             })}
           </p>
         )}
-        {saved?.source === "api" && (
+        {readFrom && (
           <p className="text-xs text-muted-foreground" data-testid="spend-from-api">
-            {t("spend.fromApi")}
+            {t("spend.fromApi", { days: SPEND_REREAD_DAYS[readFrom] })}
+            {readFrom === "google_ads" && ` ${t("spend.noConversations")}`}
           </p>
         )}
         <fieldset className="flex flex-col gap-1">

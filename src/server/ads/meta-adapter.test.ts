@@ -10,10 +10,10 @@ import {
   metaRead,
   metaRow,
   metaTotal,
-  recorded,
 } from "./fixtures/meta-insights";
+import { recorded } from "./fixtures/recorded";
 import { metaCents, MetaAdsAdapter } from "./meta-adapter";
-import { httpsGet, type AdsResponse } from "./transport";
+import { httpsSend, type AdsResponse } from "./transport";
 
 const NOW = new Date("2027-01-15T09:00:00Z");
 const RANGE = { from: "2026-12-18", to: "2027-01-14" };
@@ -212,7 +212,7 @@ describe("Meta Ads Insights (C-20)", () => {
 
 describe("the ad platforms' transport", () => {
   it("sends over https only", async () => {
-    await expect(httpsGet({ url: "http://graph.facebook.com/", headers: {} })).rejects.toMatchObject({
+    await expect(httpsSend({ url: "http://graph.facebook.com/", headers: {} })).rejects.toMatchObject({
       code: "CONFIG_INVALID",
     });
   });

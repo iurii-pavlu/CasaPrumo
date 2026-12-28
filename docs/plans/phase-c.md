@@ -87,7 +87,7 @@ Nothing here is bought or opened by us: each line is the owner's decision. Price
 
 ### 4.2 Meta Marketing API and Google Ads API (ad spend, C-20, C-23)
 - **Meta:** free. The owner's Meta Business account with the ad account, an app with the Marketing API, a system-user token in `.env` (`META_*`). For one's own ad account standard access to `ads_read` is enough and needs no App Review (Meta docs); it is rate-limited, fine for one daily sync.
-- **Google Ads:** free. Access now goes through a Google Cloud project (developer tokens are being retired, Google Ads blog 09/2026); new Basic access needs brand verification. Only worth it if he runs Google Ads; the sprint's KR is Instagram Ads.
+- **Google Ads:** free. No developer token is needed: Google retired them on 09/09/2026, ignores one that is sent and will refuse it in a later version ([Developer token](https://developers.google.com/google-ads/api/docs/api-policy/developer-token)). Access goes through a Google Cloud project; new Basic access needs brand verification, but one daily read fits into Explorer access, which does not (C-23, checked 28/12/2026). Only worth it if he runs Google Ads; the sprint's KR is Instagram Ads.
 - **Stub:** manual spend and CSV import (C-04) from the first day, so CAC never waits for an API.
 
 ### 4.3 Meta / Google accounts without CNPJ

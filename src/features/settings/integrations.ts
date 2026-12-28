@@ -56,9 +56,8 @@ export const integrations: readonly Integration[] = [
   },
   {
     id: "googleAds",
-    task: "C1",
+    task: "C-23",
     envVars: [
-      v("GOOGLE_ADS_DEVELOPER_TOKEN"),
       v("GOOGLE_ADS_CLIENT_ID", false),
       v("GOOGLE_ADS_CLIENT_SECRET"),
       v("GOOGLE_ADS_REFRESH_TOKEN"),

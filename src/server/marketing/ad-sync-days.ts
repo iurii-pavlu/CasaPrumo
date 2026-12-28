@@ -12,20 +12,18 @@ import {
   type SpendEntry,
 } from "@/features/marketing/ad-spend";
 import type { CampaignRef } from "@/features/marketing/campaign-logic";
-import type { AdsRange, AdsReport } from "@/server/ads/types";
+import type { AdsDay, AdsRange, AdsReport } from "@/server/ads/types";
 
-/** Meta does not change a figure after 28 days (Insights «Limits & Best Practices»), so each read takes them again. */
-export const SYNC_DAYS = 28;
 /** After a long pause a read goes back to the last day covered, at most this far. */
 export const SYNC_MAX_DAYS = 90;
 
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** Up to yesterday (today is not over), 28 days, longer after a pause. */
-export function syncRange(today: string, coveredThrough: string | null): AdsRange {
+/** Up to yesterday (today is not over), the platform's `SPEND_REREAD_DAYS`, longer after a pause. */
+export function syncRange(today: string, coveredThrough: string | null, rereadDays: number): AdsRange {
   const to = addDays(today, -1);
-  const usual = addDays(to, 1 - SYNC_DAYS);
+  const usual = addDays(to, 1 - rereadDays);
   const next = coveredThrough === null ? usual : addDays(coveredThrough, 1);
   const from = next < usual ? next : usual;
   const furthest = addDays(to, 1 - SYNC_MAX_DAYS);
@@ -131,8 +129,9 @@ export interface SyncInput {
  *
  * Another code in the name moves the campaign's money: every day it reports
  * leaves the old campaign, however it was entered there, as it is written to
- * the new one, so no day counts twice. A move that cannot be done for all of
- * its days waits: until then the campaign stays where it was, whole.
+ * the new one, so no day counts twice. A number typed for that day which the
+ * platform does not give goes along (`moveDays`). A move that cannot be done
+ * for all of its days waits: until then the campaign stays where it was, whole.
  */
 export function planSync(input: SyncInput): SyncPlan {
   const { report, known, campaigns, channel, saved, range } = input;
@@ -198,28 +197,77 @@ function daysFor(links: readonly Link[], { report, known, saved, range, today }:
   const before = new Map(saved.map((d) => [spendKey(d), d]));
   const byKey = new Map(entries.map((e) => [spendKey(e), e]));
   const was = new Map(links.filter(isMoved).map((l) => [l.externalId, l.was!]));
-  for (const { externalId, date } of report.days) {
-    const campaignId = was.get(externalId);
+  const movedDays = new Map<string, AdsDay[]>();
+  for (const day of report.days) {
+    const campaignId = was.get(day.externalId);
     if (!campaignId) continue;
-    const key = spendKey({ campaignId, date });
+    const key = spendKey({ campaignId, date: day.date });
     // Nothing else of the old campaign on that day: what it holds is the money that moved.
-    if (before.has(key) && !byKey.has(key))
-      byKey.set(key, { campaignId, date, spendCents: 0, impressions: 0, clicks: 0, conversations: 0 });
+    if (before.has(key) && !byKey.has(key)) movedDays.set(key, [...(movedDays.get(key) ?? []), day]);
   }
+  const { emptied, carried } = moveDays(movedDays, target, before, byKey);
 
-  const changed = [...byKey].flatMap(([key, entry]) => {
+  const changed = [...byKey, ...emptied].flatMap(([key, entry]) => {
     if (leftOut.has(key) || gone.has(key)) return [];
     const old = before.get(key);
-    // A count the platform did not give does not wipe one that is known.
+    // A count the platform did not give does not wipe one that is known, except where it moved away.
+    const known = (count: SpendCount) =>
+      entry[count] ?? (emptied.has(key) ? null : (old?.[count] ?? carried.get(key)?.[count] ?? null));
     const next: SpendEntry = {
       ...entry,
-      impressions: entry.impressions ?? old?.impressions ?? null,
-      clicks: entry.clicks ?? old?.clicks ?? null,
-      conversations: entry.conversations ?? old?.conversations ?? null,
+      impressions: known("impressions"),
+      clicks: known("clicks"),
+      conversations: known("conversations"),
     };
     return old?.source === "api" && sameFigures(old, next) ? [] : [next];
   });
   return { changed, leftOut, gone };
+}
+
+const spendCounts = ["impressions", "clicks", "conversations"] as const;
+type SpendCount = (typeof spendCounts)[number];
+
+/**
+ * What stays at the old campaign on the days that left it whole, and what they
+ * take along. Spend and the counts the platform gives are zero there now, as
+ * it gives them for the new campaign. A count it does not give (Google Ads:
+ * conversations) was typed or came from a CSV: it goes along and leaves «not
+ * known» behind. It stays where it was when the day went to two campaigns, or
+ * when the new one has a number of its own: nobody could say whose it is.
+ */
+function moveDays(
+  movedDays: ReadonlyMap<string, readonly AdsDay[]>,
+  target: ReadonlyMap<string, string | null>,
+  before: ReadonlyMap<string, SpendDay>,
+  byKey: ReadonlyMap<string, SpendEntry>,
+) {
+  const emptied = new Map<string, SpendEntry>();
+  const carried = new Map<string, Partial<Record<SpendCount, number>>>();
+  for (const [key, days] of movedDays) {
+    const { campaignId, date, ...old } = before.get(key)!;
+    const left: SpendEntry = {
+      campaignId,
+      date,
+      spendCents: 0,
+      impressions: 0,
+      clicks: 0,
+      conversations: 0,
+    };
+    const goals = new Set(days.map((d) => spendKey({ campaignId: target.get(d.externalId)!, date })));
+    const goal = goals.size === 1 ? [...goals][0]! : null;
+    for (const count of spendCounts) {
+      if (days.some((d) => d[count] !== null)) continue;
+      const free = goal !== null && (byKey.get(goal)?.[count] ?? before.get(goal)?.[count] ?? null) === null;
+      left[count] = free ? null : old[count];
+      const number = old[count];
+      if (free && number !== null) {
+        const along = carried.get(goal) ?? {};
+        carried.set(goal, { ...along, [count]: (along[count] ?? 0) + number });
+      }
+    }
+    emptied.set(key, left);
+  }
+  return { emptied, carried };
 }
 
 /**
