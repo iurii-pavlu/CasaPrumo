@@ -11,6 +11,7 @@
  *   the same day cannot overwrite each other unseen.
  * - Every campaign touched has one journal entry with the days before and
  *   after, in the same transaction (invariant 7).
+ * - The job `ads_spend_sync` (C-20, `ad-sync.ts`) writes through `writeDays` too.
  * - Never a ledger row: the card charge is the ledger expense, so the P&L
  *   counts the money once (docs/BACKEND.md §20.1).
  */
@@ -63,9 +64,13 @@ export interface SeenEntry extends SpendEntry {
   seen: number | null;
 }
 
-type Campaign = typeof schema.campaigns.$inferSelect;
+export type Campaign = typeof schema.campaigns.$inferSelect;
 
-/** Writes the days that differ, one journal entry per campaign; returns what was saved. */
+/** Every writer of spend waits for the others until its transaction ends. */
+export const lockSpend = (tx: DbExecutor) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext('cp:ad_spend'))`);
+
+/** Saves the days a person typed or imported; returns how many differed. */
 async function saveDays(
   tx: DbExecutor,
   audit: AuditRecorder,
@@ -75,7 +80,7 @@ async function saveDays(
   source: SpendSource,
   now: Date,
 ): Promise<{ saved: number; unchanged: number }> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('cp:ad_spend'))`);
+  await lockSpend(tx);
   const before = new Map((await loadSavedDays(tx, entries)).map((d) => [spendKey(d), d]));
   for (const entry of entries) {
     const current = before.get(spendKey(entry)) ?? null;
@@ -87,7 +92,35 @@ async function saveDays(
     return !current || !sameFigures(current, e);
   });
   if (changed.length === 0) throw new SpendError("UNCHANGED", "Every day is already saved like this");
+  await writeDays(tx, audit, { actorId, days: changed, before, campaigns, source, now });
+  return { saved: changed.length, unchanged: entries.length - changed.length };
+}
 
+/**
+ * Writes days that differ from `before`, one journal entry per campaign. The
+ * caller holds `lockSpend` and read `before` under it. `actorId` is null for
+ * the job `ads_spend_sync` (C-20); its entries say what each replaced day was
+ * entered by.
+ */
+export async function writeDays(
+  tx: DbExecutor,
+  audit: AuditRecorder,
+  {
+    actorId,
+    days: changed,
+    before,
+    campaigns,
+    source,
+    now,
+  }: {
+    actorId: string | null;
+    days: readonly SpendEntry[];
+    before: ReadonlyMap<string, SpendDay>;
+    campaigns: ReadonlyMap<string, Campaign>;
+    source: SpendSource;
+    now: Date;
+  },
+): Promise<void> {
   await tx
     .insert(schema.adSpendDaily)
     .values(
@@ -127,12 +160,12 @@ async function saveDays(
       diff: Object.fromEntries(
         days.map((d) => {
           const old = before.get(spendKey(d));
-          return [d.date, { ...(old && { before: figuresOf(old) }), after: figuresOf(d) }];
+          const was = old && { ...figuresOf(old), ...(source === "api" && { source: old.source }) };
+          return [d.date, { ...(was && { before: was }), after: figuresOf(d) }];
         }),
       ) satisfies AuditDiff,
     });
   }
-  return { saved: changed.length, unchanged: entries.length - changed.length };
 }
 
 function summaryOf(
@@ -152,11 +185,14 @@ function summaryOf(
   }
   const dates = days.map((d) => d.date).sort();
   const total = days.reduce((sum, d) => sum + d.spendCents, 0);
-  const replaced = days.filter((d) => before.has(spendKey(d))).length;
+  const old = days.flatMap((d) => before.get(spendKey(d)) ?? []);
+  const byHand = source === "api" ? old.filter((d) => d.source !== "api").length : 0;
+  const from = source === "api" ? "загружен сам из" : "из CSV";
   return (
-    `${what} из CSV ${CHANNEL_RU[campaign.channel]}: дней ${days.length} ` +
+    `${what} ${from} ${CHANNEL_RU[campaign.channel]}: дней ${days.length} ` +
     `(${formatDate(dates[0]!)} – ${formatDate(dates.at(-1)!)}), ${formatMoney(total)}` +
-    (replaced > 0 ? `, из них заменено ${replaced}` : "")
+    (old.length > 0 ? `, из них заменено ${old.length}` : "") +
+    (byHand > 0 ? ` (внесённых вручную или из CSV: ${byHand})` : "")
   );
 }
 

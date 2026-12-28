@@ -1,10 +1,12 @@
-/** Reads of ad spend (C-04): campaign totals, the latest days, and the remembered CSV columns. */
-import { and, desc, gte, inArray, lte, sql, sum } from "drizzle-orm";
+/** Reads of ad spend (C-04): campaign totals, the latest days, the remembered CSV columns, and the automatic read (C-20). */
+import { and, desc, eq, gt, gte, inArray, isNull, lte, sql, sum } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { parseCsvColumns, type CsvColumns } from "@/features/marketing/ad-csv";
 import {
+  adSyncErrorCodes,
   csvChannels,
   spendKey,
+  type AdSyncStatus,
   type CsvChannel,
   type SpendDay,
   type SpendEntry,
@@ -56,6 +58,73 @@ export async function loadSavedDays(
       ),
     );
   return rows.filter((r) => wanted.has(spendKey(r)));
+}
+
+/** Every saved day of these campaigns in the range (C-20). */
+export async function loadCampaignDays(
+  db: DbExecutor,
+  campaignIds: readonly string[],
+  { from, to }: { from: string; to: string },
+): Promise<SpendDay[]> {
+  if (campaignIds.length === 0) return [];
+  return db
+    .select(columns)
+    .from(schema.adSpendDaily)
+    .where(
+      and(
+        inArray(schema.adSpendDaily.campaignId, [...campaignIds]),
+        gte(schema.adSpendDaily.date, from),
+        lte(schema.adSpendDaily.date, to),
+      ),
+    );
+}
+
+/** Hours after which the last read of a platform counts as old (docs/BACKEND.md §20.3). */
+const STALE_HOURS = 26;
+
+/** How the automatic read of each platform stands (C-20); none before the first try. */
+export async function loadAdSync(db: DbExecutor, now: Date): Promise<AdSyncStatus[]> {
+  const rows = await db.select().from(schema.adPlatformSync);
+  const c = schema.adPlatformCampaigns;
+  const unlinked = await db
+    .select({ channel: c.channel, name: c.name, spendCents: c.recentSpendCents })
+    .from(c)
+    .innerJoin(
+      schema.adPlatformSync,
+      and(
+        eq(schema.adPlatformSync.channel, c.channel),
+        // Only those of the last whole read.
+        eq(schema.adPlatformSync.lastOkAt, c.lastSeenAt),
+      ),
+    )
+    .where(and(isNull(c.campaignId), gt(c.recentSpendCents, 0)))
+    .orderBy(desc(c.recentSpendCents));
+  return csvChannels.flatMap((channel) => {
+    const row = rows.find((r) => r.channel === channel);
+    if (!row || (row.lastOkAt === null && row.errorCode === null)) return [];
+    const { lastOkAt, coveredThrough, errorCode, errorAt } = row;
+    return [
+      {
+        channel,
+        last: lastOkAt && coveredThrough ? { readAt: lastOkAt.toISOString(), through: coveredThrough } : null,
+        stale: lastOkAt !== null && now.getTime() - lastOkAt.getTime() > STALE_HOURS * 3_600_000,
+        leftOut: row.leftOut,
+        gone: row.goneDays,
+        missing: row.missingDays > 0 ? { spendCents: row.missingCents, days: row.missingDays } : null,
+        extra: row.extraDays > 0 ? { spendCents: row.extraCents, days: row.extraDays } : null,
+        error:
+          errorCode && errorAt
+            ? {
+                code: adSyncErrorCodes.find((code) => code === errorCode) ?? "INTERNAL",
+                at: errorAt.toISOString(),
+              }
+            : null,
+        unlinked: unlinked
+          .filter((u) => u.channel === channel)
+          .map(({ name, spendCents }) => ({ name, spendCents })),
+      },
+    ];
+  });
 }
 
 /** Everything a campaign has cost, its latest day, and when and how spend was last entered. */

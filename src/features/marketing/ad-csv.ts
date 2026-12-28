@@ -356,22 +356,37 @@ export function readCsvSpend(table: CsvTable, columns: CsvColumns, today: string
 }
 
 /**
- * The panel's campaign behind a platform's campaign name: its code as a word
- * in the name («IG05 Cortineiro»; a code without digits only in brackets, as
- * it may be an ordinary word), else the same name. Null when none or several fit.
+ * The campaigns of the channel whose code stands in a platform's campaign name
+ * as a word («IG05 Cortineiro»); a code without digits only in brackets, as it
+ * may be an ordinary word.
+ */
+export function campaignsNamed<T extends CampaignRef>(
+  name: string,
+  campaigns: readonly T[],
+  channel: CsvChannel,
+): T[] {
+  const words = new Set(name.toUpperCase().split(/[^A-Z0-9]+/));
+  return campaigns.filter(
+    (c) =>
+      c.channel === channel &&
+      (/\d/.test(c.code) ? words.has(c.code) : name.toUpperCase().includes(`(${c.code})`)),
+  );
+}
+
+/**
+ * The panel's campaign behind a platform's campaign name: its code in the
+ * name, else the same name. Null when none or several fit.
  */
 export function suggestCampaign<T extends CampaignRef>(
   name: string,
   campaigns: readonly T[],
   channel: CsvChannel,
 ): T | null {
-  const own = campaigns.filter((c) => c.channel === channel);
-  const words = new Set(name.toUpperCase().split(/[^A-Z0-9]+/));
-  const byCode = own.filter((c) =>
-    /\d/.test(c.code) ? words.has(c.code) : name.toUpperCase().includes(`(${c.code})`),
-  );
+  const byCode = campaignsNamed(name, campaigns, channel);
   if (byCode.length > 0) return byCode.length === 1 ? byCode[0]! : null;
-  const same = own.filter((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const same = campaigns.filter(
+    (c) => c.channel === channel && c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+  );
   return same.length === 1 ? same[0]! : null;
 }
 
@@ -402,7 +417,7 @@ const sumOrNull = (a: number | null, b: number | null) =>
  * Names without a campaign (`assigned` null) are left out.
  */
 export function entriesOf(
-  lines: readonly CsvLine[],
+  lines: readonly Omit<CsvLine, "line">[],
   assigned: ReadonlyMap<string, string | null>,
 ): SpendEntry[] {
   const byKey = new Map<string, SpendEntry>();

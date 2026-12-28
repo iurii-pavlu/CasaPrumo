@@ -22,6 +22,8 @@ afterAll(() => pool.end());
 /** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0048). */
 const RLS_TABLES = [
   "ad_csv_columns",
+  "ad_platform_campaigns",
+  "ad_platform_sync",
   "ad_spend_daily",
   "ai_visibility_prompts",
   "ai_visibility_runs",

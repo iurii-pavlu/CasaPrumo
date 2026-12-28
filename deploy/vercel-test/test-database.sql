@@ -105,7 +105,8 @@ CREATE TYPE "public"."access_status" AS ENUM (
 
 CREATE TYPE "public"."ad_spend_source" AS ENUM (
     'manual',
-    'csv'
+    'csv',
+    'api'
 );
 
 
@@ -1871,6 +1872,50 @@ CREATE TABLE "public"."ad_csv_columns" (
     "columns" "jsonb" NOT NULL,
     "updated_by" "uuid",
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+--
+-- Name: ad_platform_campaigns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_platform_campaigns" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "channel" "public"."campaign_channel" NOT NULL,
+    "external_id" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "campaign_id" "uuid",
+    "recent_spend_cents" bigint NOT NULL,
+    "last_spend_day" "date",
+    "last_seen_at" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ad_platform_campaigns_external_id" CHECK (("external_id" ~ '^[0-9]{1,30}$'::"text")),
+    CONSTRAINT "ad_platform_campaigns_name" CHECK (("char_length"("name") <= 400)),
+    CONSTRAINT "ad_platform_campaigns_spend" CHECK (("recent_spend_cents" >= 0))
+);
+
+
+--
+-- Name: ad_platform_sync; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ad_platform_sync" (
+    "channel" "public"."campaign_channel" NOT NULL,
+    "last_ok_at" timestamp with time zone,
+    "covered_through" "date",
+    "left_out" integer DEFAULT 0 NOT NULL,
+    "gone_days" integer DEFAULT 0 NOT NULL,
+    "missing_cents" bigint DEFAULT 0 NOT NULL,
+    "missing_days" integer DEFAULT 0 NOT NULL,
+    "extra_cents" bigint DEFAULT 0 NOT NULL,
+    "extra_days" integer DEFAULT 0 NOT NULL,
+    "error_code" "text",
+    "error_at" timestamp with time zone,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ad_platform_sync_counts" CHECK ((LEAST(("left_out")::bigint, ("gone_days")::bigint, "missing_cents", ("missing_days")::bigint, "extra_cents", ("extra_days")::bigint) >= 0)),
+    CONSTRAINT "ad_platform_sync_error" CHECK ((("error_code" IS NULL) = ("error_at" IS NULL))),
+    CONSTRAINT "ad_platform_sync_ok" CHECK ((("last_ok_at" IS NULL) = ("covered_through" IS NULL)))
 );
 
 
@@ -4388,7 +4433,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(51, '16a04985243d792e1fedda1b3ff4d250d5cf4221d9fd74bae203e7d43b671425', 1798412810610),
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
-	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995);
+	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
+	(55, '0b09d03e1f56f1eae574cca8936ae2f79a26c824541702c6894e17da99714727', 1798435051503);
 
 
 --
@@ -4461,6 +4507,18 @@ INSERT INTO "pgboss"."version" ("version", "cron_on", "bam_on", "flow_on", "rein
 
 --
 -- Data for Name: ad_csv_columns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ad_platform_campaigns; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ad_platform_sync; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -5443,7 +5501,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 54, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
 
 
 --
@@ -5578,6 +5636,22 @@ ALTER TABLE ONLY "pgboss"."warning"
 
 ALTER TABLE ONLY "public"."ad_csv_columns"
     ADD CONSTRAINT "ad_csv_columns_pkey" PRIMARY KEY ("channel");
+
+
+--
+-- Name: ad_platform_campaigns ad_platform_campaigns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_platform_campaigns"
+    ADD CONSTRAINT "ad_platform_campaigns_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ad_platform_sync ad_platform_sync_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_platform_sync"
+    ADD CONSTRAINT "ad_platform_sync_pkey" PRIMARY KEY ("channel");
 
 
 --
@@ -6364,6 +6438,20 @@ CREATE INDEX "queue_stats_20261228_name_captured_on_deferred_count_queued_idx" O
 --
 
 CREATE INDEX "warning_i1" ON "pgboss"."warning" USING "btree" ("created_on" DESC);
+
+
+--
+-- Name: ad_platform_campaigns_campaign_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ad_platform_campaigns_campaign_idx" ON "public"."ad_platform_campaigns" USING "btree" ("campaign_id");
+
+
+--
+-- Name: ad_platform_campaigns_external_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ad_platform_campaigns_external_key" ON "public"."ad_platform_campaigns" USING "btree" ("channel", "external_id");
 
 
 --
@@ -7496,6 +7584,14 @@ ALTER TABLE ONLY "public"."ad_csv_columns"
 
 
 --
+-- Name: ad_platform_campaigns ad_platform_campaigns_campaign_id_campaigns_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ad_platform_campaigns"
+    ADD CONSTRAINT "ad_platform_campaigns_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: ad_spend_daily ad_spend_daily_campaign_id_campaigns_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8609,6 +8705,46 @@ CREATE POLICY "ad_csv_columns_read" ON "public"."ad_csv_columns" FOR SELECT TO "
 --
 
 CREATE POLICY "ad_csv_columns_write" ON "public"."ad_csv_columns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_platform_campaigns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_platform_campaigns" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_platform_campaigns ad_platform_campaigns_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_platform_campaigns_read" ON "public"."ad_platform_campaigns" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_platform_campaigns ad_platform_campaigns_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_platform_campaigns_write" ON "public"."ad_platform_campaigns" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: ad_platform_sync; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ad_platform_sync" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ad_platform_sync ad_platform_sync_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_platform_sync_read" ON "public"."ad_platform_sync" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ad_platform_sync ad_platform_sync_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ad_platform_sync_write" ON "public"."ad_platform_sync" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -9853,6 +9989,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "pgboss"."warning" TO "casaprumo_app"
 --
 
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ad_csv_columns" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ad_platform_campaigns"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ad_platform_campaigns" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ad_platform_sync"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ad_platform_sync" TO "casaprumo_app";
 
 
 --

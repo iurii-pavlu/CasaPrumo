@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import type { ChannelId } from "@/demo/marketing";
 import { formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import { AdSyncNotes } from "./ad-sync-notes";
 import { costPerLead, spendFreshness, type SpendDay } from "./ad-spend";
 import { campaignChannelOf, sortCampaigns, type CampaignRow } from "./campaign-logic";
 import { CampaignSheet } from "./campaign-sheet";
@@ -50,7 +51,10 @@ export function CampaignsTab({ data, campaigns, city, channelFilter, onClearFilt
       (city === "all" || c.cityId === null || c.cityId === city) &&
       (channel === null || c.channel === channel),
   );
-  const fresh = spendFreshness(campaigns.rows);
+  // A platform read by itself has its own line (C-20).
+  const fresh = spendFreshness(campaigns.rows).filter(
+    (f) => !data.adSync.some((s) => s.last && s.channel === f.channel),
+  );
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
 
   const columns: Column<CampaignRow>[] = [
@@ -152,6 +156,7 @@ export function CampaignsTab({ data, campaigns, city, channelFilter, onClearFilt
           </div>
         )}
       </div>
+      <AdSyncNotes platforms={data.adSync} />
       {fresh.length > 0 && (
         <ul
           className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"

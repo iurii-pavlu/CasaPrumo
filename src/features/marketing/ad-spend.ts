@@ -20,7 +20,42 @@ export const MAX_IMPORT_DAYS = 1000;
 export const csvChannels = ["meta", "google_ads"] as const satisfies readonly CampaignChannel[];
 export type CsvChannel = (typeof csvChannels)[number];
 
-export type SpendSource = "manual" | "csv";
+/** `api`: read from the platform by the job `ads_spend_sync` (C-20). */
+export type SpendSource = "manual" | "csv" | "api";
+
+/** Why the last read of a platform failed; the screen has a sentence for each. */
+export const adSyncErrorCodes = [
+  "CONFIG_INVALID",
+  "ACCESS_DENIED",
+  "RATE_LIMITED",
+  "UNAVAILABLE",
+  "REQUEST_REFUSED",
+  "RESPONSE_INVALID",
+  "CURRENCY",
+  "TIME_ZONE",
+  "VERSION_RETIRED",
+  "INTERNAL",
+] as const;
+export type AdSyncErrorCode = (typeof adSyncErrorCodes)[number];
+
+/** How the automatic read of a platform stands (C-20); a platform never read has none. */
+export interface AdSyncStatus {
+  channel: CsvChannel;
+  /** The last whole read and the last day it covered; null before the first one. */
+  last: { readAt: string; through: string } | null;
+  /** The last whole read is older than 26 hours (docs/BACKEND.md §20.3). */
+  stale: boolean;
+  /** Campaign-days the last read left as they were: unreadable, or of a campaign gone from the platform. */
+  leftOut: number;
+  gone: number;
+  /** What the account spent and the panel does not hold, and the other way round; null when they agree. */
+  missing: { spendCents: number; days: number } | null;
+  extra: { spendCents: number; days: number } | null;
+  /** The reads fail since then; null once one went well. */
+  error: { code: AdSyncErrorCode; at: string } | null;
+  /** Platform campaigns that spent and carry no code of the panel: their spend is in no figure. */
+  unlinked: { name: string; spendCents: number }[];
+}
 
 /** What a day holds; null = not known. */
 export interface SpendFigures {

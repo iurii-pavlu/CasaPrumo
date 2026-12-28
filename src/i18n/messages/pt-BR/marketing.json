@@ -134,7 +134,8 @@
         "fresh": "{channel}: {source}, lançado em {saved}, dados até {date}",
         "source": {
           "manual": "manual",
-          "csv": "do CSV"
+          "csv": "do CSV",
+          "api": "automático"
         },
         "errors": {
           "required": "Preencha o campo",
@@ -142,7 +143,8 @@
           "range": "No máximo R$ 100.000 por dia",
           "future": "Este dia ainda não chegou",
           "count": "Use um número inteiro"
-        }
+        },
+        "fromApi": "Este dia veio da conta de anúncios. Os últimos 28 dias são lidos de novo toda manhã, e uma correção feita aqui será trocada pelo valor de lá."
       },
       "import": {
         "open": "Importar CSV",
@@ -216,6 +218,30 @@
         "signed_out": "Entre novamente para salvar.",
         "network": "Sem conexão com o servidor. Confira a lista: a alteração pode ter sido salva.",
         "error": "Não foi possível salvar. Tente de novo."
+      },
+      "sync": {
+        "fresh": "{channel}: automático, atualizado em {saved}, dados até {date}",
+        "stale": "{channel}: sem atualização há tempo, a última foi em {saved}, dados até {date}. Veja Configurações → Servidor e atualizações.",
+        "failed": "{channel}: o gasto não carrega desde {since}. {reason} Enquanto isso, lance o gasto à mão ou por CSV.",
+        "reasons": {
+          "CONFIG_INVALID": "No servidor faltam chaves META_* ou há um erro de digitação nelas.",
+          "ACCESS_DENIED": "Acesso negado: a chave venceu ou não tem permissão para a conta de anúncios.",
+          "RATE_LIMITED": "A plataforma pede para esperar: consultas demais.",
+          "UNAVAILABLE": "A plataforma não respondeu.",
+          "REQUEST_REFUSED": "A plataforma recusou a consulta. Confira o número da conta de anúncios.",
+          "RESPONSE_INVALID": "Não foi possível ler a resposta da plataforma, por isso nada foi gravado.",
+          "CURRENCY": "A conta de anúncios não está em reais (BRL), e o painel calcula em reais.",
+          "VERSION_RETIRED": "A plataforma desligou a versão antiga do acesso, é preciso atualizar o painel.",
+          "INTERNAL": "Erro no servidor do painel, registrado no log do servidor.",
+          "TIME_ZONE": "O fuso horário da conta de anúncios não é São Paulo, e os dias não bateriam com os do painel."
+        },
+        "leftOut": "{channel}: dias com números ilegíveis: {count}. Neles ficou o que já estava gravado.",
+        "unlinked": "{channel}: o gasto destas campanhas não entrou no painel",
+        "unlinkedHint": "Coloque o código da campanha no nome dela na conta de anúncios, por exemplo «IG05 Cortinas». De manhã o gasto entra sozinho.",
+        "unnamed": "Sem nome",
+        "gone": "{channel}: dias em que o gasto anterior foi mantido, embora a campanha não exista mais na conta: {count}.",
+        "missing": "{channel}: o painel tem {amount} a menos que a conta de anúncios (dias: {days}). Em geral é uma campanha excluída. O custo por cliente parece menor do que é.",
+        "extra": "{channel}: o painel tem {amount} a mais que a conta de anúncios (dias: {days}). Confira os dias lançados à mão ou por CSV."
       }
     }
   }

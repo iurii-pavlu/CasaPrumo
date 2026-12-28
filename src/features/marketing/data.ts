@@ -6,7 +6,7 @@
  */
 import type { ChannelWeek, MarketingEvent, marketingPeriod, siteWeeks, socialWeek } from "@/demo/marketing";
 import type { CsvColumns } from "./ad-csv";
-import type { CsvChannel, SpendDay } from "./ad-spend";
+import type { AdSyncStatus, CsvChannel, SpendDay } from "./ad-spend";
 import type { CampaignContractor, CampaignRow } from "./campaign-logic";
 
 export interface MarketingData {
@@ -20,6 +20,8 @@ export interface MarketingData {
   spendDays: readonly SpendDay[];
   /** The columns of the last CSV of each platform, matched once and remembered. */
   csvColumns: Partial<Record<CsvChannel, CsvColumns>>;
+  /** How the automatic read of each platform stands; empty while none is connected (C-20). */
+  adSync: readonly AdSyncStatus[];
   /** Ads contractors a campaign may name. */
   contractors: readonly CampaignContractor[];
   /** The company's number for the wa.me links (digits with the country code); null while not set. */

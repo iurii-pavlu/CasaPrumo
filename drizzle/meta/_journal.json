@@ -379,6 +379,13 @@
       "when": 1798416258995,
       "tag": "0053_ai_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798435051503,
+      "tag": "0054_ad_platform_sync",
+      "breakpoints": true
     }
   ]
 }

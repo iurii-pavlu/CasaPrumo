@@ -166,6 +166,11 @@ export function SpendSheet({ campaigns, days, day, onSave, onClose }: Props) {
             })}
           </p>
         )}
+        {saved?.source === "api" && (
+          <p className="text-xs text-muted-foreground" data-testid="spend-from-api">
+            {t("spend.fromApi")}
+          </p>
+        )}
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-xs text-muted-foreground">{t("spend.optional")}</legend>
           <div className="grid grid-cols-3 gap-2">

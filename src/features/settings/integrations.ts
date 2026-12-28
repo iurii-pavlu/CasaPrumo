@@ -46,7 +46,7 @@ export const integrations: readonly Integration[] = [
   },
   {
     id: "meta",
-    task: "C1",
+    task: "C-20",
     envVars: [
       v("META_APP_ID", false),
       v("META_APP_SECRET"),
