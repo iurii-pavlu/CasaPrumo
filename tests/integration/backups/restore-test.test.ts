@@ -5,7 +5,7 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { auditEvents, backupRuns, telegramRecipients, users } from "@/db/schema";
-import type { DbExecutor } from "@/server/audit";
+import { withAudit, type DbExecutor } from "@/server/audit";
 import {
   restoreFreeBytesNeeded,
   runRestoreTest,
@@ -36,6 +36,19 @@ async function rolledBack(fn: (tx: DbExecutor) => Promise<void>): Promise<void> 
     if (!(error instanceof TransactionRollbackError)) throw error;
   }
 }
+
+/**
+ * One journal entry in the rolled-back transaction, so the live journal is never empty here:
+ * on a fresh database the journal checks would otherwise compare two empty journals and pass.
+ */
+const journalOnce = (tx: DbExecutor) =>
+  withAudit(tx, { actorType: "system", channel: "schedule" }, async (_inner, audit) => {
+    audit.record({
+      section: "settings",
+      action: "update",
+      summaryRu: "тест: запись в журнале перед проверкой копии",
+    });
+  });
 
 async function ownerChat(tx: DbExecutor): Promise<number> {
   const tag = randomBytes(4).toString("hex");
@@ -106,6 +119,7 @@ describe("restore test (B-37a)", () => {
 
   it("fails a copy whose journal or rows differ and alerts the owner", async () => {
     await rolledBack(async (tx) => {
+      await journalOnce(tx);
       const chat = await ownerChat(tx);
       const { driver } = fakeDriver(tx, (s) => {
         s.auditHash = "not-the-live-hash";
@@ -124,6 +138,24 @@ describe("restore test (B-37a)", () => {
       expect(entry).toMatchObject({ result: "error", errorCode: "RESTORE_TEST_FAILED" });
       const message = (await queuedAlerts(tx)).find((m) => m.chatId === chat)!;
       expect(message.text).toContain("проверка восстановления не пройдена");
+    });
+  });
+
+  it("fails a copy whose journal came back empty while the live one has entries", async () => {
+    await rolledBack(async (tx) => {
+      await journalOnce(tx);
+      const { driver } = fakeDriver(tx, (snapshot) => {
+        snapshot.auditSeq = null;
+        snapshot.auditHash = null;
+      });
+      const result = await runRestoreTest(tx, { driver, sleep: noWait });
+      expect(result.ok).toBe(false);
+      expect(result.checks.find((c) => c.name === "journal")).toMatchObject({
+        ok: false,
+        detail: "the restored journal is empty",
+      });
+      const [row] = await tx.select().from(backupRuns).where(eq(backupRuns.id, result.runId));
+      expect(row.status).toBe("failed");
     });
   });
 
