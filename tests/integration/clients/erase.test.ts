@@ -283,7 +283,8 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
       expect(await direct(rowScopeOf({ role: "accountant", personId: accountant }), mark)).not.toBe(1);
       expect(await direct(rowScopeOf({ role: "installer", personId: w.installerA }), mark)).not.toBe(1);
       expect(await direct(rowScopeOf({ role: "contractor", personId: contractor }), mark)).not.toBe(1);
-      // An owner whose account was switched off.
+      // An owner whose account was switched off. Only the console makes an owner (migration 0034).
+      await setRowScope(tx, systemScope);
       const [former] = await rows<{ id: string }>(
         tx,
         sql`insert into users (name, email, role, status) values ('Dono Antigo', 'dono.antigo@test.example', 'owner', 'inactive') returning id`,
