@@ -156,6 +156,21 @@ describe("file restore", () => {
     expect(result).toMatchObject({ restored: 1, skipped: 1 });
   });
 
+  it("leaves out the files of erased clients (LGPD, C-30b)", async () => {
+    const folder = "jobs/01a2b934-365a-73a5-b7db-000000000002/";
+    const store = await copied({ [`${folder}before/p1.webp`]: PHOTO, "quotes/q1/f1.pdf": PDF });
+    const target = new MemoryOffsiteStore("memory/files");
+    const options = {
+      driver: new FakeAge(),
+      store,
+      target,
+      identity: OWNER.identity,
+      leaveOut: new Set([folder]),
+    };
+    expect(await restoreFilesFromOffsite(options)).toMatchObject({ restored: 1, skipped: 0, erased: 1 });
+    expect([...target.objects.keys()]).toEqual(["quotes/q1/f1.pdf"]);
+  });
+
   it("refuses before writing anything when a file of the same name differs (never overwrites)", async () => {
     const store = await copied({ "jobs/j1/before/p1.webp": PHOTO, "quotes/q1/f1.pdf": PDF });
     const target = new MemoryOffsiteStore("memory/files");

@@ -2434,7 +2434,10 @@ CREATE TABLE "public"."client_erasures" (
     "file_prefixes" "text"[] NOT NULL,
     "files_erased_at" timestamp with time zone,
     "files_erased" integer,
-    CONSTRAINT "client_erasures_files" CHECK (((("files_erased_at" IS NULL) = ("files_erased" IS NULL)) AND (COALESCE("files_erased", 0) >= 0)))
+    "offsite_erased_at" timestamp with time zone,
+    "offsite_files_erased" integer,
+    CONSTRAINT "client_erasures_files" CHECK (((("files_erased_at" IS NULL) = ("files_erased" IS NULL)) AND (COALESCE("files_erased", 0) >= 0))),
+    CONSTRAINT "client_erasures_offsite" CHECK (((("offsite_erased_at" IS NULL) = ("offsite_files_erased" IS NULL)) AND (COALESCE("offsite_files_erased", 0) >= 0)))
 );
 
 
@@ -4584,7 +4587,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, 'bffb0e764f7932d1bf44a4c2d7393e378f01685b348ab55dcb615548d2330cd7', 1798417384758);
+	(55, 'bffb0e764f7932d1bf44a4c2d7393e378f01685b348ab55dcb615548d2330cd7', 1798417384758),
+	(56, '8cab98b7b4ebd0c1a1ab81d77bf0f48be1c685d70e7c2824be9ab00bbef6166c', 1798434848596);
 
 
 --
@@ -5645,7 +5649,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 56, true);
 
 
 --
@@ -10400,6 +10404,20 @@ GRANT UPDATE("files_erased_at") ON TABLE "public"."client_erasures" TO "casaprum
 --
 
 GRANT UPDATE("files_erased") ON TABLE "public"."client_erasures" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_erasures"."offsite_erased_at"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("offsite_erased_at") ON TABLE "public"."client_erasures" TO "casaprumo_app";
+
+
+--
+-- Name: COLUMN "client_erasures"."offsite_files_erased"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE("offsite_files_erased") ON TABLE "public"."client_erasures" TO "casaprumo_app";
 
 
 --

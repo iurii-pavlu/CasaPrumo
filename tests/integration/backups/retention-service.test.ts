@@ -263,6 +263,27 @@ describe("backup retention", () => {
     });
   });
 
+  it("counts a backup the database forgot (a restore back in time) from its upload, not as kept for ever", async () => {
+    await rolledBack(async (tx) => {
+      const driver = new FakeDriver();
+      const store = bucketFor(driver);
+      await verified(tx, "ok");
+      // No `full` row and gone from this machine: both were uploaded on Nov 28, an hour apart.
+      for (const [n, at] of [
+        [10, FIRST + DAY - 7_200_000],
+        [20, FIRST + DAY - 3_600_000],
+      ] as const)
+        store.times.set(
+          offsiteKey(SYSTEM, `basebackups_005/${name(n)}_backup_stop_sentinel.json`),
+          new Date(at),
+        );
+      const result = await runBackupRetention(tx, { driver, store: () => store, env: ENV, now: () => NOW });
+      if (result.state !== "ok") throw new Error("expected ok");
+      expect(result.offsite?.drop).toEqual([name(10), name(20), ...DROPPED]);
+      expect(result.offsite?.keep).toEqual(KEPT);
+    });
+  });
+
   it("changes nothing on a dry run", async () => {
     await rolledBack(async (tx) => {
       const driver = new FakeDriver();

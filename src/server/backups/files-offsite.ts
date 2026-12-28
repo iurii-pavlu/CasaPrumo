@@ -9,7 +9,11 @@
  * database copy it only adds: it never overwrites or deletes offsite, so a deleted or damaged file
  * on the server stays safe there. A restore decrypts the objects back into a storage bucket, only
  * where the key is missing, and never overwrites a file that is there.
+ *
+ * The one exception is a client erased at their request (LGPD, C-30b): the files of their visits and
+ * quotes are not copied, a copy that is still there is deleted, and a restore leaves them out.
  */
+import type { Readable } from "node:stream";
 import { and, desc, eq } from "drizzle-orm";
 import { backupRuns } from "@/db/schema";
 import { recordAuditEvent, systemContext, type AuditContext } from "@/server/audit";
@@ -17,6 +21,7 @@ import { s3SettingsFromEnv, type S3Settings } from "@/server/files/storage";
 import { errorText } from "@/server/jobs/runner";
 import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
+import { erasedFolders, inFolders, isPracticeCopy, thisPanel } from "./erasure-list";
 import { AGE_SUFFIX, exactly, upload } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 import { sendAlert } from "./service";
@@ -125,6 +130,8 @@ export type FilesCopyResult =
       /** Encrypted bytes sent now. */
       bytes: number;
       present: number;
+      /** Copies of erased clients' files deleted now (LGPD). */
+      erased: number;
     };
 
 /** When the newest successful file copy finished, or null. */
@@ -167,55 +174,77 @@ export async function runFilesCopy(db: BackupDb, options: FilesCopyOptions): Pro
       .returning({ id: backupRuns.id });
     runId = run.id;
 
-    const [objects, remote] = await Promise.all([
-      source.list("", signal),
-      store.list(`${OFFSITE_FILES}/${storage.bucket}/`, signal),
-    ]);
+    const prefix = `${OFFSITE_FILES}/${storage.bucket}/`;
+    const [objects, remote] = await Promise.all([source.list("", signal), store.list(prefix, signal)]);
+    // Erased clients (LGPD): nothing of theirs is copied, and what is still there goes. But a copy of
+    // the database on a PC, where somebody practised, never deletes the server's copies.
+    const here = await thisPanel(db, options.env);
+    const sweeps = !(await isPracticeCopy(store, here, signal));
+    const erased = await erasedFolders(db);
+    for (const key of [...objects.keys()]) if (inFolders(key, erased)) objects.delete(key);
+    const gone = [...remote.keys()].filter((key) => sweeps && inFolders(key.slice(prefix.length), erased));
+    await store.delete(gone, signal);
     const plan = planFilesCopy(objects, remote, storage.bucket);
     if (plan.conflicts.length > 0)
       throw new Error(
         `The offsite bucket already holds ${plan.conflicts.length} file(s) of another size, not overwritten: ${plan.conflicts.slice(0, 3).join(", ")}`,
       );
     let bytes = 0;
+    const sent: string[] = [];
     for (const file of plan.upload) {
       const length = encryptedSize(file.size);
+      let plain: Readable;
+      try {
+        plain = await source.get(file.key, signal);
+      } catch (error) {
+        // The client was erased since the listing: the file is gone, as it should be.
+        if (inFolders(file.key, await erasedFolders(db))) continue;
+        throw error;
+      }
       // The size from the listing is checked on the way: a file changed since it was listed fails
       // here instead of leaving a copy that does not match.
-      const body = exactly(
-        driver.encryptStream(await source.get(file.key, signal), settings.recipient, signal),
-        length,
-        file.key,
-      );
+      const body = exactly(driver.encryptStream(plain, settings.recipient, signal), length, file.key);
       try {
         await upload(store, filesOffsiteKey(storage.bucket, file.key), body, length, signal);
       } catch (error) {
         throw new Error(`Upload of ${file.key} failed: ${errorText(error)}`);
       }
       bytes += length;
+      sent.push(file.key);
     }
+    // A client erased while this ran: their copies may have been sent after the erasure looked here.
+    const since = await erasedFolders(db);
+    const late = sent.filter((key) => inFolders(key, since));
+    await store.delete(
+      late.map((key) => filesOffsiteKey(storage.bucket, key)),
+      signal,
+    );
+    const uploaded = sent.length - late.length;
+    const erasedNow = gone.length + late.length;
 
     await db
       .update(backupRuns)
       .set({ status: "ok", finishedAt: now(), sizeBytes: bytes })
       .where(eq(backupRuns.id, run.id));
-    if (plan.upload.length > 0)
+    if (uploaded > 0 || erasedNow > 0)
       await recordAuditEvent(db, context, {
         section: "reports",
         action: "backup",
         entityType: "backup_runs",
         entityId: run.id,
-        summaryRu: `Файлы (фото, PDF) скопированы во внешнее хранилище (зашифрованы): ${plan.upload.length} новых, ${mb(bytes)}; всего там ${plan.upload.length + plan.present}`,
+        summaryRu: `Файлы (фото, PDF) скопированы во внешнее хранилище (зашифрованы): ${uploaded} новых, ${mb(bytes)}; всего там ${uploaded + plan.present}${erasedNow > 0 ? `; удалено копий файлов удалённых клиентов (LGPD): ${erasedNow}` : ""}`,
         diff: {
-          after: { kind: "files", location, uploaded: plan.upload.length, bytes, present: plan.present },
+          after: { kind: "files", location, uploaded, bytes, present: plan.present, erased: erasedNow },
         },
       });
     return {
       state: "ok",
       runId: run.id,
       location,
-      uploaded: plan.upload.length,
+      uploaded,
       bytes,
       present: plan.present,
+      erased: erasedNow,
     };
   } catch (error) {
     const message = errorText(error);
@@ -268,6 +297,8 @@ export interface FilesRestoreOptions {
   identity: string;
   /** Which storage bucket's copy, when the offsite bucket holds more than one (`files/<bucket>/`). */
   from?: string;
+  /** Storage folders of erased clients (LGPD): their files are not restored (`foldersToLeaveOut`). */
+  leaveOut?: ReadonlySet<string>;
   signal?: AbortSignal;
   onFile?: (key: string, index: number, total: number) => void;
 }
@@ -283,6 +314,8 @@ export interface FilesRestoreResult {
   skipped: number;
   /** Plaintext bytes written now. */
   bytes: number;
+  /** Files left out: their client was erased (LGPD). */
+  erased: number;
 }
 
 /**
@@ -305,12 +338,15 @@ export async function restoreFilesFromOffsite(options: FilesRestoreOptions): Pro
 
   const prefix = `${OFFSITE_FILES}/${from}/`;
   const files: { object: string; key: string; size: number }[] = [];
+  const erasedOf = options.leaveOut ?? new Set<string>();
+  let erased = 0;
   for (const [object, encrypted] of await store.list(prefix, signal)) {
     const size = object.endsWith(AGE_SUFFIX) ? plainSize(encrypted) : null;
     const key = object.slice(prefix.length, -AGE_SUFFIX.length);
     if (size === null || key === "")
       throw new Error(`Unexpected object in the offsite bucket, refusing to restore: ${object}`);
-    files.push({ object, key, size });
+    if (inFolders(key, erasedOf)) erased += 1;
+    else files.push({ object, key, size });
   }
   files.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
@@ -353,7 +389,7 @@ export async function restoreFilesFromOffsite(options: FilesRestoreOptions): Pro
     const wrong = files.filter((f) => written.get(f.key) !== f.size);
     if (wrong.length > 0)
       throw new Error(`${wrong.length} restored file(s) have the wrong size: ${wrong[0].key}`);
-    return { from, publicKey: session.publicKey, restored, skipped, bytes };
+    return { from, publicKey: session.publicKey, restored, skipped, bytes, erased };
   } finally {
     await session.close();
   }

@@ -6,7 +6,9 @@
  * 4 most recent ISO weeks and of each of the 12 most recent months (São Paulo calendar), plus
  * any backup the caller protects and any backup whose time is unknown. WAL: every file from the
  * first WAL file of the oldest daily backup kept (point-in-time recovery over the last 7 days),
- * plus, for each older kept backup, the WAL files it needs to be restored on its own. A backup
+ * plus, for each older kept backup, the WAL files it needs to be restored on its own. A restore
+ * starts a new timeline and leaves the old one's files behind; they follow the same rule, by their
+ * position (see `planRetention`), or a client erased at their request would stay in them (LGPD). A backup
  * whose sentinel is in the store but not in the list given is kept as one of unknown time. Files the
  * plan does not recognise (`.history`, temporary files, an unfinished backup) are never deleted.
  */
@@ -87,6 +89,9 @@ export function selectKept(
 /** First WAL file of a backup (from its name). */
 const firstSegment = (name: string) => name.slice("base_".length, "base_".length + 24);
 
+/** Where a WAL file is in the history, without its timeline. */
+const position = (segment: string) => segment.slice(8, 24);
+
 const SENTINEL = /^basebackups_005\/(base_[0-9A-F]{24}(?:_D_[0-9A-F]{24})?)_backup_stop_sentinel\.json$/;
 const BACKUP_FILE = /^basebackups_005\/(base_[0-9A-F]{24}(?:_D_[0-9A-F]{24})?)\//;
 
@@ -144,36 +149,38 @@ export function planRetention(
     if (owner && dropped.has(owner)) backupFiles.push(path);
   }
 
-  // WAL: one timeline only (no restore has forked the history yet), or nothing is deleted.
-  const timelines = new Set([
-    ...backups.map((b) => firstSegment(b.name).slice(0, 8)),
-    ...files.map(walSegmentOfPath).flatMap((s) => (s ? [s.slice(0, 8)] : [])),
-  ]);
+  // WAL, on every timeline. A WAL file's name is its timeline (8 characters) and its position (16).
+  // Positions only grow along a history, also where a restore forks it, so nothing before the lowest
+  // start of the daily backups kept is needed to restore any of them, to any later moment. An older
+  // kept backup was made on one timeline, and its own files are on that one.
   let walSkipped: string | null = null;
   const wal: string[] = [];
-  const oldestDaily = daily.map(firstSegment).sort().at(0);
-  if (timelines.size > 1) walSkipped = `WAL of ${timelines.size} timelines: kept as it is`;
-  else if (!oldestDaily) walSkipped = "no dated backup: WAL kept as it is";
+  const dailyFrom = daily
+    .map((name) => position(firstSegment(name)))
+    .sort()
+    .at(0);
+  if (!dailyFrom) walSkipped = "no dated backup: WAL kept as it is";
   else {
     // Older kept backups keep the WAL from their first file to the one holding their finish
     // position; without it, up to the first WAL file of the next backup (backups never overlap).
     const ranges = byName
       .map((b, i) => ({ b, next: byName[i + 1] }))
-      .filter(({ b }) => keep.has(b.name) && firstSegment(b.name) < oldestDaily)
+      .filter(({ b }) => keep.has(b.name) && position(firstSegment(b.name)) < dailyFrom)
       .map(({ b, next }) => {
         const first = firstSegment(b.name);
+        const timeline = first.slice(0, 8);
         const last =
           b.finishLsn !== undefined
-            ? walSegmentAt(first.slice(0, 8), b.finishLsn)
-            : next
+            ? walSegmentAt(timeline, b.finishLsn)
+            : next && firstSegment(next.name).startsWith(timeline)
               ? firstSegment(next.name)
-              : oldestDaily;
+              : `${timeline}${"F".repeat(16)}`;
         return { first, last: last < first ? first : last };
       });
     for (const path of files) {
       if (WALG_TEMP_FILE.test(path)) continue;
       const segment = walSegmentOfPath(path);
-      if (!segment || segment >= oldestDaily) continue;
+      if (!segment || position(segment) >= dailyFrom) continue;
       if (ranges.some((r) => segment >= r.first && segment <= r.last)) continue;
       wal.push(path);
     }

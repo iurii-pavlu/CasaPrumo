@@ -1,62 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import type { Role } from "@/demo/types";
 import { rowScopeOf, setRowScope, systemScope, type RowScope } from "@/server/access/rows";
-import { systemContext, withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import { systemContext, withAudit, type DbExecutor } from "@/server/audit";
 import { openCase } from "@/server/cases/service";
-import {
-  ClientErasureError,
-  eraseClient,
-  previewClientErasure,
-  type ClientErasureRequest,
-} from "@/server/clients/erase";
+import { ClientErasureError, previewClientErasure, type ClientErasureRequest } from "@/server/clients/erase";
 import { eraseClientFiles } from "@/server/clients/erase-files";
 import { MemoryFileStorage } from "@/server/files";
 import { clientFilesEraseJob } from "@/server/jobs/client-files";
 import { moveOrder } from "@/server/orders/moves";
 import { bookPix } from "@/server/payments/booking";
-import { asOwner, inWorld } from "../installer/world";
-import { PLANTED, plantSql } from "./plant";
+import { inWorld } from "../installer/world";
+import { contextOf, erase, foldersOf, leaks, personOf, planted, rows } from "./erasure-world";
+import { PLANTED } from "./plant";
 
 // C-30 on a real PostgreSQL, as the app role with row-level security: a client
 // with something personal in every place docs/LGPD.md lists is erased by the
 // owner alone; nothing of the person is left in any table, the money is the
 // same to the cent, and the files leave the storage, at once or later.
-
-type Rows = Record<string, unknown>;
-const rows = async <T extends Rows>(tx: DbExecutor, query: ReturnType<typeof sql>) =>
-  asOwner(tx, async () => (await tx.execute<T>(query)).rows);
-
-async function personOf(tx: DbExecutor, role: Role): Promise<string> {
-  const [found] = await rows<{ id: string }>(
-    tx,
-    sql`select id from users where role = ${role} and status = 'active' order by email limit 1`,
-  );
-  if (found) return found.id;
-  const [made] = await rows<{ id: string }>(
-    tx,
-    sql`insert into users (name, email, role, status) values ('Pessoa Teste', ${`${role}@test.example`}, ${role}, 'active') returning id`,
-  );
-  return made!.id;
-}
-
-const contextOf = (actorId: string, actorRole: Role): AuditContext => ({
-  actorType: "user",
-  actorId,
-  actorRole,
-  channel: "web",
-});
-
-const erase = (
-  tx: DbExecutor,
-  actorId: string,
-  request: Partial<ClientErasureRequest> & { clientId: string },
-  role: Role = "owner",
-) =>
-  withAudit(tx, contextOf(actorId, role), (inner, audit) =>
-    eraseClient(inner, audit, actorId, { typedName: PLANTED.name, moneySettled: false, ...request }),
-  );
 
 const code = async (promise: Promise<unknown>): Promise<string> => {
   try {
@@ -67,33 +28,6 @@ const code = async (promise: Promise<unknown>): Promise<string> => {
     throw error;
   }
 };
-
-/** Plants the marker words and returns the client's id. */
-async function planted(tx: DbExecutor): Promise<string> {
-  await asOwner(tx, async () => {
-    for (const statement of plantSql) await tx.execute(sql.raw(statement));
-  });
-  const [client] = await rows<{ id: string }>(tx, sql`select id from clients where name = ${PLANTED.name}`);
-  return client!.id;
-}
-
-/** Tables that still hold a planted word anywhere in a row, the journal included. */
-async function leaks(tx: DbExecutor): Promise<string[]> {
-  return asOwner(tx, async () => {
-    const { rows: tables } = await tx.execute<{ name: string }>(
-      sql`select tablename as name from pg_tables where schemaname = 'public' order by tablename`,
-    );
-    const pattern = PLANTED.leaks.join("|");
-    const found: string[] = [];
-    for (const { name } of tables) {
-      const { rows: hit } = await tx.execute(
-        sql`select 1 from ${sql.identifier(name)} as r where r::text ~* ${pattern} limit 1`,
-      );
-      if (hit.length > 0) found.push(name);
-    }
-    return found;
-  });
-}
 
 /** Every sum the books, the payouts and the reports are made of. */
 const money = (tx: DbExecutor) =>
@@ -108,14 +42,6 @@ const money = (tx: DbExecutor) =>
                (select json_agg(x order by x.id) from (select id, amount_cents, status from overpayments) x) as overpayments,
                (select json_agg(x order by x.id) from (select id, amount_cents from payout_adjustments) x) as adjustments`,
   );
-
-const foldersOf = async (tx: DbExecutor, clientId: string) =>
-  (
-    await rows<{ file_prefixes: string[] }>(
-      tx,
-      sql`select file_prefixes from client_erasures where client_id = ${clientId}`,
-    )
-  )[0]!.file_prefixes;
 
 /** Emptied, replaced by «—» or deleted with the row. */
 const ERASED = [
@@ -526,7 +452,10 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
       const info = vi.spyOn(console, "log").mockImplementation(() => undefined);
       try {
         const run = () =>
-          clientFilesEraseJob(() => storage).run({
+          clientFilesEraseJob(
+            () => storage,
+            () => null,
+          ).run({
             db: tx as never,
             data: {},
             attempt: 1,
@@ -540,7 +469,10 @@ describe("erasing a client at their request (C-30, LGPD)", () => {
         expect(storage.files.size).toBe(0);
         // Nothing to do, and no storage set up at all: both quiet.
         await run();
-        await clientFilesEraseJob(() => null).run({
+        await clientFilesEraseJob(
+          () => null,
+          () => null,
+        ).run({
           db: tx as never,
           data: {},
           attempt: 1,

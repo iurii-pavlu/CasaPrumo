@@ -167,8 +167,15 @@ export async function runBackupRetention(db: BackupDb, options: RetentionOptions
         driver.target,
         names.filter((n) => !known.has(n)),
       );
+      // A restore back in time forgets the `full` rows of the backups made since: they count from
+      // their upload, a few minutes after they were finished. Without a time they would stay for ever.
+      const undated = names.some((n) => !known.has(n) && !times.has(n));
+      const uploaded = undated ? await store.uploadedAt(`${prefix}${BASE_BACKUP_FOLDER}/`, signal) : null;
+      const uploadOf = (name: string) =>
+        uploaded?.get(offsiteKey(systemId, `${BASE_BACKUP_FOLDER}/${name}_backup_stop_sentinel.json`)) ??
+        null;
       const offsiteBackups: RetentionBackup[] = names.map(
-        (name) => known.get(name) ?? { name, finishTime: times.get(name) ?? null },
+        (name) => known.get(name) ?? { name, finishTime: times.get(name) ?? uploadOf(name) },
       );
       // What the local store still holds stays offsite too, or the copy would send it again.
       const removed = new Set(localPlan.delete);

@@ -35,6 +35,21 @@ export {
 } from "./offsite";
 export { MemoryOffsiteStore, S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 export {
+  ERASED_FOLDER,
+  erasedFolders,
+  erasedHere,
+  ERASURES,
+  inFolders,
+  isPracticeCopy,
+  keepErasureList,
+  readErasureList,
+  saveErasure,
+  thisPanel,
+  type ErasureList,
+  type ErasurePanel,
+  type SavedErasure,
+} from "./erasure-list";
+export {
   contentTypeOf,
   filesOffsiteKey,
   offsiteFileBuckets,

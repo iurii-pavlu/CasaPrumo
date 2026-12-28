@@ -9,16 +9,14 @@
  * photo whose upload failed half-way is in the storage only.
  *
  * Safe to repeat and to run twice at once. The copies at the offsite backup are
- * not touched here (docs/LGPD.md, «Backups»).
+ * `erase-offsite.ts`'s.
  */
 import { and, asc, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { systemScope, setRowScope, withRowScope } from "@/server/access/rows";
 import { withAudit, type AuditContext, type DbExecutor } from "@/server/audit";
+import { ERASED_FOLDER } from "@/server/backups/erasure-list";
 import type { FileStorage } from "@/server/files/storage";
-
-/** The only folders an erasure may empty. */
-const FOLDER = /^(jobs|quotes)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/;
 
 export interface ErasedFiles {
   /** Erasures whose files are gone now. */
@@ -58,7 +56,7 @@ export async function eraseClientFiles(
     try {
       let files = 0;
       for (const prefix of erasure.prefixes) {
-        if (!FOLDER.test(prefix)) throw new Error("Not a folder of a job or a quote");
+        if (!ERASED_FOLDER.test(prefix)) throw new Error("Not a folder of a job or a quote");
         for (const key of await storage.list(prefix)) {
           await storage.delete(key);
           files += 1;

@@ -6,7 +6,8 @@
  * person, the orders, the cases, the money and the typed name again
  * (`eraseClient`, docs/LGPD.md) and writes the journal; the files leave the
  * storage right after the commit, or within the hour by the job
- * `client_files_erase` when the storage does not answer.
+ * `client_files_erase` when the storage does not answer. A Pix QR code of a
+ * lost order that can still be paid is withdrawn at the bank the same way.
  */
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -14,8 +15,10 @@ import { AccessDenied, authorize, routeActor } from "@/server/access";
 import { auditContextFromRequest, withAudit } from "@/server/audit";
 import { errorLabel } from "@/server/auth";
 import { ClientErasureError, eraseClient, previewClientErasure } from "@/server/clients/erase";
+import { closeErasedCharges } from "@/server/clients/erase-charges";
 import { eraseClientFiles } from "@/server/clients/erase-files";
 import { fileStorage } from "@/server/files";
+import { appPixProvider } from "@/server/payments/app-provider";
 import { appDb, dataSource } from "@/server/repositories";
 import type { ErasurePreview } from "./erasure";
 
@@ -96,6 +99,11 @@ export async function eraseClientAction(request: z.input<typeof input>): Promise
     return { status: "error" };
   }
   // Committed: from here nothing may answer «not erased».
+  try {
+    await closeErasedCharges(db, appPixProvider, context, parsed.data.clientId);
+  } catch (error) {
+    console.error("[lgpd] Pix QR of an erased client left for the job:", errorLabel(error));
+  }
   try {
     const storage = fileStorage();
     // Without a file storage there were never any files.

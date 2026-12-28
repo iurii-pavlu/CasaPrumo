@@ -259,7 +259,7 @@ The server already makes a backup every night and keeps the database's every cha
     sh deploy/backup.sh restore-test
     ```
     **Expected:** `Restore test base_…: OK in N s, …` and every line under it `ok` or `skipped`. The live database is only read: the test restores into a separate scratch database. From now on the worker repeats this test by itself on the first Sunday of every month at 04:00, copies new backup files offsite within 5 minutes, and the photos and files every night at 03:20.
-30. **Prove that your private key opens the offsite copy** (recommended before the team starts; about 30 minutes, on your PC with Docker Desktop). Follow «Practising on the PC» in `RUNBOOK_RESTORE.md` with the same five `BACKUP_*` values in the PC's `.env` and the key from the password manager: `offsite-restore` must end with `Done: database …, N file(s) decrypted`. This is the only check that the key you saved is the right one. (The full rehearsal on a second server is in `RUNBOOK_RESTORE.md`, «Rehearsal».)
+30. **Prove that your private key opens the offsite copy** (recommended before the team starts; about 30 minutes, on your PC with Docker Desktop). Follow «Practising on the PC» in `RUNBOOK_RESTORE.md` with the same five `BACKUP_*` values in the PC's `.env` and the key from the password manager: `offsite-restore` must end with `Done: database …, N file(s) decrypted`. This is the only check that the key you saved is the right one. Afterwards empty the five values in the PC's `.env` and delete the practice copy, as that section says. (The full rehearsal on a second server is in `RUNBOOK_RESTORE.md`, «Rehearsal».)
 
 ## Part 9. Before the team uses it
 

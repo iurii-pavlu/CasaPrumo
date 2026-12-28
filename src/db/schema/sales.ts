@@ -141,7 +141,8 @@ export const clients = pgTable(
  * transaction that erases (trigger `clients_erase_linked`); it holds no personal data. The files are
  * outside that transaction: `file_prefixes` names the storage folders of the client's visits and
  * quotes, emptied right after it by `src/server/clients/erase-files.ts`, or later by the job
- * `client_files_erase`.
+ * `client_files_erase`. The copies at the offsite backup go by the job `client_erasures_offsite`,
+ * which also keeps the list of erasures outside this database (C-30b).
  */
 export const clientErasures = pgTable(
   "client_erasures",
@@ -158,6 +159,12 @@ export const clientErasures = pgTable(
     /** When every folder was found empty or emptied; null while files may be left. */
     filesErasedAt: instant("files_erased_at"),
     filesErased: integer("files_erased"),
+    /**
+     * When the erasure was on the list in the offsite bucket and the offsite copies of the files were
+     * deleted; null while that waits, and as long as the offsite copy is off.
+     */
+    offsiteErasedAt: instant("offsite_erased_at"),
+    offsiteFilesErased: integer("offsite_files_erased"),
   },
   (t) => [
     uniqueIndex("client_erasures_client_key").on(t.clientId),
@@ -168,6 +175,11 @@ export const clientErasures = pgTable(
       "client_erasures_files",
       sql`(${t.filesErasedAt} is null) = (${t.filesErased} is null)
         and coalesce(${t.filesErased}, 0) >= 0`,
+    ),
+    check(
+      "client_erasures_offsite",
+      sql`(${t.offsiteErasedAt} is null) = (${t.offsiteFilesErased} is null)
+        and coalesce(${t.offsiteFilesErased}, 0) >= 0`,
     ),
   ],
 );

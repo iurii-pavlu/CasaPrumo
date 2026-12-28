@@ -8,9 +8,9 @@ This is an engineering record, not legal advice. Points marked **ask the account
 
 - Only the owner can erase a client, in the panel and in the database. Nobody can undo it.
 - What describes the person is erased in one database transaction. Orders, payments, payouts and the ledger stay, without the person, because the tax records must stay complete.
-- The files (job photos, measurement photos, quote PDFs) leave the storage right after that, or within the hour when the storage does not answer.
+- The files (job photos, measurement photos, quote PDFs) leave the storage right after that, or within the hour when the storage does not answer. Their offsite copies go within 5 minutes (Backblaze keeps a deleted file hidden for 7 more days).
 - It is refused while an order is open or a case is unresolved. Money that does not match has to be confirmed as settled.
-- Backups keep the old data for a while, encrypted (see [Backups](#backups)).
+- Database backups keep the old data until they expire, at most about 11 months; a restore erases the client again (see [Backups](#backups)).
 - Some things are outside the panel and the owner removes them by hand (see [By hand](#by-hand)).
 
 ## What the law asks
@@ -68,7 +68,7 @@ These texts explain money, so they stay. Each word of the client's name with thr
 | `metric_events`, `bot_step_events`, `follow_ups`, `review_requests` | steps and times, no words |
 | the journal (`audit_events`) and its daily files | it cannot be changed: every entry is chained to the one before. It holds the client's id and order numbers; names, phones and typed words are kept out or masked by rule. **What can remain:** the last four digits of a phone, a payer as «Joana S.», the reason typed for a correction of money |
 | the Telegram queue (`notification_outbox`) | its texts hold no name or phone by rule |
-| `client_erasures` | the client's id, when, who, and the folders emptied: the proof that it was done |
+| `client_erasures` | the client's id, when, who, and the folders emptied here and offsite: the proof that it was done |
 
 ### What the panel cannot find
 
@@ -94,17 +94,31 @@ Afterwards nothing new is written about the client: no message, no case, no reop
 
 ## Backups
 
-- **Database copies** are encrypted and cannot be edited. An erased client stays in them until they expire: 7 daily, 4 weekly and 12 monthly copies, so up to about a year. Nobody reads them; they are only restored after a disaster.
-- **After a restore** from a copy older than an erasure, that erasure has to be repeated. This is not automatic yet: **C-30b** keeps a list of erasures outside the database and repeats them. Until then the owner erases the client again.
-- **Copies of the files** at the other provider are not deleted yet either: **C-30b**.
-- **Old QR codes** of a lost order stay payable until they expire. Closing them at the bank when the client is erased is also **C-30b**: it talks to the bank, and nothing here does that yet.
+**The database copies.** They are not rewritten: a copy that could be edited would be no proof of anything, and the ones offsite cannot even be read on the server (the private key is the owner's). An erased client stays in the copies made before the erasure until those expire. The rule is 7 daily, 4 weekly and 12 monthly copies ([ADR 0013](adr/0013-backups-offsite.md), decision 12), and the last copy of a month goes when 12 newer months have one. So the last copy with the person in it is deleted **at most about 11 months after the erasure** (338 days in the worst case, with a copy made every night; a test holds the rule to it). The same holds for the change files (WAL) kept next to the copies, and after a restore too: what the replaced history leaves behind goes by the same rule (ADR 0013, decision 13; the test runs two years with a restore in them). At Backblaze B2 a deleted file stays hidden for 7 more days (the bucket's lifecycle rule). Three limits:
 
-There is no real data before the panel runs on the server, so both are due before that.
+- The offsite copies are encrypted; the ones on the server's own disk are not. Nobody reads either: they are restored after a disaster and by the monthly test, which deletes its copy at once.
+- A copy is made of the database's files, and PostgreSQL overwrites an erased row's old bytes only when it needs the room. A copy made soon after the erasure can still hold them. No query finds them, only somebody who takes the files apart.
+- What a restore sets aside on the server does **not** expire: the decrypted copy (`/backups/offsite-restore`), the replaced database (`/backups/database-before-restore-…`) and its change files (`/backups/pg-before-restore-…`). The owner deletes them once the restored panel is checked, within a month at the latest (step 14 of `RUNBOOK_RESTORE.md`).
+
+**The list of erased clients.** A copy older than an erasure does not know about it. So the list is kept outside the database, in the offsite bucket: `erasures/<client id>.json` with the client's random id, the random ids of their visits' and quotes' folders, and on which panel they were erased and when (the database's number and a hash of the panel's address). No name, phone or order number. It is the only thing there without encryption, because it must be readable without the owner's key; the ids alone lead to nobody. The worker writes it within 5 minutes of the erasure (`client_erasures_offsite`), as fast as the database's own changes are copied. Every hour it compares the whole list with the database, puts back what is missing (a new bucket, a deleted entry) and notes the time in `erasures/list-….json`. The list has no end date.
+
+**After a restore** those clients are erased again by the restore command itself (step 8 of `RUNBOOK_RESTORE.md`), before the panel starts. It prints how many; when it could not do it, it ends with an error and the command to run again. If that is overlooked, the worker's hourly job finds that they are back and tells the owner in its own words. A restore back in time does not undo an erasure either.
+
+- **A wrong entry never erases a live client.** An erasure is repeated only when it is certain: it was made on this same panel, and the journal shows a restore after it. A copy of the database on a PC has the same client ids, so somebody erased there for practice must not vanish on the server: such a copy writes nothing to the list and deletes nothing offsite, and an entry from it is not repeated. Anything not certain changes nothing; the command names the client's id and orders and ends with an error, for a person to decide.
+- **A missing list is an error, not «nobody was erased».** The command also stops when the list was last compared more than 3 hours before the backup's last change, when the database knows an erasure the list lacks, or when an entry cannot be read. It still erases again everyone it is certain about.
+
+- An order that the old copy shows open loses its client all the same. The command names such orders; the owner closes them again on the board (paid or lost; nothing else is possible).
+- Without the offsite copy (the PC) there is no list, and the command says so: the owner erases again by hand.
+- A restore of the database that was replaced, or decrypted copies left in `/backups` after a restore, hold the person too (above).
+
+**The copies of the files** at the other provider are deleted by the same job, within 5 minutes while the provider answers; at Backblaze they stay hidden for 7 more days, like the old backups. The nightly copy skips an erased client's folders and deletes what it still finds in them, and a restore of the files leaves them out.
+
+**Pix QR codes** of a lost order that can still be paid are withdrawn at the bank right after the erasure, and every hour if the bank did not answer. One that was paid meanwhile is booked as above.
 
 ## For developers
 
 - One way to erase: `eraseClient` (`src/server/clients/erase.ts`), or, from the console, setting `clients.deleted_at`. Never delete the row.
 - **A new table or text column linked to a client** fails `tests/integration/clients/erase.test.ts` until it is put on one of three lists: erased, cleaned, kept. Add it to `clients_erase_linked` in a new migration, to `tests/integration/clients/plant.ts` and to this page.
-- **A new kind of file about a client** goes under `jobs/<job id>/` or `quotes/<quote id>/`. Any other folder needs its prefix in `client_erasures.file_prefixes` and in `erase-files.ts`.
+- **A new kind of file about a client** goes under `jobs/<job id>/` or `quotes/<quote id>/`. Any other folder needs its prefix in `client_erasures.file_prefixes` and in `ERASED_FOLDER` (`src/server/backups/erasure-list.ts`).
 - **Instagram conversations (C-14):** once a lead of the client has the conversation (`bot_conversations.lead_id`), the erasure already covers it. Conversations that never became clients need their own time limit, which is C-14's.
 - The LGPD export of a client (`/api/exports/client-data`) is separate; measurements join it in C-10.

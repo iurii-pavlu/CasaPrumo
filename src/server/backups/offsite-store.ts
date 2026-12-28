@@ -1,8 +1,9 @@
 /**
  * The offsite bucket (B-36b, docs/adr/0013-backups-offsite.md): any S3-compatible store at another
  * provider than the server (Backblaze B2 planned; the local SeaweedFS in tests). It only ever
- * receives age-encrypted bytes; this module neither encrypts nor decrypts. The copy never deletes
- * or overwrites here: only retention deletes (B-36b part 2b, `retention.ts`).
+ * receives age-encrypted bytes, except the list of erased clients, which holds random ids only
+ * (`erasure-list.ts`); this module neither encrypts nor decrypts. The copy never overwrites here.
+ * Deleting is for retention (B-36b part 2b, `retention.ts`) and for the files of erased clients (C-30b).
  */
 import { Readable } from "node:stream";
 import {
@@ -20,6 +21,8 @@ export interface OffsiteStore {
   readonly label: string;
   /** Every object under `prefix` (key → size in bytes). */
   list(prefix: string, signal?: AbortSignal): Promise<Map<string, number>>;
+  /** When the objects under `prefix` were uploaded, for those the store says it of. */
+  uploadedAt(prefix: string, signal?: AbortSignal): Promise<Map<string, Date>>;
   /** The "folders" right under `prefix` (keys up to the next `/`), e.g. `pg/7449…/`. */
   folders(prefix: string, signal?: AbortSignal): Promise<string[]>;
   /**
@@ -29,7 +32,7 @@ export interface OffsiteStore {
   put(key: string, body: Readable, length: number, signal?: AbortSignal, contentType?: string): Promise<void>;
   /** The object's bytes as a stream. */
   get(key: string, signal?: AbortSignal): Promise<Readable>;
-  /** Deletes the objects one by one, in the order given (retention only). */
+  /** Deletes the objects one by one, in the order given (retention, erased clients). */
   delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
@@ -86,6 +89,14 @@ export class S3OffsiteStore implements OffsiteStore {
     return objects;
   }
 
+  async uploadedAt(prefix: string, signal?: AbortSignal): Promise<Map<string, Date>> {
+    const times = new Map<string, Date>();
+    for (const page of await this.pages(prefix, undefined, signal))
+      for (const item of page.Contents ?? [])
+        if (item.Key && item.LastModified) times.set(item.Key, item.LastModified);
+    return times;
+  }
+
   async folders(prefix: string, signal?: AbortSignal): Promise<string[]> {
     const found: string[] = [];
     for (const page of await this.pages(prefix, "/", signal))
@@ -135,6 +146,8 @@ export class S3OffsiteStore implements OffsiteStore {
 export class MemoryOffsiteStore implements OffsiteStore {
   readonly objects = new Map<string, Buffer>();
   readonly contentTypes = new Map<string, string>();
+  /** Set by a test that needs upload times. */
+  readonly times = new Map<string, Date>();
   puts = 0;
 
   readonly label: string;
@@ -147,6 +160,10 @@ export class MemoryOffsiteStore implements OffsiteStore {
     const found = new Map<string, number>();
     for (const [key, body] of this.objects) if (key.startsWith(prefix)) found.set(key, body.length);
     return found;
+  }
+
+  async uploadedAt(prefix: string): Promise<Map<string, Date>> {
+    return new Map([...this.times].filter(([key]) => key.startsWith(prefix) && this.objects.has(key)));
   }
 
   async folders(prefix: string): Promise<string[]> {

@@ -175,8 +175,10 @@ export async function moveOrder(
           .from(schema.orders)
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
           .for("update");
-  // A lost order of an erased client (LGPD) stays closed: there is nobody to serve any more.
-  if (!order || !(await orderHasClient(tx, order.id)))
+  // A lost order of an erased client (LGPD) stays closed: there is nobody to serve any more. One
+  // that a restored backup shows open (C-30b) may only be closed.
+  const closing = (to === "paid" || to === "lost") && order?.status !== "lost";
+  if (!order || (!closing && !(await orderHasClient(tx, order.id))))
     throw new MoveError("NOT_FOUND", "No such order, or its client was erased");
   const label = orderNumber(order.number);
   const shown = boardStatus(order.status);
