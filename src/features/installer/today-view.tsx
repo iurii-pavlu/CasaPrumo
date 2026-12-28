@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { AccessBadge } from "./access-badge";
 import { CurrentJobCard } from "./current-job-card";
+import { RouteLink } from "./route-link";
 import { useWorkday } from "./workday-context";
 
 /** "Hoje": the day route with the current job on top (S-26, docs/mockups/Workshop.dc.html). */
@@ -43,9 +44,9 @@ export function TodayView() {
       isEmpty={jobs.length === 0 && helping.length === 0}
       errorText={t("offline")}
     >
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-lg font-bold">{t("todayTitle", { count: jobs.length })}</h1>
-        {data.source === "demo" && <span className="text-xs text-muted-foreground">{t("routeHint")}</span>}
+        <RouteLink />
       </div>
 
       {current ? (

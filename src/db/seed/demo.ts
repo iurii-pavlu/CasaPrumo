@@ -45,6 +45,7 @@ import { campaigns as demoCampaigns } from "@/demo/marketing";
 import { syncFunnelEvents } from "@/server/metrics/events";
 import { mailingLog, mailingTemplates } from "@/demo/mailing";
 import { clientPartner, partners as demoPartners } from "@/demo/partners";
+import { demoPoints } from "@/demo/places";
 import { priceTestStart, quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
 import { priceSteps as demoStepMultipliers, services as demoServices, pricingSettings } from "@/demo/pricing";
 import { quotes as demoQuotes, travelByCity } from "@/demo/quotes";
@@ -141,6 +142,12 @@ const agreed: readonly OrderStatus[] = ["job_scheduled", "paid"];
 function placeColumns(place: string): { condo: string | null; address: string | null } {
   return /^(Ed|Res)\. /.test(place) ? { condo: place, address: null } : { condo: null, address: place };
 }
+
+/** The invented point of the visit's client (MAP-2), or none. */
+const pointColumns = (orderNumber: string) => ({
+  placeLat: demoPoints[orderNumber]?.lat ?? null,
+  placeLng: demoPoints[orderNumber]?.lng ?? null,
+});
 
 /** Bank ISPB of Banco Inter, the first 8 digits after `E` of an invented demo EndToEndId. */
 const interIspb = "00416968";
@@ -314,6 +321,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
         cityId: cityId(c.cityId),
         district: c.district ?? null,
         ...(profile?.address ? placeColumns(profile.address) : { condo: null, address: null }),
+        ...pointColumns(firstOrderOf(c.id)),
         accessStatus: profile?.accessStatus ?? null,
         source: lead.source,
         campaignCode: lead.campaign ?? null,
@@ -339,6 +347,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
       cityId: cityId(j.cityId),
       district: j.district,
       ...placeColumns(j.place),
+      ...pointColumns(j.orderNumber),
       accessStatus: j.accessStatus,
       source: leadByOrder[j.orderNumber].source,
       campaignCode: leadByOrder[j.orderNumber].campaign ?? null,

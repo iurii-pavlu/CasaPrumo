@@ -81,6 +81,7 @@ const ownerScreens: Record<string, readonly string[]> = {
   "installer app and screens outside the shell": [
     "/m",
     "/m/agenda",
+    "/m/mapa",
     "/m/estoque",
     "/m/perfil",
     "/login",
@@ -171,7 +172,7 @@ for (const person of people) {
 test("the installer's phone app shows only the installer's own figures", async ({ page, context }) => {
   await asPerson(context, "installer");
   const errors = collectErrors(page);
-  for (const path of ["/m", "/m/agenda", "/m/estoque", "/m/perfil"]) {
+  for (const path of ["/m", "/m/agenda", "/m/mapa", "/m/estoque", "/m/perfil"]) {
     await open(page, path);
     const text = await page.locator("body").innerText();
     expect(text, `${path} shows company cash`).not.toContain("R$ 8.430");

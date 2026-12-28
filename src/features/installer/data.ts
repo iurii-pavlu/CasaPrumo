@@ -5,7 +5,12 @@
  * `src/server/installer/day.ts` (the person's own jobs only, B-11).
  */
 import { company } from "@/demo/company";
+import { scheduledJobs } from "@/demo/jobs";
 import { installerAgenda, installerJobsToday, installerProfile } from "@/demo/installer";
+import { demoPoints } from "@/demo/places";
+import { mapsTarget } from "@/features/orders/client-place";
+import { cityNamePt } from "@/lib/city-names";
+import type { GeoPoint } from "@/lib/geo";
 import { defaultMeasurementTemplates } from "@/lib/measurements";
 import type { InstallerAgendaJob, InstallerJob, InstallerSkillId } from "@/demo/types";
 import { createWorkday, MIN_PHOTOS_AFTER, type JobProgress } from "./job-flow";
@@ -50,6 +55,34 @@ export interface InstallerHelpVisit {
   running: boolean;
 }
 
+/** One visit of the day's route (MAP-2): where to go and when. */
+export interface RouteStop {
+  /** The visit's id (`jobs.id`); today's own ones are also in `jobs`. */
+  id: string;
+  orderNumber: string;
+  /** São Paulo date; a visit started earlier and still running counts for today. */
+  date: string;
+  /** Local time HH:mm. */
+  time: string;
+  clientFirstName: string;
+  place: string;
+  district: string;
+  cityId: InstallerJob["cityId"];
+  accessStatus: InstallerJob["accessStatus"];
+  summary: string;
+  /** Where the pin stands; null when the office entered no point. */
+  point: GeoPoint | null;
+  /** What the navigator looks for (`mapsTarget`); null when no address is known. */
+  target: string | null;
+  /** The lead's name on a visit the person only helps on; null on their own. */
+  leadName: string | null;
+  state: "planned" | "running" | "done";
+}
+
+/** The order the visits are driven in: day by day, by the agreed time. */
+export const inRouteOrder = (stops: readonly RouteStop[]): RouteStop[] =>
+  [...stops].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+
 export interface InstallerData {
   source: "demo" | "db";
   /** São Paulo date "2026-12-07". */
@@ -66,6 +99,8 @@ export interface InstallerData {
    * next 7 days. Only the lead starts, finishes and shows the Pix. Empty in the demo.
    */
   helping?: InstallerHelpVisit[];
+  /** The visits of today and the next 7 days in driving order, helping ones included (MAP-2). */
+  route: RouteStop[];
   /** Paid orders this month the person worked on. */
   doneThisMonth: number;
   /** Setting `jobs.rules` (BACKEND §4.4). */
@@ -74,6 +109,34 @@ export interface InstallerData {
   pixTestMode: boolean;
   profile: InstallerProfileView;
 }
+
+/** Only what the route needs of the demo's jobs: today's from the phone, later days from the schedule. */
+const demoRoute: RouteStop[] = inRouteOrder(
+  [
+    ...installerJobsToday.map((j) => ({ ...j, date: company.today, time: j.scheduledTime })),
+    ...scheduledJobs
+      .filter((j) => j.installerId === installerProfile.personId && j.date > company.today)
+      .map((j) => ({ ...j, summary: `${j.title["pt-BR"]} · ${j.district}` })),
+  ].map((j) => {
+    const point = demoPoints[j.orderNumber] ?? null;
+    return {
+      id: j.id,
+      orderNumber: j.orderNumber,
+      date: j.date,
+      time: j.time,
+      clientFirstName: j.clientFirstName,
+      place: j.place,
+      district: j.district,
+      cityId: j.cityId,
+      accessStatus: j.accessStatus,
+      summary: j.summary,
+      point,
+      target: mapsTarget({ condo: j.place, district: j.district, point }, cityNamePt[j.cityId]),
+      leadName: null,
+      state: "planned" as const,
+    };
+  }),
+);
 
 /** The Phase A prototype: three jobs in BC, two checklist items already ticked (mockup state). */
 export const demoInstallerData: InstallerData = {
@@ -87,6 +150,7 @@ export const demoInstallerData: InstallerData = {
   // Measured on the device only, until the page is reloaded.
   measurements: { templates: defaultMeasurementTemplates, byJob: {} },
   agenda: [...installerAgenda],
+  route: demoRoute,
   doneThisMonth: installerProfile.monthlyTarget.done,
   minPhotosAfter: MIN_PHOTOS_AFTER,
   // The demo makes no charge at all: its QR is a drawing and its payment a button.

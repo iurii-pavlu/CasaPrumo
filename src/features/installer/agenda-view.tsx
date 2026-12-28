@@ -2,25 +2,19 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardLabel } from "@/components/ui/card";
-import { formatDayParts } from "@/lib/dates";
+import { formatDayParts, isoDays } from "@/lib/dates";
 import { AccessBadge } from "./access-badge";
+import { RouteLink } from "./route-link";
 import { useWorkday } from "./workday-context";
 
 /** Next 7 days after today, grouped by day; days off are shown too (S-28 Agenda). */
-function nextDays(fromIso: string, count: number): string[] {
-  const [y, m, d] = fromIso.slice(0, 10).split("-").map(Number);
-  return Array.from({ length: count }, (_, i) =>
-    new Date(Date.UTC(y, m - 1, d + i + 1)).toISOString().slice(0, 10),
-  );
-}
-
 export function AgendaView() {
   const t = useTranslations("installer.agenda");
   const tCities = useTranslations("cities");
   const locale = useLocale();
   const { data } = useWorkday();
   const agenda = data.agenda;
-  const days = nextDays(data.today, 7);
+  const days = isoDays(data.today, 8).slice(1);
 
   return (
     <>
@@ -28,6 +22,7 @@ export function AgendaView() {
         <h1 className="text-lg font-bold">{t("title")}</h1>
         <span className="text-xs text-muted-foreground">{t("count", { count: agenda.length })}</span>
       </div>
+      <RouteLink />
       {days.map((day) => {
         const { weekday, date } = formatDayParts(day, locale);
         const jobs = agenda.filter((j) => j.date === day);

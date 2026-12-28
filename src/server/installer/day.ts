@@ -8,14 +8,22 @@ import { connection } from "next/server";
 import { and, asc, countDistinct, eq, gte, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { InstallerAgendaJob, InstallerJob } from "@/demo/types";
-import { demoInstallerData, type InstallerData, type InstallerHelpVisit } from "@/features/installer/data";
+import {
+  demoInstallerData,
+  inRouteOrder,
+  type InstallerData,
+  type InstallerHelpVisit,
+  type RouteStop,
+} from "@/features/installer/data";
 import { JOB_CHECKLIST, type JobProgress } from "@/features/installer/job-flow";
 import type { PhoneMeasurements } from "@/features/installer/measure-form";
-import { placeLine } from "@/features/orders/client-place";
+import { mapsTarget, placeLine } from "@/features/orders/client-place";
+import { cityNamePt } from "@/lib/city-names";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf, withRowScope } from "@/server/access/rows";
 import { requestAccess } from "@/server/access/session";
 import type { DbExecutor } from "@/server/audit/types";
+import { placeOf } from "@/server/clients/place";
 import { phoneMeasurementsOf } from "@/server/measurements/service";
 import { pixTestMode } from "@/server/payments/app-provider";
 import { orderPixViews } from "@/server/payments/charges";
@@ -39,6 +47,42 @@ const DAY_MS = 86_400_000;
 /** "2026-12-08" plus n days. */
 function addDays(date: string, n: number): string {
   return new Date(Date.parse(`${date}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** One visit of the route (MAP-2): what is needed to get there, the client by first name only. */
+function routeStop(
+  {
+    job,
+    order,
+    client,
+  }: {
+    job: typeof schema.jobs.$inferSelect;
+    order: typeof schema.orders.$inferSelect;
+    client: typeof schema.clients.$inferSelect;
+  },
+  cityId: RouteStop["cityId"],
+  today: string,
+  leadName: string | null,
+): RouteStop {
+  const date = job.scheduledAt ? localDate(job.scheduledAt) : today;
+  const { point } = placeOf(client);
+  return {
+    id: job.id,
+    orderNumber: orderNumber(order.number),
+    // Started earlier and not finished: it is where the person is today.
+    date: date < today ? today : date,
+    time: job.scheduledAt ? localTime(job.scheduledAt) : "",
+    clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
+    place: placeLine(client),
+    district: client.district ?? "",
+    cityId,
+    accessStatus: client.accessStatus ?? "pending",
+    summary: client.district ? `${order.title} · ${client.district}` : order.title,
+    point,
+    target: mapsTarget({ ...client, point }, cityNamePt[cityId]),
+    leadName,
+    state: job.finishedAt ? "done" : job.startedAt ? "running" : "planned",
+  };
 }
 
 /** The person's day, read with their own rows only. */
@@ -113,6 +157,7 @@ export async function loadInstallerDay(
   const progress: Record<string, JobProgress> = {};
   const measurements: PhoneMeasurements = { templates, byJob: {} };
   const agenda: InstallerAgendaJob[] = [];
+  const route: RouteStop[] = [];
   for (const { job, order, client } of rows) {
     const date = job.scheduledAt ? localDate(job.scheduledAt) : today;
     const district = client.district ?? "";
@@ -121,6 +166,7 @@ export async function loadInstallerDay(
     const summary = district ? `${order.title} · ${district}` : order.title;
     if (onToday(job)) {
       if (order.status === "lost") continue;
+      route.push(routeStop({ job, order, client }, cityId, today, null));
       jobs.push({
         id: job.id,
         orderNumber: orderNumber(order.number),
@@ -155,6 +201,7 @@ export async function loadInstallerDay(
         mine: set.jobId === job.id && set.takenBy.id === personId,
       }));
     } else if (date > today && date <= lastAgendaDay && !job.startedAt && order.status !== "lost") {
+      route.push(routeStop({ job, order, client }, cityId, today, null));
       agenda.push({
         id: job.id,
         date,
@@ -194,22 +241,25 @@ export async function loadInstallerDay(
       ),
     )
     .orderBy(asc(schema.jobs.scheduledAt));
-  const helping: InstallerHelpVisit[] = helpRows
-    .filter(({ job }) => localDate(job.scheduledAt!) >= today || job.startedAt !== null)
-    .map(({ job, order, client, lead }) => ({
-      id: job.id,
-      orderNumber: orderNumber(order.number),
-      date: localDate(job.scheduledAt!),
-      time: localTime(job.scheduledAt!),
-      clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
-      place: placeLine(client),
-      district: client.district ?? "",
-      cityId: cities.get(order.cityId) ?? "blumenau",
-      accessStatus: client.accessStatus ?? "pending",
-      summary: client.district ? `${order.title} · ${client.district}` : order.title,
-      leadName: lead,
-      running: job.startedAt !== null,
-    }));
+  const helpNow = helpRows.filter(
+    ({ job }) => localDate(job.scheduledAt!) >= today || job.startedAt !== null,
+  );
+  for (const { lead, ...visit } of helpNow)
+    route.push(routeStop(visit, cities.get(visit.order.cityId) ?? "blumenau", today, lead));
+  const helping: InstallerHelpVisit[] = helpNow.map(({ job, order, client, lead }) => ({
+    id: job.id,
+    orderNumber: orderNumber(order.number),
+    date: localDate(job.scheduledAt!),
+    time: localTime(job.scheduledAt!),
+    clientFirstName: client.name.trim().split(/\s+/)[0] ?? "",
+    place: placeLine(client),
+    district: client.district ?? "",
+    cityId: cities.get(order.cityId) ?? "blumenau",
+    accessStatus: client.accessStatus ?? "pending",
+    summary: client.district ? `${order.title} · ${client.district}` : order.title,
+    leadName: lead,
+    running: job.startedAt !== null,
+  }));
 
   const { from, to } = monthBounds(now);
   const [done] = await db
@@ -265,6 +315,7 @@ export async function loadInstallerDay(
     measurements,
     agenda,
     helping,
+    route: inRouteOrder(route),
     doneThisMonth: Number(done?.n ?? 0),
     minPhotosAfter: rules.minPhotosAfter,
     pixTestMode: pixTestMode(),

@@ -3,7 +3,6 @@
     "appTitle": "Мои заказы",
     "headerSubtitle": "{weekday}, {date} · {city}",
     "todayTitle": "Сегодня · {count, plural, one {# заказ} few {# заказа} many {# заказов} other {# заказа}}",
-    "routeHint": "маршрут по BC",
     "jobOf": "{time} · заказ {n} из {total}",
     "access": {
       "cleared": "Проход согласован",
@@ -202,6 +201,29 @@
       "when": "{day} в {time}",
       "lead": "Ведёт {lead}: он начинает и завершает работу, Pix у него",
       "running": "{lead} уже начал работу"
+    },
+    "route": {
+      "open": "Маршрут на карте",
+      "title": "Маршрут",
+      "count": "{count, plural, one {# адрес} few {# адреса} many {# адресов} other {# адреса}}",
+      "days": "День маршрута",
+      "today": "Сегодня",
+      "empty": "В этот день заказов нет",
+      "navigate": "Открыть маршрут в навигаторе",
+      "navigatePart": "В навигатор: адреса {range}",
+      "navigateParts": "Google Карты берут с телефона до {max} адресов за раз, поэтому маршрут разбит на части. Проедете первую, откройте следующую.",
+      "navigateOne": "Навигатор",
+      "navigateOneLabel": "Открыть в навигаторе: {time}, {name}",
+      "allDone": "Все адреса этого дня пройдены",
+      "noAddress": "Адрес не указан. Спросите в офисе.",
+      "noPoint": "На карте не отмечен, навигатор найдёт по адресу",
+      "lead": "Помогаете: старший {lead}",
+      "state": {
+        "running": "Идёт работа",
+        "done": "Готово"
+      },
+      "pin": "{n}. {time}, {name}, {district}",
+      "straight": "Пунктир показывает порядок адресов, а не дорогу."
     }
   },
   "installerChat": {

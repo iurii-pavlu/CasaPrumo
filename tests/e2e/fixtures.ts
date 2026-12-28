@@ -26,9 +26,22 @@ function waitForHydrationAfterNavigation(page: Page) {
   page.reload = async (options) => settle(await reload(options));
 }
 
+/** The map service of MAP-2: tests never ask it for anything (`route.fulfill` below). */
+export const MAP_TILES = "https://tiles.openfreemap.org/**";
+
+/** A map style with nothing on it: the pins and the line are ours. */
+const EMPTY_STYLE = {
+  version: 8,
+  sources: {},
+  layers: [{ id: "background", type: "background", paint: { "background-color": "#e8edf1" } }],
+};
+
 export const test = base.extend({
   context: async ({ context }, provide) => {
     context.on("page", waitForHydrationAfterNavigation);
+    await context.route(MAP_TILES, (route) =>
+      route.fulfill({ json: EMPTY_STYLE, headers: { "access-control-allow-origin": "*" } }),
+    );
     for (const page of context.pages()) waitForHydrationAfterNavigation(page);
     await provide(context);
   },

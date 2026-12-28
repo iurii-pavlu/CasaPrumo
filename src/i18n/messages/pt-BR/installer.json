@@ -3,7 +3,6 @@
     "appTitle": "Meus serviços",
     "headerSubtitle": "{weekday}, {date} · {city}",
     "todayTitle": "Hoje · {count, plural, one {# serviço} other {# serviços}}",
-    "routeHint": "rota por BC",
     "jobOf": "{time} · serviço {n} de {total}",
     "access": {
       "cleared": "Portaria liberada",
@@ -202,6 +201,29 @@
       "when": "{day} às {time}",
       "lead": "Quem conduz: {lead}. Ele inicia, conclui e mostra o Pix",
       "running": "{lead} já iniciou o serviço"
+    },
+    "route": {
+      "open": "Rota no mapa",
+      "title": "Rota",
+      "count": "{count, plural, one {# endereço} other {# endereços}}",
+      "days": "Dia da rota",
+      "today": "Hoje",
+      "empty": "Sem serviços neste dia",
+      "navigate": "Abrir a rota no navegador GPS",
+      "navigatePart": "Navegador GPS: endereços {range}",
+      "navigateParts": "No celular o Google Maps aceita até {max} endereços por vez, por isso a rota vem em partes. Terminou a primeira, abra a próxima.",
+      "navigateOne": "Navegar",
+      "navigateOneLabel": "Abrir no navegador GPS: {time}, {name}",
+      "allDone": "Todos os endereços deste dia já foram feitos",
+      "noAddress": "Sem endereço. Pergunte no escritório.",
+      "noPoint": "Fora do mapa, o navegador GPS acha pelo endereço",
+      "lead": "Você ajuda: responsável {lead}",
+      "state": {
+        "running": "Em andamento",
+        "done": "Feito"
+      },
+      "pin": "{n}. {time}, {name}, {district}",
+      "straight": "O tracejado mostra a ordem dos endereços, não o caminho."
     }
   },
   "installerChat": {
