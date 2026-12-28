@@ -141,10 +141,14 @@ export async function repeatErasures(
   if (list.length === 0) return result;
   const buckets = await offsiteFileBuckets(store, signal);
   for (const { clientId, erasedAt, folders } of list) {
-    const [found] = await db
-      .select({ deletedAt: schema.clients.deletedAt })
-      .from(schema.clients)
-      .where(eq(schema.clients.id, clientId));
+    // In the system's scope: a login that row-level security applies to must see the client here and be
+    // refused below, not find nobody and report that all is well.
+    const [found] = await withRowScope(db, systemScope, (tx) =>
+      tx
+        .select({ deletedAt: schema.clients.deletedAt })
+        .from(schema.clients)
+        .where(eq(schema.clients.id, clientId)),
+    );
     if (found?.deletedAt) continue;
     if (found) {
       const open = await withAudit(db, context, async (tx, audit) => {

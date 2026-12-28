@@ -43,6 +43,16 @@ export async function savedErasureIds(store: OffsiteStore, signal?: AbortSignal)
   });
 }
 
+/** The entry's fields, not checked yet; none when it is not a JSON object: the caller then stops. */
+function parsed(text: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null ? { ...value } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function readErasure(
   store: OffsiteStore,
   clientId: string,
@@ -51,16 +61,11 @@ async function readErasure(
   const chunks: Buffer[] = [];
   for await (const chunk of await store.get(keyOf(clientId), signal))
     chunks.push(Buffer.from(chunk as Uint8Array));
-  let entry: { clientId?: unknown; erasedAt?: unknown; folders?: unknown } | null = null;
-  try {
-    entry = JSON.parse(Buffer.concat(chunks).toString("utf8")) as typeof entry;
-  } catch {
-    // Reported below: a damaged entry must stop the restore, not be skipped.
-  }
-  const erasedAt = new Date(typeof entry?.erasedAt === "string" ? entry.erasedAt : NaN);
-  const folders: unknown = entry?.folders;
+  const entry = parsed(Buffer.concat(chunks).toString("utf8"));
+  const erasedAt = new Date(typeof entry.erasedAt === "string" ? entry.erasedAt : NaN);
+  const folders = entry.folders;
   if (
-    entry?.clientId !== clientId ||
+    entry.clientId !== clientId ||
     Number.isNaN(erasedAt.getTime()) ||
     !Array.isArray(folders) ||
     !folders.every((f): f is string => typeof f === "string" && ERASED_FOLDER.test(f))
