@@ -42,7 +42,7 @@ function CellText({ kind, cell, text }: { kind: ColumnKind; cell: Cell; text: (r
   return <>{text(cell)}</>;
 }
 
-/** The report as a table with its totals line: preview and print page. */
+/** The report as a table with its totals line and what that leaves out: preview and print page. */
 export function ReportTable({ report, className }: { report: Report; className?: string }) {
   const labels = useReportLabels();
   const align = (kind: ColumnKind, i: number) =>
@@ -93,6 +93,15 @@ export function ReportTable({ report, className }: { report: Report; className?:
               </TableCell>
             ))}
           </TableRow>
+          {report.outside?.map((r) => (
+            <TableRow key={r.id} data-testid="report-outside" className="font-normal text-ink-soft">
+              {report.columns.map((c, i) => (
+                <TableCell key={c.id} className={cn(align(c.kind, i), i === 0 && "whitespace-normal")}>
+                  <CellText kind={c.kind} cell={r.cells[c.id] ?? null} text={labels.text} />
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
         </TableFooter>
       </Table>
     </div>

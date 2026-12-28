@@ -117,7 +117,7 @@ export function ReportPrint({ city }: { city: CityFilter }) {
                   {longRange(report.spec.range)} · {labels.city(report.spec.city)}
                 </p>
               </header>
-              {report.rows.length === 0 ? (
+              {report.rows.length === 0 && !report.outside?.length ? (
                 <p className="text-muted-foreground">{t("builder.nothing")}</p>
               ) : (
                 <ReportTable report={report} className="print:overflow-visible" />

@@ -229,7 +229,7 @@ export function BuilderTab({ role }: { role: Role }) {
               {labels.city(report.spec.city)} · {t("rows", { count: report.rows.length })}
             </p>
           </div>
-          {report.rows.length === 0 ? (
+          {report.rows.length === 0 && !report.outside?.length ? (
             <p className="px-4 py-6 text-sm text-muted-foreground" data-testid="report-empty">
               {t("nothing")}
             </p>

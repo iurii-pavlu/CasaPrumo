@@ -85,6 +85,31 @@ describe("report builder export", () => {
     );
   });
 
+  it("the P&L file of one city names the costs it leaves out; the file of all cities does not", async () => {
+    const spec = parse("type=pnl&city=blumenau")!;
+    const data = await demoRepositories.reports.load(spec);
+    const expense = data.ledger.find((e) => e.type === "expense")!;
+    const noCity = { ...expense, date: spec.range.from, cityId: undefined };
+    const sources = {
+      ...data,
+      ledger: [
+        { ...noCity, id: "rent", category: "software" as const, amountCents: 7_000 },
+        { ...noCity, id: "pay", category: "payouts" as const, amountCents: 25_000 },
+      ],
+    };
+    for (const role of ["owner", "accountant"] as const)
+      expect(lines(reportFile(sources, role, spec, "ru")!.content).slice(-3)).toEqual([
+        "Прибыль;0,00",
+        "Общие расходы без города (не входят в результат города);70,00",
+        "Выплаты за работу в разных городах (не входят в результат города);250,00",
+      ]);
+    expect(reportFile(sources, "owner", spec, "pt-BR")!.content).toContain(
+      "Despesas gerais sem cidade (fora do resultado da cidade);70,00",
+    );
+    const all = reportFile(sources, "owner", { ...spec, city: "all" }, "ru")!.content;
+    expect(lines(all).at(-1)).toBe("Прибыль;-320,00");
+  });
+
   it("prints the report under the PDF's own name", async () => {
     const spec = parse("type=channels")!;
     const printed = printedReport(await demoRepositories.reports.load(spec), "owner", spec)!;

@@ -162,7 +162,16 @@ export type TextRef =
   | { ns: "localized"; value: LocalizedText }
   | { ns: "raw"; value: string };
 
-export type ReportLine = "revenue" | "costs" | "profit" | "total" | "totalOrders" | "unallocated";
+export type ReportLine =
+  | "revenue"
+  | "costs"
+  | "profit"
+  | "total"
+  | "totalOrders"
+  | "unallocated"
+  | "incomeNoCity"
+  | "costsNoCity"
+  | "payoutsNoCity";
 
 export type ColumnKind = "text" | "money" | "count" | "ratio" | "date";
 export type Cell = TextRef | number | string | null;
@@ -206,6 +215,8 @@ export interface Report {
   columns: ReportColumn[];
   rows: ReportRow[];
   totals: Record<string, Cell>;
+  /** Lines under the totals and not in them: one city's money report names what it leaves out. */
+  outside?: ReportRow[];
   notes: ReportNote[];
 }
 
@@ -232,6 +243,30 @@ function entriesIn(city: CityFilter, entries: readonly LedgerEntry[]): LedgerEnt
   return entries.filter((e) => city === "all" || e.cityId === city);
 }
 
+/**
+ * What the money report of one city leaves out, each part with its own line in
+ * the table, so a file without the notes cannot pass off the city's result as
+ * all there is: income of no city, common costs, and payouts for work in
+ * several cities. The cities' results and these lines, counted once, make the
+ * result of «Все города».
+ */
+function outsideCity(
+  spec: ReportSpec,
+  src: ReportSources,
+  cells: (label: TextRef, entries: LedgerEntry[]) => Record<string, Cell>,
+): ReportRow[] {
+  if (spec.city === "all") return [];
+  const noCity = src.ledger.filter((e) => !e.cityId && inPeriod(e, spec.range));
+  const parts: [ReportLine, LedgerEntry[]][] = [
+    ["incomeNoCity", noCity.filter((e) => e.type === "income")],
+    ["costsNoCity", noCity.filter((e) => e.type === "expense" && e.category !== "payouts")],
+    ["payoutsNoCity", noCity.filter((e) => e.type === "expense" && e.category === "payouts")],
+  ];
+  return parts
+    .filter(([, entries]) => entries.length > 0)
+    .map(([key, entries]) => ({ id: key, cells: cells(line(key), entries) }));
+}
+
 function pnlReport(spec: ReportSpec, src: ReportSources): Report {
   const entries = entriesIn(spec.city, src.ledger);
   const totals = pnlTotals(entries, spec.range);
@@ -253,6 +288,10 @@ function pnlReport(spec: ReportSpec, src: ReportSources): Report {
       ...lines("expense"),
     ],
     totals: { line: line("profit"), amount: totals.profitCents },
+    outside: outsideCity(spec, src, (label, own) => {
+      const { incomeCents, expenseCents } = pnlTotals(own, spec.range);
+      return { line: label, amount: incomeCents + expenseCents };
+    }),
     notes: notesOf("cashBasis", spec.city !== "all" && "cityOnlyAllocated"),
   };
 }
@@ -324,6 +363,10 @@ function channelsReport(spec: ReportSpec, src: ReportSources): Report {
       },
     })),
     totals: { channel: line("total"), ...breakdownTotals(entries, spec.range) },
+    outside: outsideCity(spec, src, (label, own) => ({
+      channel: label,
+      ...breakdownTotals(own, spec.range),
+    })),
     notes: notesOf("cashBasis", spec.city !== "all" && "cityOnlyAllocated"),
   };
 }
@@ -641,7 +684,7 @@ function csvValue(kind: ColumnKind, cell: Cell, labels: ReportCsvLabels): CsvVal
 
 /**
  * The previewed table as CSV through the shared writer (src/lib/csv.ts):
- * header, rows, then the totals line. Money as plain decimals («4870,00»),
+ * header, rows, the totals line, then what it leaves out. Money as plain decimals («4870,00»),
  * so the sheet can sum it; text cells are escaped against formulas.
  */
 export function reportCsv(report: Report, labels: ReportCsvLabels): string {
@@ -651,6 +694,7 @@ export function reportCsv(report: Report, labels: ReportCsvLabels): string {
     report.columns.map((c) => labels.column(c.id)),
     ...report.rows.map((r) => encode(r.cells)),
     encode(report.totals),
+    ...(report.outside ?? []).map((r) => encode(r.cells)),
   ]);
 }
 

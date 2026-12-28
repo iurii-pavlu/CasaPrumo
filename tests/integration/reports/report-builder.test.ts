@@ -256,6 +256,7 @@ describe("report builder on the database (C-18)", () => {
         // The P&L of the city leaves the same money out.
         const pnl = await build(tx, "owner", { type: "pnl", range, city });
         expect(cells(pnl, "expense-payouts"), city).toBeUndefined();
+        expect(pnl.outside?.find((x) => x.id === "payoutsNoCity")?.cells.amount, city).toBe(33_250);
       }
       const pnl = await build(tx, "owner", { type: "pnl", range });
       expect(cells(pnl, "expense-payouts")!.amount).toBe(33_250);

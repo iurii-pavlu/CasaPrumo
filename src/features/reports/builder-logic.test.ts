@@ -163,6 +163,61 @@ describe("P&L report ties to Finance and Goals", () => {
     expect(noteIds(all)).not.toContain("cityOnlyAllocated");
   });
 
+  it("one city names what it leaves out under the total, in the P&L and by channel; all cities leave nothing out", () => {
+    const entry = ledgerEntries.find((e) => e.type === "expense")!;
+    const own = (id: string, patch: Partial<typeof entry>) => ({
+      ...entry,
+      id,
+      cityId: undefined,
+      date: financePeriods.week.from,
+      ...patch,
+    });
+    const src: ReportSources = {
+      ...demoReportSources,
+      ledger: [
+        own("sale", { type: "income", category: "services", amountCents: 100_000, cityId: "blumenau" }),
+        own("sale-bc", {
+          type: "income",
+          category: "services",
+          amountCents: 50_000,
+          cityId: "balneario-camboriu",
+        }),
+        own("rent", { category: "software", amountCents: 7_000 }),
+        own("pay", { category: "payouts", amountCents: 25_000 }),
+        own("other", { type: "income", category: "services", amountCents: 1_000 }),
+        own("drill", { type: "investment", amountCents: 90_000 }),
+        own("before", { amountCents: 3_000, date: "2020-01-01" }),
+      ],
+    };
+    const outside = (r: Report) => Object.fromEntries((r.outside ?? []).map((x) => [x.id, x.cells]));
+    const build = (type: "pnl" | "channels", city: ReportSpec["city"]) =>
+      report({ type, period: "week", city }, src);
+
+    const blu = build("pnl", "blumenau");
+    expect(blu.totals.amount).toBe(100_000);
+    expect(outside(blu)).toMatchObject({
+      incomeNoCity: { amount: 1_000 },
+      costsNoCity: { amount: 7_000 },
+      payoutsNoCity: { amount: 25_000 },
+    });
+    // 1.000,00 + 500,00 + 10,00 − 70,00 − 250,00.
+    expect(build("pnl", "all").totals.amount).toBe(100_000 + 50_000 + 1_000 - 7_000 - 25_000);
+    expect(outside(build("channels", "blumenau"))).toMatchObject({
+      incomeNoCity: { income: 1_000, expense: 0, result: 1_000 },
+      costsNoCity: { income: 0, expense: 7_000, result: -7_000 },
+      payoutsNoCity: { income: 0, expense: 25_000, result: -25_000 },
+    });
+    for (const type of ["pnl", "channels"] as const) expect(build(type, "all").outside).toEqual([]);
+
+    // The file has them after the total.
+    expect(reportCsv(blu, labels).trimEnd().split("\r\n").slice(-4)).toEqual([
+      "profit;1000,00",
+      "incomeNoCity;10,00",
+      "costsNoCity;70,00",
+      "payoutsNoCity;250,00",
+    ]);
+  });
+
   it("money given back is a minus line of the income, as in Finance", () => {
     const refund = { ...ledgerEntries.find((e) => e.type === "income" && e.date === "2026-12-01")! };
     const src = {
