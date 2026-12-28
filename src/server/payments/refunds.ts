@@ -53,7 +53,7 @@
  * An order marked paid by hand (now or before its money was complete) waits
  * for S1b-2b (`OVERRIDE_ORDER`), as for a cancelled payment.
  */
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { refusalReasons, type RefusalReason } from "@/demo/orders-board";
 import { formatMoney } from "@/lib/format";
@@ -65,7 +65,7 @@ import { assertOwner, LedgerError } from "@/server/finance/ledger";
 import { snapshotOnClose } from "@/server/margin/snapshot";
 import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
-import { releaseWithholdings } from "@/server/payouts/withholdings";
+import { lockOrderPayouts, releaseWithholdings } from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { bookBankRefunds } from "./bank-refunds";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
@@ -485,6 +485,8 @@ async function reduceOrderAmount(
   });
   if (status !== "paid") return;
 
+  // The installers' due payouts first, as the paying and unpaying paths take them (S1c-2).
+  await lockOrderPayouts(tx, order.id);
   // Installers, person by person in user-id order, as an accrual locks their payouts.
   const accruals = await tx
     .select({
@@ -517,7 +519,20 @@ async function reduceOrderAmount(
     // A paid order's installer has its team row; without it the share is unknown, never the whole.
     if (row.orderShareBp === null)
       throw new RefundError("PAID_SHARES", `The order's team has no row for ${row.name}`);
-    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp);
+    // What is still overpaid on this share (open, withheld or waived, S1c) stays paid: the accrual
+    // is the new target plus it, so the rows, the lines and a waiver all stay true (S1c-3).
+    const [over] = await tx
+      .select({ cents: sql<string>`coalesce(sum(${schema.overpayments.amountCents}), 0)` })
+      .from(schema.overpayments)
+      .where(
+        and(
+          eq(schema.overpayments.orderId, order.id),
+          eq(schema.overpayments.kind, "installer"),
+          eq(schema.overpayments.userId, row.userId),
+          inArray(schema.overpayments.status, ["open", "withheld", "waived"]),
+        ),
+      );
+    const after = shareOfShare(newFinal, terms.shareBp, row.orderShareBp) + Number(over?.cents ?? 0);
     const [payout] = await tx
       .select({ status: schema.payouts.status, amountCents: schema.payouts.amountCents })
       .from(schema.payouts)
@@ -528,14 +543,17 @@ async function reduceOrderAmount(
     if (after === before && Number(row.baseCents) === newFinal) continue;
     // A payout that holds a withholding can be left below what it withholds (S1c-2): that part
     // goes back first, and the overpayment is open again for it.
-    if (after < before)
-      await releaseWithholdings(
-        tx,
-        audit,
-        { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
-        before - after,
-        now,
-      );
+    const held =
+      after < before
+        ? await releaseWithholdings(
+            tx,
+            audit,
+            { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
+            before - after,
+            now,
+            `удержание снято: сумма заказа ${label} уменьшена`,
+          )
+        : Number(payout.amountCents);
     await tx
       .update(schema.payoutAccruals)
       .set({ amountCents: after, baseCents: newFinal })
@@ -554,12 +572,12 @@ async function reduceOrderAmount(
         before: {
           amountCents: before,
           baseCents: Number(row.baseCents),
-          payoutCents: Number(payout.amountCents),
+          payoutCents: held,
         },
         after: {
           amountCents: after,
           baseCents: newFinal,
-          payoutCents: Number(payout.amountCents) + after - before,
+          payoutCents: held + after - before,
           refundId,
         },
       },

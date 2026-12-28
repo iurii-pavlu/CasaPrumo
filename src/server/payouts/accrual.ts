@@ -371,7 +371,7 @@ export async function dropOrderPay(
     }
     // A withholding on this payout that the accruals left no longer cover goes back to the owner
     // (S1c-2), so the payout never goes below zero and the refund or cancel is never refused.
-    await releaseWithholdings(
+    const held = await releaseWithholdings(
       tx,
       audit,
       { id: row.payoutId, amountCents: Number(payout.amountCents), userId: row.userId, name: row.name },
@@ -398,9 +398,9 @@ export async function dropOrderPay(
           baseCents: Number(row.baseCents),
           rateBp: row.rateBp,
           amountCents,
-          payoutCentsBefore: Number(payout.amountCents),
+          payoutCentsBefore: held,
         },
-        after: { payoutCentsAfter: Number(payout.amountCents) - amountCents, reason: whyRu },
+        after: { payoutCentsAfter: held - amountCents, reason: whyRu },
       },
     });
     result.removed.push(entry);
