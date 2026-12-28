@@ -454,13 +454,27 @@ describe("ad spend read from Google Ads (C-23)", () => {
       await csvDay(tx, "GA01", "2027-01-14", 5000);
       const answer = (name: string) => googleRead([googleRow("701", name, "2027-01-14", micros(50))]);
       expect(await syncGoogle(tx, NOW, ...answer("GA01 Cortinas"))).toMatchObject({ changed: 1 });
-      await type(tx, "GA01", "2027-01-14", "60", 2);
+      const conversations = async () =>
+        Object.fromEntries(
+          (
+            await rows<{ code: string; conversations: number | null }>(
+              tx,
+              sql`select c.code, d.conversations from ad_spend_daily d join campaigns c on c.id = d.campaign_id
+                  where d.date = '2027-01-14' and c.code in ('GA01', 'GA02')`,
+            )
+          ).map((d) => [d.code, d.conversations]),
+        );
+      expect(await conversations()).toEqual({ GA01: 5 });
       expect(await syncGoogle(tx, NOW, ...answer("GA02 Cortinas"))).toMatchObject({
         missingCents: 0,
         extraCents: 0,
       });
-      expect(await daysOf(tx, "GA01")).toEqual([["2027-01-14", 0, "api", 4]]);
+      expect(await daysOf(tx, "GA01")).toEqual([["2027-01-14", 0, "api", 3]]);
       expect(await daysOf(tx, "GA02")).toEqual([["2027-01-14", 5000, "api", 1]]);
+      // Google gives no conversations: the CSV's number goes along, and 0 is not made up for GA01.
+      expect(await conversations()).toEqual({ GA01: null, GA02: 5 });
+      expect(await syncGoogle(tx, NOW, ...answer("GA02 Cortinas"))).toMatchObject({ changed: 0 });
+      expect(await conversations()).toEqual({ GA01: null, GA02: 5 });
     });
   });
 

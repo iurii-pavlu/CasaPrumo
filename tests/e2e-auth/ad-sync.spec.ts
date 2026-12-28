@@ -103,6 +103,7 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await form.getByLabel("День").fill("2026-12-20");
     await expect(form.getByTestId("spend-saved-now")).toContainText("R$ 40,00 (автоматически)");
     await expect(form.getByTestId("spend-from-api")).toContainText("Последние 28 дней");
+    await expect(form.getByTestId("spend-from-api")).not.toContainText("переписок");
     await shoot(page, "c20-db-day");
 
     await withOwnerDb((db) =>
@@ -160,6 +161,7 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await form.getByLabel("Кампания").selectOption({ label: `${GOOGLE_CODE} · Teste E2E C-23` });
     await form.getByLabel("День").fill("2026-12-20");
     await expect(form.getByTestId("spend-from-api")).toContainText("Последние 35 дней");
+    await expect(form.getByTestId("spend-from-api")).toContainText("Это не касается переписок");
     await shoot(page, "c23-db-day");
 
     await withOwnerDb((db) =>

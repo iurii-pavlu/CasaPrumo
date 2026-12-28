@@ -144,7 +144,8 @@
           "future": "Este dia ainda não chegou",
           "count": "Use um número inteiro"
         },
-        "fromApi": "Este dia veio da conta de anúncios. Os últimos {days} dias são lidos de novo toda manhã, e uma correção feita aqui será trocada pelo valor de lá."
+        "fromApi": "Este dia veio da conta de anúncios. Os últimos {days} dias são lidos de novo toda manhã, e uma correção feita aqui será trocada pelo valor de lá.",
+        "noConversations": "Isso não vale para as conversas: o Google Ads não as informa, e aqui fica o número lançado à mão ou por CSV."
       },
       "import": {
         "open": "Importar CSV",

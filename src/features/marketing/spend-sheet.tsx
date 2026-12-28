@@ -180,6 +180,7 @@ export function SpendSheet({ campaigns, days, day, onSave, onClose }: Props) {
         {readFrom && (
           <p className="text-xs text-muted-foreground" data-testid="spend-from-api">
             {t("spend.fromApi", { days: SPEND_REREAD_DAYS[readFrom] })}
+            {readFrom === "google_ads" && ` ${t("spend.noConversations")}`}
           </p>
         )}
         <fieldset className="flex flex-col gap-1">
