@@ -254,7 +254,9 @@ describe("where a client is (MAP-1)", () => {
       const { a } = await twoClients(tx, w);
       await expect(
         asOwner(tx, () =>
-          tx.transaction((sp) => sp.execute(sql`update clients set place_lat = -26.9 where id = ${a.id}`)),
+          tx.transaction((sp) =>
+            sp.execute(sql`update clients set place_lat = -26.9, place_lng = null where id = ${a.id}`),
+          ),
         ),
       ).rejects.toMatchObject({ cause: { constraint: "clients_place_point" } });
     });
