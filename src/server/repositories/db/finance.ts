@@ -110,8 +110,9 @@ async function openRefundClashes(db: DbExecutor): Promise<FinanceData["refundCla
     payment_cents: string;
     paid_at: Date | string;
     order_number: number | null;
+    bank_refunded_at: Date | string | null;
   }>(sql`select c.id, c.amount_cents, c.detected_at, c.payment_id, p.amount_cents as payment_cents,
-                p.paid_at, o.number as order_number
+                p.paid_at, o.number as order_number, c.bank_refunded_at
            from payment_refund_clashes c
            join payments p on p.id = c.payment_id
            left join orders o on o.id = p.order_id
@@ -127,8 +128,9 @@ async function openRefundClashes(db: DbExecutor): Promise<FinanceData["refundCla
     refunded_at: Date | string;
     method: string | null;
   }>(sql`select r.id, r.payment_id, r.amount_cents, r.refunded_at, r.method,
-                (select coalesce(sum(m.amount_cents), 0) from payment_refund_clashes m
-                  where m.resolved_refund_id = r.id) as matched
+                -- S1d-6: what of it the bank's refunds are matched to, one live row per match.
+                (select coalesce(sum(m.amount_cents), 0) from payment_refund_clash_matches m
+                  where m.refund_id = r.id and m.released_at is null) as matched
            from payment_refunds r
           where r.source = 'owner' and r.reversed_at is null
             and r.payment_id = any(${`{${paymentIds.join(",")}}`}::uuid[])
@@ -140,6 +142,8 @@ async function openRefundClashes(db: DbExecutor): Promise<FinanceData["refundCla
     paymentAmountCents: Number(c.payment_cents),
     paidOn: localDate(new Date(c.paid_at)),
     orderNumber: c.order_number === null ? null : orderNumber(c.order_number),
+    // The bank's own day of the devolução, which a rest booked as the bank's refund takes (S1d-6).
+    bankRefundedOn: c.bank_refunded_at === null ? null : localDate(new Date(c.bank_refunded_at)),
     candidates: typed.rows
       .filter((r) => r.payment_id === c.payment_id)
       .map((r) => ({
@@ -216,8 +220,15 @@ async function addMoneyActions(
       amount_cents: string;
       source: string;
       order_action: string | null;
-    }>(sql`select id, amount_cents, source, order_action from payment_refunds
-            where reversed_at is null and id in (${sql.join(
+      bank_confirmed: boolean;
+    }>(sql`select r.id, r.amount_cents, r.source, r.order_action,
+                  -- S1d-6: matched into a bank refund whose rest the bank's own row holds.
+                  exists (select 1 from payment_refund_clash_matches m
+                            join payment_refund_clashes c on c.id = m.clash_id
+                            join payment_refunds b on b.id = c.resolved_refund_id
+                           where m.refund_id = r.id and m.released_at is null and b.source = 'bank') as bank_confirmed
+             from payment_refunds r
+            where r.reversed_at is null and r.id in (${sql.join(
               refundIds.map((id) => sql`${id}::uuid`),
               sql`, `,
             )})`);
@@ -226,7 +237,10 @@ async function addMoneyActions(
         id: r.id,
         amountCents: Number(r.amount_cents),
         cancellable:
-          r.source === "owner" && (r.order_action === "await_payment" || r.order_action === "none"),
+          r.source === "owner" &&
+          (r.order_action === "await_payment" || r.order_action === "none") &&
+          !r.bank_confirmed,
+        bankConfirmed: r.bank_confirmed,
       });
   }
   rows.forEach(({ entry }, i) => {

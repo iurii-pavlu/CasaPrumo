@@ -11,14 +11,21 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import type { RefundClash } from "./data";
 import { matchClashAction, otherMoneyAction, type MoneyActionResult } from "./refund-actions";
-import { clashPickError, firstPick, type ClashPickError } from "./refund-clash-form";
+import {
+  clashDoubles,
+  clashParts,
+  clashPickError,
+  firstPick,
+  type ClashPickError,
+} from "./refund-clash-form";
 
 /**
  * S1e-2c, the owner with the database, on Finance → Операции: bank refunds the panel could not
  * book by itself (they did not fit beside the refunds typed on their Pix, S1d-1, or have a typed
  * refund's amount or less, S1d-5,
- * counted on what of it is still unmatched) wait here for the owner's answer:
- * «Это мой возврат» (`matchClash`) or «Это другие деньги» (`bookClashAsOther`).
+ * counted on what of it is still unmatched; S1d-6: typed money that may be a part of it) wait here
+ * for the owner's answer: «Это мой возврат» (`matchClash`: one typed refund, several the bank
+ * returned as one sum, and the rest as other money) or «Это другие деньги» (`bookClashAsOther`).
  */
 export function RefundClashCard({ rows }: { rows: readonly RefundClash[] }) {
   const t = useTranslations("finance.clash");
@@ -100,18 +107,34 @@ function ClashDrawer({
   const t = useTranslations("finance.clash");
   const tMoney = useTranslations("finance.money");
   const router = useRouter();
-  const [pick, setPick] = useState<string | null>(firstPick(clash));
+  const [picks, setPicks] = useState<string[]>(() => firstPick(clash));
   const [wasPix, setWasPix] = useState(false);
+  const [restIsOther, setRestIsOther] = useState(false);
   const [error, setError] = useState<ClashPickError | null>(null);
   const [busy, setBusy] = useState(false);
   const amount = formatMoney(clash.amountCents);
-  const picked = clash.candidates.find((c) => c.id === pick);
+  const { parts, restCents } = clashParts(clash, picks);
+  const anyNotPix = parts.some((p) => p.candidate.method !== "pix");
+  const doubles = clashDoubles(clash);
+  const toggle = (id: string, on: boolean) => {
+    setPicks((prev) => (on ? [...prev, id] : prev.filter((p) => p !== id)));
+    // An answer given about another pick (its rest, its method) never carries over to this one.
+    setRestIsOther(false);
+    setWasPix(false);
+    setError(null);
+  };
 
   const finish = (result: MoneyActionResult) => {
     if (result.status === "ok") {
       const status = ORDER_STATUSES.find((s) => s === result.orderStatus);
       toast(
-        answer === "mine" ? t("done.mine") : result.booked === false ? t("done.otherWaits") : t("done.other"),
+        answer === "mine"
+          ? restIsOther && restCents > 0
+            ? t("doneRest")
+            : t("done.mine")
+          : result.booked === false
+            ? t("done.otherWaits")
+            : t("done.other"),
         clash.orderNumber && status && result.booked !== false
           ? {
               description: t("doneOrder", {
@@ -125,12 +148,17 @@ function ClashDrawer({
       router.refresh();
       return;
     }
-    toast.error(tMoney(`status.${result.status}`));
+    toast.error(
+      // The form checked the pick; refused with a rest, it is the rest that does not fit.
+      answer === "mine" && restIsOther && restCents > 0 && result.status === "not_matchable"
+        ? t("restNoRoom")
+        : tMoney(`status.${result.status}`),
+    );
   };
 
   const save = async () => {
     if (answer === "mine") {
-      const wrong = clashPickError(clash, pick, wasPix);
+      const wrong = clashPickError(clash, picks, wasPix, restIsOther);
       if (wrong) return setError(wrong);
     }
     setError(null);
@@ -139,7 +167,14 @@ function ClashDrawer({
     try {
       result =
         answer === "mine"
-          ? await matchClashAction(clash.id, clash.amountCents, pick!, wasPix)
+          ? await matchClashAction(
+              clash.id,
+              clash.amountCents,
+              parts.map((p) => p.candidate.id),
+              wasPix && anyNotPix,
+              restIsOther && restCents > 0,
+              restIsOther && restCents > 0 ? restCents : 0,
+            )
           : await otherMoneyAction(clash.id, clash.amountCents);
     } catch {
       result = { status: "error" };
@@ -164,22 +199,24 @@ function ClashDrawer({
         }}
       >
         {answer === "other" &&
-          // Booking is final: a typed refund that could be this money is named, so it is not counted twice.
-          clash.candidates
-            .filter((c) => c.leftCents >= clash.amountCents)
-            // An exact match first: the likeliest one.
-            .sort(
-              (a, b) => Number(b.leftCents === clash.amountCents) - Number(a.leftCents === clash.amountCents),
-            )
-            .map((c) => (
-              <p key={c.id} className="rounded-md bg-warning-soft p-2 text-sm" data-testid="clash-double">
-                {t("double", {
-                  date: formatDate(c.refundedOn),
-                  amount: formatMoney(c.amountCents),
-                  method: tMoney(`methods.${methodOf(c.method)}`),
-                })}
-              </p>
-            ))}
+          // Booking is final: typed money that could be this money is named, so it is not counted twice.
+          doubles.singles.map((c) => (
+            <p key={c.id} className="rounded-md bg-warning-soft p-2 text-sm" data-testid="clash-double">
+              {t("double", {
+                date: formatDate(c.refundedOn),
+                amount: formatMoney(c.amountCents),
+                method: tMoney(`methods.${methodOf(c.method)}`),
+              })}
+            </p>
+          ))}
+        {answer === "other" && doubles.together && (
+          <p className="rounded-md bg-warning-soft p-2 text-sm" data-testid="clash-double">
+            {t("doubleSum", {
+              count: doubles.together.count,
+              amount: formatMoney(doubles.together.totalCents),
+            })}
+          </p>
+        )}
         {answer === "mine" &&
           (clash.candidates.length === 0 ? (
             <p className="rounded-md bg-surface p-2 text-sm">{t("noCandidates")}</p>
@@ -189,14 +226,11 @@ function ClashDrawer({
               {clash.candidates.map((c) => (
                 <label key={c.id} className="flex min-h-11 items-start gap-2.5 rounded-md bg-surface p-2">
                   <input
-                    type="radio"
+                    type="checkbox"
                     name="clash-refund"
                     value={c.id}
-                    checked={pick === c.id}
-                    onChange={() => {
-                      setPick(c.id);
-                      setWasPix(false);
-                    }}
+                    checked={picks.includes(c.id)}
+                    onChange={(e) => toggle(c.id, e.target.checked)}
                     className="mt-1 size-4 accent-primary"
                   />
                   <span>
@@ -220,7 +254,42 @@ function ClashDrawer({
               ))}
             </fieldset>
           ))}
-        {answer === "mine" && picked && picked.method !== "pix" && (
+        {answer === "mine" && parts.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-md bg-surface p-2 text-sm" data-testid="clash-parts">
+            <span className="font-medium">{t("partsTitle")}</span>
+            {parts
+              .filter((p) => p.takeCents > 0)
+              .map((p) => (
+                <span key={p.candidate.id}>
+                  {t("part", { amount: formatMoney(p.takeCents), date: formatDate(p.candidate.refundedOn) })}
+                </span>
+              ))}
+          </div>
+        )}
+        {answer === "mine" && parts.length > 0 && restCents > 0 && (
+          <label className="flex items-start gap-2.5 rounded-md bg-warning-soft p-2 text-sm">
+            <input
+              type="checkbox"
+              checked={restIsOther}
+              onChange={(e) => {
+                setRestIsOther(e.target.checked);
+                setError(null);
+              }}
+              className="mt-1 size-4 accent-primary"
+              data-testid="clash-rest-other"
+            />
+            <span>
+              {t("rest", { amount: formatMoney(restCents) })}
+              <br />
+              <span className="text-xs">
+                {clash.bankRefundedOn
+                  ? t("restBankDay", { date: formatDate(clash.bankRefundedOn) })
+                  : t("restToday")}
+              </span>
+            </span>
+          </label>
+        )}
+        {answer === "mine" && anyNotPix && (
           <label className="flex items-start gap-2.5 text-sm">
             <input
               type="checkbox"
@@ -244,7 +313,9 @@ function ClashDrawer({
             className="flex-1"
             disabled={busy || (answer === "mine" && clash.candidates.length === 0)}
           >
-            {t(answer === "mine" ? "confirmMine" : "confirmOther", { amount })}
+            {answer === "mine" && restIsOther && restCents > 0
+              ? t("confirmMineRest", { rest: formatMoney(restCents) })
+              : t(answer === "mine" ? "confirmMine" : "confirmOther", { amount })}
           </Button>
           <Button type="button" variant="outline" size="touch" onClick={onClose} disabled={busy}>
             {t("cancel")}

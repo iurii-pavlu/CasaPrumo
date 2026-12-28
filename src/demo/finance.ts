@@ -97,6 +97,11 @@ export interface LedgerRefund {
   amountCents: number;
   /** The owner's refund with «ждать доплату» or «ничего»: «Отменить возврат» may be offered. */
   cancellable: boolean;
+  /**
+   * S1d-6: a typed refund matched into a bank refund whose rest the bank's own row holds: the bank
+   * confirmed it, so it is never cancelled (the screen says why instead of a button).
+   */
+  bankConfirmed: boolean;
 }
 
 /** Periods of the Finance screen. */

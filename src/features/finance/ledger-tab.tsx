@@ -127,6 +127,12 @@ export function LedgerTab({
           <span className="text-xs text-muted-foreground">
             {t(`types.${e.type}`)} · {t(`categories.${e.category}`)}
           </span>
+          {onMoney && e.refund?.bankConfirmed && (
+            // S1d-6: no «Отменить возврат» here, and the owner is told why.
+            <span className="text-xs text-muted-foreground" data-testid="ledger-refund-bank-confirmed">
+              {t("money.bankConfirmed")}
+            </span>
+          )}
         </div>
       ),
     },
