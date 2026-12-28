@@ -10,8 +10,10 @@
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import { sourceOfCampaign } from "@/features/marketing/campaign-logic";
 import type { OrderMarginAverage } from "@/features/metrics/data";
 import type { DbExecutor } from "@/server/audit/types";
+import { loadAdSync } from "@/server/marketing/ad-spend-read";
 
 export type LeadSource = (typeof schema.leadSource.enumValues)[number];
 
@@ -26,7 +28,10 @@ export interface SourcePerformance {
   source: LeadSource | null;
   /** Null: no spend was entered for a day of the period, which is not R$ 0. */
   spendCents: number | null;
-  /** The latest day with spend entered up to the period's end, also one before the period. */
+  /**
+   * The latest day with spend entered up to the period's end, also one before the period; or the
+   * last day a clean automatic read covered (C-20), when days without delivery followed.
+   */
   spendThrough: string | null;
   dialogs: number;
   leads: number;
@@ -61,10 +66,21 @@ export async function loadSourcePerformance(
     where day <= ${to}::date
     group by channel
     order by channel`);
+  const covered = new Map(
+    (await loadAdSync(db, new Date())).flatMap(({ channel, last, leftOut, unlinked }) =>
+      last && leftOut === 0 && unlinked.length === 0
+        ? [[sourceOfCampaign(channel), last.through < to ? last.through : to] as const]
+        : [],
+    ),
+  );
+  const through = (source: LeadSource | null, entered: string | null) => {
+    const read = source && covered.get(source);
+    return entered && read && read > entered ? read : entered;
+  };
   return rows.map((r) => ({
     source: r.source,
     spendCents: r.spend === null ? null : Number(r.spend),
-    spendThrough: r.through,
+    spendThrough: through(r.source, r.through),
     dialogs: Number(r.dialogs),
     leads: Number(r.leads),
     agreed: Number(r.agreed),

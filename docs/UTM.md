@@ -51,4 +51,5 @@ For an ad that opens a page of the site instead of WhatsApp: paste the page's ad
 - Meta Ads Manager: level «Campaigns», breakdown by day, export as CSV. Google Ads: report «Campaigns» with the segment «Day», download as CSV. Without the days the file is refused.
 - Marketing → «Кампании» → «Загрузить CSV». The check shows which days are new and which change; the same file twice changes nothing.
 - One file should hold everything a campaign spent on its days: a day imported again replaces what was there. Several platform campaigns with one code in one file are added up.
+- Once Meta Ads is connected (C-20), the same code brings the spend in by itself every morning. A campaign without a code is listed on Marketing → «Кампании» with its amount until its name gets one; changing the code moves the spend of the last 28 days to the other campaign.
 - Spend here is for the price of a lead and of a client only. The money itself goes to Finance once, as the card charge (category «Реклама»).

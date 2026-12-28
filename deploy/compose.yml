@@ -205,6 +205,11 @@ services:
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
       BACKUP_AGENT_SOCKET: /run/cp-backup/agent.sock
+      # Meta Ads (C-20): only the worker reads the ad account, the web app never holds its token.
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
+      META_AD_ACCOUNT_ID: ${META_AD_ACCOUNT_ID:-}
       # The updater agent on the host (B-43, deploy/updater): its socket folder is mounted below; the
       # secret is written to deploy/.env by `sudo sh deploy/updater/setup.sh`. Without it the panel
       # says the updater is not set up and updates stay manual (docs/RUNBOOK_UPDATE.md).

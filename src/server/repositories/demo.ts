@@ -250,6 +250,7 @@ export const demoMarketingData: MarketingData = {
   campaigns: demoCampaignRows,
   spendDays: demoSpendDays,
   csvColumns: {},
+  adSync: [],
   contractors: people
     .filter((p) => p.role === "contractor" && p.work?.includes("ads"))
     .map((p) => ({ id: p.id, name: p.displayName, active: true })),

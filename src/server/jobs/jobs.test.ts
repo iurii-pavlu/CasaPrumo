@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { adsSpendSync } from "./ads-spend";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
 import { notificationDispatch } from "./notifications";
@@ -41,6 +42,13 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(pixLateRefunds);
     expect(pixLateRefunds.name).toBe("inter_pix_late_refunds");
     expect(pixLateRefunds.schedule).toBe("10 2 * * *");
+  });
+
+  it("reads ad spend at 06:00, with retries (BACKEND §5, C-20)", () => {
+    expect(jobs).toContain(adsSpendSync);
+    expect(adsSpendSync.name).toBe("ads_spend_sync");
+    expect(adsSpendSync.schedule).toBe("0 6 * * *");
+    expect(adsSpendSync.retryLimit).toBe(3);
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

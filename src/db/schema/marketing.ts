@@ -109,3 +109,57 @@ export const adCsvColumns = pgTable("ad_csv_columns", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "restrict" }),
   updatedAt: updatedAt(),
 });
+
+/**
+ * The campaigns an ad platform reported (C-20) and the campaign of the panel
+ * each one's spend goes to. The link comes from the panel's code in the name
+ * on the platform and stays when the code is later taken out of the name.
+ */
+export const adPlatformCampaigns = pgTable(
+  "ad_platform_campaigns",
+  {
+    id: id(),
+    channel: campaignChannel("channel").notNull(),
+    /** The campaign's id on the platform. */
+    externalId: text("external_id").notNull(),
+    /** Its name there, as last read. */
+    name: text("name").notNull(),
+    /** Null: no code of the panel in the name, so its spend is in no figure. */
+    campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "restrict" }),
+    /** Spend over the days of the last read that had it, and the last of them with spend. */
+    recentSpendCents: bigint("recent_spend_cents", { mode: "number" }).notNull(),
+    lastSpendDay: date("last_spend_day"),
+    lastSeenAt: instant("last_seen_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("ad_platform_campaigns_external_key").on(t.channel, t.externalId),
+    index("ad_platform_campaigns_campaign_idx").on(t.campaignId),
+    check("ad_platform_campaigns_external_id", sql`${t.externalId} ~ '^[0-9]{1,30}$'`),
+    check("ad_platform_campaigns_name", sql`char_length(${t.name}) <= 400`),
+    check("ad_platform_campaigns_spend", sql`${t.recentSpendCents} >= 0`),
+  ],
+);
+
+/** How the automatic read of each platform stands (C-20): one row a platform, written by the job alone. */
+export const adPlatformSync = pgTable(
+  "ad_platform_sync",
+  {
+    channel: campaignChannel("channel").primaryKey(),
+    /** The last whole read, and the last day it covered. */
+    lastOkAt: instant("last_ok_at"),
+    coveredThrough: date("covered_through"),
+    /** Campaign-days that read left as they were, because their figures could not be used. */
+    leftOut: integer("left_out").notNull().default(0),
+    /** Set while the reads fail, empty again after a good one. Our own code, never the platform's words. */
+    errorCode: text("error_code"),
+    errorAt: instant("error_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("ad_platform_sync_ok", sql`(${t.lastOkAt} is null) = (${t.coveredThrough} is null)`),
+    check("ad_platform_sync_error", sql`(${t.errorCode} is null) = (${t.errorAt} is null)`),
+    check("ad_platform_sync_left_out", sql`${t.leftOut} >= 0`),
+  ],
+);

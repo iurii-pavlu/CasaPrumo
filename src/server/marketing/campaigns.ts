@@ -10,7 +10,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { CsvColumns } from "@/features/marketing/ad-csv";
-import type { CsvChannel, SpendDay } from "@/features/marketing/ad-spend";
+import type { AdSyncStatus, CsvChannel, SpendDay } from "@/features/marketing/ad-spend";
 import {
   parseCampaignForm,
   type CampaignChannel,
@@ -25,7 +25,7 @@ import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { citySlugs, typed } from "@/server/repositories/db/shared";
 import { loadCompanyLegal } from "@/server/settings/legal";
-import { loadCsvColumns, loadSpendDays, loadSpendTotals } from "./ad-spend-read";
+import { loadAdSync, loadCsvColumns, loadSpendDays, loadSpendTotals } from "./ad-spend-read";
 
 export type CampaignErrorCode = "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "UNCHANGED";
 
@@ -166,6 +166,8 @@ export interface CampaignsData {
   spendDays: SpendDay[];
   /** The columns of the last CSV of each platform, so they are matched once. */
   csvColumns: Partial<Record<CsvChannel, CsvColumns>>;
+  /** How the automatic read of each platform stands (C-20). */
+  adSync: AdSyncStatus[];
 }
 
 /** Marketing → «Кампании»: the campaigns with the leads of their codes, their spend, and what their links need. */
@@ -207,5 +209,6 @@ export async function loadCampaigns(db: DbExecutor, now: Date): Promise<Campaign
     whatsappDigits: phone ? normalisePhone(phone) : null,
     spendDays: await loadSpendDays(db),
     csvColumns: await loadCsvColumns(db),
+    adSync: await loadAdSync(db, now),
   };
 }
