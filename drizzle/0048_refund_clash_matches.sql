@@ -10,6 +10,7 @@ CREATE TABLE "payment_refund_clash_matches" (
 	CONSTRAINT "payment_refund_clash_matches_amount_positive" CHECK ("payment_refund_clash_matches"."amount_cents" > 0)
 );
 --> statement-breakpoint
+ALTER TABLE "payment_refund_clashes" ADD COLUMN "bank_refunded_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "payment_refund_clash_matches" ADD CONSTRAINT "payment_refund_clash_matches_clash_id_payment_refund_clashes_id_fk" FOREIGN KEY ("clash_id") REFERENCES "public"."payment_refund_clashes"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payment_refund_clash_matches" ADD CONSTRAINT "payment_refund_clash_matches_refund_id_payment_refunds_id_fk" FOREIGN KEY ("refund_id") REFERENCES "public"."payment_refunds"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payment_refund_clash_matches" ADD CONSTRAINT "payment_refund_clash_matches_matched_by_users_id_fk" FOREIGN KEY ("matched_by") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint

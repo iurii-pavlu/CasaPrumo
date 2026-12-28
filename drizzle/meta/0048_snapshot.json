@@ -1,5 +1,5 @@
 {
-  "id": "a289dffd-422e-4572-8b32-132900691f27",
+  "id": "a22452da-59dc-4aba-9374-7aee738155e5",
   "prevId": "597cb07f-f23a-44c1-822e-12d39367a8e9",
   "version": "7",
   "dialect": "postgresql",
@@ -5474,6 +5474,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "bank_refunded_at": {
+          "name": "bank_refunded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "resolved_at": {
           "name": "resolved_at",

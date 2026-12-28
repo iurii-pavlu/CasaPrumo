@@ -281,6 +281,8 @@ export const paymentRefundClashes = pgTable(
     /** The payment's live refunds when the clash was found. */
     liveRefundsCents: bigint("live_refunds_cents", { mode: "number" }).notNull(),
     detectedAt: instant("detected_at").notNull(),
+    /** The bank's own time of the devolução (`horario`), when it sent one (S1d-6: the rest is booked on it). */
+    bankRefundedAt: instant("bank_refunded_at"),
     /**
      * Set when the devolução was booked after all (its bank `payment_refunds` row), or when the owner
      * matched it to money they typed (S1d-5, S1d-6: the first typed row; every typed row it is

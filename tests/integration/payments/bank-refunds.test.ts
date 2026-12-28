@@ -4,6 +4,7 @@ import type { DbExecutor } from "@/server/audit";
 import { systemContext, withAudit } from "@/server/audit";
 import { createMemoryPixStore, InterMockAdapter } from "@/server/payments";
 import { bookPix } from "@/server/payments/booking";
+import { refundsRu } from "@/server/payments/bank-refunds";
 import {
   bookClashAsOther,
   cancelRefund,
@@ -1271,6 +1272,133 @@ describe("bank refunds (S1d, rule 5)", () => {
         });
         await tx.execute(sql`set constraints all immediate`);
       });
+    });
+
+    /** A Pix on no order paid `daysAgo` days ago, with the owner's typed refund of `typedCents`. */
+    async function strayWithTyped(tx: DbExecutor, typedCents: number, daysAgo = 0) {
+      const ownerId = await ownerOf(tx);
+      const pixRecord = strayPix({
+        amountCents: 12_000,
+        paidAt: new Date(Date.now() - daysAgo * 86_400_000),
+      });
+      const first = await bookPix(tx, ctx, pixRecord, webhook);
+      const provider = new InterMockAdapter({ webhookSecret: "", store: createMemoryPixStore() });
+      const typed = await withAudit(tx, ownerCtx(ownerId), (inner, audit) =>
+        recordRefund(inner, audit, provider, ownerId, {
+          paymentId: first.paymentId,
+          amountCents: typedCents,
+          expectedRefundableCents: 12_000,
+          method: "pix",
+          refundedOn: localDate(new Date()),
+          reason: "Cliente pediu de volta",
+          orderAction: "none",
+        }),
+      );
+      return { ownerId, pixRecord, paymentId: first.paymentId, typedId: typed.refundId };
+    }
+
+    it("books the rest on the bank's own day, not the day the panel saw the devolução (review V1)", async () => {
+      await inWorld(async (tx) => {
+        const p = await strayWithTyped(tx, 2_000, 40);
+        // The bank gave R$ 50,00 back 35 days ago; the panel reads it only now.
+        const bankDay = new Date(Date.now() - 35 * 86_400_000);
+        const record = { ...p.pixRecord, refunds: [devolvido("V1", 5_000, bankDay)] };
+        expect(await bookPix(tx, ctx, record, reconcile)).toMatchObject({
+          refundsBooked: { count: 0, clashes: 1 },
+        });
+        const [clash] = await clashesOf(tx, p.paymentId);
+        const done = await matchIt(tx, p.ownerId, {
+          clashId: clash!.id,
+          refundId: p.typedId,
+          expectedAmountCents: 5_000,
+          restIsOther: true,
+        });
+        expect(done.rest).toMatchObject({ amountCents: 3_000, orderStatus: null });
+        const [row] = await rows<{ refunded_at: Date; date: string }>(
+          tx,
+          sql`select r.refunded_at, l.date::text as date from payment_refunds r
+              join ledger_entries l on l.refund_id = r.id and l.deleted_at is null where r.id = ${done.rest!.refundId}`,
+        );
+        expect(new Date(row!.refunded_at).toISOString()).toBe(bankDay.toISOString());
+        expect(row!.date).toBe(localDate(bankDay));
+        const [journal] = await rows<{ bank_time: string }>(
+          tx,
+          sql`select diff->'after'->>'bankTime' as bank_time from audit_events
+              where entity_type = 'payment_refund' and entity_id = ${done.rest!.refundId}`,
+        );
+        expect(journal!.bank_time).toBe("true");
+        await readAgain(tx, record, p.paymentId);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("a Pix on no order: typed money and the rest booked as the bank's (review O2)", async () => {
+      await inWorld(async (tx) => {
+        const p = await strayWithTyped(tx, 2_000);
+        const record = { ...p.pixRecord, refunds: [devolvido("N1", 12_000)] };
+        expect(await bookPix(tx, ctx, record, webhook)).toMatchObject({
+          refundsBooked: { count: 0, clashes: 1 },
+        });
+        const [clash] = await clashesOf(tx, p.paymentId);
+        const done = await matchIt(tx, p.ownerId, {
+          clashId: clash!.id,
+          refundId: p.typedId,
+          expectedAmountCents: 12_000,
+          restIsOther: true,
+        });
+        expect(done).toMatchObject({ orderNumber: null, rest: { amountCents: 10_000, orderStatus: null } });
+        expect(await liveOf(tx, p.paymentId)).toEqual([
+          { source: "bank", amount_cents: "10000", bank_refund_id: "N1" },
+          { source: "owner", amount_cents: "2000", bank_refund_id: null },
+        ]);
+        await readAgain(tx, record, p.paymentId);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("refuses a rest that does not fit beside the payment's refunds, and writes nothing (review O2)", async () => {
+      await inWorld(async (tx, w) => {
+        const p = await paidByPix(tx, w);
+        // The bank already gave R$ 300,00 back; the owner then typed R$ 100,00.
+        expect(await bookPix(tx, ctx, p.bankSays([devolvido("R0", 30_000)]), webhook)).toMatchObject({
+          refundsBooked: { count: 1 },
+        });
+        const typed = await p.typeBack(10_000, 15_000);
+        // Then R$ 200,00 more: it does not fit (R$ 400,00 live of R$ 450,00).
+        const record = p.bankSays([devolvido("R0", 30_000), devolvido("R1", 20_000)]);
+        expect(await bookPix(tx, ctx, record, webhook)).toMatchObject({
+          refundsBooked: { count: 0, clashes: 1 },
+        });
+        const [clash] = await clashesOf(tx, p.paymentId);
+        const live = await liveOf(tx, p.paymentId);
+        // The typed R$ 100,00 inside it leaves R$ 100,00 as the bank's, still R$ 50,00 too many.
+        expect(
+          await codeOf(
+            matchIt(tx, p.ownerId, {
+              clashId: clash!.id,
+              refundId: typed,
+              expectedAmountCents: 20_000,
+              restIsOther: true,
+            }),
+          ),
+        ).toBe("NOT_MATCHABLE");
+        expect(await liveOf(tx, p.paymentId)).toEqual(live);
+        expect(await matchesOf(tx, clash!.id)).toEqual([]);
+        expect((await clashesOf(tx, p.paymentId))[0]).toMatchObject({ resolved_at: null });
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("words the count of typed refunds in Russian", () => {
+      expect([1, 2, 5, 11, 21, 22, 25].map(refundsRu)).toEqual([
+        "1 возврат",
+        "2 возврата",
+        "5 возвратов",
+        "11 возвратов",
+        "21 возврат",
+        "22 возврата",
+        "25 возвратов",
+      ]);
     });
 
     it("equal sums on two orders: each payment's devolução waits only for its own typed refund", async () => {

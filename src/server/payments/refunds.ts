@@ -67,7 +67,7 @@ import { payModelTerms } from "@/server/margin/inputs";
 import { closeOrderRefunds, REFUSAL_RU } from "@/server/orders/moves";
 import { releaseWithholdings } from "@/server/payouts/withholdings";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
-import { applyBankRefunds, bookBankRefunds, typedLeft } from "./bank-refunds";
+import { applyBankRefunds, bookBankRefunds, refundsRu, typedLeft } from "./bank-refunds";
 import { closeActiveCharge, ManualPaymentError } from "./manual";
 import { onOrderPaid, type OrderPaidResult } from "./order-paid";
 import { receivedOf } from "./received";
@@ -1526,7 +1526,13 @@ export async function matchClash(
       {
         e2eId: payment.e2eId!,
         refunds: [
-          { id: clash.bankRefundId, amountCents: rest, status: "DEVOLVIDO", refundedAt: clash.detectedAt },
+          {
+            id: clash.bankRefundId,
+            amountCents: rest,
+            status: "DEVOLVIDO",
+            // The bank's own time when it sent one; else the booking dates it as read now (bankTime false).
+            ...(clash.bankRefundedAt && { refundedAt: clash.bankRefundedAt }),
+          },
         ],
       },
       {
@@ -1566,7 +1572,7 @@ export async function matchClash(
     summaryRu: `Возврат банка ${formatMoney(cents)} по Pix ${label ? `заказа ${label}` : "без заказа"} — ${
       parts.length === 1
         ? `это возврат, записанный вручную ${days[0]}`
-        : `это ${parts.length} возврата, записанные вручную (${parts.map((p, n) => `${days[n]}: ${formatMoney(p.amountCents)}`).join(", ")})`
+        : `это ${refundsRu(parts.length)}, записанные вручную (${parts.map((p, n) => `${days[n]}: ${formatMoney(p.amountCents)}`).join(", ")})`
     }: второй раз не записан${rest > 0 ? `, остаток ${formatMoney(rest)} записан как возврат банка` : ""}`,
     diff: {
       before: { resolvedAt: null },

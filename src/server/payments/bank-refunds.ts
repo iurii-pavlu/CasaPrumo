@@ -59,6 +59,21 @@ import { receivedOf } from "./received";
 import type { PixRefund, ReceivedPix } from "./types";
 import { unpayOrder, type UnpaidOrder } from "./unpay";
 
+/** «N возврат», «N возврата», «N возвратов». */
+export function refundsRu(n: number): string {
+  const tens = n % 100;
+  const ones = n % 10;
+  const word =
+    tens >= 11 && tens <= 14
+      ? "возвратов"
+      : ones === 1
+        ? "возврат"
+        : ones >= 2 && ones <= 4
+          ? "возврата"
+          : "возвратов";
+  return `${n} ${word}`;
+}
+
 /** A São Paulo day as DD/MM/YYYY, for the owner's messages. */
 function formatDayRu(at: Date): string {
   const [y, m, d] = localDate(at).split("-");
@@ -260,7 +275,7 @@ const twinText = (
       ? locale === "ru"
         ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
             c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
-          }, а вы с ${c.typedOn} записали вручную ${c.several} возврата по этому платежу на ${formatMoney(c.typedCents)}. Если банк вернул их одной суммой, отметьте это в них. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
+          }, а вы с ${c.typedOn} записали вручную ${refundsRu(c.several)} по этому платежу на ${formatMoney(c.typedCents)}. Если банк вернул их одной суммой, отметьте это в них. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
         : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
             c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
           }, e você registrou à mão desde ${c.typedOn} ${c.several} devoluções deste pagamento, somando ${formatMoney(c.typedCents)}. Se o banco as devolveu numa soma só, marque isso nelas. Se é outro dinheiro, marque isso: o painel registra a do banco. Até lá ela não é lançada.`
@@ -484,6 +499,7 @@ async function keepClash(
       amountCents: refund.amountCents,
       liveRefundsCents: live,
       detectedAt: now,
+      bankRefundedAt: refund.refundedAt ?? null,
     })
     .returning({ id: schema.paymentRefundClashes.id });
   audit.record({
@@ -494,7 +510,7 @@ async function keepClash(
     summaryRu: typed
       ? `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
           label ? `заказа ${label}` : "без заказа"
-        }, а владелец записал вручную ${typed.several ? `${typed.several.length} возврата на ${formatMoney(typed.amountCents)}` : `возврат на ${formatMoney(typed.amountCents)}`}: возврат банка не записан, ждёт ответа владельца, те же ли это деньги`
+        }, а владелец записал вручную ${typed.several ? `${refundsRu(typed.several.length)} на ${formatMoney(typed.amountCents)}` : `возврат на ${formatMoney(typed.amountCents)}`}: возврат банка не записан, ждёт ответа владельца, те же ли это деньги`
       : `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
           label ? `заказа ${label}` : "без заказа"
         }, а возвраты по этому платежу уже ${formatMoney(live)}${
