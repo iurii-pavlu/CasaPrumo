@@ -35,6 +35,8 @@ export type PayoutActionResult = {
     | "already_accrued"
     | "no_model"
     | "monthly_pay"
+    | "given_back_paid"
+    | "given_back_short"
     | "demo"
     | "signed_out"
     | "error";
@@ -51,6 +53,8 @@ const codeStatus: Record<PayoutErrorCode, PayoutActionResult["status"]> = {
   ALREADY_ACCRUED: "already_accrued",
   NO_MODEL: "no_model",
   MONTHLY_PAY: "monthly_pay",
+  GIVEN_BACK_PAID: "given_back_paid",
+  GIVEN_BACK_SHORT: "given_back_short",
 };
 
 const id = z.string().max(64);

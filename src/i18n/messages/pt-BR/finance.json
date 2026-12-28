@@ -282,7 +282,9 @@
           "ok": "Salvo.",
           "already_accrued": "Este pedido já foi calculado. A página foi atualizada.",
           "no_model": "O instalador ainda não tem modelo de pagamento.",
-          "monthly_pay": "O instalador recebe mensalmente: isso vai pela folha."
+          "monthly_pay": "O instalador recebe mensalmente: isso vai pela folha.",
+          "given_back_paid": "A retenção deste pagamento já foi devolvida em um pagamento posterior. Desfaça aquele pagamento primeiro.",
+          "given_back_short": "A retenção deste pagamento já foi devolvida em um pagamento posterior, que agora não tem valor suficiente para trazê-la de volta."
         },
         "accrue": "Calcular {amount}",
         "accrueMonthly": "pagamento mensal: pela folha",

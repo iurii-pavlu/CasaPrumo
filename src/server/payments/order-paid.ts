@@ -24,6 +24,7 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { snapshotOnClose } from "@/server/margin/snapshot";
+import { lockOrderPayouts } from "@/server/payouts/withholdings";
 import { recomputeOverpayments, type OverpaymentLine } from "./overpayments";
 import { accruePartnerCommission, type AccrualOutcome } from "@/server/partners/commissions";
 import { accrueOrderPayouts, type AccrualResult } from "@/server/payouts/accrual";
@@ -67,6 +68,8 @@ export async function onOrderPaid(
     .where(eq(schema.orders.id, orderId));
   if (!order || order.status !== "paid") return null;
 
+  // The installers' due payouts first, before the accrual or the overpayments lock any of them.
+  await lockOrderPayouts(tx, order.id);
   const accrual = await accrueOrderPayouts(tx, audit, order);
   // Pay that was not accrued is said once, in the order's journal, so the owner sees why.
   const notAccrued = accrual.skipped.filter((s) => s.reason !== "already_accrued");
