@@ -1551,8 +1551,12 @@ CREATE FUNCTION "public"."refuse_erased_client"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
+DECLARE
+  erased_at timestamptz;
 BEGIN
-  IF EXISTS (SELECT 1 FROM clients WHERE id = NEW.client_id AND deleted_at IS NOT NULL) THEN
+  -- The lock waits for an erasure under way and then reads its result.
+  SELECT deleted_at INTO erased_at FROM clients WHERE id = NEW.client_id FOR KEY SHARE;
+  IF erased_at IS NOT NULL THEN
     RAISE EXCEPTION 'nothing is added for an erased client' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -4570,7 +4574,7 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, '53b6c7cc32366e656cbe61ec02d4683440d8e52027b545e33f3a2db46152b4ed', 1798417384758);
+	(55, 'f72b15ee8e5b936736ed340ea2d7cad5b807eb7d33adbb7db785bcc317fd9fd6', 1798417384758);
 
 
 --

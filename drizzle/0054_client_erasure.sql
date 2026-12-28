@@ -192,8 +192,12 @@ CREATE TRIGGER clients_erase_linked
 -- for the erasure with the name and the phone already read. Fails that write; nothing is kept.
 CREATE OR REPLACE FUNCTION refuse_erased_client() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  erased_at timestamptz;
 BEGIN
-  IF EXISTS (SELECT 1 FROM clients WHERE id = NEW.client_id AND deleted_at IS NOT NULL) THEN
+  -- The lock waits for an erasure under way and then reads its result.
+  SELECT deleted_at INTO erased_at FROM clients WHERE id = NEW.client_id FOR KEY SHARE;
+  IF erased_at IS NOT NULL THEN
     RAISE EXCEPTION 'nothing is added for an erased client' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
