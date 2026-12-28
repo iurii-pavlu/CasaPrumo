@@ -113,6 +113,11 @@ jobs:
           grep -q 'Offsite copy ON' status.txt
           # Only age ciphertext in the bucket: every name ends in .age, every file starts with age's header.
           curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$S3_ENDPOINT/casa-prumo-offsite?list-type=2" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' > keys.txt
+          # The one object that is not encrypted: when the list of erased clients was compared (LGPD, C-30b).
+          # Nobody was erased here, so it holds a time and nothing else.
+          list="$(grep -E '^erasures/list-[0-9]+-local\.json$' keys.txt)"
+          curl -fsS --aws-sigv4 "aws:amz:${S3_REGION}:s3" --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" "$S3_ENDPOINT/casa-prumo-offsite/$list" | grep -qxE '\{"checkedAt":"[0-9TZ:.-]+"\}'
+          grep -vxF "$list" keys.txt > encrypted.txt && mv encrypted.txt keys.txt
           test -s keys.txt
           if grep -v '\.age$' keys.txt; then echo "a file without .age offsite"; exit 1; fi
           while read -r key; do
@@ -404,13 +409,15 @@ jobs:
           # A list that is gone is not «nobody was erased»: the step fails until the list is there again.
           list=$(offsite "?list-type=2&prefix=erasures%2Flist-" | grep -o 'erasures/list-[0-9a-z-]*\.json' | head -n 1)
           test -n "$list"
+          offsite "/$list" -o list.json
           offsite "/erasures/$client.json" -X DELETE
           offsite "/$list" -X DELETE
           if npm run backup -- repeat-erasures > gone.txt 2>&1; then cat gone.txt; echo "a missing list must fail"; exit 1; fi
           cat gone.txt
           grep -q 'list of erased clients is missing' gone.txt
           grep -q "$client was on the list" gone.txt
-          npm run backup -- offsite
+          offsite "/erasures/$client.json" -T erasure.json
+          offsite "/$list" -T list.json
           npm run backup -- repeat-erasures | tee back.txt
           grep -q '1 on the list, 0 erased again' back.txt
           kept=$(grep -o '/backups/database-before-restore-[0-9]*' pitr.txt | head -n 1)

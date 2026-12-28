@@ -534,7 +534,7 @@ describe("a restore from a backup older than an erasure (C-30b)", () => {
   async function planted2(tx: DbExecutor): Promise<string> {
     const [other] = await rows<{ id: string }>(
       tx,
-      sql`insert into clients (name, city_id) select 'Outro Teste', id from cities order by id limit 1 returning id`,
+      sql`insert into clients (name, phone_e164, city_id) select 'Outro Teste', '+5547900000077', id from cities order by id limit 1 returning id`,
     );
     await rows(tx, sql`update clients set deleted_at = now() where id = ${other!.id} returning id`);
     await rows(
