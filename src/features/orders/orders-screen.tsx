@@ -174,7 +174,8 @@ export function OrdersScreen({
     setCases([...data.cases]);
     setFollowUps([...data.followUps]);
   }
-  const [caseId, setCaseId] = useState<string | null>(null);
+  // `?case=` from Marketing's events (C-12) opens that case.
+  const [caseId, setCaseId] = useState<string | null>(() => params.get("case"));
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [weekStep, setWeekStep] = useActivePriceStep();
 
@@ -454,12 +455,13 @@ export function OrdersScreen({
     if (!desktop) setSheetOpen(true);
   };
 
-  // Deep link from a job (Jobs → «Открыть заказ», /orders?order=0145) was read into the first
-  // state above; drop it from the address so a reload or a tab switch does not reopen the order.
+  // A link to an order (Jobs → «Открыть заказ», /orders?order=0145) or a case was read into the first
+  // state above; drop it from the address so a reload or a tab switch does not reopen it.
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
-    if (!sp.has("order")) return;
+    if (!sp.has("order") && !sp.has("case")) return;
     sp.delete("order");
+    sp.delete("case");
     const qs = sp.toString();
     window.history.replaceState(null, "", qs ? `/orders?${qs}` : "/orders");
   }, []);

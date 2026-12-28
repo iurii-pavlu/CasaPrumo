@@ -9,8 +9,8 @@ import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { useDemoRole } from "@/components/shell/demo-role";
 import type { Locale } from "@/i18n/config";
-import { formatDate } from "@/lib/dates";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatDayMonth } from "@/lib/dates";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import { canEditSettings } from "@/lib/permissions";
 import type { SpendDay } from "./ad-spend";
 import {
@@ -20,9 +20,14 @@ import {
   type CampaignContractor,
   type CampaignRow,
 } from "./campaign-logic";
+import type { MarketingPeriod } from "./data";
+import { cac, roas, type Figures } from "./logic";
 
 interface Props {
   campaign: CampaignRow;
+  period: MarketingPeriod;
+  /** What the campaign cost and brought in the period (C-12). */
+  figures: Figures;
   contractors: readonly CampaignContractor[];
   whatsappDigits: string | null;
   /** The campaign's latest days of spend, newest first (C-04). */
@@ -61,12 +66,57 @@ function ReadyLink({ link, testId }: { link: string; testId: string }) {
   );
 }
 
+/** The drill-down of S-16: the figures of the channel table for one campaign. */
+function CampaignFigures({ figures: f, period }: { figures: Figures; period: MarketingPeriod }) {
+  const t = useTranslations("marketing");
+  const locale = useLocale();
+  const money = (cents: number | null) => (cents === null ? "—" : formatMoneyWhole(cents));
+  const ratio = roas(f.revenueCents, f.spendCents);
+  const facts = [
+    [t("table.spend"), money(f.spendCents)],
+    [t("table.leads"), f.leads],
+    [t("campaigns.quotes"), f.quotes],
+    [t("table.orders"), f.orders],
+    [t("table.revenue"), money(f.revenueCents)],
+    ["CAC", money(cac(f.spendCents, f.orders))],
+    [
+      "ROAS",
+      ratio === null
+        ? "—"
+        : ratio.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    ],
+  ] as const;
+  return (
+    <section className="flex flex-col gap-2" data-testid="campaign-figures">
+      <h3 className="text-sm font-bold">
+        {t(`campaigns.figures.${period.id}`, {
+          from: formatDayMonth(period.from),
+          to: formatDayMonth(period.to),
+        })}
+      </h3>
+      <dl className="grid grid-cols-2 gap-x-6">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-2 border-b border-border py-1.5">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="font-medium tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /** Days of spend the sheet lists. */
 const DAYS_SHOWN = 14;
 
-/** A campaign with its two links (C-01, docs/UTM.md): WhatsApp with the code, a site page with UTM; and its latest days of spend. */
+/**
+ * A campaign: its figures of the period (C-12), its two links (C-01, docs/UTM.md; WhatsApp with
+ * the code, a site page with UTM) and its latest days of spend.
+ */
 export function CampaignSheet({
   campaign,
+  period,
+  figures,
   contractors,
   whatsappDigits,
   days,
@@ -112,6 +162,8 @@ export function CampaignSheet({
             </div>
           ))}
         </dl>
+
+        <CampaignFigures figures={figures} period={period} />
 
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-bold">{t("waTitle")}</h3>

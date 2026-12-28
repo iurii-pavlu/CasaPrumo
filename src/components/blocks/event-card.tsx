@@ -1,11 +1,13 @@
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
-export type EventType = "lead" | "pix" | "risk" | "complaint" | "review";
+export type EventType = "lead" | "pix" | "paid" | "risk" | "complaint" | "review";
 
 const colours: Record<EventType, string> = {
   lead: "#1F5FAE",
   pix: "#1C7A4C",
+  paid: "#1C7A4C",
   risk: "#B26A00",
   complaint: "#B42318",
   review: "#B7791F",
@@ -18,7 +20,8 @@ interface Props {
   text: string;
   /** Optional second line under the text (source, consequence). */
   detail?: string;
-  action?: { label: string; onClick?: () => void };
+  /** `href`: the page the event opens; else `onClick`. */
+  action?: { label: string; onClick?: () => void; href?: string };
 }
 
 /** Events-feed card: coloured left border, type label, date, text, one action (docs/03_screens.md §5). */
@@ -35,13 +38,18 @@ export function EventCard({ type, when, text, detail, action }: Props) {
         <span style={{ color: colours[type] }}>{t(type)}</span>
         <span className="font-normal tracking-normal text-muted-foreground normal-case">{when}</span>
       </div>
-      <p className="font-semibold">{text}</p>
+      <p className="font-semibold break-words">{text}</p>
       {detail && <p className="text-muted-foreground">{detail}</p>}
-      {action && (
-        <Button variant="outline" size="sm" className="self-start" onClick={action.onClick}>
-          {action.label}
-        </Button>
-      )}
+      {action &&
+        (action.href ? (
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <Link href={action.href}>{action.label}</Link>
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" className="self-start" onClick={action.onClick}>
+            {action.label}
+          </Button>
+        ))}
     </article>
   );
 }

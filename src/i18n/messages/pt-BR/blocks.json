@@ -3,6 +3,7 @@
     "eventTypes": {
       "lead": "Novo lead",
       "pix": "Pagamento Pix",
+      "paid": "Pagamento",
       "risk": "Risco",
       "complaint": "Reclamação",
       "review": "Avaliação 5★"
