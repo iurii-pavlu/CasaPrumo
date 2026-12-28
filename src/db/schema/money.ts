@@ -281,9 +281,12 @@ export const paymentRefundClashes = pgTable(
     /** The payment's live refunds when the clash was found. */
     liveRefundsCents: bigint("live_refunds_cents", { mode: "number" }).notNull(),
     detectedAt: instant("detected_at").notNull(),
+    /** The bank's own time of the devolução (`horario`), when it sent one (S1d-6: the rest is booked on it). */
+    bankRefundedAt: instant("bank_refunded_at"),
     /**
      * Set when the devolução was booked after all (its bank `payment_refunds` row), or when the owner
-     * matched it to a refund they typed for the same money (S1d-5: that typed row).
+     * matched it to money they typed (S1d-5, S1d-6: the first typed row; every typed row it is
+     * matched to, with its part, is in `payment_refund_clash_matches`).
      */
     resolvedAt: instant("resolved_at"),
     resolvedRefundId: uuid("resolved_refund_id").references(() => paymentRefunds.id, {
@@ -302,6 +305,43 @@ export const paymentRefundClashes = pgTable(
       "payment_refund_clashes_resolved",
       sql`(${t.resolvedAt} is null) = (${t.resolvedRefundId} is null)`,
     ),
+  ],
+);
+
+/**
+ * The owner's word that a bank refund kept as a clash is money they typed (S1d-5, S1d-6): one row
+ * for each typed refund the devolução is matched to, with the part of the devolução it takes. One
+ * devolução may be several typed refunds, and one typed refund several devoluções; a typed refund's
+ * live rows never add up to more than it. Cancelling a matched typed refund releases every row of
+ * its clashes (`released_at`), which then wait again; rows are never removed.
+ */
+export const paymentRefundClashMatches = pgTable(
+  "payment_refund_clash_matches",
+  {
+    id: id(),
+    clashId: uuid("clash_id")
+      .notNull()
+      .references(() => paymentRefundClashes.id, { onDelete: "restrict" }),
+    refundId: uuid("refund_id")
+      .notNull()
+      .references(() => paymentRefunds.id, { onDelete: "restrict" }),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    matchedBy: uuid("matched_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    releasedAt: instant("released_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("payment_refund_clash_matches_clash_idx").on(t.clashId),
+    index("payment_refund_clash_matches_refund_idx")
+      .on(t.refundId)
+      .where(sql`${t.releasedAt} is null`),
+    uniqueIndex("payment_refund_clash_matches_live_key")
+      .on(t.clashId, t.refundId)
+      .where(sql`${t.releasedAt} is null`),
+    check("payment_refund_clash_matches_amount_positive", sql`${t.amountCents} > 0`),
   ],
 );
 
