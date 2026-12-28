@@ -64,7 +64,7 @@ export const integrations: readonly Integration[] = [
       v("GOOGLE_ADS_CUSTOMER_ID", false),
     ],
   },
-  { id: "ga4", task: "C2", envVars: [v("GA4_PROPERTY_ID", false), v("GA4_SERVICE_ACCOUNT_KEY_PATH")] },
+  { id: "ga4", task: "C-24", envVars: [v("GA4_PROPERTY_ID", false), v("GA4_SERVICE_ACCOUNT_KEY_PATH")] },
   {
     id: "googleBusiness",
     task: "D5",

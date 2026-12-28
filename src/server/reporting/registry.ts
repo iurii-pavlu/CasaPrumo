@@ -198,6 +198,13 @@ export const reportingViews: readonly ReportingView[] = [
     period: "day",
     task: "C-07",
   },
+  {
+    name: "v_web_traffic_daily",
+    row: "day of the site × source of the visits («ai_assistants», «other»; empty for a day whose assistants' part is not known): sessions and presses of the WhatsApp button (empty = not known, which is not 0), as Google Analytics counts them; every column adds up. The last two days are still being counted, and part of the assistants' visits comes without a source and is in «other»",
+    roles: ["owner", "manager"],
+    period: "day",
+    task: "C-24",
+  },
 ];
 
 /** The PostgreSQL role an agent of `role` runs as. */

@@ -24,6 +24,10 @@ test("shows the mockup numbers for Blumenau and keeps the city across sections",
   await page.getByRole("button", { name: "Блуменау", exact: true }).click();
   await expect(page.getByTestId("city-leads")).toHaveText("9");
   await expect(page.getByTestId("city-cac")).toHaveText("R$ 100");
+  await expect(page.getByTestId("site-visits")).toHaveText("212");
+  await expect(page.getByTestId("site-clicks")).toHaveText("17");
+  await expect(page.getByTestId("site-conversion")).toHaveText("8,0%");
+  await expect(page.getByTestId("site-ai")).toHaveText("9");
   const total = page.getByTestId("channels-table").locator("tfoot tr");
   await expect(total).toContainText("Итого, Блуменау");
   await expect(total).toContainText("R$ 2.535");

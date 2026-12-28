@@ -45,10 +45,10 @@ export interface GoogleAdsConfig {
   customerId: string;
 }
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 /** The variables' values, or null while none is set; an error names variables, never values. */
-function connection<Name extends string>(
+export function connection<Name extends string>(
   platform: string,
   names: readonly Name[],
   env: Env,

@@ -274,7 +274,7 @@ describe("the ad platforms' transport with a body", () => {
     expect(calls[0]![1]).toMatchObject({ method: "POST", body: "a=b", redirect: "error" });
     await expect(httpsSend({ url: request.url, headers: {} })).rejects.toMatchObject({
       code: "UNAVAILABLE",
-      message: "The ad platform did not answer",
+      message: "The platform did not answer",
     });
     expect(calls[1]![1].method).toBeUndefined();
   });

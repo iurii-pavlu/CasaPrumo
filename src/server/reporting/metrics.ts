@@ -72,6 +72,16 @@ const channelSum = (column: "spend_cents" | "paid" | "revenue_cents"): Part => (
   channel: true,
 });
 
+/** A column of `v_web_traffic_daily` added up (C-24); the site is counted whole, not by city. */
+const trafficSum = (column: "sessions" | "whatsapp_clicks"): Part => ({
+  view: "v_web_traffic_daily",
+  agg: "sum",
+  column,
+  where: `${column} is not null`,
+  period: { column: "day", type: "date" },
+  city: false,
+});
+
 export const metricDefinitions: readonly MetricDefinition[] = [
   {
     key: "leads",
@@ -258,6 +268,19 @@ export const metricDefinitions: readonly MetricDefinition[] = [
     value: channelSum("revenue_cents"),
     per: channelSum("spend_cents"),
     cases: channelSum("paid"),
+  },
+  {
+    key: "web_sessions",
+    description: "Visits to the site, as Google Analytics counts them; the last two days are not final",
+    unit: "count",
+    value: trafficSum("sessions"),
+  },
+  {
+    key: "web_conversions",
+    description:
+      "Presses of the site's WhatsApp button, as Google Analytics counts them; n = 0 means that they are not known for any day of the period",
+    unit: "count",
+    value: trafficSum("whatsapp_clicks"),
   },
   {
     key: "open_cases",

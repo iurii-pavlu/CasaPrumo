@@ -3623,6 +3623,43 @@ CREATE TABLE "public"."users" (
 
 
 --
+-- Name: web_traffic_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."web_traffic_daily" (
+    "date" "date" NOT NULL,
+    "sessions" integer NOT NULL,
+    "whatsapp_clicks" integer,
+    "ai_sessions" integer,
+    "ai_whatsapp_clicks" integer,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "web_traffic_daily_ai_known" CHECK ((("ai_whatsapp_clicks" IS NULL) = (("ai_sessions" IS NULL) OR ("whatsapp_clicks" IS NULL)))),
+    CONSTRAINT "web_traffic_daily_ai_part" CHECK ((("ai_sessions" <= "sessions") AND ("ai_whatsapp_clicks" <= "whatsapp_clicks"))),
+    CONSTRAINT "web_traffic_daily_counts" CHECK ((LEAST("sessions", "whatsapp_clicks", "ai_sessions", "ai_whatsapp_clicks") >= 0))
+);
+
+
+--
+-- Name: web_traffic_sync; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."web_traffic_sync" (
+    "id" smallint DEFAULT 1 NOT NULL,
+    "last_ok_at" timestamp with time zone,
+    "covered_through" "date",
+    "left_out" integer DEFAULT 0 NOT NULL,
+    "error_code" "text",
+    "error_at" timestamp with time zone,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "web_traffic_sync_error" CHECK ((("error_code" IS NULL) = ("error_at" IS NULL))),
+    CONSTRAINT "web_traffic_sync_left_out" CHECK (("left_out" >= 0)),
+    CONSTRAINT "web_traffic_sync_ok" CHECK ((("last_ok_at" IS NULL) = ("covered_through" IS NULL))),
+    CONSTRAINT "web_traffic_sync_one_row" CHECK (("id" = 1))
+);
+
+
+--
 -- Name: v_audit; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -4294,6 +4331,28 @@ CREATE VIEW "reporting"."v_unmatched_payments" WITH ("security_barrier"='true') 
 
 
 --
+-- Name: v_web_traffic_daily; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_web_traffic_daily" WITH ("security_barrier"='true') AS
+ SELECT "web_traffic_daily"."date" AS "day",
+    'ai_assistants'::"text" AS "source",
+    "web_traffic_daily"."ai_sessions" AS "sessions",
+    "web_traffic_daily"."ai_whatsapp_clicks" AS "whatsapp_clicks"
+   FROM "public"."web_traffic_daily"
+  WHERE ("web_traffic_daily"."ai_sessions" IS NOT NULL)
+UNION ALL
+ SELECT "web_traffic_daily"."date" AS "day",
+        CASE
+            WHEN ("web_traffic_daily"."ai_sessions" IS NOT NULL) THEN 'other'::"text"
+            ELSE NULL::"text"
+        END AS "source",
+    ("web_traffic_daily"."sessions" - COALESCE("web_traffic_daily"."ai_sessions", 0)) AS "sessions",
+    ("web_traffic_daily"."whatsapp_clicks" - COALESCE("web_traffic_daily"."ai_whatsapp_clicks", 0)) AS "whatsapp_clicks"
+   FROM "public"."web_traffic_daily";
+
+
+--
 -- Name: v_worker_stats; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -4434,7 +4493,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, '0b09d03e1f56f1eae574cca8936ae2f79a26c824541702c6894e17da99714727', 1798435051503);
+	(55, '0b09d03e1f56f1eae574cca8936ae2f79a26c824541702c6894e17da99714727', 1798435051503),
+	(56, '977fbadb204bbd35645d3cc5b64a8b428b48891f171669366cfaefed686c14bb', 1798452784967);
 
 
 --
@@ -5498,10 +5558,22 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 
 
 --
+-- Data for Name: web_traffic_daily; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: web_traffic_sync; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 56, true);
 
 
 --
@@ -6284,6 +6356,22 @@ ALTER TABLE ONLY "public"."updater_state"
 
 ALTER TABLE ONLY "public"."users"
     ADD CONSTRAINT "users_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: web_traffic_daily web_traffic_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."web_traffic_daily"
+    ADD CONSTRAINT "web_traffic_daily_pkey" PRIMARY KEY ("date");
+
+
+--
+-- Name: web_traffic_sync web_traffic_sync_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."web_traffic_sync"
+    ADD CONSTRAINT "web_traffic_sync_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -9770,6 +9858,46 @@ CREATE POLICY "updater_state_write" ON "public"."updater_state" TO "casaprumo_ap
 
 
 --
+-- Name: web_traffic_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."web_traffic_daily" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: web_traffic_daily web_traffic_daily_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "web_traffic_daily_read" ON "public"."web_traffic_daily" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: web_traffic_daily web_traffic_daily_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "web_traffic_daily_write" ON "public"."web_traffic_daily" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: web_traffic_sync; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."web_traffic_sync" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: web_traffic_sync web_traffic_sync_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "web_traffic_sync_read" ON "public"."web_traffic_sync" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'manager'::"text", 'system'::"text"]));
+
+
+--
+-- Name: web_traffic_sync web_traffic_sync_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "web_traffic_sync_write" ON "public"."web_traffic_sync" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
 -- Name: SCHEMA "pgboss"; Type: ACL; Schema: -; Owner: -
 --
 
@@ -10643,6 +10771,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."users" TO "casaprumo_app";
 
 
 --
+-- Name: TABLE "web_traffic_daily"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."web_traffic_daily" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "web_traffic_sync"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."web_traffic_sync" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "v_audit"; Type: ACL; Schema: reporting; Owner: -
 --
 
@@ -10835,6 +10977,14 @@ GRANT SELECT ON TABLE "reporting"."v_tools" TO "casaprumo_agent_installer";
 
 GRANT SELECT ON TABLE "reporting"."v_unmatched_payments" TO "casaprumo_agent_owner";
 GRANT SELECT ON TABLE "reporting"."v_unmatched_payments" TO "casaprumo_agent_accountant";
+
+
+--
+-- Name: TABLE "v_web_traffic_daily"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_web_traffic_daily" TO "casaprumo_agent_owner";
+GRANT SELECT ON TABLE "reporting"."v_web_traffic_daily" TO "casaprumo_agent_manager";
 
 
 --

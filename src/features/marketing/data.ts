@@ -1,19 +1,22 @@
 /**
  * What Marketing reads (B-06c), loaded on the server from a repository and
  * handed to the screen. The campaigns and their spend are real with the
- * database (C-01, C-04). The channels, events and site visits (C-12, C-24) and
- * social reach (D5) are not yet, so both sources serve the demo set for them.
+ * database (C-01, C-04), and so are the site visits (C-24). The channels and
+ * events (C-12) and social reach (D5) are not yet, so both sources serve the
+ * demo set for them.
  */
-import type { ChannelWeek, MarketingEvent, marketingPeriod, siteWeeks, socialWeek } from "@/demo/marketing";
+import type { ChannelWeek, MarketingEvent, marketingPeriod, socialWeek } from "@/demo/marketing";
 import type { CsvColumns } from "./ad-csv";
 import type { AdSyncStatus, CsvChannel, SpendDay } from "./ad-spend";
 import type { CampaignContractor, CampaignRow } from "./campaign-logic";
+import type { SiteTraffic } from "./site-traffic";
 
 export interface MarketingData {
   /** The week the numbers cover. */
   period: typeof marketingPeriod;
   channelWeeks: readonly ChannelWeek[];
-  siteWeeks: typeof siteWeeks;
+  /** The visits of the site per day; null while there is no site to measure (C-24). */
+  site: SiteTraffic | null;
   events: readonly MarketingEvent[];
   campaigns: readonly CampaignRow[];
   /** The latest days of spend of each campaign, newest first (C-04). */

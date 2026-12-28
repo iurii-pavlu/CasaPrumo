@@ -80,7 +80,7 @@ export async function loadCampaignDays(
 }
 
 /** Hours after which the last read of a platform counts as old (docs/BACKEND.md §20.3). */
-const STALE_HOURS = 26;
+export const STALE_HOURS = 26;
 
 /** How the automatic read of each platform stands (C-20); none before the first try. */
 export async function loadAdSync(db: DbExecutor, now: Date): Promise<AdSyncStatus[]> {

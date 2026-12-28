@@ -10,6 +10,7 @@ import { assertValidJobs, jobs } from "./registry";
 import { errorText } from "./runner";
 import { sampleNoop } from "./sample-noop";
 import { JOB_DEFAULTS, type JobDefinition } from "./types";
+import { ga4Sync } from "./web-traffic";
 import { queueOptions } from "./worker";
 
 const job = (overrides: Partial<JobDefinition>): JobDefinition => ({
@@ -51,6 +52,11 @@ describe("job registry (B-07)", () => {
       ["ads_spend_sync", "0 6 * * *", 3],
       ["google_ads_spend_sync", "5 6 * * *", 3],
     ]);
+  });
+
+  it("reads the site's visits at 06:15, with retries (BACKEND §5, C-24)", () => {
+    expect(jobs).toContain(ga4Sync);
+    expect([ga4Sync.name, ga4Sync.schedule, ga4Sync.retryLimit]).toEqual(["ga4_sync", "15 6 * * *", 3]);
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

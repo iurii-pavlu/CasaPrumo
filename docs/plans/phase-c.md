@@ -96,7 +96,8 @@ Nothing here is bought or opened by us: each line is the owner's decision. Price
 ### 4.4 GA4 (site visits, C-24)
 - **Account:** free Google Analytics property + a Google Cloud service account with read access (`GA4_*`). The Data API is free within daily quotas.
 - **Blocker:** there is **no website** yet (no domain). GA4 has nothing to measure until a site exists.
-- **Stub:** the site card says «нет сайта»; attribution works through the campaign codes in the wa.me text (C-01).
+- **At the switch-on:** a key file of the service account on the server, mounted into the worker's container; «Viewer» on the property for its address; the Google Analytics Data API enabled in its project; the property in São Paulo time; the event `whatsapp_click` on the site's button (docs/UTM.md §4); then the UNVERIFIED list of BACKEND §20.1 (C-24).
+- **Stub:** the site card says «Сайта пока нет»; attribution works through the campaign codes in the wa.me text (C-01).
 
 ### 4.5 AI assistants check (C-25)
 - **Accounts and cost:** paid API keys per engine (OpenAI, Google Gemini, Perplexity, Anthropic), each with web search, billed per call; 14 prompts × the chosen engines once a week, with the hard cap of US$ 3 per run (BACKEND §22.1). Exact prices are checked at C-25.

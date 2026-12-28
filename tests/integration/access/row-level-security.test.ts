@@ -72,6 +72,8 @@ const RLS_TABLES = [
   "update_runs",
   "updater_requests",
   "updater_state",
+  "web_traffic_daily",
+  "web_traffic_sync",
 ];
 
 /** Tables with one policy per command instead of a write policy for all of them (C-05). */
