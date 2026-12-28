@@ -142,6 +142,23 @@ test.describe("phone pipeline", () => {
     await sheet.getByRole("button", { name: "Pix-счёт" }).click();
     await expect(page.getByRole("dialog", { name: "Pix-счёт · заказ #0142" })).toContainText("R$ 1.180,00");
   });
+
+  // Sliding in while the page loads could freeze the tab in Chrome, so an order opened by a link
+  // appears at once; a tap still slides the sheet in.
+  test("an order opened by a link appears without the slide-in, a tap keeps it", async ({ page }) => {
+    await page.goto("/orders?order=0142");
+    const sheet = page.getByRole("dialog", { name: "Клиент" });
+    await expect(sheet).toContainText("Ana Ribeiro");
+    await expect(sheet).toHaveCSS("animation-name", "none");
+    await expect(page.locator("[data-slot=sheet-overlay]")).toHaveCSS("animation-name", "none");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Смета отправлена 2" }).click();
+    await page.getByRole("button", { name: "Ana Ribeiro, заказ #0142" }).click();
+    await expect(sheet).toHaveCSS("animation-name", "enter");
+    await expect(page.locator("[data-slot=sheet-overlay]")).toHaveCSS("animation-name", "enter");
+  });
 });
 
 test("the manager does not see the margin", async ({ page, viewport }) => {
@@ -231,10 +248,14 @@ test.describe("A-19 new lead (S-09)", () => {
     await page.goto("/orders/new");
     const sheet = page.getByRole("dialog", { name: "Новая заявка" });
     await expect(sheet).toBeVisible();
+    // Open on arrival: no slide-in (see the order link above).
+    await expect(sheet).toHaveCSS("animation-name", "none");
     await sheet.getByRole("button", { name: "Отмена" }).click();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/\/orders$/);
     await expect(page.getByTestId("orders-screen")).toBeVisible();
+    await page.getByRole("button", { name: "+ Новая заявка" }).click();
+    await expect(sheet).toHaveCSS("animation-name", "enter");
   });
 });
 

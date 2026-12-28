@@ -16,7 +16,7 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Drawer } from "@/components/blocks/drawer";
+import { Drawer, useOpenOnArrival } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { caseSlaHours, type ServiceCase } from "@/demo/cases";
 import type { FollowUp } from "@/demo/leads";
@@ -165,6 +165,8 @@ export function OrdersScreen({
   const [clientList, setClientList] = useState<Client[]>(() => [...data.clients]);
   const [newProfiles, setNewProfiles] = useState<Record<string, ClientProfile>>({});
   const [leadOpen, setLeadOpen] = useState(newLeadOpen);
+  const sheetOnArrival = useOpenOnArrival(sheetOpen);
+  const leadOnArrival = useOpenOnArrival(leadOpen);
   const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...data.followUps]);
   const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
   const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
@@ -724,6 +726,11 @@ export function OrdersScreen({
               }
             : undefined
         }
+        photoConsent={
+          data.photoConsents && (role === "owner" || role === "manager")
+            ? { consent: data.photoConsents[selectedOrder.number] ?? null, readOnly: !canEdit }
+            : undefined
+        }
         onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         agreement={data.agreements?.[selectedOrder.number]}
         onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}
@@ -902,7 +909,12 @@ export function OrdersScreen({
         </div>
 
         {!desktop && selectedClient && (
-          <Drawer open={sheetOpen} onOpenChange={setSheetOpen} title={t("drawer.label")}>
+          <Drawer
+            open={sheetOpen}
+            onOpenChange={setSheetOpen}
+            title={t("drawer.label")}
+            openOnArrival={sheetOnArrival}
+          >
             {panel}
           </Drawer>
         )}
@@ -1012,7 +1024,9 @@ export function OrdersScreen({
         <NewLeadSheet
           open={leadOpen}
           onOpenChange={onLeadOpenChange}
+          openOnArrival={leadOnArrival}
           clients={clientList}
+          campaigns={data.campaigns}
           defaultCityId={city === "all" ? "blumenau" : city}
           onSave={saveLead}
         />

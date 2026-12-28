@@ -108,7 +108,9 @@ export function WorkdayProvider({ data, children }: { data: InstallerData; child
             ? { type: "finish" as const }
             : action.type === "toggleCheck" && job
               ? { type: "check" as const, item: action.item, checked: !job.checked.includes(action.item) }
-              : null;
+              : action.type === "photoConsent"
+                ? { type: "photoConsent" as const, answer: action.answer }
+                : null;
       // Moving between jobs stays on the screen; a payment is confirmed by the bank, never here.
       if (!command) {
         if (action.type === "next" || action.type === "select") localDispatch(action);

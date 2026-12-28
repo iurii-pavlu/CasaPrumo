@@ -6,8 +6,8 @@ import { Drawer } from "@/components/blocks/drawer";
 import { Button } from "@/components/ui/button";
 import { cities, company } from "@/demo/company";
 import { leadSources, type LeadSource } from "@/demo/leads";
-import { campaigns } from "@/demo/marketing";
 import type { CityId, Client } from "@/demo/types";
+import type { CampaignRef } from "@/features/marketing/campaign-logic";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -27,8 +27,12 @@ import {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Open as the page arrives (`/orders/new`), see `Drawer`. */
+  openOnArrival?: boolean;
   /** Every client known on the board, for the phone dedupe hint. */
   clients: readonly Client[];
+  /** Known campaigns, closed ones too: a code names its source. */
+  campaigns: readonly CampaignRef[];
   /** City preselected from the city tabs; Blumenau when "all". */
   defaultCityId: CityId;
   /** Saves the lead; with the database the server may refuse fields or the whole lead. */
@@ -39,7 +43,6 @@ export type SaveLeadOutcome = { ok: true } | { ok: false; errors: NewLeadError[]
 
 const activeCities = cities.filter((c) => c.status === "active").map((c) => c.id);
 const sourceIds = Object.keys(leadSources) as LeadSource[];
-const knownCodes = new Set(campaigns.map((c) => c.code));
 
 const emptyForm = (cityId: CityId): NewLeadForm => ({
   phone: "",
@@ -61,7 +64,15 @@ const field = "min-h-11 w-full rounded-md border border-input bg-card px-2 text-
  * the card in "Новая заявка". In the demo everything stays on this screen;
  * with the database the screen's `onSave` saves it on the server (B-13b).
  */
-export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSave }: Props) {
+export function NewLeadSheet({
+  open,
+  onOpenChange,
+  openOnArrival,
+  clients,
+  campaigns,
+  defaultCityId,
+  onSave,
+}: Props) {
   const t = useTranslations("orders.leadForm");
   const tCities = useTranslations("cities");
   const locale = useLocale() as Locale;
@@ -85,7 +96,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
     if (parsed.campaignCode) {
       patch.campaignCode = parsed.campaignCode;
       const source = sourceForCode(parsed.campaignCode, campaigns);
-      if (source) patch.source = source;
+      if (source && source !== "other") patch.source = source;
     }
     if (parsed.phoneDigits && !form.phone) patch.phone = parsed.phoneDigits;
     if (Object.keys(patch).length) update(patch);
@@ -103,7 +114,7 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
 
   const duplicate = findDuplicate(normalisePhone(form.phone), clients);
   const code = form.campaignCode.trim().toUpperCase();
-  const unknownCode = code !== "" && !knownCodes.has(code) && !sourceForCode(code, campaigns);
+  const unknownCode = code !== "" && !sourceForCode(code, campaigns);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +144,13 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
     errors.includes(k) ? { "aria-invalid": true, "aria-describedby": `lead-${k}-error` } : {};
 
   return (
-    <Drawer open={open} onOpenChange={close} title={t("title")} description={t("description")}>
+    <Drawer
+      open={open}
+      onOpenChange={close}
+      title={t("title")}
+      description={t("description")}
+      openOnArrival={openOnArrival}
+    >
       <form
         className="flex flex-col gap-3 text-[13px]"
         onSubmit={submit}
@@ -244,7 +261,12 @@ export function NewLeadSheet({ open, onOpenChange, clients, defaultCityId, onSav
             <span className="text-ink-soft">{t("campaignCode")}</span>
             <input
               value={form.campaignCode}
-              onChange={(e) => update({ campaignCode: e.target.value.toUpperCase() })}
+              onChange={(e) => {
+                const campaignCode = e.target.value.toUpperCase();
+                // A typed code names the source too, unless the person already chose one.
+                const source = form.source === "other" ? sourceForCode(campaignCode.trim(), campaigns) : null;
+                update({ campaignCode, ...(source && { source }) });
+              }}
               placeholder="IG03"
               autoComplete="off"
               maxLength={14}

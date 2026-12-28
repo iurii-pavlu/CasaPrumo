@@ -32,6 +32,11 @@ test.describe("installer app", () => {
 
     await job.getByLabel("Фото до и после").check();
     await expect(finish).toBeEnabled();
+    // C-03: the question about the photos never blocks Finish; the answer shows at once.
+    const consent = job.getByTestId("photo-consent");
+    await expect(consent).toHaveAttribute("data-answer", "none");
+    await consent.getByLabel("Да, без имени и адреса").check();
+    await expect(consent).toHaveAttribute("data-answer", "anonymous");
     await finish.click();
 
     await expect(job.getByText("Ожидаем оплату…")).toBeVisible();

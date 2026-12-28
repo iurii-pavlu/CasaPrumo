@@ -74,6 +74,7 @@ const ownerScreens: Record<string, readonly string[]> = {
     "/settings/users",
     "/settings/ai",
     "/settings/integrations",
+    "/settings/marketing",
     "/settings/server",
     "/settings/backups",
   ],

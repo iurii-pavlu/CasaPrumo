@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AccessDenied } from "@/server/access/errors";
 import { rowScopeOf } from "@/server/access/rows";
 import { withAudit, type AuditRecorder, type DbExecutor } from "@/server/audit";
-import { isLaterObjective, sprintScore } from "@/features/goals/first-steps-logic";
+import { isLaterObjective } from "@/features/goals/first-steps-logic";
 import { averageScore } from "@/features/goals/logic";
 import { recordCheckin } from "@/server/goals/checkins";
 import { loadLaunchPlan } from "@/server/goals/okrs";
@@ -45,7 +45,14 @@ describe("first steps page (B-51c)", () => {
       expect(counted.flatMap((o) => o.keyResults.map((kr) => [kr.id, kr.current, kr.target]))).toEqual(
         goals.objectives.flatMap((o) => o.keyResults.map((kr) => [kr.id, kr.current, kr.target])),
       );
-      expect(sprintScore(data.sprints[0]!)).toBe(averageScore(goals.objectives.map((o) => o.score)));
+      // The done marks and the progress come counted, from the same values.
+      const krs = counted.flatMap((o) => o.keyResults).filter((kr) => !kr.later);
+      expect(krs.map((kr) => kr.done)).toEqual(krs.map((kr) => kr.current >= kr.target));
+      expect(data.sprints[0]!.progress).toEqual({
+        done: krs.filter((kr) => kr.done).length,
+        total: krs.length,
+        score: averageScore(goals.objectives.map((o) => o.score)),
+      });
     });
   });
 
@@ -86,6 +93,17 @@ describe("first steps page (B-51c)", () => {
       const marked = (await steps(tx, "manager", PERSON)).sprints[0]!.objectives[1]!;
       expect(marked.keyResults[0]).toMatchObject({ current: 50, confidence: 7 });
       expect(marked.score).toBe(0.25);
+      expect(marked.keyResults[0]!.done).toBe(false);
+
+      // The mark that reaches the target makes it done, on the page's data and in the sprint's count.
+      const before = (await steps(tx, "manager", PERSON)).sprints[0]!.progress;
+      await write(tx, owner, (inner, audit) =>
+        recordCheckin(inner, audit, owner, { krId: tools.id, value: 10_000, confidence: 9, comment: "" }),
+      );
+      const after = (await steps(tx, "manager", PERSON)).sprints[0]!;
+      expect(after.objectives[1]!.keyResults[0]!.done).toBe(true);
+      expect(after.progress).toMatchObject({ done: before.done + 1, total: before.total });
+      expect(after.progress.score).toBeGreaterThan(before.score);
     });
   });
 

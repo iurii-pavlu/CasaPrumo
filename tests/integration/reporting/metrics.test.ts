@@ -148,7 +148,7 @@ describe("query_metrics (B-41a-3)", () => {
       );
       expect(own.value).toBe(mine.n);
 
-      expect(await code(queryMetrics(inside(tx), owner, { metric: "cac" }, NOW))).toBe("INVALID");
+      expect(await code(queryMetrics(inside(tx), owner, { metric: "cpm" }, NOW))).toBe("INVALID");
       expect(
         await code(queryMetrics(inside(tx), owner, { metric: "net_profit", groupBy: "week" }, NOW)),
       ).toBe("INVALID");
