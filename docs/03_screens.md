@@ -139,7 +139,7 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 | S-25 | `/partner-panel` | Contractor panel | GUESS |
 | S-26 | `/m/hoje` | Installer — today's route and job flow | MOCKUP: Workshop |
 | S-27 | `/m/hoje?chat=1` | Installer — work-only AI chat | MOCKUP: WorkshopChat (+ Workshop chat sheet) |
-| S-28 | `/m/agenda`, `/m/estoque`, `/m/perfil` | Installer — agenda, stock, profile | GUESS |
+| S-28 | `/m/agenda`, `/m/mapa`, `/m/estoque`, `/m/perfil` | Installer — agenda, route on the map, stock, profile | GUESS |
 | S-29 | `/login`, `/login/2fa`, `/reset` | Auth screens (static in Phase A) | GUESS |
 | S-30 | `/offline` | PWA offline page | GUESS |
 
@@ -353,7 +353,7 @@ Login (email, password), 2FA code from Google Authenticator (every user, owner d
 ## 7. Installer app (mockup copy in PT-BR; every string also in RU)
 
 ### S-26 Hoje — route and job flow · MOCKUP: Workshop · PHASE A
-- Header "Hoje · 3 serviços", "rota por BC".
+- Header "Hoje · 3 serviços" and the link «Маршрут на карте» to `/m/mapa` (MAP-2; "rota por BC" in the mockup).
 - **Current job card** `09:00 · SERVIÇO 1 DE 3`: Beatriz · Ed. Mar Azul, apto 1204, Centro, Balneário Camboriú; access chip "Portaria liberada"; Serviço / Teto / Fixação lines; checklist (Aspirador ligado ao furar, Proteção no piso e propés, Fotos antes e depois).
 - **Flow (one big button at a time, ≥ 48 px):**
   1. **Cheguei ao cliente, iniciar serviço** (C-08; "Iniciar serviço" in the mockup) — "Registra o horário de início no seu cartão" → state "No cliente desde 09:02 · em andamento"; before-photos prompt.
@@ -371,6 +371,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 
 ### S-28 Agenda · Estoque · Perfil · GUESS · PHASE A
 - **Agenda:** next 7 days list by day, job chips with time, district, access status.
+- **Маршрут на карте** (`/m/mapa`, MAP-2; opened from Today and the agenda, no tab of its own): today and the next 7 days as big day buttons with the number of visits; the map with numbered pins in the order of the agreed times and a dashed line that shows the order, not the road; **«Открыть маршрут в навигаторе»** (Google Maps, from where the phone is; more than four addresses are split into parts, «В навигатор: адреса 1–4»); then the list: time, client's first name, building, flat and street, district, city, what is done, building access, a navigator link of its own. A finished or running visit leaves the route. A visit the person helps on is dashed and names the lead. No point: in the list and the route, not on the map. No address: «Спросите в офисе». The map does not load: a line says so, everything else works.
 - **Estoque:** materials and tools issued to me; "Usei no serviço" quick log; low items flagged.
 - **Perfil:** grade, skills (confirmed ✓), monthly target, this month's stats, my payouts (accrued, next payout date), language, sign out. No other people's data, no company figures.
 

@@ -30,6 +30,14 @@ export function formatDate(isoDate: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** `count` calendar days as ISO dates, starting with the given one. */
+export function isoDays(from: string, count: number): string[] {
+  const [y, m, d] = from.slice(0, 10).split("-").map(Number);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10),
+  );
+}
+
 /** DD/MM of an ISO date ("2026-12-07" → "07/12"). */
 export const formatDayMonth = (isoDate: string): string => formatDate(isoDate).slice(0, 5);
 

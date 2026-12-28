@@ -46,6 +46,7 @@
     "drizzle-orm": "^0.45.4",
     "grammy": "^1.48.0",
     "lucide-react": "^1.88.0",
+    "maplibre-gl": "^5.24.2",
     "next": "16.5.1",
     "next-intl": "^4.16.4",
     "pg": "^8.23.1",

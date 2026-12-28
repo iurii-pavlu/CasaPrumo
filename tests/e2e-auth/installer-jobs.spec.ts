@@ -245,6 +245,10 @@ test("an installer sees only their own jobs and runs one from Start to Finish", 
   await expect(page.getByText(`${MARK} mestre amanha`).first()).toBeVisible();
   await expect(page.getByText(`${MARK} outro`)).toHaveCount(0);
   await shoot(page, "agenda");
+  // MAP-2: the same on the day's route.
+  await page.getByTestId("route-link").click();
+  await expect(page.getByTestId("route-stop").filter({ hasText: `${MARK} mestre hoje` })).toHaveCount(1);
+  await expect(page.getByText(`${MARK} outro`)).toHaveCount(0);
 
   await page.goto("/m");
   await expect(job).toHaveAttribute("data-status", "ready");

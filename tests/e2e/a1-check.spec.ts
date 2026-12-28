@@ -6,7 +6,7 @@ import { expect, test, type BrowserContext, type Page } from "./fixtures";
  * (docs/03_screens.md §8). Runs at 390 px and 1440 px.
  */
 const ownerScreens = ["/goals", "/orders", "/orders/quote/0151", "/marketing", "/metrics"] as const;
-const installerScreens = ["/m", "/m/agenda", "/m/estoque", "/m/perfil"] as const;
+const installerScreens = ["/m", "/m/agenda", "/m/mapa", "/m/estoque", "/m/perfil"] as const;
 const rawKey =
   /\b(common|shell|blocks|goals|orders|quote|installer|installerChat|marketing|metrics)\.[a-zA-Z]+/;
 

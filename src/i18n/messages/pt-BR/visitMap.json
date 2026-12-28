@@ -1,0 +1,11 @@
+{
+  "visitMap": {
+    "title": "Mapa dos endereços",
+    "loading": "Carregando o mapa…",
+    "failed": "O mapa não carregou. Os endereços e o navegador GPS abaixo funcionam sem ele.",
+    "retry": "Carregar o mapa de novo",
+    "zoomIn": "Aproximar",
+    "zoomOut": "Afastar",
+    "credits": "Fontes do mapa"
+  }
+}

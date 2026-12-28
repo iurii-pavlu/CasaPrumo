@@ -28,6 +28,7 @@ import ptUsersSettings from "./pt-BR/usersSettings.json";
 import ptIntegrationSettings from "./pt-BR/integrationSettings.json";
 import ptAuth from "./pt-BR/auth.json";
 import ptPwa from "./pt-BR/pwa.json";
+import ptVisitMap from "./pt-BR/visitMap.json";
 import ptAccount from "./pt-BR/account.json";
 import ruAiVisibility from "./ru/aiVisibility.json";
 import ruBackupSettings from "./ru/backupSettings.json";
@@ -59,6 +60,7 @@ import ruUsersSettings from "./ru/usersSettings.json";
 import ruIntegrationSettings from "./ru/integrationSettings.json";
 import ruAuth from "./ru/auth.json";
 import ruPwa from "./ru/pwa.json";
+import ruVisitMap from "./ru/visitMap.json";
 import ruAccount from "./ru/account.json";
 
 /**
@@ -100,6 +102,7 @@ export const messages = {
     ...ruContractorPanel,
     ...ruAuth,
     ...ruPwa,
+    ...ruVisitMap,
     ...ruAccount,
   },
   "pt-BR": {
@@ -133,6 +136,7 @@ export const messages = {
     ...ptContractorPanel,
     ...ptAuth,
     ...ptPwa,
+    ...ptVisitMap,
     ...ptAccount,
   },
 };
