@@ -81,9 +81,10 @@ export function linkCampaigns(
   };
   for (const day of report.days) see(day, day.spendCents);
   for (const day of report.unreadable) see(day, 0);
-  return [...links.values()].map(({ nameDay: _, ...link }) => {
-    const named = campaignsNamed(link.name, campaigns, channel);
-    return { ...link, campaignId: named.length === 1 ? named[0]!.id : link.was };
+  return [...links.values()].map(({ externalId, name, was, recentSpendCents, lastSpendDay }) => {
+    const named = campaignsNamed(name, campaigns, channel);
+    const campaignId = named.length === 1 ? named[0]!.id : was;
+    return { externalId, name, campaignId, was, recentSpendCents, lastSpendDay };
   });
 }
 
