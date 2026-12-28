@@ -35,6 +35,9 @@ export interface ErasedFiles {
   failed: number;
 }
 
+/** Rolls a run's transaction back when another run has written the same entry already: not a failure. */
+export class DoneByAnotherRun extends Error {}
+
 /** Empties one folder of an erased client: a visit's goes to `archive` when there is one. */
 export async function emptyFolder(
   storage: FileStorage,
@@ -74,8 +77,10 @@ export async function eraseClientFiles(
         clientId: schema.clientErasures.clientId,
         prefixes: schema.clientErasures.filePrefixes,
         doneAt: schema.clientErasures.filesErasedAt,
+        photos: schema.clientArchives.photos,
       })
       .from(schema.clientErasures)
+      .leftJoin(schema.clientArchives, eq(schema.clientArchives.clientId, schema.clientErasures.clientId))
       .where(
         and(
           again ? undefined : isNull(schema.clientErasures.filesErasedAt),
@@ -102,6 +107,11 @@ export async function eraseClientFiles(
       result.files += files;
       result.archived += archived;
       const photos = archive ? (await archivedPhotos(storage, erasure.clientId)).length : null;
+      // Done long ago and nothing came back: there is nothing to write down.
+      if (erasure.doneAt && files + archived === 0 && (photos === null || photos === erasure.photos)) {
+        result.done += 1;
+        continue;
+      }
       await withAudit(db, context, async (tx, audit) => {
         await setRowScope(tx, systemScope);
         if (photos !== null)
@@ -114,8 +124,7 @@ export async function eraseClientFiles(
           .set({ filesErasedAt: now(), filesErased: files })
           .where(and(eq(schema.clientErasures.id, erasure.id), isNull(schema.clientErasures.filesErasedAt)))
           .returning({ id: schema.clientErasures.id });
-        // Another run was faster, or it was done long ago: that run wrote the entry.
-        if (marked.length === 0 && (erasure.doneAt === null || files + archived === 0)) return;
+        if (marked.length === 0 && erasure.doneAt === null) throw new DoneByAnotherRun();
         audit.record({
           section: "orders",
           action: "delete",
@@ -130,6 +139,7 @@ export async function eraseClientFiles(
       });
       result.done += 1;
     } catch (error) {
+      if (error instanceof DoneByAnotherRun) continue;
       result.failed += 1;
       // The id only: no key, name or message of the storage.
       console.error(

@@ -15,6 +15,7 @@ import {
   type OffsiteStore,
 } from "@/server/backups";
 import type { FileStorage } from "@/server/files/storage";
+import { DoneByAnotherRun } from "./erase-files";
 
 export interface ExpiredArchives {
   /** Archives with nothing left anywhere. */
@@ -50,6 +51,7 @@ export async function destroyExpiredArchives(
       .orderBy(asc(clientArchives.keepUntil)),
   );
   const due = known.filter((a) => a.due).map((a) => a.clientId);
+  const listOnly = new Set<string>();
   let store: OffsiteStore | null = null;
   if (offsite) {
     const here = await thisPanel(db, env);
@@ -57,8 +59,9 @@ export async function destroyExpiredArchives(
     const ids = new Set(known.map((a) => a.clientId));
     for (const entry of (await readErasureList(offsite, here, signal)).entries) {
       const erasedAt = entry.archived && !ids.has(entry.clientId) ? erasedHere(entry, here) : null;
-      if (erasedAt && archiveUntil(erasedAt) <= new Date()) due.push(entry.clientId);
+      if (erasedAt && archiveUntil(erasedAt) <= new Date()) listOnly.add(entry.clientId);
     }
+    due.push(...listOnly);
   }
   const result: ExpiredArchives = { done: 0, files: 0, copies: 0, failed: 0 };
   if (due.length === 0) return result;
@@ -75,6 +78,8 @@ export async function destroyExpiredArchives(
           await store.delete(keys, signal);
           copies += keys.length;
         }
+      // An entry stays on the list for ever: once its archive is gone there is nothing to write down.
+      if (listOnly.has(clientId) && files.length + copies === 0) continue;
       await withAudit(db, context, async (tx, audit) => {
         await setRowScope(tx, systemScope);
         const marked = await tx
@@ -82,8 +87,7 @@ export async function destroyExpiredArchives(
           .set({ destroyedAt: sql`now()` })
           .where(and(eq(clientArchives.clientId, clientId), isNull(clientArchives.destroyedAt)))
           .returning({ clientId: clientArchives.clientId });
-        // Done before (by another run, or on the list for ever): there is nothing to write down.
-        if (marked.length === 0 && files.length + copies === 0) return;
+        if (marked.length === 0 && files.length + copies === 0) throw new DoneByAnotherRun();
         audit.record({
           section: "orders",
           action: "delete",
@@ -92,11 +96,12 @@ export async function destroyExpiredArchives(
           summaryRu: `Архив удалённого клиента (LGPD) стёрт: прошло 5 лет. Файлов: ${files.length}, внешних копий: ${copies}`,
           diff: { after: { files: files.length, copies } },
         });
-        result.done += 1;
       });
+      result.done += 1;
       result.files += files.length;
       result.copies += copies;
     } catch (error) {
+      if (error instanceof DoneByAnotherRun) continue;
       result.failed += 1;
       console.error(`[lgpd] archive of client ${clientId} not deleted yet:`, (error as Error).name);
     }

@@ -417,6 +417,13 @@ describe("the archive outside this server (C-30c)", () => {
         copies: 1,
       });
       expect(offsite.objects.has(copy)).toBe(false);
+      // The entry stays on the list for ever: the next nights find nothing, which is not a failure.
+      expect(await destroyExpiredArchives(tx, storage, offsite, job, { env: SERVER })).toEqual({
+        done: 0,
+        files: 0,
+        copies: 0,
+        failed: 0,
+      });
     });
   });
 
@@ -500,6 +507,13 @@ describe("the archive outside this server (C-30c)", () => {
           failed: 0,
         });
         expect(await archiveRow(tx, clientId)).toMatchObject({ photos: 1 });
+        // Running `files-restore` again finds nothing new, which is not a failure.
+        expect(await eraseClientFiles(tx, storage, byHand, { again: true, env: SERVER })).toEqual({
+          done: 1,
+          files: 0,
+          archived: 0,
+          failed: 0,
+        });
         await eraseOffsiteCopies(tx, store, job, { env: SERVER, copyArchive: copierOf(storage, store) });
         expect(store.objects.has(original)).toBe(false);
       });

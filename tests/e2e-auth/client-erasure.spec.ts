@@ -38,6 +38,7 @@ async function cleanUp(clientId: string): Promise<void> {
       clientId,
     ]);
     await db.query(`delete from orders where client_id = $1`, [clientId]);
+    await db.query(`delete from client_archive_openings where client_id = $1`, [clientId]);
     await db.query(`delete from client_archives where client_id = $1`, [clientId]);
     await db.query(`delete from client_erasures where client_id = $1`, [clientId]);
     await db.query(`delete from clients where id = $1`, [clientId]);
