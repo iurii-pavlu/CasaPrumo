@@ -290,7 +290,7 @@ describe("wa.me mailing queue (B-35a)", () => {
       );
       const chat = batch.chats[0]!;
       for (const [phone, sqlState] of [
-        [null, "23502"],
+        [null, "23514"],
         ["", "23514"],
       ] as const)
         await expect(

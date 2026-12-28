@@ -20,8 +20,7 @@ const quote = `(select id from quotes where order_id = ${order} order by created
 const payment = `(select id from payments where order_id = ${order} order by created_at limit 1)`;
 const job = `(select id from jobs where order_id = ${order} limit 1)`;
 const owner = "(select id from users where role = 'owner' and status = 'active' order by email limit 1)";
-const installer =
-  "(select id from users where role = 'installer' and status = 'active' order by email limit 1)";
+const installer = `(select user_id from order_installers where order_id = ${order} limit 1)`;
 const measured = `(select id from measurement_sets where order_id = ${order} limit 1)`;
 const measuredPhoto = "00000000-0000-7000-8000-00000000c301";
 
