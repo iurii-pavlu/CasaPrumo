@@ -65,7 +65,8 @@ const channelSum = (column: "spend_cents" | "paid" | "revenue_cents"): Part => (
   view: "v_channel_performance",
   agg: "sum",
   column,
-  where: `${column} > 0`,
+  // A day entered as R$ 0 is known spend; a row with none entered is not.
+  where: column === "spend_cents" ? "spend_cents is not null" : `${column} > 0`,
   period: { column: "day", type: "date" },
   city: false,
   channel: true,
@@ -349,13 +350,12 @@ function groupExpr(part: Part, groupBy: MetricGroupBy | undefined): SQL {
   return groupBy === "day" ? sql`(${local})::date::text` : sql`date_trunc(${groupBy}, ${local})::date::text`;
 }
 
-async function runPart(
-  tx: DbExecutor,
+/** What a part adds up and which rows it takes, over a period and maybe one city. */
+function partOf(
   part: Part,
   period: { from: string; to: string },
-  city: string | undefined,
-  groupBy: MetricGroupBy | undefined,
-): Promise<Map<string, { v: number; n: number }>> {
+  city?: string,
+): { agg: SQL; from: SQL; where: SQL } {
   const conditions: SQL[] = [];
   if (part.where) conditions.push(sql.raw(`(${part.where})`));
   if (part.period) {
@@ -373,13 +373,52 @@ async function runPart(
     if (!part.city) throw new ReportingError("INVALID", "This metric has no city");
     conditions.push(sql`city = ${city}`);
   }
-  const agg = part.agg === "sum" ? sql.raw(`coalesce(sum(${part.column}), 0)`) : sql`count(*)`;
-  const where = conditions.length > 0 ? sql`where ${sql.join(conditions, sql` and `)}` : sql``;
+  return {
+    agg: part.agg === "sum" ? sql.raw(`coalesce(sum(${part.column}), 0)`) : sql`count(*)`,
+    from: sql.raw(`${REPORTING_SCHEMA}.${part.view}`),
+    where: conditions.length > 0 ? sql`where ${sql.join(conditions, sql` and `)}` : sql``,
+  };
+}
+
+async function runPart(
+  tx: DbExecutor,
+  part: Part,
+  period: { from: string; to: string },
+  city: string | undefined,
+  groupBy: MetricGroupBy | undefined,
+): Promise<Map<string, { v: number; n: number }>> {
+  const { agg, from, where } = partOf(part, period, city);
   const g = groupExpr(part, groupBy);
   const { rows } = await tx.execute<{ g: string; v: string; n: string }>(
-    sql`select ${g} as g, ${agg} as v, count(*) as n from ${sql.raw(`${REPORTING_SCHEMA}.${part.view}`)} ${where} group by 1`,
+    sql`select ${g} as g, ${agg} as v, count(*) as n from ${from} ${where} group by 1`,
   );
   return new Map(rows.map((r) => [r.g, { v: Number(r.v), n: Number(r.n) }]));
+}
+
+/**
+ * The same part per São Paulo day and city, for the daily values (C-13); a
+ * metric of now gives its one figure on `period.to`. Call it inside
+ * `withRowScope`.
+ */
+export async function partPerDay(
+  tx: DbExecutor,
+  part: Part,
+  period: { from: string; to: string },
+): Promise<{ day: string; city: string | null; v: number }[]> {
+  const { agg, from, where } = partOf(part, period);
+  const day = part.period ? groupExpr(part, "day") : sql`${period.to}::text`;
+  const city = part.city ? sql`city` : sql`null::text`;
+  const { rows } = await tx.execute<{ day: string; city: string | null; v: string }>(
+    sql`select ${day} as day, ${city} as city, ${agg} as v from ${from} ${where} group by 1, 2`,
+  );
+  return rows.map((r) => ({ day: r.day, city: r.city, v: Number(r.v) }));
+}
+
+/** A figure as every answer gives it: a percent and a ratio to 0,1, centavos and counts whole. */
+export function roundFigure(unit: MetricUnit | "minutes", v: number): number {
+  if (unit === "percent") return Math.round(v * 1000) / 10;
+  if (unit === "ratio") return Math.round(v * 10) / 10;
+  return Math.round(v);
 }
 
 function valueOf(
@@ -395,14 +434,8 @@ function valueOf(
   const d = per?.v ?? 0;
   const ratio = d > 0 && !(def.unknownWithoutRows && value.n === 0) ? value.v / d : null;
   const n = def.cases ? (cases?.v ?? 0) : d;
-  const rounded = (r: number) =>
-    def.unit === "percent"
-      ? Math.round(r * 1000) / 10
-      : def.unit === "ratio"
-        ? Math.round(r * 10) / 10
-        : Math.round(r);
   return {
-    value: ratio === null ? null : rounded(ratio),
+    value: ratio === null ? null : roundFigure(def.unit, ratio),
     counts: { value: value.v, per: d },
     n,
     fewData: n < MIN_N,

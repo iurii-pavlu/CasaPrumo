@@ -2303,6 +2303,25 @@ CREATE TABLE "public"."metric_events" (
 
 
 --
+-- Name: metric_values; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."metric_values" (
+    "metric_key" "text" NOT NULL,
+    "date" "date" NOT NULL,
+    "city_id" "uuid",
+    "channel" "public"."lead_source",
+    "numerator" bigint,
+    "denominator" bigint,
+    "value" numeric(16,2),
+    "n" integer NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "metric_values_denominator" CHECK (("denominator" >= 0)),
+    CONSTRAINT "metric_values_n" CHECK (("n" >= 0))
+);
+
+
+--
 -- Name: notification_outbox; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3919,7 +3938,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(37, '165de820208c3a56860162fa7722b522a72396256fb6efe88eb77d7366f32b38', 1798381854844),
 	(38, 'f5ae6d6fed2a62bd48b759dd3f1c45396810e9704e356964b4bd86009b9ff4e5', 1798387422524),
 	(39, 'a2379b79897d41c63d7929e98ea5f92330a244ead4909e93eb0ca362313f7b83', 1798390379486),
-	(40, 'f27099644e24b10a3de567360968071cd0111b083276864287f872e7122a1b81', 1798396296603);
+	(40, 'f27099644e24b10a3de567360968071cd0111b083276864287f872e7122a1b81', 1798396296603),
+	(41, 'aacb51eacaad3043a194a02caa70c85a37b7fc8daf892980e3134eeda93c4f3a', 1798453210833);
 
 
 --
@@ -4492,6 +4512,12 @@ INSERT INTO "public"."metric_events" ("id", "ts", "stage", "channel", "campaign_
 
 
 --
+-- Data for Name: metric_values; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: notification_outbox; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -4953,7 +4979,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 40, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 41, true);
 
 
 --
@@ -5312,6 +5338,14 @@ ALTER TABLE ONLY "public"."metric_definitions"
 
 ALTER TABLE ONLY "public"."metric_events"
     ADD CONSTRAINT "metric_events_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: metric_values metric_values_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."metric_values"
+    ADD CONSTRAINT "metric_values_key" UNIQUE NULLS NOT DISTINCT ("metric_key", "date", "city_id", "channel");
 
 
 --
@@ -6142,6 +6176,13 @@ CREATE INDEX "metric_events_order_idx" ON "public"."metric_events" USING "btree"
 --
 
 CREATE INDEX "metric_events_stage_ts_idx" ON "public"."metric_events" USING "btree" ("stage", "ts");
+
+
+--
+-- Name: metric_values_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "metric_values_date_idx" ON "public"."metric_values" USING "btree" ("date");
 
 
 --
@@ -7055,6 +7096,22 @@ ALTER TABLE ONLY "public"."metric_events"
 
 
 --
+-- Name: metric_values metric_values_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."metric_values"
+    ADD CONSTRAINT "metric_values_city_id_cities_id_fk" FOREIGN KEY ("city_id") REFERENCES "public"."cities"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: metric_values metric_values_metric_key_metric_definitions_key_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."metric_values"
+    ADD CONSTRAINT "metric_values_metric_key_metric_definitions_key_fk" FOREIGN KEY ("metric_key") REFERENCES "public"."metric_definitions"("key") ON DELETE RESTRICT;
+
+
+--
 -- Name: notification_outbox notification_outbox_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7780,6 +7837,28 @@ CREATE POLICY "metric_definitions_read" ON "public"."metric_definitions" FOR SEL
 --
 
 CREATE POLICY "metric_definitions_write" ON "public"."metric_definitions" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
+
+
+--
+-- Name: metric_values; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."metric_values" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: metric_values metric_values_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_values_read" ON "public"."metric_values" FOR SELECT TO "casaprumo_app" USING (("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]) OR ("public"."app_scope_in"(VARIADIC ARRAY['manager'::"text"]) AND (EXISTS ( SELECT 1
+   FROM "public"."metric_definitions" "d"
+  WHERE (("d"."key" = "metric_values"."metric_key") AND (NOT "d"."owner_only")))))));
+
+
+--
+-- Name: metric_values metric_values_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "metric_values_write" ON "public"."metric_values" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -8921,6 +9000,13 @@ GRANT SELECT ON TABLE "public"."metric_definitions" TO "casaprumo_app";
 --
 
 GRANT SELECT,INSERT ON TABLE "public"."metric_events" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "metric_values"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."metric_values" TO "casaprumo_app";
 
 
 --
