@@ -105,7 +105,7 @@ export const clients = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     /**
-     * Setting it IS the erasure (C-30, migration 0053): the database empties this row and every
+     * Setting it IS the erasure (C-30, migration 0054): the database empties this row and every
      * row linked to it in the same transaction, for the active owner only, and there is no way back.
      */
     deletedAt: instant("deleted_at"),

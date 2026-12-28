@@ -1,5 +1,5 @@
 {
-  "id": "19fa52e4-84c3-483e-9819-bbce6c300632",
+  "id": "d5ce6108-f473-4860-9c1e-7d5ccd02d55c",
   "prevId": "0aa16e58-4fb8-4f54-b9d8-40cde62b12e6",
   "version": "7",
   "dialect": "postgresql",
@@ -1840,7 +1840,7 @@
           "name": "phone_e164",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "city_id": {
           "name": "city_id",
@@ -2061,10 +2061,6 @@
         "clients_source_detail": {
           "name": "clients_source_detail",
           "value": "\"clients\".\"source_detail\" is null or \"clients\".\"source\" = 'ai_assistant'"
-        },
-        "clients_erased_empty": {
-          "name": "clients_erased_empty",
-          "value": "case when \"clients\".\"deleted_at\" is null then \"clients\".\"phone_e164\" is not null\n        else \"clients\".\"name\" = '—' and \"clients\".\"phone_e164\" is null and \"clients\".\"district\" is null and \"clients\".\"condo\" is null\n          and \"clients\".\"address\" is null and \"clients\".\"access_status\" is null and \"clients\".\"birth_date\" is null\n          and \"clients\".\"notes\" is null and \"clients\".\"tags\" = '{}'::text[] and not \"clients\".\"marketing_consent\" end"
         }
       },
       "isRLSEnabled": false
@@ -11294,8 +11290,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.client_erasures": {
-      "name": "client_erasures",
+    "public.ai_visibility_prompts": {
+      "name": "ai_visibility_prompts",
       "schema": "",
       "columns": {
         "id": {
@@ -11305,111 +11301,253 @@
           "notNull": true,
           "default": "uuid_generate_v7()"
         },
-        "client_id": {
-          "name": "client_id",
-          "type": "uuid",
+        "text": {
+          "name": "text",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "erased_at": {
-          "name": "erased_at",
-          "type": "timestamp with time zone",
+        "lang": {
+          "name": "lang",
+          "type": "ai_prompt_lang",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
-        "erased_by": {
-          "name": "erased_by",
+        "city_id": {
+          "name": "city_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "file_prefixes": {
-          "name": "file_prefixes",
-          "type": "text[]",
+        "service": {
+          "name": "service",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "files_erased_at": {
-          "name": "files_erased_at",
-          "type": "timestamp with time zone",
+        "segment": {
+          "name": "segment",
+          "type": "client_channel",
+          "typeSchema": "public",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "files_erased": {
-          "name": "files_erased",
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "position": {
+          "name": "position",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "client_erasures_client_key": {
-          "name": "client_erasures_client_key",
-          "columns": [
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "notNull": true
         },
-        "client_erasures_files_idx": {
-          "name": "client_erasures_files_idx",
-          "columns": [
-            {
-              "expression": "erased_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"client_erasures\".\"files_erased_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
+      "indexes": {},
       "foreignKeys": {
-        "client_erasures_client_id_clients_id_fk": {
-          "name": "client_erasures_client_id_clients_id_fk",
-          "tableFrom": "client_erasures",
-          "tableTo": "clients",
+        "ai_visibility_prompts_city_id_cities_id_fk": {
+          "name": "ai_visibility_prompts_city_id_cities_id_fk",
+          "tableFrom": "ai_visibility_prompts",
           "columnsFrom": [
-            "client_id"
+            "city_id"
           ],
+          "tableTo": "cities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "client_erasures_erased_by_users_id_fk": {
-          "name": "client_erasures_erased_by_users_id_fk",
-          "tableFrom": "client_erasures",
-          "tableTo": "users",
-          "columnsFrom": [
-            "erased_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "client_erasures_files": {
-          "name": "client_erasures_files",
-          "value": "(\"client_erasures\".\"files_erased_at\" is null) = (\"client_erasures\".\"files_erased\" is null)\n        and coalesce(\"client_erasures\".\"files_erased\", 0) >= 0"
+        "ai_visibility_prompts_text": {
+          "name": "ai_visibility_prompts_text",
+          "value": "char_length(\"ai_visibility_prompts\".\"text\") between 5 and 200"
+        },
+        "ai_visibility_prompts_service": {
+          "name": "ai_visibility_prompts_service",
+          "value": "char_length(\"ai_visibility_prompts\".\"service\") between 1 and 40"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_visibility_runs": {
+      "name": "ai_visibility_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuid_generate_v7()"
+        },
+        "prompt_id": {
+          "name": "prompt_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine": {
+          "name": "engine",
+          "type": "ai_engine",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ran_at": {
+          "name": "ran_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mentioned": {
+          "name": "mentioned",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "competitors": {
+          "name": "competitors",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "excerpt": {
+          "name": "excerpt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_by": {
+          "name": "checked_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ai_visibility_runs_ran_idx": {
+          "name": "ai_visibility_runs_ran_idx",
+          "columns": [
+            {
+              "expression": "ran_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_visibility_runs_prompt_idx": {
+          "name": "ai_visibility_runs_prompt_idx",
+          "columns": [
+            {
+              "expression": "prompt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk": {
+          "name": "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk",
+          "tableFrom": "ai_visibility_runs",
+          "columnsFrom": [
+            "prompt_id"
+          ],
+          "tableTo": "ai_visibility_prompts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "ai_visibility_runs_checked_by_users_id_fk": {
+          "name": "ai_visibility_runs_checked_by_users_id_fk",
+          "tableFrom": "ai_visibility_runs",
+          "columnsFrom": [
+            "checked_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_visibility_runs_position": {
+          "name": "ai_visibility_runs_position",
+          "value": "\"ai_visibility_runs\".\"position\" is null or (\"ai_visibility_runs\".\"mentioned\" and \"ai_visibility_runs\".\"position\" between 1 and 50)"
+        },
+        "ai_visibility_runs_competitors": {
+          "name": "ai_visibility_runs_competitors",
+          "value": "cardinality(\"ai_visibility_runs\".\"competitors\") <= 10"
+        },
+        "ai_visibility_runs_excerpt": {
+          "name": "ai_visibility_runs_excerpt",
+          "value": "char_length(\"ai_visibility_runs\".\"excerpt\") <= 300"
         }
       },
       "isRLSEnabled": false
@@ -12042,6 +12180,24 @@
         "wa_clicked",
         "human_requested",
         "out_of_area"
+      ]
+    },
+    "public.ai_engine": {
+      "name": "ai_engine",
+      "schema": "public",
+      "values": [
+        "chatgpt",
+        "gemini",
+        "perplexity",
+        "claude"
+      ]
+    },
+    "public.ai_prompt_lang": {
+      "name": "ai_prompt_lang",
+      "schema": "public",
+      "values": [
+        "pt",
+        "en"
       ]
     }
   },

@@ -5,7 +5,7 @@
  *
  * The erasure itself is one update, `clients.deleted_at`: the database empties
  * the client's row and every linked row in the same transaction (migration
- * 0053, triggers `clients_erase_row` and `clients_erase_linked`), so nothing
+ * 0054, triggers `clients_erase_row` and `clients_erase_linked`), so nothing
  * here, or in a later way of erasing, can forget a place. This service decides
  * whether it may happen:
  *

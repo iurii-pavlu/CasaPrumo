@@ -30,7 +30,7 @@ None of these texts says how to treat backups. What we do is written below and i
 
 ## Every place
 
-«Where» names the table and column. The database does all of it itself when `clients.deleted_at` is set (migration `0053_client_erasure`).
+«Where» names the table and column. The database does all of it itself when `clients.deleted_at` is set (migration `0054_client_erasure`).
 
 ### Erased or replaced
 

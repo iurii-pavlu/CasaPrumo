@@ -23,6 +23,8 @@ afterAll(() => pool.end());
 const RLS_TABLES = [
   "ad_csv_columns",
   "ad_spend_daily",
+  "ai_visibility_prompts",
+  "ai_visibility_runs",
   "bot_conversations",
   "bot_step_events",
   "campaigns",
