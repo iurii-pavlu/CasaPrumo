@@ -741,10 +741,18 @@ describe("money given back to a client (S1b-2)", () => {
               values (${adv.paymentId}, 'E2E-TEST', 'D-1', 3000, 3000, now())`,
         );
         // An earlier devolução already matched to R$ 10,00 of the typed R$ 30,00: R$ 20,00 is left.
+        const [done] = (
+          await inner.execute<{ id: string }>(
+            sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents,
+                                                    detected_at, resolved_at, resolved_refund_id)
+                values (${adv.paymentId}, 'E2E-TEST', 'D-0', 1000, 3000, now(), now(), ${back.refundId})
+                returning id`,
+          )
+        ).rows;
+        // S1d-6: the match is its own row, which is what the list counts.
         await inner.execute(
-          sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents,
-                                                  detected_at, resolved_at, resolved_refund_id)
-              values (${adv.paymentId}, 'E2E-TEST', 'D-0', 1000, 3000, now(), now(), ${back.refundId})`,
+          sql`insert into payment_refund_clash_matches (clash_id, refund_id, amount_cents, matched_by)
+              values (${done!.id}, ${back.refundId}, 1000, ${owner})`,
         );
       });
       const loaded = await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }));

@@ -564,7 +564,8 @@
         "error": "Não foi possível salvar, tente de novo",
         "not_matchable": "Esta devolução não pode ser associada à do banco: outro pagamento, forma ou valor. Atualize a página"
       },
-      "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente."
+      "pixWarning": "Um Pix devolvido pelo botão «Devolver» no app do banco não se registra aqui: o banco informa a devolução sozinho, e ela contaria duas vezes. Aqui só um Pix comum que você mesmo enviou ao cliente.",
+      "bankConfirmed": "Parte de uma devolução do banco: o banco a confirmou, por isso esta devolução não pode ser cancelada"
     },
     "clash": {
       "title": "Devoluções do banco aguardam a sua decisão",
@@ -576,15 +577,14 @@
       "mine": "É a minha devolução",
       "other": "É outro dinheiro",
       "mineTitle": "Devolução do banco de {amount}: é a sua devolução?",
-      "mineLead": "Escolha a devolução que você mesmo registrou para este dinheiro. A devolução do banco não é registrada de novo; se marcar que o dinheiro saiu por Pix, a forma da sua devolução passa a Pix.",
+      "mineLead": "Marque as devoluções que você mesmo registrou para esse dinheiro: uma, ou várias se o banco as devolveu como uma soma só. A devolução do banco não será registrada de novo; se você marcar que o dinheiro saiu por Pix, o meio das suas devoluções passa a ser Pix.",
       "candidate": "{amount} de {date}, {method}",
       "candidateLeft": "ainda não associado: {left}",
       "noCandidates": "Neste pagamento não há devolução sua que possa ser este dinheiro. Se for outro dinheiro, escolha «É outro dinheiro». Se você registrou uma devolução por engano, cancele-a antes na linha negativa.",
-      "wasPix": "Na verdade devolvi este dinheiro por Pix",
-      "wasPixHint": "A devolução foi registrada com outra forma. Marque se o dinheiro saiu por Pix: a forma da devolução passa a Pix.",
-      "wasPixNeeded": "Esta devolução não foi registrada como Pix: marque que saiu por Pix ou escolha outra",
-      "tooMuch": "A devolução do banco é maior que a parte desta devolução ainda não associada",
-      "pick": "Escolha a devolução",
+      "wasPix": "Na verdade devolvi esse dinheiro por Pix",
+      "wasPixHint": "A devolução foi registrada de outro jeito. Marque se o dinheiro saiu por Pix: o meio das devoluções marcadas passa a ser Pix.",
+      "wasPixNeeded": "Uma das devoluções marcadas não foi registrada como Pix: marque que o dinheiro saiu por Pix, ou desmarque-a",
+      "pick": "Marque pelo menos uma devolução",
       "confirmMine": "É a minha devolução de {amount}",
       "otherTitle": "Devolução do banco de {amount}: outro dinheiro",
       "otherLead": "A devolução do banco é registrada à parte, com a linha negativa nos livros, e o pedido passa a ter menos dinheiro recebido. Vamos consultar o banco de novo sobre este Pix. Isso não se desfaz.",
@@ -598,7 +598,17 @@
       "typed": "Você registrou neste pagamento: {list}",
       "typedItem": "{amount} ({method}, {date})",
       "double": "Em {date} você registrou uma devolução de {amount} ({method}). Se for o mesmo dinheiro ou parte dele, escolha «É a minha devolução»: senão ele conta duas vezes.",
-      "doneOrder": "Pedido {number}: {status}"
+      "doneOrder": "Pedido {number}: {status}",
+      "notNeeded": "As devoluções marcadas antes já cobrem o valor do banco: desmarque a que sobra",
+      "short": "As devoluções marcadas são menores que o valor do banco: marque mais uma ou registre o restante como outro dinheiro",
+      "partsTitle": "O que será associado",
+      "part": "{amount} da devolução de {date}",
+      "rest": "O restante de {amount} é outro dinheiro",
+      "restBankDay": "Ele será registrado como devolução do banco com a data do banco, {date}, com a linha negativa nos livros, e o pedido passa a ter menos dinheiro recebido.",
+      "restToday": "Ele será registrado como devolução do banco com a data de hoje (o banco não enviou a data), com a linha negativa nos livros, e o pedido passa a ter menos dinheiro recebido.",
+      "doubleSum": "Você registrou neste pagamento {count, plural, one {# devolução} other {# devoluções}} somando {amount}. Nenhuma cobre esse valor sozinha, mas juntas ou em parte podem ser esse dinheiro. Se for o caso, escolha «É a minha devolução»: senão elas contam duas vezes.",
+      "confirmMineRest": "Associar e registrar o restante de {rest}",
+      "doneRest": "Devolução do banco associada às suas, o restante registrado como devolução do banco"
     }
   }
 }

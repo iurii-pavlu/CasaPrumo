@@ -19,6 +19,7 @@ import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconci
 import type { PixProvider } from "@/server/payments/types";
 import { parseReceivedPix } from "@/server/payments/webhook";
 import type { PixRefund, ReceivedPix } from "@/server/payments/types";
+import { loadFinanceData } from "@/server/repositories/db/finance";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
 
@@ -1158,7 +1159,50 @@ describe("bank refunds (S1d, rule 5)", () => {
           }),
         );
         expect(await codeOf(cancel)).toBe("NOT_CANCELLABLE");
+        // Finance → Операции (S1e-2h): its minus line has no «Отменить возврат» and says why.
+        const ledger = (await asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }))).ledger;
+        expect(ledger.find((e) => e.refund?.id === typed)?.refund).toMatchObject({
+          cancellable: false,
+          bankConfirmed: true,
+        });
         await readAgain(tx, record, p.paymentId);
+        await tx.execute(sql`set constraints all immediate`);
+      });
+    });
+
+    it("the owner's list (S1e-2h): two typed refunds the bank returned as one sum, with the bank's day; gone once matched", async () => {
+      await inWorld(async (tx, w) => {
+        const p = await paidByPix(tx, w);
+        const first = await p.typeBack(10_000, 45_000);
+        const second = await p.typeBack(5_000, 35_000, "cash");
+        const bankDay = new Date(Date.now() - 2 * 86_400_000);
+        const record = p.bankSays([devolvido("S1", 15_000, bankDay)]);
+        await bookPix(tx, ctx, record, webhook);
+        const load = () => asOwner(tx, () => loadFinanceData(tx, new Date(), { payments: true }));
+        const [clash] = (await load()).refundClashes!;
+        expect(clash).toMatchObject({
+          amountCents: 15_000,
+          bankRefundedOn: localDate(bankDay),
+          candidates: [
+            { id: first, amountCents: 10_000, leftCents: 10_000, method: "pix" },
+            { id: second, amountCents: 5_000, leftCents: 5_000, method: "cash" },
+          ],
+        });
+        // Both, as the screen sends them: the first, then the others; the cash one went by Pix.
+        await matchIt(tx, p.ownerId, {
+          clashId: clash!.id,
+          refundId: first,
+          moreRefundIds: [second],
+          expectedAmountCents: 15_000,
+          wasPix: true,
+        });
+        const after = await load();
+        expect(after.refundClashes).toEqual([]);
+        // Matched with others but with no bank row for a rest: it may still be cancelled (the clash waits again).
+        expect(after.ledger.find((e) => e.refund?.id === second)?.refund).toMatchObject({
+          cancellable: true,
+          bankConfirmed: false,
+        });
         await tx.execute(sql`set constraints all immediate`);
       });
     });

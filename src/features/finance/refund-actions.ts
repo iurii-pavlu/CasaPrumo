@@ -214,23 +214,42 @@ export async function cancelRefundAction(
 }
 
 /**
- * «Это мой возврат» (S1d-5): the bank's refund `clashId` of `expectedAmountCents` is the money of
- * the refund `refundId` the owner typed; `wasPix` says it went back by Pix though typed otherwise.
+ * «Это мой возврат» (S1d-5, S1d-6): the bank's refund `clashId` of `expectedAmountCents` is the
+ * money of the refunds `refundIds` the owner typed (one, or several the bank returned as one sum);
+ * `wasPix` says they went back by Pix though typed otherwise; `restIsOther` books what they do not
+ * cover as the bank's own refund.
  */
 export async function matchClashAction(
   clashId: string,
   expectedAmountCents: number,
-  refundId: string,
+  refundIds: string[],
   wasPix: boolean,
+  restIsOther: boolean,
 ): Promise<MoneyActionResult> {
   const input = z
-    .object({ clashId: id, expectedAmountCents: cents, refundId: id, wasPix: z.boolean() })
+    .object({
+      clashId: id,
+      expectedAmountCents: cents,
+      // S1d-6: one typed refund, or several the bank returned as one sum, in the list's order.
+      refundIds: z.array(id).min(1).max(20),
+      wasPix: z.boolean(),
+      restIsOther: z.boolean(),
+    })
     .strict()
-    .safeParse({ clashId, expectedAmountCents, refundId, wasPix });
+    .safeParse({ clashId, expectedAmountCents, refundIds, wasPix, restIsOther });
   if (!input.success) return run(null);
+  const [first, ...more] = input.data.refundIds;
   return run(async (tx, audit, actorId) => {
-    const done = await matchClash(tx, audit, actorId, input.data);
-    return { orderNumber: done.orderNumber, orderStatus: null };
+    const done = await matchClash(tx, audit, actorId, {
+      clashId: input.data.clashId,
+      expectedAmountCents: input.data.expectedAmountCents,
+      refundId: first!,
+      ...(more.length > 0 && { moreRefundIds: more }),
+      wasPix: input.data.wasPix,
+      restIsOther: input.data.restIsOther,
+    });
+    // The rest booked as the bank's refund moves the order's money; a match alone does not.
+    return { orderNumber: done.orderNumber, orderStatus: done.rest?.orderStatus ?? null };
   });
 }
 

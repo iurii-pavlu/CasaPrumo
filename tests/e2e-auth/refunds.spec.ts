@@ -161,6 +161,11 @@ test("owner: gives money back, cancels the refund and the payment on the server"
   await expect(card).toContainText("R$ 30,00");
   await card.getByRole("button", { name: "Это мой возврат", exact: true }).click();
   const mine = page.getByTestId("clash-mine-form");
+  // S1e-2h: the typed refunds are boxes to tick (several can be one bank sum); the one that fits
+  // exactly is ticked, and the form shows the part it takes before the press.
+  await expect(mine.getByRole("checkbox", { name: /R\$ 30,00/ })).toBeChecked();
+  await expect(page.getByTestId("clash-parts")).toContainText("R$ 30,00 из возврата от");
+  await expect(page.getByTestId("clash-rest-other")).toHaveCount(0);
   await shoot(page, "clash");
   await mine.getByRole("button", { name: "Это мой возврат R$ 30,00" }).click();
   await expect(page.getByText("Возврат банка сопоставлен с вашим")).toBeVisible();

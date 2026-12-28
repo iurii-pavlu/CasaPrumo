@@ -121,5 +121,7 @@ export interface RefundClash {
   paymentAmountCents: number;
   paidOn: string;
   orderNumber: string | null;
+  /** The bank's own day of the devolução, when it sent one: a rest booked as its refund takes it. */
+  bankRefundedOn: string | null;
   candidates: readonly ClashCandidate[];
 }
