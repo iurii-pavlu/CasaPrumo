@@ -168,13 +168,59 @@ describe("retention 7 daily / 4 weekly / 12 monthly", () => {
     for (const path of files.slice(-4)) expect(plan.delete).not.toContain(path);
   });
 
-  it("keeps all WAL when there is more than one timeline", () => {
-    const backups = nightly("2026-10-01", 30);
-    const files = [...storeFiles(backups, 305), `wal_005/${seg(400, 2)}.lz4`];
-    const plan = planRetention(files, backups, TZ);
-    expect(plan.walSkipped).toMatch(/2 timelines/);
-    expect(plan.delete.some((p) => p.startsWith("wal_005/"))).toBe(false);
-    expect(plan.drop.length).toBeGreaterThan(0);
+  it("after a restore, deletes the old timeline's WAL by the same rule", () => {
+    // Oct 1 .. Nov 9 on timeline 1; a restore goes back to file 355 and goes on, on timeline 2.
+    const before = nightly("2026-10-01", 40);
+    const after = nightly("2026-11-10", 37).map((b, i) => ({
+      name: `base_${seg(361 + 10 * i, 2)}`,
+      finishTime: b.finishTime,
+      finishLsn: before[0]!.finishLsn! + (360 + 10 * i) * 2 ** 24,
+    }));
+    const wal2 = Array.from({ length: 380 }, (_, i) => `wal_005/${seg(355 + i, 2)}.lz4`);
+    const files = [
+      ...storeFiles(before, 405),
+      ...storeFiles(after, 0),
+      ...wal2,
+      "wal_005/00000002.history.lz4",
+    ];
+    const all = [...before, ...after];
+    const plan = planRetention(files, all, TZ);
+    const kept = new Set(files.filter((f) => !plan.delete.includes(f)));
+    expect(plan.walSkipped).toBeNull();
+    expect(kept).toContain("wal_005/00000002.history.lz4");
+    // The last 7 days (from Dec 10, file 661 of timeline 2) are whole.
+    for (let n = 661; n < 735; n += 1) expect(kept).toContain(`wal_005/${seg(n, 2)}.lz4`);
+    // Of what is older, on both timelines, each kept backup has its own files and nothing else is left.
+    const own = all
+      .filter(
+        (b) =>
+          plan.keep.includes(b.name) &&
+          Number.parseInt(b.name.slice(-8), 16) + 256 * Number.parseInt(b.name.slice(-16, -8), 16) < 661,
+      )
+      .flatMap((b) => {
+        const timeline = Number(b.name.slice(5, 13));
+        const n = 256 * Number.parseInt(b.name.slice(-16, -8), 16) + Number.parseInt(b.name.slice(-8), 16);
+        return [seg(n, timeline), seg(n + 1, timeline)];
+      });
+    expect(own.some((s) => s.startsWith("00000001"))).toBe(true);
+    const old = [...kept].filter((f) => f.startsWith("wal_005/0") && !f.includes("history"));
+    expect(old.filter((f) => f < `wal_005/${seg(661, 2)}`).sort()).toEqual(
+      own.map((s) => `wal_005/${s}.lz4`).sort(),
+    );
+  });
+
+  it("without finish_lsn, the last backup of the old timeline keeps that timeline's WAL only", () => {
+    const before = nightly("2026-10-01", 31).map(({ name, finishTime }) => ({ name, finishTime }));
+    const after = nightly("2026-11-01", 46).map((b, i) => ({
+      name: `base_${seg(303 + 10 * i, 2)}`,
+      finishTime: b.finishTime,
+    }));
+    const wal2 = Array.from({ length: 470 }, (_, i) => `wal_005/${seg(302 + i, 2)}.lz4`);
+    const files = [...storeFiles(before, 310), ...storeFiles(after, 0), ...wal2];
+    const plan = planRetention(files, [...before, ...after], TZ);
+    expect(plan.keep).toContain(`base_${seg(301)}`);
+    for (let n = 301; n <= 310; n += 1) expect(plan.delete).not.toContain(`wal_005/${seg(n)}.lz4`);
+    expect(plan.delete).toContain(`wal_005/${seg(302, 2)}.lz4`);
   });
 
   it("refuses delta backups", () => {
@@ -182,22 +228,49 @@ describe("retention 7 daily / 4 weekly / 12 monthly", () => {
     expect(() => planRetention([], backups, TZ)).toThrow(/delta backup/);
   });
 
-  it("keeps no backup longer than about 11 months: how long an erased client can stay in one (docs/LGPD.md)", () => {
-    // Every night for two and a half years, retention after each backup, as the server does it.
-    const start = Date.parse("2027-01-01T06:00:00Z");
-    const day = 86_400_000;
-    let store: RetentionBackup[] = [];
-    let oldest = 0;
-    for (let i = 0; i < 910; i += 1) {
-      store.push({ name: `base_${seg(10 * i + 1)}`, finishTime: new Date(start + i * day) });
-      const { keep } = selectKept(store, TZ);
-      store = store.filter((b) => keep.has(b.name));
-      oldest = Math.max(oldest, i - (store[0]!.finishTime!.getTime() - start) / day);
-    }
-    expect(store.length).toBeLessThanOrEqual(7 + 4 + 12);
-    // The copy of 28 February is kept the longest: until the first copy of the next February.
-    expect(oldest).toBe(337);
-  });
+  it.each([
+    ["no restore", null, 0],
+    ["a restore on day 60, every change replayed", 60, 0],
+    ["a restore on day 60, back in time by 3 days", 60, 3],
+  ])(
+    "keeps nothing older than about 11 months: how long an erased client can stay (docs/LGPD.md), with %s",
+    (_what, restoredOn, daysBack) => {
+      // Every night for two years: a backup, 10 WAL files a day, then retention, as the server does it.
+      const start = Date.parse("2027-01-01T06:00:00Z");
+      const day = 86_400_000;
+      let backups: (RetentionBackup & { finishTime: Date })[] = [];
+      let wal: { path: string; day: number }[] = [];
+      let timeline = 1;
+      let at = 1;
+      let oldestBackup = 0;
+      let oldestWal = 0;
+      for (let i = 0; i < 730; i += 1) {
+        if (i === restoredOn) {
+          timeline = 2;
+          at -= 10 * daysBack;
+        }
+        const finishTime = new Date(start + i * day);
+        backups.push({ name: `base_${seg(at, timeline)}`, finishTime, finishLsn: at * 2 ** 24 + 100 });
+        for (let n = 0; n < 10; n += 1) wal.push({ path: `wal_005/${seg(at + n, timeline)}.lz4`, day: i });
+        at += 10;
+        const names = backups.map((b) => `basebackups_005/${b.name}_backup_stop_sentinel.json`);
+        const plan = planRetention([...names, ...wal.map((w) => w.path)], backups, TZ);
+        expect(plan.walSkipped).toBeNull();
+        const gone = new Set(plan.delete);
+        const drop = new Set(plan.drop);
+        backups = backups.filter((b) => !drop.has(b.name));
+        wal = wal.filter((w) => !gone.has(w.path));
+        const age = (b: { finishTime: Date }) => i - (b.finishTime.getTime() - start) / day;
+        oldestBackup = Math.max(oldestBackup, ...backups.map(age));
+        oldestWal = Math.max(oldestWal, ...wal.map((w) => i - w.day));
+      }
+      expect(backups.length).toBeLessThanOrEqual(7 + 4 + 12);
+      // The copy of 28 February is kept the longest: until the first copy of the next February.
+      expect(oldestBackup).toBeLessThanOrEqual(337);
+      expect(oldestWal).toBeLessThanOrEqual(337);
+      expect(oldestBackup).toBeGreaterThan(300);
+    },
+  );
 
   it("finds the backups of a store by their sentinels", () => {
     expect(backupsInFiles(storeFiles(nightly("2026-12-15", 2), 3))).toEqual([

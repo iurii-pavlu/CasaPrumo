@@ -21,7 +21,7 @@ import { s3SettingsFromEnv, type S3Settings } from "@/server/files/storage";
 import { errorText } from "@/server/jobs/runner";
 import { encryptedSize, plainSize } from "./age";
 import { readOffsiteSettings, type OffsiteSettings } from "./config";
-import { erasedFolders, inFolders, savedErasures } from "./erasure-list";
+import { erasedFolders, inFolders, isPracticeCopy, thisPanel } from "./erasure-list";
 import { AGE_SUFFIX, exactly, upload } from "./offsite";
 import { S3OffsiteStore, type OffsiteStore } from "./offsite-store";
 import { sendAlert } from "./service";
@@ -176,10 +176,13 @@ export async function runFilesCopy(db: BackupDb, options: FilesCopyOptions): Pro
 
     const prefix = `${OFFSITE_FILES}/${storage.bucket}/`;
     const [objects, remote] = await Promise.all([source.list("", signal), store.list(prefix, signal)]);
-    // Erased clients (LGPD): nothing of theirs is copied, and what is still there goes.
+    // Erased clients (LGPD): nothing of theirs is copied, and what is still there goes. But a copy of
+    // the database on a PC, where somebody practised, never deletes the server's copies.
+    const here = await thisPanel(db, options.env);
+    const sweeps = !(await isPracticeCopy(store, here, signal));
     const erased = await erasedFolders(db);
     for (const key of [...objects.keys()]) if (inFolders(key, erased)) objects.delete(key);
-    const gone = [...remote.keys()].filter((key) => inFolders(key.slice(prefix.length), erased));
+    const gone = [...remote.keys()].filter((key) => sweeps && inFolders(key.slice(prefix.length), erased));
     await store.delete(gone, signal);
     const plan = planFilesCopy(objects, remote, storage.bucket);
     if (plan.conflicts.length > 0)
@@ -294,6 +297,8 @@ export interface FilesRestoreOptions {
   identity: string;
   /** Which storage bucket's copy, when the offsite bucket holds more than one (`files/<bucket>/`). */
   from?: string;
+  /** Storage folders of erased clients (LGPD): their files are not restored (`foldersToLeaveOut`). */
+  leaveOut?: ReadonlySet<string>;
   signal?: AbortSignal;
   onFile?: (key: string, index: number, total: number) => void;
 }
@@ -333,8 +338,7 @@ export async function restoreFilesFromOffsite(options: FilesRestoreOptions): Pro
 
   const prefix = `${OFFSITE_FILES}/${from}/`;
   const files: { object: string; key: string; size: number }[] = [];
-  // Before anything is written: a list that cannot be read stops the restore.
-  const erasedOf = new Set((await savedErasures(store, signal)).flatMap((e) => e.folders));
+  const erasedOf = options.leaveOut ?? new Set<string>();
   let erased = 0;
   for (const [object, encrypted] of await store.list(prefix, signal)) {
     const size = object.endsWith(AGE_SUFFIX) ? plainSize(encrypted) : null;

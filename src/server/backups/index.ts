@@ -37,11 +37,16 @@ export { MemoryOffsiteStore, S3OffsiteStore, type OffsiteStore } from "./offsite
 export {
   ERASED_FOLDER,
   erasedFolders,
+  erasedHere,
   ERASURES,
   inFolders,
-  savedErasureIds,
-  savedErasures,
+  isPracticeCopy,
+  keepErasureList,
+  readErasureList,
   saveErasure,
+  thisPanel,
+  type ErasureList,
+  type ErasurePanel,
   type SavedErasure,
 } from "./erasure-list";
 export {
