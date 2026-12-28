@@ -18,7 +18,8 @@ import type { PartnersData } from "@/features/partners/data";
 import type { PortfolioData } from "@/features/portfolio/data";
 import type { QuoteSource } from "@/features/quote/data";
 import type { PriceList } from "@/features/quote/price-list";
-import type { ReportsData } from "@/features/reports/data";
+import type { ReportSources, ReportSpec } from "@/features/reports/builder-logic";
+import type { ReportCalendar } from "@/features/reports/period";
 import type { JournalData } from "@/features/reports/journal-data";
 import type { CompanySettings } from "@/features/settings/company-logic";
 import type { CompanyLegal } from "@/features/settings/legal-logic";
@@ -132,8 +133,13 @@ export interface SettingsRepository {
 }
 
 export interface ReportsRepository {
-  /** Records the report builder sums (S-22). */
-  load(): Promise<ReportsData>;
+  /** Today and the periods the report builder offers (S-22, C-18), the same days as Finance. */
+  calendar(): Promise<ReportCalendar>;
+  /**
+   * The records one report sums, over its days (S-22). With the database a report whose figures
+   * the reader's own screens keep from them is refused before anything is read (403).
+   */
+  load(spec: Pick<ReportSpec, "type" | "range">): Promise<ReportSources>;
   /**
    * Журнал и копии (S-21, B-39b): one day of the journal and the backup runs. The owner's
    * alone: with the database anyone else is refused before anything is read.

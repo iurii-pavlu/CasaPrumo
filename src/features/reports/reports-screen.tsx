@@ -24,7 +24,14 @@ const tabKey = { journal: "journal", builder: "builder", "ai-usage": "aiUsage" }
  * The journal, backups and AI usage are owner-only; the accountant gets the
  * report builder and its exports only (docs/03_screens.md §8).
  */
-export function ReportsScreen({ data, journal }: { data: ReportsData; journal: JournalData | null }) {
+export function ReportsScreen({
+  builder,
+  journal,
+}: {
+  /** The asked report; null while another tab is open (C-18). */
+  builder: ReportsData | null;
+  journal: JournalData | null;
+}) {
   const t = useTranslations("reports");
   const [role] = useDemoRole();
   const router = useRouter();
@@ -85,9 +92,9 @@ export function ReportsScreen({ data, journal }: { data: ReportsData; journal: J
             />
           </TabsContent>
         )}
-        {allowed.includes("builder") && (
+        {allowed.includes("builder") && builder && (
           <TabsContent value="builder">
-            <ReportsDataProvider data={data}>
+            <ReportsDataProvider data={builder}>
               <BuilderTab role={role} />
             </ReportsDataProvider>
           </TabsContent>

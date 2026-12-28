@@ -6,6 +6,7 @@
  * row-level security (migration 0013) checks the same rule again.
  */
 import { canSeeFirstSteps } from "@/lib/permissions";
+import { canBuildReport, reportDetail } from "@/features/reports/report-access";
 import { loadFuelSettingsData } from "@/server/settings/fuel";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
@@ -27,7 +28,7 @@ import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
 import { loadJournal } from "./journal";
-import { loadReportsData } from "./reports";
+import { loadReportCalendar, loadReportSources } from "./reports";
 import { loadCompanySettings } from "@/server/settings/company";
 import { loadCompanyLegal } from "@/server/settings/legal";
 import { loadWorkCalendarData } from "@/server/settings/work-calendar";
@@ -122,7 +123,14 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
     // No tables before D5: the demo set until then, cut to the reader's own posts for a contractor.
     social: { load: () => read("social", async () => scopeSocialData(demoSocialData, scope)) },
     reports: {
-      load: () => read("reports", (tx) => loadReportsData(tx)),
+      calendar: () => read("reports", (tx) => loadReportCalendar(tx, new Date())),
+      // Ad figures and the installers' orders only for a reader whose own screens show them (C-18).
+      load: (spec) =>
+        scope.role === "system" || canBuildReport(scope.role, spec.type)
+          ? read("reports", (tx) =>
+              loadReportSources(tx, spec, reportDetail(scope.role === "system" ? "owner" : scope.role)),
+            )
+          : Promise.reject(new AccessDenied(403)),
       // The journal and the backups are the owner's alone (canSeeJournal, BACKEND §8.1).
       journal: (day) =>
         scope.role === "owner"

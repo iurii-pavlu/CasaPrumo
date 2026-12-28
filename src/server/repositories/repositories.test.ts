@@ -74,9 +74,13 @@ describe("demo repositories", () => {
     expect(marketing.onServer).toBe(false);
     const social = await demoRepositories.social.load();
     expect(social.posts).toBe(socialPosts);
-    const reports = await demoRepositories.reports.load();
+    const calendar = await demoRepositories.reports.calendar();
+    expect(calendar.adWeekOnly).toBe(true);
+    const reports = await demoRepositories.reports.load({ type: "pnl", range: calendar.periods.week });
     expect(reports.ledger).toBe(ledgerEntries);
-    expect(reports.campaigns).toBe(campaigns);
+    expect(reports.campaigns.length).toBeGreaterThan(0);
+    const codes = campaigns.map((c) => c.code);
+    expect(reports.campaigns.every((c) => codes.includes(c.code))).toBe(true);
     // The demo keeps Settings → Компания on the device.
     expect(await demoRepositories.settings.company()).toBeNull();
     expect(await demoRepositories.settings.priceList()).toBeNull();
