@@ -87,7 +87,7 @@ GRANT casaprumo_reporting TO CURRENT_USER;
 `;
 
 // The views of the agents belong to casaprumo_reporting (drizzle/0023), and so do the functions
-// they call (drizzle/0053), so the tables' row-level security applies to them; --no-owner leaves
+// they call (drizzle/0054), so the tables' row-level security applies to them; --no-owner leaves
 // them to whoever applies the file.
 const footer = `-- The agents' reporting views and their functions read the tables as casaprumo_reporting (drizzle/0023).
 DO $$

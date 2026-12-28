@@ -36,6 +36,7 @@ BACKEND invariant 6: installers only see rows where they are the installer; cont
 - `audit_events` has no RLS yet: the journal screen is owner-only by the matrix, and every writer appends (and reads the previous hash) under different scopes. B-39 (journal) adds an owner-only read policy with an insert policy for every writer.
 - `files` (photos, documents) gets its policy with B-21b. The OKR tables have it since C-05, `metric_events` since C-15 (both below).
 - Margin and other owner-only fields inside a module: B-19. Partner terms: B-42.
+- C-21 (migration `0053_ai_visibility`): `ai_visibility_prompts` and `ai_visibility_runs` are read by owner, manager and system. The questions are written by owner and system (Settings), the recorded answers by owner, manager and system. The app role may delete neither, and of an answer it may change `deleted_at` only.
 - `bot_conversations` and `bot_step_events` (C-09, migration `0050_instagram_bot`): owner, manager and `system` read, only the `system` writes (the bot's webhook); nobody deletes.
 - `order_photo_consents` (C-03, migration `0049_photo_consent`): owner, manager and `system` read and write, the owner and a manager only rows recorded in their own name; an installer reads the answers of the orders they are on and answers from the phone through the server service; nobody deletes.
 - `measurement_sets` and `measurements` (C-06, migration `0048_measurements`): owner, manager and `system` read and write; an installer reads the sets of the orders they are on, helpers included (as B1c shows them the visit), and writes only through the server service, as Start and Finish; the accountant and a contractor see none (they show the inside of a client's home and neither works with it); the app role has no DELETE.
@@ -53,7 +54,7 @@ B-11 left the objectives without RLS, so only the services stopped a manager or 
 
 ## Amendment, C-15: what an ads contractor reads (28/12/2026)
 
-Migration `0053_contractor_campaigns.sql`:
+Migration `0054_contractor_campaigns.sql`:
 
 - **`campaigns` and `ad_spend_daily`:** the read policies let a contractor see the campaigns whose `contractor_id` is theirs, and those campaigns' days of spend. The write policies are unchanged: a contractor changes neither. `ad_csv_columns` stays closed.
 - **`metric_events` has RLS now.** B-11 and the Phase C plan (§5.3) left it without, because it holds no personal rows. But every event carries its campaign's code and a paid one its amount, so under a contractor's scope the database would have counted another contractor's leads or the company's revenue. The policies refuse contractors only (`app_scope_role() IS DISTINCT FROM 'contractor'`), so every writer, also one that names nobody, works as before. Goals shows a contractor the company's funnel totals of the sprint, as before: they come from `app_funnel_counts()`, a `SECURITY DEFINER` function that returns counts per step and is not callable by the agents' roles.

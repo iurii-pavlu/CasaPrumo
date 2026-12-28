@@ -1,5 +1,5 @@
 {
-  "id": "2d6df993-45dc-4933-8262-1aee599504a8",
+  "id": "d5ce6108-f473-4860-9c1e-7d5ccd02d55c",
   "prevId": "0aa16e58-4fb8-4f54-b9d8-40cde62b12e6",
   "version": "7",
   "dialect": "postgresql",
@@ -11289,6 +11289,268 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "public.ai_visibility_prompts": {
+      "name": "ai_visibility_prompts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuid_generate_v7()"
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lang": {
+          "name": "lang",
+          "type": "ai_prompt_lang",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "city_id": {
+          "name": "city_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service": {
+          "name": "service",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "segment": {
+          "name": "segment",
+          "type": "client_channel",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_visibility_prompts_city_id_cities_id_fk": {
+          "name": "ai_visibility_prompts_city_id_cities_id_fk",
+          "tableFrom": "ai_visibility_prompts",
+          "columnsFrom": [
+            "city_id"
+          ],
+          "tableTo": "cities",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_visibility_prompts_text": {
+          "name": "ai_visibility_prompts_text",
+          "value": "char_length(\"ai_visibility_prompts\".\"text\") between 5 and 200"
+        },
+        "ai_visibility_prompts_service": {
+          "name": "ai_visibility_prompts_service",
+          "value": "char_length(\"ai_visibility_prompts\".\"service\") between 1 and 40"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_visibility_runs": {
+      "name": "ai_visibility_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuid_generate_v7()"
+        },
+        "prompt_id": {
+          "name": "prompt_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine": {
+          "name": "engine",
+          "type": "ai_engine",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ran_at": {
+          "name": "ran_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mentioned": {
+          "name": "mentioned",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "competitors": {
+          "name": "competitors",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "excerpt": {
+          "name": "excerpt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_by": {
+          "name": "checked_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ai_visibility_runs_ran_idx": {
+          "name": "ai_visibility_runs_ran_idx",
+          "columns": [
+            {
+              "expression": "ran_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "ai_visibility_runs_prompt_idx": {
+          "name": "ai_visibility_runs_prompt_idx",
+          "columns": [
+            {
+              "expression": "prompt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk": {
+          "name": "ai_visibility_runs_prompt_id_ai_visibility_prompts_id_fk",
+          "tableFrom": "ai_visibility_runs",
+          "columnsFrom": [
+            "prompt_id"
+          ],
+          "tableTo": "ai_visibility_prompts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "ai_visibility_runs_checked_by_users_id_fk": {
+          "name": "ai_visibility_runs_checked_by_users_id_fk",
+          "tableFrom": "ai_visibility_runs",
+          "columnsFrom": [
+            "checked_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_visibility_runs_position": {
+          "name": "ai_visibility_runs_position",
+          "value": "\"ai_visibility_runs\".\"position\" is null or (\"ai_visibility_runs\".\"mentioned\" and \"ai_visibility_runs\".\"position\" between 1 and 50)"
+        },
+        "ai_visibility_runs_competitors": {
+          "name": "ai_visibility_runs_competitors",
+          "value": "cardinality(\"ai_visibility_runs\".\"competitors\") <= 10"
+        },
+        "ai_visibility_runs_excerpt": {
+          "name": "ai_visibility_runs_excerpt",
+          "value": "char_length(\"ai_visibility_runs\".\"excerpt\") <= 300"
+        }
+      },
+      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -11918,6 +12180,24 @@
         "wa_clicked",
         "human_requested",
         "out_of_area"
+      ]
+    },
+    "public.ai_engine": {
+      "name": "ai_engine",
+      "schema": "public",
+      "values": [
+        "chatgpt",
+        "gemini",
+        "perplexity",
+        "claude"
+      ]
+    },
+    "public.ai_prompt_lang": {
+      "name": "ai_prompt_lang",
+      "schema": "public",
+      "values": [
+        "pt",
+        "en"
       ]
     }
   },

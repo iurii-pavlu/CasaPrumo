@@ -1,7 +1,7 @@
 /**
  * The company's funnel totals between two instants (`from` included, `until`
  * not): how many events of each step. They come from `app_funnel_counts()`
- * (migration 0053) and not from `metric_events`, which a contractor may not
+ * (migration 0054) and not from `metric_events`, which a contractor may not
  * read: its rows name every campaign. Goals shows these totals to every role
  * that opens it.
  */

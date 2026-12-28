@@ -6,7 +6,7 @@
  *   contractor's (the preview); every other role is refused, whatever the role
  *   matrix says (`canSeeContractorPanel`).
  * - **Two lines, as invariant 6 asks:** the queries here name the contractor,
- *   and row-level security repeats it (migration 0053): a contractor reads own
+ *   and row-level security repeats it (migration 0054): a contractor reads own
  *   rows of `campaigns` and `ad_spend_daily`, and no lead, order or event.
  * - **Figures** come from `v_contractor_stats` (docs/BACKEND.md §11.1), sums per
  *   day and campaign with the attribution of `v_channel_performance`, so the
