@@ -7,6 +7,7 @@
  */
 
 import type { ChecklistItemId } from "@/demo/types";
+import type { PhotoConsentAnswer } from "@/features/photo-consent/consent";
 
 /** Default of the setting "min photos after" (docs/BACKEND.md 4.4, `jobs.rules` from B-21a). */
 export const MIN_PHOTOS_AFTER = 2;
@@ -62,6 +63,10 @@ export interface JobProgress {
   photosBefore?: number;
   /** With the database: the stored photos, oldest first (B-21b). */
   photos?: JobPhoto[];
+  /** What the order's client answered about photos in marketing (C-03); null: not asked, so «no». */
+  photoConsent?: PhotoConsentAnswer | null;
+  /** The client said «no» to the office: only the owner or a manager changes it (C-03). */
+  photoConsentLocked?: boolean;
   startedAt?: string;
   finishedAt?: string;
   paidAt?: string;
@@ -83,6 +88,8 @@ export type WorkdayAction =
   | { type: "toggleCheck"; item: ChecklistItemId }
   | { type: "start"; at: string }
   | { type: "addPhoto" }
+  /** The client's answer about the photos, asked before Finish (C-03). */
+  | { type: "photoConsent"; answer: PhotoConsentAnswer }
   | { type: "finish"; at: string }
   | { type: "paymentReceived"; at: string }
   | { type: "next" }
@@ -164,6 +171,10 @@ export function workdayReducer(state: Workday, action: WorkdayAction): Workday {
     case "addPhoto":
       return updateCurrent(state, (job) =>
         job.status === "running" ? { ...job, photosAfter: job.photosAfter + 1 } : null,
+      );
+    case "photoConsent":
+      return updateCurrent(state, (job) =>
+        job.status === "running" && !job.photoConsentLocked ? { ...job, photoConsent: action.answer } : null,
       );
     case "finish":
       return updateCurrent(state, (job) =>

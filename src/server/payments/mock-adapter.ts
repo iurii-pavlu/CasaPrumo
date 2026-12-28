@@ -29,6 +29,7 @@ import type {
   CreatePixChargeInput,
   PixCharge,
   PixProvider,
+  PixRefund,
   PixWebhookBatch,
   PixWebhookDelivery,
   ReceivedPix,
@@ -81,6 +82,12 @@ const copy = (charge: PixCharge): PixCharge => ({
   ...charge,
   createdAt: new Date(charge.createdAt),
   expiresAt: new Date(charge.expiresAt),
+});
+
+/** A refund as the bank answers it; a file store gives its time back as text. */
+const copyRefund = (refund: PixRefund): PixRefund => ({
+  ...refund,
+  ...(refund.refundedAt && { refundedAt: new Date(refund.refundedAt) }),
 });
 
 export class InterMockAdapter implements PixProvider {
@@ -139,7 +146,7 @@ export class InterMockAdapter implements PixProvider {
   async getReceivedPix(e2eId: string): Promise<ReceivedPix | null> {
     assertE2eId(e2eId);
     const pix = this.store.getPix(e2eId);
-    return pix ? { ...pix, paidAt: new Date(pix.paidAt), refunds: [...pix.refunds] } : null;
+    return pix ? { ...pix, paidAt: new Date(pix.paidAt), refunds: pix.refunds.map(copyRefund) } : null;
   }
 
   async listReceivedPix(from: Date, to: Date, page = 0): Promise<ReceivedPixPage> {
@@ -151,7 +158,7 @@ export class InterMockAdapter implements PixProvider {
     const pageCount = Math.ceil(inWindow.length / LIST_PAGE_SIZE);
     const payments = inWindow
       .slice(page * LIST_PAGE_SIZE, (page + 1) * LIST_PAGE_SIZE)
-      .map((p) => ({ ...p, paidAt: new Date(p.paidAt), refunds: [...p.refunds] }));
+      .map((p) => ({ ...p, paidAt: new Date(p.paidAt), refunds: p.refunds.map(copyRefund) }));
     return { payments, page, pageCount };
   }
 

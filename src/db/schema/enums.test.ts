@@ -10,6 +10,7 @@ import { partnerStatuses, partnerTypes } from "@/demo/partners";
 import { priceTestSteps } from "@/demo/price-test";
 import { locales } from "@/i18n/config";
 import { aiEngines, aiPromptLangs, aiPromptSegments } from "@/lib/ai-visibility";
+import { measurementJobTypes, measurementUnits } from "@/lib/measurements";
 import { roles, shellPages } from "@/lib/permissions";
 import {
   aiEngine,
@@ -27,6 +28,8 @@ import {
   ledgerCategory,
   ledgerType,
   leadSource,
+  measurementJobType,
+  measurementUnit,
   orderStatus,
   partnerStatus,
   partnerType,
@@ -61,6 +64,11 @@ describe("database enums", () => {
 
   it("user_locale has the app's languages", () => {
     expect(userLocale.enumValues).toEqual(locales);
+  });
+
+  it("measurement_job_type and measurement_unit match the measurement templates", () => {
+    expect(measurementJobType.enumValues).toEqual(measurementJobTypes);
+    expect(measurementUnit.enumValues).toEqual(measurementUnits);
   });
 
   it("lead_source has the sources of the new-lead form", () => {

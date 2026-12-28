@@ -13,11 +13,13 @@ describe("metric registry (B-41a-3)", () => {
     }
     expect(metricRoles(metricOf("rework_rate"))).toEqual(["owner", "manager"]);
     expect(metricRoles(metricOf("orders_paid"))).toEqual(["owner", "manager", "installer"]);
+    for (const key of ["ad_spend", "cac", "roas"])
+      expect(metricRoles(metricOf(key))).toEqual(["owner", "manager"]);
   });
 
   it("an unknown metric names the known ones", () => {
-    expect(() => metricOf("cac")).toThrow(ReportingError);
-    expect(() => metricOf("cac")).toThrow(/leads, quotes_sent/);
+    expect(() => metricOf("cpm")).toThrow(ReportingError);
+    expect(() => metricOf("cpm")).toThrow(/leads, quotes_sent/);
   });
 });
 

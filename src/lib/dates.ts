@@ -30,6 +30,9 @@ export function formatDate(isoDate: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** DD/MM of an ISO date ("2026-12-07" → "07/12"). */
+export const formatDayMonth = (isoDate: string): string => formatDate(isoDate).slice(0, 5);
+
 /** The São Paulo calendar day of an instant, as an ISO date ("2026-12-22"). */
 export function localDateOf(instant: Date | string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(

@@ -10,9 +10,11 @@ import ptInstaller from "./pt-BR/installer.json";
 import ptJobs from "./pt-BR/jobs.json";
 import ptMailing from "./pt-BR/mailing.json";
 import ptMarketing from "./pt-BR/marketing.json";
+import ptMeasurements from "./pt-BR/measurements.json";
 import ptMetrics from "./pt-BR/metrics.json";
 import ptOrders from "./pt-BR/orders.json";
 import ptPartners from "./pt-BR/partners.json";
+import ptPortfolio from "./pt-BR/portfolio.json";
 import ptSocial from "./pt-BR/social.json";
 import ptQuote from "./pt-BR/quote.json";
 import ptReports from "./pt-BR/reports.json";
@@ -38,9 +40,11 @@ import ruInstaller from "./ru/installer.json";
 import ruJobs from "./ru/jobs.json";
 import ruMailing from "./ru/mailing.json";
 import ruMarketing from "./ru/marketing.json";
+import ruMeasurements from "./ru/measurements.json";
 import ruMetrics from "./ru/metrics.json";
 import ruOrders from "./ru/orders.json";
 import ruPartners from "./ru/partners.json";
+import ruPortfolio from "./ru/portfolio.json";
 import ruSocial from "./ru/social.json";
 import ruQuote from "./ru/quote.json";
 import ruReports from "./ru/reports.json";
@@ -72,6 +76,7 @@ export const messages = {
     ...ruOrders,
     ...ruGoals,
     ...ruMarketing,
+    ...ruMeasurements,
     ...ruMetrics,
     ...ruJobs,
     ...ruStock,
@@ -87,6 +92,7 @@ export const messages = {
     ...ruUsersSettings,
     ...ruIntegrationSettings,
     ...ruPartners,
+    ...ruPortfolio,
     ...ruSocial,
     ...ruContractorPanel,
     ...ruAuth,
@@ -102,6 +108,7 @@ export const messages = {
     ...ptOrders,
     ...ptGoals,
     ...ptMarketing,
+    ...ptMeasurements,
     ...ptMetrics,
     ...ptJobs,
     ...ptStock,
@@ -117,6 +124,7 @@ export const messages = {
     ...ptUsersSettings,
     ...ptIntegrationSettings,
     ...ptPartners,
+    ...ptPortfolio,
     ...ptSocial,
     ...ptContractorPanel,
     ...ptAuth,

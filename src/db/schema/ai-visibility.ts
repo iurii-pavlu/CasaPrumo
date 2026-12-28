@@ -1,6 +1,6 @@
 /**
  * "Do AI assistants recommend us?" (C-21, docs/BACKEND.md §22): the owner's questions and the
- * answers a person saw when asking them on the phone. Who reads and writes: migration 0042.
+ * answers a person saw when asking them on the phone. Who reads and writes: migration 0053.
  * C-25 (the automatic check) adds what it needs to `ai_visibility_runs`: tokens, cost, error,
  * cited addresses.
  */

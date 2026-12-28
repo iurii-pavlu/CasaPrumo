@@ -2,7 +2,7 @@
  * The manual check of AI assistants (C-21, docs/BACKEND.md §22.1): a person asks one of the
  * questions on the phone and records what the assistant answered, with a screenshot if they like.
  *
- * - The owner or a manager records and puts away; a record is never edited (migration 0042).
+ * - The owner or a manager records and puts away; a record is never edited (migration 0053).
  * - The screenshot is made safe first (`prepareImage`: WebP, ≤ 2000 px, no EXIF or GPS). It is
  *   written to the bucket before its row, so a failed transaction can leave an unused object but
  *   never a row pointing at nothing.

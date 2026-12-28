@@ -350,6 +350,20 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       expect(fresh).toMatchObject({ changed: true, created: true });
     }));
 
+  it("does not hand out the emptied chat of an erased client (C-27)", () =>
+    rolledBack(async (tx) => {
+      const f = await fixture(tx);
+      const saved = await f.draft();
+      const send = () => sendQuote(f.deps, context(f.owner), f.owner, f.quoted.number, shown(saved), AT);
+      await send();
+      await tx.execute(
+        sql`update clients set deleted_at = ${AT} where id = (select client_id from orders where id = ${f.quoted.id})`,
+      );
+      const { rows } = await tx.execute(sql`select rendered_text, wa_link from message_queue`);
+      expect(rows).toEqual([{ rendered_text: "—", wa_link: "https://wa.me/" }]);
+      expect(await codeOf(send())).toBe("QUOTE_ALREADY_SENT");
+    }));
+
   it("tells a washing client what is washed, with the area priced per m² (B-50)", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);

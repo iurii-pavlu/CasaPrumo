@@ -372,6 +372,8 @@ describe("reporting views for the agents (B-41a)", () => {
       ).toBeGreaterThan(0);
       const tasks = await one(w.installerA, "select count(*)::int as n from reporting.v_tasks");
       expect(tasks[0]!.n).toBe(await n(`tasks where deleted_at is null and assignee_id = '${w.installerA}'`));
+      // An installer reads no goals (C-05), so the view names no key result to them.
+      expect((await one(w.installerA, "select count(kr_ru)::int as n from reporting.v_tasks"))[0]!.n).toBe(0);
     });
   });
   it("money views: the ledger's totals, the owner's and the accountant's reading (B-41b)", async () => {

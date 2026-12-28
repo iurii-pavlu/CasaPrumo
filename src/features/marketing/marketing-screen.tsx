@@ -9,6 +9,7 @@ import { Drawer } from "@/components/blocks/drawer";
 import { ScreenState, SkeletonBlock } from "@/components/blocks/screen-state";
 import { useCityFilter } from "@/components/shell/city-filter";
 import { useDemoRole } from "@/components/shell/demo-role";
+import { ReadOnlyNote } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
 import type { ChannelId, MarketingEvent } from "@/demo/marketing";
@@ -43,6 +44,7 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
   const { channelWeeks, siteWeeks, events: marketingEvents, period: marketingPeriod } = data;
   const t = useTranslations("marketing");
   const tCities = useTranslations("cities");
+  const tPortfolio = useTranslations("portfolio");
   const locale = useLocale();
   const [city] = useCityFilter();
   const [role] = useDemoRole();
@@ -85,7 +87,15 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
       errorText={t("error")}
     >
       <div className="flex flex-col gap-3">
+        <ReadOnlyNote page="marketing" />
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+          <Link
+            href="/marketing/portfolio"
+            className="text-sm font-semibold text-primary underline-offset-2 hover:underline"
+            data-testid="open-portfolio"
+          >
+            {tPortfolio("title")}
+          </Link>
           {canAccess(role, "partner-panel") && (
             <Link
               href="/partner-panel"
@@ -157,8 +167,7 @@ export function MarketingScreen({ data }: { data: MarketingData }) {
             onTabChange={setTab}
             channelFilter={channelFilter}
             onChannelFilter={openCampaigns}
-            campaigns={data.campaigns}
-            socialWeek={data.socialWeek}
+            data={data}
           />
         </div>
 
