@@ -1,7 +1,7 @@
 /**
  * Clients, leads and B2B partners (docs/BACKEND.md §2 "Clients & sales", B-04).
- * Business records are soft-deleted (`deleted_at`); hard delete only through
- * the LGPD erasure procedure (BACKEND §1).
+ * Business records are soft-deleted (`deleted_at`), except a client: marking one
+ * deleted erases their personal data (LGPD, BACKEND §1, docs/LGPD.md).
  */
 import { sql } from "drizzle-orm";
 import {
@@ -27,6 +27,7 @@ import {
   partnerType,
 } from "./enums";
 import { cities } from "./geography";
+import { users } from "./people";
 
 /** E.164 phone, e.g. +5547999990000. Same rule as `users.phone_e164`. */
 const e164 = "^\\+[1-9][0-9]{7,14}$";
@@ -75,7 +76,8 @@ export const clients = pgTable(
     id: id(),
     /** As the client is known: first name, or the company name for B2B. */
     name: text("name").notNull(),
-    phoneE164: text("phone_e164").notNull(),
+    /** Known for every client; null only once erased (LGPD, C-30; `clients_erased_empty`). */
+    phoneE164: text("phone_e164"),
     cityId: uuid("city_id")
       .notNull()
       .references(() => cities.id, { onDelete: "restrict" }),
@@ -102,6 +104,10 @@ export const clients = pgTable(
     notes: text("notes"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    /**
+     * Setting it IS the erasure (C-30, migration 0053): the database empties this row and every
+     * row linked to it in the same transaction, for the active owner only, and there is no way back.
+     */
     deletedAt: instant("deleted_at"),
   },
   (t) => [
@@ -119,6 +125,50 @@ export const clients = pgTable(
       sql`${t.marketingConsent} = (${t.consentAt} is not null and ${t.consentSource} is not null)`,
     ),
     check("clients_source_detail", sql`${t.sourceDetail} is null or ${t.source} = 'ai_assistant'`),
+    // A client has a phone until erased; an erased one holds nothing about the person.
+    check(
+      "clients_erased_empty",
+      sql`case when ${t.deletedAt} is null then ${t.phoneE164} is not null
+        else ${t.name} = '—' and ${t.phoneE164} is null and ${t.district} is null and ${t.condo} is null
+          and ${t.address} is null and ${t.accessStatus} is null and ${t.birthDate} is null
+          and ${t.notes} is null and ${t.tags} = '{}'::text[] and not ${t.marketingConsent} end`,
+    ),
+  ],
+);
+
+/**
+ * Clients erased at their request (LGPD, C-30; docs/LGPD.md). The database adds the row in the
+ * transaction that erases (trigger `clients_erase_linked`); it holds no personal data. The files are
+ * outside that transaction: `file_prefixes` names the storage folders of the client's visits and
+ * quotes, emptied right after it by `src/server/clients/erase-files.ts`, or later by the job
+ * `client_files_erase`.
+ */
+export const clientErasures = pgTable(
+  "client_erasures",
+  {
+    id: id(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "restrict" }),
+    erasedAt: instant("erased_at").notNull(),
+    /** The owner; null when it was done outside the app. */
+    erasedBy: uuid("erased_by").references(() => users.id, { onDelete: "restrict" }),
+    /** Storage folders to empty, e.g. `jobs/<job id>/`, `quotes/<quote id>/`. */
+    filePrefixes: text("file_prefixes").array().notNull(),
+    /** When every folder was found empty or emptied; null while files may be left. */
+    filesErasedAt: instant("files_erased_at"),
+    filesErased: integer("files_erased"),
+  },
+  (t) => [
+    uniqueIndex("client_erasures_client_key").on(t.clientId),
+    index("client_erasures_files_idx")
+      .on(t.erasedAt)
+      .where(sql`${t.filesErasedAt} is null`),
+    check(
+      "client_erasures_files",
+      sql`(${t.filesErasedAt} is null) = (${t.filesErased} is null)
+        and coalesce(${t.filesErased}, 0) >= 0`,
+    ),
   ],
 );
 

@@ -908,7 +908,7 @@ export async function seedDemo(db: SeedDb): Promise<SeedCounts> {
           templateId: template.id,
           kind: template.kind,
           renderedText: text,
-          waLink: waLink(person.phoneE164, text),
+          waLink: waLink(person.phoneE164!, text),
           status: sent ? ("sent_marked" as const) : ("opened" as const),
           campaign: template.code,
           openedAt: new Date((opened ?? sent)!.at),

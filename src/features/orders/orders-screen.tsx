@@ -64,6 +64,12 @@ const CaseSheet = dynamic(() => import("./case-sheet").then((mod) => mod.CaseShe
 const EraseDataDialog = dynamic(() => import("./lgpd-dialogs").then((mod) => mod.EraseDataDialog), {
   ssr: false,
 });
+const EraseClientDialog = dynamic(
+  () => import("./erase-client-dialog").then((mod) => mod.EraseClientDialog),
+  {
+    ssr: false,
+  },
+);
 const ExportDataDialog = dynamic(() => import("./lgpd-dialogs").then((mod) => mod.ExportDataDialog), {
   ssr: false,
 });
@@ -303,7 +309,7 @@ export function OrdersScreen({
   };
   /** Orders whose work was done (or is scheduled, in the demo): «#0142 · Ana». */
   const caseOrderOptions = board
-    .filter((o) => o.status === "paid" || o.status === "job_scheduled")
+    .filter((o) => (o.status === "paid" || o.status === "job_scheduled") && clientById.has(o.clientId))
     .map((o) => ({
       number: o.number,
       label: `${o.number} · ${clientById.get(o.clientId)?.firstName ?? ""}`,
@@ -381,6 +387,13 @@ export function OrdersScreen({
     const name = lgpdClient?.firstName ?? "";
     setLgpdDialog(null);
     toast(t("lgpd.erasePhaseA", { name }));
+  };
+  const onClientErased = (filesLeft: boolean) => {
+    setLgpdDialog(null);
+    setSelected(null);
+    setSheetOpen(false);
+    router.refresh();
+    toast(t("lgpd.server.erased"), filesLeft ? { description: t("lgpd.server.filesLater") } : undefined);
   };
 
   // The panel follows the filters: a client outside the selected city is not shown.
@@ -860,7 +873,7 @@ export function OrdersScreen({
         </div>
 
         {!desktop && selectedClient && (
-          <Drawer open={sheetOpen} onOpenChange={setSheetOpen} title={t("drawer.label")}>
+          <Drawer open={sheetOpen && panel !== null} onOpenChange={setSheetOpen} title={t("drawer.label")}>
             {panel}
           </Drawer>
         )}
@@ -889,10 +902,19 @@ export function OrdersScreen({
           onConfirm={exportClient}
         />
         <EraseDataDialog
-          name={lgpdDialog?.kind === "erase" ? (lgpdClient?.firstName ?? "") : null}
+          name={lgpdDialog?.kind === "erase" && !data.onServer ? (lgpdClient?.firstName ?? "") : null}
           onCancel={() => setLgpdDialog(null)}
           onConfirm={eraseClient}
         />
+        {lgpdDialog?.kind === "erase" && data.onServer && lgpdClient && (
+          <EraseClientDialog
+            key={lgpdClient.id}
+            clientId={lgpdClient.id}
+            name={lgpdClient.firstName}
+            onClose={() => setLgpdDialog(null)}
+            onErased={onClientErased}
+          />
+        )}
         {activeCase && activeCaseClient && (
           <Drawer
             open

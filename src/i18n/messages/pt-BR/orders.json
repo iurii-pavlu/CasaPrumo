@@ -45,7 +45,8 @@
     },
     "card": {
       "open": "{client}, pedido {number}",
-      "makeQuote": "Fazer orçamento →"
+      "makeQuote": "Fazer orçamento →",
+      "erasedClient": "Cliente excluído"
     },
     "board": {
       "morePaid": "{count, plural, one {mais # pedido} other {mais # pedidos}}",
@@ -205,7 +206,6 @@
       "savedExisting": "Pedido {number} adicionado ao cliente {name}",
       "otherCity": "Ele é de outra cidade: escolha «Todas as cidades» para ver o card.",
       "failed": {
-        "client_erased": "Este telefone pertencia a um cliente apagado (LGPD). Não é possível salvar um novo pedido para ele.",
         "invalid": "O servidor não aceitou o pedido: confira a cidade, a origem e o bairro.",
         "forbidden": "Sem permissão para adicionar pedidos.",
         "signed_out": "Entre de novo para salvar o pedido.",
@@ -312,8 +312,38 @@
       "eraseBody": "Contatos e endereço serão apagados para sempre; os pedidos ficam sem nome para a contabilidade e os impostos. A ação fica registrada no log e não pode ser desfeita.",
       "eraseRequested": "{name} pediu a exclusão dos dados",
       "eraseConfirm": "Excluir dados",
-      "erasePhaseA": "Protótipo: os dados de {name} não foram excluídos. A exclusão a pedido funcionará na fase B.",
-      "cancel": "Cancelar"
+      "erasePhaseA": "Protótipo: os dados de {name} não foram excluídos. Com o banco de dados real, o dono os apaga.",
+      "cancel": "Cancelar",
+      "server": {
+        "forever": "Não dá para desfazer: ninguém consegue recuperar os dados. Exclua só se o próprio cliente pediu.",
+        "loading": "Verificando o que existe do cliente…",
+        "openOrders": "Primeiro encerre os pedidos: {orders}. Enquanto o serviço não estiver concluído e pago, o endereço e o telefone ainda são necessários. Se o cliente desistiu, marque o pedido como «Perdido».",
+        "openCases": "Primeiro encerre os casos dos pedidos: {orders}.",
+        "goesTitle": "Será apagado para sempre",
+        "goes": "Nome, telefone, endereço, bairro, aniversário, observações e consentimentos. Textos e PDFs dos orçamentos ({quotes}), fotos do serviço ({photos}), medições ({measurements}), mensagens ({messages}), descrições dos casos ({cases}).",
+        "staysTitle": "Fica sem o nome",
+        "stays": "Pedidos {orders}: valores, datas, pagamentos e repasses. São necessários para a contabilidade e os impostos. Nas cópias de segurança criptografadas os dados também permanecem por enquanto.",
+        "staysNoOrders": "Só o registro de que um cliente foi excluído. Nas cópias de segurança criptografadas os dados também permanecem por enquanto.",
+        "byHandTitle": "Faça você mesmo",
+        "byHand": "Apague a conversa no WhatsApp, o contato no telefone e as fotos publicadas da casa dele: o painel não alcança esses lugares.",
+        "dispute": "Se puder haver discussão sobre a qualidade ou o pagamento, não tenha pressa: as fotos do serviço e as mensagens do painel também somem.",
+        "money": "O dinheiro não fecha nos pedidos: {orders}. Confirmo: as contas com o cliente estão encerradas, sem valores a receber nem a devolver.",
+        "typeName": "Para confirmar, escreva o nome do cliente: {name}",
+        "busy": "Excluindo…",
+        "erased": "Dados do cliente excluídos. Os pedidos ficaram sem nome.",
+        "filesLater": "As fotos e os PDFs saem do armazenamento em até uma hora.",
+        "failed": {
+          "name": "O nome não confere. Escreva como está no cadastro.",
+          "open_orders": "Apareceu um pedido em aberto. Nada foi excluído.",
+          "open_cases": "Apareceu um caso em aberto. Nada foi excluído.",
+          "money": "O dinheiro dos pedidos mudou: confira e confirme de novo. Nada foi excluído.",
+          "not_found": "Este cliente não existe mais: talvez já tenha sido excluído. Atualize a página.",
+          "demo": "Na demonstração nada é excluído.",
+          "signed_out": "A sessão terminou. Entre de novo; nada foi excluído.",
+          "forbidden": "Só o dono pode excluir um cliente.",
+          "error": "Não foi possível excluir. Atualize a página, confira o cliente e tente de novo."
+        }
+      }
     },
     "cases": {
       "rule": "Reclamações e casos de garantia. Responder ao cliente: reclamação em 24 h, garantia em 72 h. Prazos vencidos ficam em vermelho.",

@@ -350,7 +350,7 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       expect(fresh).toMatchObject({ changed: true, created: true });
     }));
 
-  it("does not hand out the emptied chat of an erased client (C-27)", () =>
+  it("does not hand out the emptied chat of an erased client (C-27, C-30)", () =>
     rolledBack(async (tx) => {
       const f = await fixture(tx);
       const saved = await f.draft();
@@ -361,7 +361,7 @@ describe("sending a quote to WhatsApp (B-17b)", () => {
       );
       const { rows } = await tx.execute(sql`select rendered_text, wa_link from message_queue`);
       expect(rows).toEqual([{ rendered_text: "—", wa_link: "https://wa.me/" }]);
-      expect(await codeOf(send())).toBe("QUOTE_ALREADY_SENT");
+      expect(await codeOf(send())).toBe("ORDER_NOT_FOUND");
     }));
 
   it("tells a washing client what is washed, with the area priced per m² (B-50)", () =>

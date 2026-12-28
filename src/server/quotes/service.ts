@@ -169,7 +169,8 @@ async function loadOrder(db: QuoteDb, orderId: string) {
     .from(orders)
     .innerJoin(clients, eq(clients.id, orders.clientId))
     .innerJoin(cities, eq(cities.id, orders.cityId))
-    .where(and(eq(orders.id, orderId), isNull(orders.deletedAt)));
+    // Nothing is written on the orders of an erased client (LGPD).
+    .where(and(eq(orders.id, orderId), isNull(orders.deletedAt), isNull(clients.deletedAt)));
   if (!order) throw new QuoteError("ORDER_NOT_FOUND", "Order not found", { orderId });
   if (CLOSED_STATUSES.has(order.status))
     throw new QuoteError("ORDER_CLOSED", "This order takes no new quote", { status: order.status });

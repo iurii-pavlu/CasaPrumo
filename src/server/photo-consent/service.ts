@@ -28,6 +28,7 @@ import {
 } from "@/features/photo-consent/consent";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { localDate, orderNumber } from "@/server/repositories/db/shared";
 import { PhotoConsentError } from "./errors";
 
@@ -136,7 +137,8 @@ export async function setPhotoConsent(
           .from(schema.orders)
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
           .for("update");
-  if (!order) throw new PhotoConsentError("ORDER_NOT_FOUND", "No such order");
+  if (!order || !(await orderHasClient(tx, order.id)))
+    throw new PhotoConsentError("ORDER_NOT_FOUND", "No such order, or its client was erased");
   await writeConsent(
     tx,
     audit,

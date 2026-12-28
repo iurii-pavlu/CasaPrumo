@@ -34,8 +34,10 @@ export const orderNumber = (n: number): string => `#${String(n).padStart(4, "0")
 /**
  * A phone as the screens show it, with the middle hidden: "+5547900004410" →
  * "+55 47 9····-4410". The full number never leaves the server (LGPD).
+ * An erased client has none.
  */
-export function displayPhone(e164: string): string {
+export function displayPhone(e164: string | null): string {
+  if (e164 === null) return "····";
   const digits = e164.replace(/\D/g, "");
   if (digits.length < 9) return "····";
   return `+${digits.slice(0, 2)} ${digits.slice(2, 4)} ${digits[4]}····-${digits.slice(-4)}`;

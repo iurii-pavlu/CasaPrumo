@@ -35,6 +35,7 @@ import { waMeLink } from "@/features/quote/message";
 import { withAudit } from "@/server/audit";
 import { rowScopeOf, setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditContext, AuditEventInput, AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { recordOrderStep } from "@/server/metrics/events";
 import { settingAt } from "@/server/quotes/rules";
 import { localInstant, orderNumber } from "@/server/repositories/db/shared";
@@ -321,7 +322,7 @@ async function prepareDueRequest(
   // Opened or handled meanwhile on a phone: nothing to prepare.
   if (!order || !current || current.status !== "queued" || current.messageId) throw new NothingWritten();
   const label = orderNumber(order.number);
-  if (order.clientErased || order.orderDeleted) {
+  if (order.clientErased || order.phone === null || order.orderDeleted) {
     await tx
       .update(schema.reviewRequests)
       .set({ status: "cancelled", updatedAt: now })
@@ -477,7 +478,7 @@ export async function openReviewRequest(
       and(eq(schema.orders.id, orderId), isNull(schema.orders.deletedAt), isNull(schema.clients.deletedAt)),
     )
     .for("update", { of: schema.orders });
-  if (!order) throw new ReviewError("NOT_FOUND", "No such order");
+  if (!order || order.phone === null) throw new ReviewError("NOT_FOUND", "No such order");
   const label = orderNumber(order.number);
   if (order.status !== "paid")
     throw new ReviewError("NOT_PAID", `Order ${label} is not paid (${order.status})`);
@@ -623,7 +624,6 @@ export async function markReviewReceived(
       reviewStatus: schema.orders.reviewStatus,
       clientId: schema.orders.clientId,
       clientName: schema.clients.name,
-      clientErased: schema.clients.deletedAt,
     })
     .from(schema.orders)
     .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
@@ -645,6 +645,8 @@ export async function markReviewReceived(
   if (request.status === "cancelled")
     throw new ReviewError("CANCELLED", `The review request of order ${label} was cancelled`);
 
+  // Read again under the order's lock: an erased client (LGPD) leaves the stars only.
+  const hasClient = await orderHasClient(tx, order.id);
   const [review] = await tx
     .insert(schema.reviews)
     .values({
@@ -652,7 +654,7 @@ export async function markReviewReceived(
       orderId: order.id,
       clientId: order.clientId,
       rating,
-      authorMasked: order.clientErased ? null : maskReviewer(order.clientName) || null,
+      authorMasked: hasClient ? maskReviewer(order.clientName) || null : null,
       receivedAt: now,
     })
     .returning({ id: schema.reviews.id });

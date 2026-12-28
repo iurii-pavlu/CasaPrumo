@@ -44,6 +44,7 @@ import { parseMove, type MoveDraft, type MoveErrors } from "@/features/orders/mo
 import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { cancelPendingFollowUps } from "@/server/follow-ups/service";
 import { closeActiveCharge, ManualPaymentError } from "@/server/payments/manual";
 import { onOrderPaid, type OrderPaidResult } from "@/server/payments/order-paid";
@@ -174,7 +175,9 @@ export async function moveOrder(
           .from(schema.orders)
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
           .for("update");
-  if (!order) throw new MoveError("NOT_FOUND", "No such order");
+  // A lost order of an erased client (LGPD) stays closed: there is nobody to serve any more.
+  if (!order || !(await orderHasClient(tx, order.id)))
+    throw new MoveError("NOT_FOUND", "No such order, or its client was erased");
   const label = orderNumber(order.number);
   const shown = boardStatus(order.status);
   if (shown !== from) throw new MoveError("STALE", `Order ${label} is in ${shown} now, not ${from}`);

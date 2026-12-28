@@ -39,6 +39,7 @@ import {
 import { deadlineSkippingClosedDays } from "@/lib/working-time";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
+import { orderHasClient } from "@/server/clients/live";
 import { loadWorkCalendar, WorkCalendarError } from "@/server/calendar";
 import { settingAt } from "@/server/quotes/rules";
 import { localInstant, orderNumber } from "@/server/repositories/db/shared";
@@ -158,7 +159,9 @@ export async function openCase(
           .innerJoin(schema.cities, eq(schema.cities.id, schema.orders.cityId))
           .where(and(eq(schema.orders.number, number), isNull(schema.orders.deletedAt)))
           .for("update", { of: schema.orders });
-  if (!order) throw new CaseError("NOT_FOUND", "No such order");
+  // A case is about a client: an erased one (LGPD) has no more of them.
+  if (!order || !(await orderHasClient(tx, order.id)))
+    throw new CaseError("NOT_FOUND", "No such order, or its client was erased");
   const label = orderNumber(order.number);
   if (!(ELIGIBLE as readonly string[]).includes(order.status))
     throw new CaseError("NOT_ELIGIBLE", `Order ${label} has no finished work (${order.status})`);

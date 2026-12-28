@@ -73,7 +73,14 @@ export async function loadQuoteSource(
     .from(schema.orders)
     .innerJoin(schema.clients, eq(schema.clients.id, schema.orders.clientId))
     .leftJoin(schema.leads, eq(schema.leads.id, schema.orders.leadId))
-    .where(and(eq(schema.orders.number, Number(id)), isNull(schema.orders.deletedAt)))
+    .where(
+      and(
+        eq(schema.orders.number, Number(id)),
+        isNull(schema.orders.deletedAt),
+        // The quote screen is about a client: an erased one (LGPD) has none.
+        isNull(schema.clients.deletedAt),
+      ),
+    )
     .limit(1);
   if (!row) return null;
   const { order, client, lead } = row;

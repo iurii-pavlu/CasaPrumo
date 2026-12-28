@@ -183,24 +183,27 @@ describe("lead intake on the server (B-13)", () => {
     });
   });
 
-  it("refuses a bad form, an unknown city, an erased client's phone and an installer; nothing is written", async () => {
+  it("refuses a bad form, an unknown city and an installer; nothing is written", async () => {
     await inWorld(async (tx, w) => {
       const manager = await personOf(tx, "manager");
       const before = await counts(tx);
       expect(await code(intake(tx, manager, draft({ phone: "123" })))).toBe("INVALID");
       expect(await code(intake(tx, manager, draft({ cityId: "sao-paulo" })))).toBe("INVALID");
       expect(await code(intake(tx, w.installerA, draft()))).toBe("FORBIDDEN");
+      expect(await counts(tx)).toEqual(before);
+    });
+  });
+
+  it("takes the number of an erased client as a new client, with nothing known about them (C-30)", async () => {
+    await inWorld(async (tx) => {
+      const manager = await personOf(tx, "manager");
+      const first = await intake(tx, manager, draft({ phone: "47 97777-0000" }));
       await asOwner(tx, () =>
-        tx.execute(
-          sql`insert into clients (name, phone_e164, city_id, deleted_at)
-              select 'Removido', '+5547977770000', id, now() from cities where slug = 'blumenau'`,
-        ),
+        tx.execute(sql`update clients set deleted_at = now() where id = ${first.clientId}`),
       );
-      const withErased = await counts(tx);
-      expect(await code(intake(tx, manager, draft({ phone: "47 97777-0000" })))).toBe("CLIENT_ERASED");
-      expect(await counts(tx)).toEqual(withErased);
-      expect(Number(withErased.clients)).toBe(Number(before.clients) + 1);
-      expect(withErased.audit).toBe(before.audit);
+      const again = await intake(tx, manager, draft({ phone: "47 97777-0000" }));
+      expect(again).toMatchObject({ isNewClient: true });
+      expect(again.clientId).not.toBe(first.clientId);
     });
   });
 });

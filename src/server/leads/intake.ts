@@ -12,8 +12,8 @@
  *   and the order to that client and changes neither its name nor its city;
  *   a new phone creates the client. Two intakes of the same new phone at once
  *   meet at the unique key (`on conflict do nothing`), so both end on one
- *   client. A phone of an erased client (LGPD) is refused (`CLIENT_ERASED`):
- *   its row only keeps the key.
+ *   client. An erased client (LGPD, C-30) has no phone any more: the same
+ *   number is a new client, with nothing known about them.
  * - Consent to mailings (invariant 5) is kept with its time and source
  *   (`leadForm`) when the form says so; a known client who had none gains it.
  *   An unticked box never takes an earlier consent away.
@@ -38,7 +38,7 @@ import { recordLeadSteps } from "@/server/metrics/events";
 import type { AuditRecorder, DbExecutor } from "@/server/audit/types";
 import { orderNumber } from "@/server/repositories/db/shared";
 
-export type LeadIntakeErrorCode = "FORBIDDEN" | "INVALID" | "CLIENT_ERASED";
+export type LeadIntakeErrorCode = "FORBIDDEN" | "INVALID";
 
 /** The lead cannot be saved as asked; nothing was written. */
 export class LeadIntakeError extends Error {
@@ -109,20 +109,31 @@ export async function intakeLead(
   const consent = lead.consent
     ? { marketingConsent: true, consentAt: now, consentSource: "leadForm" as const }
     : { marketingConsent: false, consentAt: null, consentSource: null };
-  const [created] = await tx
-    .insert(schema.clients)
-    .values({
-      name: lead.name,
-      phoneE164: lead.phoneE164,
-      cityId: city.id,
-      district: lead.district,
-      source: lead.source,
-      campaignCode: lead.campaignCode,
-      channel: lead.source === "partner" ? "B2B" : "B2C",
-      ...consent,
-    })
-    .onConflictDoNothing({ target: schema.clients.phoneE164 })
-    .returning({ id: schema.clients.id });
+  // A client erased between the two statements leaves the number free: the second try creates one.
+  let created: { id: string } | undefined;
+  let known: { id: string; marketingConsent: boolean } | undefined;
+  for (let attempt = 0; !created && !known && attempt < 3; attempt += 1) {
+    [created] = await tx
+      .insert(schema.clients)
+      .values({
+        name: lead.name,
+        phoneE164: lead.phoneE164,
+        cityId: city.id,
+        district: lead.district,
+        source: lead.source,
+        campaignCode: lead.campaignCode,
+        channel: lead.source === "partner" ? "B2B" : "B2C",
+        ...consent,
+      })
+      .onConflictDoNothing({ target: schema.clients.phoneE164 })
+      .returning({ id: schema.clients.id });
+    if (!created)
+      [known] = await tx
+        .select({ id: schema.clients.id, marketingConsent: schema.clients.marketingConsent })
+        .from(schema.clients)
+        .where(eq(schema.clients.phoneE164, lead.phoneE164))
+        .for("update");
+  }
 
   let clientId: string;
   let consentAdded = false;
@@ -144,20 +155,7 @@ export async function intakeLead(
       },
     });
   } else {
-    const [known] = await tx
-      .select({
-        id: schema.clients.id,
-        deletedAt: schema.clients.deletedAt,
-        marketingConsent: schema.clients.marketingConsent,
-      })
-      .from(schema.clients)
-      .where(eq(schema.clients.phoneE164, lead.phoneE164))
-      .for("update");
     if (!known) throw new Error("The client's phone is taken but the row cannot be read");
-    if (known.deletedAt !== null)
-      throw new LeadIntakeError("CLIENT_ERASED", "This phone belongs to an erased client", {
-        phone: "invalid",
-      });
     clientId = known.id;
     if (lead.consent && !known.marketingConsent) {
       await tx

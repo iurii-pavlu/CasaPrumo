@@ -95,7 +95,7 @@ async function companyAt(db: QuoteDb, at: Date): Promise<CompanyFacts> {
 
 /**
  * The newest quote of an order (by its number), locked for this transaction,
- * with what the PDF prints. Null when the order or its quote does not exist.
+ * with what the PDF prints. Null when the order or its quote does not exist, or its client was erased.
  */
 export async function loadQuotePdfSource(
   db: QuoteDb,
@@ -108,7 +108,15 @@ export async function loadQuotePdfSource(
     .innerJoin(orders, eq(orders.id, quotes.orderId))
     .innerJoin(clients, eq(clients.id, orders.clientId))
     .innerJoin(cities, eq(cities.id, orders.cityId))
-    .where(and(eq(orders.number, orderNumber), isNull(orders.deletedAt), isNull(quotes.deletedAt)))
+    .where(
+      and(
+        eq(orders.number, orderNumber),
+        isNull(orders.deletedAt),
+        isNull(quotes.deletedAt),
+        // A PDF names the client: none is made for an erased one (LGPD).
+        isNull(clients.deletedAt),
+      ),
+    )
     .orderBy(desc(quotes.createdAt), desc(quotes.id))
     .limit(1)
     .for("update", { of: quotes });

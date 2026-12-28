@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
+import { clientFilesErase } from "./client-files";
 import { notificationDispatch } from "./notifications";
 import { pixLateRefunds } from "./pix-late-refunds";
 import { pixReconcile } from "./pix-reconcile";
@@ -41,6 +42,12 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(pixLateRefunds);
     expect(pixLateRefunds.name).toBe("inter_pix_late_refunds");
     expect(pixLateRefunds.schedule).toBe("10 2 * * *");
+  });
+
+  it("has the removal of erased clients' files every hour (C-30)", () => {
+    expect(jobs).toContain(clientFilesErase);
+    expect(clientFilesErase.name).toBe("client_files_erase");
+    expect(clientFilesErase.schedule).toBe("35 * * * *");
   });
 
   it("has the notification dispatch every minute, not retried (BACKEND §5, B-32a)", () => {

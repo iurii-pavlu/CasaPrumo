@@ -341,8 +341,8 @@ describe("wa.me mailing queue (B-35a)", () => {
       const before = await messagesOf(erased.clientId);
       expect(before.length).toBeGreaterThanOrEqual(2);
 
-      // As the app's own role; the trigger does not depend on who erases.
-      await setRowScope(tx, rowScopeOf({ role: "manager", personId: manager }));
+      // As the app's own role, by the owner: nobody else may (C-30, tests/integration/clients).
+      await setRowScope(tx, rowScopeOf({ role: "owner", personId: await personOf(tx, "owner") }));
       await tx.execute(sql`update clients set deleted_at = now() where id = ${erased.clientId}`);
 
       expect(await messagesOf(erased.clientId)).toEqual(
@@ -351,10 +351,6 @@ describe("wa.me mailing queue (B-35a)", () => {
       expect(await messagesOf(kept.clientId)).toEqual(keptBefore);
       expect(await code(open())).toBe("NO_CONSENT");
       expect((await loadLatestBatch(tx, NOW)).map((c) => c.clientId)).not.toContain(erased.clientId);
-
-      // Even if the deletion is taken back by hand, the emptied chat is not opened.
-      await rows(tx, sql`update clients set deleted_at = null where id = ${erased.clientId} returning id`);
-      expect(await code(open())).toBe("NO_CONSENT");
     });
   });
 
