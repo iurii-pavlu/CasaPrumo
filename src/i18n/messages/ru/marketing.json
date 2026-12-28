@@ -1,14 +1,28 @@
 {
   "marketing": {
     "period": "Прошлая неделя · {from}–{to}",
-    "cityWeek": "{city} · неделя",
+    "periodLabel": "Период",
+    "periodDays": "{from}–{to}",
+    "periods": {
+      "lastWeek": "Прошлая неделя",
+      "sprint": "Спринт",
+      "days30": "30 дней"
+    },
+    "cityPeriod": {
+      "lastWeek": "{city} · неделя",
+      "sprint": "{city} · спринт",
+      "days30": "{city} · 30 дней"
+    },
     "leads": "Лиды",
     "toQuote": "Конверсия в смету",
     "avgTicket": "Средний чек",
+    "cityFew": "Оплаченных заказов: {orders}. Серым: мало данных, меньше {min} лидов или заказов.",
     "siteTitle": "Сайт · Google Analytics 4",
     "visits": "Визиты",
     "whatsappClicks": "Клики в WhatsApp",
     "siteConversion": "Конверсия сайта",
+    "noSite": "Сайта пока нет",
+    "noSiteHint": "Визиты и клики появятся, когда будет сайт и мы подключим Google Analytics 4.",
     "showOnMap": "Показать на карте",
     "mapDemo": "Карта заявок по районам появится в фазе B",
     "events": "События",
@@ -17,7 +31,26 @@
       "openOrder": "Открыть заказ",
       "prepareReviewRequests": "Подготовить просьбы об отзыве",
       "openReview": "Открыть отзыв",
-      "writeWhatsapp": "Написать в WhatsApp"
+      "writeWhatsapp": "Написать в WhatsApp",
+      "openCase": "Открыть кейс",
+      "openCampaigns": "Открыть кампании"
+    },
+    "feed": {
+      "empty": "За последние 7 дней событий нет.",
+      "more": "Из событий недели показаны последние {count}. Открытые жалобы видны все.",
+      "noName": "Клиент без имени",
+      "botLead": "Заявка из Instagram Direct",
+      "botLeadHint": "Телефона ещё нет: заказ появится, когда человек напишет в WhatsApp",
+      "paidOrder": "Заказ {order} оплачен",
+      "paidByHand": "Заказ {order}, отмечен оплаченным вручную",
+      "review": "Новый отзыв в Google от {client}",
+      "reviewNoName": "Новый отзыв в Google",
+      "reviewOrder": "Заказ: {title}",
+      "answerBy": "Кейс открыт, ответить до {date} {time}",
+      "answerOverdue": "Ответ просрочен: нужно было до {date} {time}",
+      "risk": "KR «{label}»: {current} из {target}",
+      "reviewsPace": "Темп ниже плана: {count, plural, one {нужен # отзыв} few {нужно # отзыва} many {нужно # отзывов} other {нужно # отзыва}} в неделю",
+      "leadsPace": "Темп ниже плана: {count, plural, one {нужна # заявка} few {нужно # заявки} many {нужно # заявок} other {нужно # заявки}} в неделю"
     },
     "whatsappDemo": "В прототипе WhatsApp не открывается",
     "copyReviewText": "Скопировать текст просьбы",
@@ -50,7 +83,10 @@
       "googleAds": "Google Ads",
       "googleMaps": "Google Maps",
       "referrals": "Рекомендации",
-      "partnersB2b": "Партнёры B2B"
+      "partnersB2b": "Партнёры B2B",
+      "instagramBot": "Instagram Direct · бот",
+      "aiAssistants": "ИИ-ассистенты",
+      "other": "Сайт и другие источники"
     },
     "campaignStatus": {
       "active": "Идёт",
@@ -62,11 +98,18 @@
       "googleBusiness": "Профиль в Google"
     },
     "footnote": "CAC = расход на рекламу ÷ заказы за период. Канал лида определяется по коду в ссылке wa.me и по UTM-меткам сайта.",
+    "footnoteLive": "CAC = расход на рекламу ÷ заказы, оплаченные за период. ROAS = сумма этих заказов ÷ расход. «В смету»: сметы, отправленные за период, к лидам периода. Канал берётся из заявки, а код кампании важнее выбранного источника. Серым: мало данных, меньше {min} лидов или заказов.",
+    "sharedSpend": "+ {amount} на все города",
+    "sharedNote": "Расход кампаний «Все города» нельзя отнести к одному городу, поэтому CAC и ROAS с ним видны только во «Всех городах».",
+    "cityNote": "Заказ относится к городу клиента, расход к городу кампании.",
+    "spendLate": "внесён по {date}",
+    "quotesOnly": "{count, plural, one {# смета} few {# сметы} many {# смет} other {# сметы}}",
     "channelFilter": "Канал: {channel}",
     "clearFilter": "Сбросить фильтр",
     "campaignsNote": "Код кампании стоит в ссылке wa.me и в UTM-метке, по нему заявка попадает в канал. Цена лида = внесённый расход ÷ лиды.",
     "socialNote": "Профили общие для обоих городов. Диалоги — переписки в WhatsApp из постов.",
-    "empty": "За эту неделю нет данных по рекламе и заявкам.",
+    "noSocial": "Цифр пока нет: они появятся, когда подключим аккаунты соцсетей.",
+    "empty": "За этот период нет данных по рекламе и заявкам.",
     "error": "Не удалось загрузить данные рекламы. Цифры заказов не затронуты.",
     "contractorPanel": "Панель подрядчика",
     "campaigns": {
@@ -88,6 +131,13 @@
       "reopened": "Кампания {code} снова открыта",
       "leadsTotal": "Лиды, всего",
       "spendTotal": "Расход, всего",
+      "quotes": "Сметы",
+      "figures": {
+        "lastWeek": "Прошлая неделя · {from}–{to}",
+        "sprint": "Спринт · {from}–{to}",
+        "days30": "30 дней · {from}–{to}"
+      },
+      "few": "Серым: мало данных, меньше {min} оплаченных заказов.",
       "statusClosed": "Закрыта",
       "empty": "Кампаний пока нет.",
       "openLinks": "Открыть ссылки кампании {code}",

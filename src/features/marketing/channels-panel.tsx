@@ -5,49 +5,86 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { SmallNValue } from "@/components/blocks/small-n-value";
 import { DiscussButton } from "@/components/shell/discuss-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ChannelId } from "@/demo/marketing";
+import type { socialWeek } from "@/demo/marketing";
+import { MIN_N } from "@/features/metrics/logic";
+import { formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
+import { campaignChannelOf, hasCampaigns } from "./campaign-logic";
 import { CampaignsTab } from "./campaigns-tab";
-import type { MarketingData } from "./data";
-import { cac, roas, type ChannelRow, type ChannelTotals, type CityFilter } from "./logic";
+import type { MarketingData, MarketingPeriod } from "./data";
+import { PerOrder, Roas } from "./few-data";
+import {
+  lateSpend,
+  quoteShare,
+  ratiosOf,
+  type ChannelRow,
+  type ChannelTotals,
+  type CityFilter,
+  type MarketingChannel,
+} from "./logic";
 import { useCampaigns } from "./use-campaigns";
 
-/** Percentages below this many leads are greyed (docs/BACKEND.md min_n, demo value). */
-const MIN_N = 5;
 const dash = "—";
 
 interface Props {
   rows: ChannelRow[];
   total: ChannelTotals;
+  period: MarketingPeriod;
   city: CityFilter;
   cityLabel: string;
   tab: string;
   onTabChange: (tab: string) => void;
-  channelFilter: ChannelId | null;
-  onChannelFilter: (channel: ChannelId | null) => void;
+  channelFilter: MarketingChannel | null;
+  onChannelFilter: (channel: MarketingChannel | null) => void;
   data: MarketingData;
 }
 
 /** Right column of S-16: Каналы · Кампании · Соцсети. A channel opens its campaigns. */
 export function ChannelsPanel(props: Props) {
-  const { rows, total, city, cityLabel, tab, onTabChange, channelFilter, onChannelFilter, data } = props;
-  const { socialWeek } = data;
+  const { rows, total, period, city, cityLabel, tab, onTabChange, channelFilter, onChannelFilter, data } =
+    props;
   // Held here, above the tabs: a closed tab forgets its state, the demo's new campaign must not go with it.
   const campaigns = useCampaigns(data);
   const t = useTranslations("marketing");
   const locale = useLocale();
   const money = (cents: number | null) => (cents === null ? dash : formatMoneyWhole(cents));
-  const ratio = (value: number | null) =>
-    value === null
-      ? dash
-      : value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  /** The share of leads with a quote; only the counts when more quotes were sent than leads came. */
+  const toQuote = (r: Pick<ChannelRow, "quotes" | "leads">) => {
+    if (quoteShare(r) !== null)
+      return <SmallNValue numerator={r.quotes} denominator={r.leads} minN={MIN_N} stacked />;
+    return r.quotes > 0 ? (
+      <span className="text-muted-foreground">{t("quotesOnly", { count: r.quotes })}</span>
+    ) : (
+      dash
+    );
+  };
+  /** Spend, with what is not in it: days not entered yet, and campaigns of every city. */
+  const spend = (r: Pick<ChannelRow, "spendCents" | "sharedSpendCents" | "spendThrough">) => {
+    const late = lateSpend(r.spendThrough, period.to, localDateOf(new Date()));
+    return (
+      <span className="flex flex-col items-end">
+        {money(r.spendCents)}
+        {data.onServer && late && (
+          <span className="text-xs text-warning">{t("spendLate", { date: formatDayMonth(late) })}</span>
+        )}
+        {r.sharedSpendCents > 0 && (
+          <span className="text-xs whitespace-normal text-muted-foreground">
+            {t("sharedSpend", { amount: formatMoneyWhole(r.sharedSpendCents) })}
+          </span>
+        )}
+      </span>
+    );
+  };
+  const drillsDown = (channel: MarketingChannel) =>
+    hasCampaigns(channel) && campaigns.rows.some((c) => c.channel === campaignChannelOf(channel));
 
   const channelColumns: Column<ChannelRow>[] = [
     {
       id: "channel",
       header: t("table.channel"),
       cell: (r) =>
-        r.spendCents !== null ? (
+        drillsDown(r.channel) ? (
           <button
             type="button"
             className="min-w-36 text-left font-medium whitespace-normal underline-offset-2 hover:underline"
@@ -66,7 +103,7 @@ export function ChannelsPanel(props: Props) {
       header: t("table.spend"),
       align: "right",
       sortValue: (r) => r.spendCents,
-      cell: (r) => money(r.spendCents),
+      cell: spend,
     },
     {
       id: "leads",
@@ -79,8 +116,7 @@ export function ChannelsPanel(props: Props) {
       id: "quotes",
       header: t("table.toQuote"),
       align: "right",
-      cell: (r) =>
-        r.leads > 0 ? <SmallNValue numerator={r.quotes} denominator={r.leads} minN={MIN_N} stacked /> : dash,
+      cell: toQuote,
     },
     {
       id: "orders",
@@ -96,15 +132,17 @@ export function ChannelsPanel(props: Props) {
       sortValue: (r) => r.revenueCents,
       cell: (r) => money(r.revenueCents),
     },
-    { id: "cac", header: "CAC", align: "right", cell: (r) => money(cac(r.spendCents, r.orders)) },
+    {
+      id: "cac",
+      header: "CAC",
+      align: "right",
+      cell: (r) => <PerOrder cents={ratiosOf(r).cacCents} orders={r.orders} />,
+    },
     {
       id: "roas",
       header: "ROAS",
       align: "right",
-      cell: (r) => {
-        const value = roas(r.revenueCents, r.spendCents);
-        return <span className={value === 0 ? "text-destructive" : undefined}>{ratio(value)}</span>;
-      },
+      cell: (r) => <Roas value={ratiosOf(r).roas} orders={r.orders} />,
     },
   ];
 
@@ -159,15 +197,21 @@ export function ChannelsPanel(props: Props) {
                 {t("table.total", { city: cityLabel })}
               </span>
             ),
-            spend: money(total.spendCents),
+            spend: spend(total),
             leads: total.leads,
-            quotes: <SmallNValue numerator={total.quotes} denominator={total.leads} minN={MIN_N} stacked />,
+            quotes: toQuote(total),
             orders: total.orders,
             revenue: money(total.revenueCents),
-            cac: money(total.cacCents),
-            roas: ratio(total.roas),
+            cac: <PerOrder cents={total.cacCents} orders={total.orders} />,
+            roas: <Roas value={total.roas} orders={total.orders} />,
           }}
-          footnote={t("footnote")}
+          footnote={[
+            t(data.onServer ? "footnoteLive" : "footnote", { min: MIN_N }),
+            data.onServer && city !== "all" && t("cityNote"),
+            total.sharedSpendCents > 0 && t("sharedNote"),
+          ]
+            .filter(Boolean)
+            .join(" ")}
         />
       </TabsContent>
 
@@ -179,6 +223,7 @@ export function ChannelsPanel(props: Props) {
         <CampaignsTab
           data={data}
           campaigns={campaigns}
+          period={period}
           city={city}
           channelFilter={channelFilter}
           onClearFilter={() => onChannelFilter(null)}
@@ -186,12 +231,16 @@ export function ChannelsPanel(props: Props) {
       </TabsContent>
 
       <TabsContent value="social" className="overflow-x-auto" data-testid="social-table">
-        <DataTable
-          columns={socialColumns}
-          rows={socialWeek}
-          rowKey={(s) => s.network}
-          footnote={t("socialNote")}
-        />
+        {data.socialWeek === null ? (
+          <p className="py-6 text-center text-muted-foreground">{t("noSocial")}</p>
+        ) : (
+          <DataTable
+            columns={socialColumns}
+            rows={data.socialWeek}
+            rowKey={(s) => s.network}
+            footnote={t("socialNote")}
+          />
+        )}
       </TabsContent>
     </Tabs>
   );

@@ -1,14 +1,28 @@
 {
   "marketing": {
     "period": "Semana passada · {from}–{to}",
-    "cityWeek": "{city} · semana",
+    "periodLabel": "Período",
+    "periodDays": "{from}–{to}",
+    "periods": {
+      "lastWeek": "Semana passada",
+      "sprint": "Sprint",
+      "days30": "30 dias"
+    },
+    "cityPeriod": {
+      "lastWeek": "{city} · semana",
+      "sprint": "{city} · sprint",
+      "days30": "{city} · 30 dias"
+    },
     "leads": "Leads",
     "toQuote": "Conversão em orçamento",
     "avgTicket": "Ticket médio",
+    "cityFew": "Pedidos pagos: {orders}. Em cinza: poucos dados, menos de {min} leads ou pedidos.",
     "siteTitle": "Site · Google Analytics 4",
     "visits": "Visitas",
     "whatsappClicks": "Cliques no WhatsApp",
     "siteConversion": "Conversão do site",
+    "noSite": "Ainda não há site",
+    "noSiteHint": "Visitas e cliques aparecem quando houver site e conectarmos o Google Analytics 4.",
     "showOnMap": "Ver no mapa",
     "mapDemo": "O mapa de pedidos por bairro chega na fase B",
     "events": "Eventos",
@@ -17,7 +31,26 @@
       "openOrder": "Abrir pedido",
       "prepareReviewRequests": "Preparar pedidos de avaliação",
       "openReview": "Abrir avaliação",
-      "writeWhatsapp": "Escrever no WhatsApp"
+      "writeWhatsapp": "Escrever no WhatsApp",
+      "openCase": "Abrir caso",
+      "openCampaigns": "Abrir campanhas"
+    },
+    "feed": {
+      "empty": "Nenhum evento nos últimos 7 dias.",
+      "more": "Dos eventos da semana, os últimos {count}. Reclamações abertas aparecem todas.",
+      "noName": "Cliente sem nome",
+      "botLead": "Lead do Instagram Direct",
+      "botLeadHint": "Ainda sem telefone: o pedido aparece quando a pessoa escrever no WhatsApp",
+      "paidOrder": "Pedido {order} pago",
+      "paidByHand": "Pedido {order}, marcado como pago manualmente",
+      "review": "Nova avaliação no Google de {client}",
+      "reviewNoName": "Nova avaliação no Google",
+      "reviewOrder": "Pedido: {title}",
+      "answerBy": "Caso aberto, responder até {date} {time}",
+      "answerOverdue": "Resposta atrasada: o prazo era {date} {time}",
+      "risk": "KR «{label}»: {current} de {target}",
+      "reviewsPace": "Ritmo abaixo do plano: {count, plural, one {é preciso # avaliação} other {são precisas # avaliações}} por semana",
+      "leadsPace": "Ritmo abaixo do plano: {count, plural, one {é preciso # lead} other {são precisos # leads}} por semana"
     },
     "whatsappDemo": "No protótipo o WhatsApp não abre",
     "copyReviewText": "Copiar o texto do pedido",
@@ -50,7 +83,10 @@
       "googleAds": "Google Ads",
       "googleMaps": "Google Maps",
       "referrals": "Indicações",
-      "partnersB2b": "Parceiros B2B"
+      "partnersB2b": "Parceiros B2B",
+      "instagramBot": "Instagram Direct · bot",
+      "aiAssistants": "Assistentes de IA",
+      "other": "Site e outras origens"
     },
     "campaignStatus": {
       "active": "Ativa",
@@ -62,11 +98,18 @@
       "googleBusiness": "Perfil no Google"
     },
     "footnote": "CAC = gasto com anúncios ÷ pedidos no período. O canal do lead vem do código no link wa.me e das UTMs do site.",
+    "footnoteLive": "CAC = gasto com anúncios ÷ pedidos pagos no período. ROAS = valor desses pedidos ÷ gasto. «Em orçamento»: orçamentos enviados no período sobre os leads do período. O canal vem do lead, e o código da campanha vale mais que a origem escolhida. Em cinza: poucos dados, menos de {min} leads ou pedidos.",
+    "sharedSpend": "+ {amount} em todas as cidades",
+    "sharedNote": "O gasto das campanhas «Todas as cidades» não pertence a uma só cidade, por isso o CAC e o ROAS com ele só aparecem em «Todas as cidades».",
+    "cityNote": "O pedido conta para a cidade do cliente; o gasto, para a cidade da campanha.",
+    "spendLate": "lançado até {date}",
+    "quotesOnly": "{count, plural, one {# orçamento} other {# orçamentos}}",
     "channelFilter": "Canal: {channel}",
     "clearFilter": "Limpar filtro",
     "campaignsNote": "O código da campanha vai no link wa.me e na UTM; é por ele que o pedido entra no canal. Custo por lead = gasto lançado ÷ leads.",
     "socialNote": "Perfis comuns às duas cidades. Conversas = chats no WhatsApp vindos dos posts.",
-    "empty": "Sem dados de anúncios e pedidos nesta semana.",
+    "noSocial": "Ainda sem números: eles aparecem quando conectarmos as contas das redes sociais.",
+    "empty": "Sem dados de anúncios e pedidos neste período.",
     "error": "Não foi possível carregar os dados de anúncios. Os números de pedidos não foram afetados.",
     "contractorPanel": "Painel do prestador",
     "campaigns": {
@@ -88,6 +131,13 @@
       "reopened": "Campanha {code} reaberta",
       "leadsTotal": "Leads, total",
       "spendTotal": "Gasto, total",
+      "quotes": "Orçamentos",
+      "figures": {
+        "lastWeek": "Semana passada · {from}–{to}",
+        "sprint": "Sprint · {from}–{to}",
+        "days30": "30 dias · {from}–{to}"
+      },
+      "few": "Em cinza: poucos dados, menos de {min} pedidos pagos.",
       "statusClosed": "Encerrada",
       "empty": "Ainda não há campanhas.",
       "openLinks": "Abrir os links da campanha {code}",

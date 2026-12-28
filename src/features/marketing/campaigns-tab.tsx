@@ -7,15 +7,14 @@ import { DataTable, type Column } from "@/components/blocks/data-table";
 import { StatusChip } from "@/components/blocks/status-chip";
 import { useCanEdit } from "@/components/shell/module-access";
 import { Button } from "@/components/ui/button";
-import type { ChannelId } from "@/demo/marketing";
 import { formatDayMonth, localDateOf } from "@/lib/dates";
 import { formatMoneyWhole } from "@/lib/format";
 import { costPerLead, spendFreshness, type SpendDay } from "./ad-spend";
 import { campaignChannelOf, sortCampaigns, type CampaignRow } from "./campaign-logic";
 import { CampaignSheet } from "./campaign-sheet";
-import type { MarketingData } from "./data";
+import type { MarketingData, MarketingPeriod } from "./data";
 import { ImportSpendSheet } from "./import-spend-sheet";
-import type { CityFilter } from "./logic";
+import { noFigures, type CityFilter, type MarketingChannel } from "./logic";
 import { NewCampaignSheet } from "./new-campaign-sheet";
 import { SpendSheet } from "./spend-sheet";
 import type { Campaigns } from "./use-campaigns";
@@ -25,16 +24,17 @@ const dash = "—";
 interface Props {
   data: MarketingData;
   campaigns: Campaigns;
+  period: MarketingPeriod;
   city: CityFilter;
-  channelFilter: ChannelId | null;
+  channelFilter: MarketingChannel | null;
   onClearFilter: () => void;
 }
 
 /**
- * Marketing → «Кампании» (S-16, C-01, C-04): the list, «+ Кампания», each
- * campaign's ready links, and its ad spend, typed or from a CSV.
+ * Marketing → «Кампании» (S-16, C-01, C-04, C-12): the list, «+ Кампания», each
+ * campaign's figures of the period and ready links, and its ad spend, typed or from a CSV.
  */
-export function CampaignsTab({ data, campaigns, city, channelFilter, onClearFilter }: Props) {
+export function CampaignsTab({ data, campaigns, period, city, channelFilter, onClearFilter }: Props) {
   const t = useTranslations("marketing");
   const canEdit = useCanEdit("marketing");
   const [creating, setCreating] = useState(false);
@@ -203,6 +203,12 @@ export function CampaignsTab({ data, campaigns, city, channelFilter, onClearFilt
         <CampaignSheet
           key={opened.id}
           campaign={opened}
+          period={period}
+          figures={{
+            ...(period.campaigns[opened.code] ?? noFigures),
+            // The demo keeps a day typed on this page in the campaign's own total.
+            ...(!data.onServer && { spendCents: opened.spendCents }),
+          }}
           contractors={data.contractors}
           whatsappDigits={data.whatsappDigits}
           days={campaigns.days.filter((d) => d.campaignId === opened.id)}

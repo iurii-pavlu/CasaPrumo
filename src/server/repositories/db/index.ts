@@ -10,7 +10,7 @@ import { loadFuelSettingsData } from "@/server/settings/fuel";
 import { AccessDenied } from "@/server/access/errors";
 import { assertSection, withRowScope, type RowScope, type RowSection } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit/types";
-import { demoMarketingData, demoSocialData } from "../demo";
+import { demoSocialData } from "../demo";
 import type { Repositories } from "../types";
 import { loadFinanceData } from "./finance";
 import { loadOrdersKpi } from "./orders-kpi";
@@ -23,6 +23,8 @@ import { loadJobsData } from "./jobs";
 import { loadMailingData } from "./mailing";
 import { loadMetricsData } from "./metrics";
 import { loadCampaigns } from "@/server/marketing/campaigns";
+import { loadMarketingFeed } from "@/server/marketing/events";
+import { loadMarketingPeriods } from "@/server/marketing/performance";
 import { loadOrdersData } from "./orders";
 import { loadPartnersData } from "./partners";
 import { loadQuoteSource, quoteIds } from "./quotes";
@@ -102,15 +104,21 @@ export function dbRepositories(db: DbExecutor, scope: RowScope): Repositories {
       load: () =>
         read("metrics", (tx) => loadMetricsData(tx, new Date(), { margin: scope.role === "owner" })),
     },
-    // The campaigns and their spend are real (C-01, C-04); channels, events and the site keep the
-    // demo set until C-12 and C-24.
+    // The channels, campaigns and events are real (C-01, C-04, C-12); there is no site to measure
+    // before C-24 and no social account before D5.
     marketing: {
-      load: () =>
-        read("marketing", async (tx) => ({
-          ...demoMarketingData,
-          ...(await loadCampaigns(tx, new Date())),
-          onServer: true,
-        })),
+      load: (feed) =>
+        read("marketing", async (tx) => {
+          const now = new Date();
+          return {
+            ...(await loadCampaigns(tx, now)),
+            periods: await loadMarketingPeriods(tx, now),
+            feed: await loadMarketingFeed(tx, now, feed),
+            siteWeeks: null,
+            socialWeek: null,
+            onServer: true,
+          };
+        }),
     },
     // After-photos of orders whose client agreed (C-03): the owner's and a manager's alone.
     portfolio: {

@@ -89,8 +89,12 @@ export interface MetricsRepository {
 }
 
 export interface MarketingRepository {
-  /** Channels, campaigns, site and social week, events feed (S-16). */
-  load(): Promise<MarketingData>;
+  /**
+   * City card, channels, campaigns and the events feed (S-16). With the database the feed holds
+   * the orders' events only with `orders: true` and the sprint's risks only with `goals: true`:
+   * the page asks for what the reader may open (C-12).
+   */
+  load(feed?: { orders?: boolean; goals?: boolean }): Promise<MarketingData>;
 }
 
 export interface PortfolioRepository {

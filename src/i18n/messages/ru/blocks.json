@@ -3,6 +3,7 @@
     "eventTypes": {
       "lead": "Новый лид",
       "pix": "Оплата Pix",
+      "paid": "Оплата",
       "risk": "Риск",
       "complaint": "Жалоба",
       "review": "Отзыв 5★"

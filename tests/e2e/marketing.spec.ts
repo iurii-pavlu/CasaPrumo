@@ -60,6 +60,34 @@ test("a paid channel drills down to its campaigns", async ({ page }) => {
   await expect(campaigns).toContainText("GA01");
 });
 
+test("a campaign opens its figures of the week, the site card its visits (C-12)", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openMarketing(page);
+  const shot = (name: string) =>
+    page.screenshot({
+      path: `test-results/screens/c12-${name}-${page.viewportSize()?.width ?? 0}.png`,
+      fullPage: true,
+    });
+  await expect(page.getByTestId("city-to-quote")).toHaveText("36% · 5 из 14");
+  // Fewer than 10 paid orders: the same grey as on Metrics, in the card, the rows and the total.
+  const grey = "[data-below-min-n]";
+  await expect(page.getByTestId("city-cac").locator(grey)).toHaveText("R$ 100");
+  await expect(page.getByTestId("city-ticket").locator(grey)).toHaveText("R$ 812");
+  await expect(page.getByTestId("city-few")).toContainText("Оплаченных заказов: 6");
+  await expect(page.getByTestId("channels-table").locator(`tfoot ${grey}`)).toHaveText(["R$ 100", "8,1"]);
+  await expect(page.getByTestId("city-card")).toContainText("Визиты360");
+  await shot("screen");
+  await page.getByRole("tab", { name: "Кампании" }).click();
+  await page.getByRole("button", { name: "Открыть ссылки кампании IG03" }).click();
+  const figures = page.getByTestId("campaign-figures");
+  await expect(figures).toContainText("Прошлая неделя · 30/11–06/12");
+  for (const fact of ["РасходR$ 120", "Лиды3", "Сметы1", "Заказы1", "ВыручкаR$ 980", "CACR$ 120", "ROAS8,2"])
+    await expect(figures).toContainText(fact);
+  await expect(figures.locator(grey)).toHaveText(["R$ 120", "8,2"]);
+  await shot("campaign");
+  expect(errors).toEqual([]);
+});
+
 test("the chat opens with the marketing question", async ({ page }) => {
   await openMarketing(page);
   await page.keyboard.press("F2");

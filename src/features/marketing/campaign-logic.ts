@@ -5,9 +5,9 @@
  * page of the site with UTM parameters. Pure, shared by the screen and the server.
  */
 import { extraSourceCodes, type LeadSource } from "@/demo/leads";
-import type { ChannelId } from "@/demo/marketing";
 import type { CityId, LocalizedText } from "@/demo/types";
 import type { SpendFreshness } from "./ad-spend";
+import type { MarketingChannel } from "./logic";
 
 /** `campaigns.channel`, in the order of the form. */
 export const campaignChannels = ["meta", "google_ads", "google_maps", "other"] as const;
@@ -43,11 +43,15 @@ export interface CampaignContractor {
 }
 
 /** The campaign channel behind a row of the «Каналы» table. */
-export function campaignChannelOf(channel: ChannelId): CampaignChannel {
+export function campaignChannelOf(channel: MarketingChannel): CampaignChannel {
   if (channel === "googleAds") return "google_ads";
   if (channel === "googleMaps") return "google_maps";
   return channel === "meta" ? "meta" : "other";
 }
+
+/** Rows of «Каналы» that campaigns can stand behind; a referral or a partner has none. */
+export const hasCampaigns = (channel: MarketingChannel): boolean =>
+  channel === "other" || campaignChannelOf(channel) !== "other";
 
 const sources: Record<CampaignChannel, LeadSource> = {
   meta: "ig_ads",
