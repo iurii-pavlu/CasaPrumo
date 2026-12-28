@@ -45,6 +45,13 @@ describe("role matrix (docs/03_screens.md §8)", () => {
     expect(canSeeMargin("owner")).toBe(true);
   });
 
+  it("lands the owner and a manager on Home, which is not a module (H-01)", () => {
+    for (const role of ["owner", "manager"] as const) {
+      expect(homeFor(role), role).toBe("/home");
+      expect(visiblePages(role), role).not.toContain("home");
+    }
+  });
+
   it("limits the accountant to Finance and Reports", () => {
     expect(visiblePages("accountant")).toEqual(["finance", "reports"]);
     expect(homeFor("accountant")).toBe("/finance");

@@ -40,7 +40,7 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         extraHTTPHeaders: { "x-forwarded-for": "203.0.113.20" },
       },
-      metadata: { email: "iurii@casaprumo.example", home: "/goals" },
+      metadata: { email: "iurii@casaprumo.example", home: "/home" },
     },
   ],
   // Started one after the other: the second server reuses the first one's build.

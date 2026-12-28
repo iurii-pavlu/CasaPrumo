@@ -61,6 +61,16 @@ export const sections: readonly SectionDef[] = [
 ];
 
 /**
+ * Home (S-00, H-01), left of Goals: a summary made of the sections a person may
+ * see, not a module of the role matrix (`canOpenHome`).
+ */
+export const homeNav = {
+  id: "home",
+  color: "#1F7A8C",
+  icon: "M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5",
+} as const;
+
+/**
  * The contractor panel (S-25) in the dock and the bottom bar. Only the
  * contractor gets it there; the owner opens it from Marketing.
  */

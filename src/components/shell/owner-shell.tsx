@@ -30,7 +30,7 @@ function isTyping(target: EventTarget | null): boolean {
  * Owner dashboard shell (docs/PLANNER_DEV.md 3.3, docs/03_screens.md §4.1):
  * blurred map, app window with dark top bar and section dock, city tabs,
  * footer shortcuts and the "Discuss the numbers" chat.
- * Keyboard: F1 help, F2 chat, V plain view, Esc close then back to Goals.
+ * Keyboard: F1 help, F2 chat, V plain view, Esc close then back to the role's home.
  */
 export function OwnerShell({ children }: { children: React.ReactNode }) {
   return (

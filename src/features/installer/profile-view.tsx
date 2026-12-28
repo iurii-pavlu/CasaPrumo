@@ -100,7 +100,7 @@ export function ProfileView() {
       </Button>
       {demo && (
         <Button asChild size="touch" variant="outline">
-          <Link href="/goals" onClick={() => setRole("owner")}>
+          <Link href="/home" onClick={() => setRole("owner")}>
             {tInst("profileSwitchRole")}
           </Link>
         </Button>

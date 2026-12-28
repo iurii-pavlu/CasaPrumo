@@ -20,7 +20,8 @@ const rawKey = new RegExp(`\\b(${namespaces.join("|")})\\.[a-z][a-zA-Z]+\\b`);
 
 /** Owner screens of Phase A, grouped so the groups run in parallel. */
 const ownerScreens: Record<string, readonly string[]> = {
-  "goals and orders": [
+  "home, goals and orders": [
+    "/home",
     "/goals",
     "/goals/plan",
     "/goals/review",

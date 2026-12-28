@@ -67,6 +67,16 @@ export function pagesFor(role: Role, work: readonly ContractorWork[] = []): Shel
   return matrix[role].filter((page) => canOpenPage(role, page, work));
 }
 
+/**
+ * Home (S-00, H-01): a summary of the sections a person may see, for the two
+ * roles that run the company day by day. It is not a module of the matrix: each
+ * block follows the right of its own section. The others land where their one
+ * summary already is (contractor panel, Finance, the phone app).
+ */
+export function canOpenHome(role: Role): boolean {
+  return role === "owner" || role === "manager";
+}
+
 /** Cash in the top bar is a finance figure. */
 export function canSeeCash(role: Role): boolean {
   return canAccess(role, "finance");
@@ -321,6 +331,7 @@ export function rolePermissionRows(): RolePermissionRow[] {
 /** Where a role lands after switching to it. */
 export function homeFor(role: Role): string {
   if (role === "installer") return "/m";
+  if (canOpenHome(role)) return "/home";
   return `/${matrix[role][0] ?? "goals"}`;
 }
 

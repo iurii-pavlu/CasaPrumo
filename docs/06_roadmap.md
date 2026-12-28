@@ -250,6 +250,14 @@ The owner asked for a page, and the same plan in the project files, with the fir
 | B-51b | Sprints, objectives and key results created and edited in the panel by the owner, each change journalled; the plan of B-51a loaded once into an installation that has no sprint. Today a clean installation has no OKRs and «Создать спринт» on Goals only shows a message | B-51a, B-28b | A clean database gets both sprints from the panel; every other role is refused on the server; the preparation sprint never opens the launch of new cities |
 | B-51c | Page «Первые шаги»: both sprints with their objectives and key results, target, done mark or number, progress per objective and per sprint; key results that wait for a third party shown as «later», outside the score | B-51b | RU and PT-BR at 390 and 1440 px; a mark made here shows on Goals and the other way round |
 
+### Epic H — Home and the AI chat (owner, 28/12/2026)
+
+The owner asked for a «Домой» button left of Goals with everything he needs in front of him, and a chat with an AI inside the web interface that answers questions about every metric. The chat moves E1 and the chat part of E3 forward; the rest of E3 stays in Phase E.
+
+| ID | Task | Depends | Done when |
+|---|---|---|---|
+| H-01 🔍 | Home: the button first in the dock and the phone's bottom bar, the summary per role (docs/03_screens.md S-00), first page of the owner and a manager | B-10, B-11 | A manager gets no money figure from the server; every figure equals the one in its section |
+
 ---
 
 ## 5. Phase C — Marketing and metrics

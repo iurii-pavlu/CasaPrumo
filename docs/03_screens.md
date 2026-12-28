@@ -37,8 +37,8 @@ Markers used in this file:
 
 | Role | Default language | Lands on | Layout |
 |---|---|---|---|
-| Owner (Iurii) | RU (seed) | Goals (`/goals`) | Desktop shell; mobile shell with bottom bar |
-| Manager / attendant (future) | RU (seed) | Orders (`/orders`) | Same shell, fewer sections |
+| Owner (Iurii) | RU (seed) | Home (`/home`, S-00; Goals until H-01) | Desktop shell; mobile shell with bottom bar |
+| Manager / attendant (future) | RU (seed) | Home (`/home`, S-00) | Same shell, fewer sections |
 | Installer | RU for the current installer (seed); PT-BR for future installers | Hoje (`/m/hoje`) | Installer app, phone-only layout, no map shell |
 | Contractor (ads, content) | PT-BR (seed) | My results (`/partner-panel`) | Same shell, only Marketing-own, Social (content contractor), Reports-own |
 | Accountant | PT-BR (seed) | Finance (`/finance`) | Same shell, Finance read-only + exports |
@@ -111,7 +111,8 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 | ID | Route | Screen | Source |
 |---|---|---|---|
-| S-01 | `/goals` | Goals — OKRs and weekly tasks (owner home) | MOCKUP: Main |
+| S-00 | `/home` | Home: the short summary, first in the dock and the bottom bar | GUESS (owner, 28/12/2026) |
+| S-01 | `/goals` | Goals — OKRs and weekly tasks | MOCKUP: Main |
 | S-02 | `/goals/plan` | Planner weekly plan draft (approve tasks) | GUESS |
 | S-03 | `/goals/review` | Friday review | GUESS |
 | S-03a | `/goals/first-steps` | First steps: the launch plan as OKRs | GUESS (owner, 23/12/2026) |
@@ -149,18 +150,18 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ### 4.1 Desktop (≥ 1024 px) — MOCKUP: all desktop files
 
-- **Top bar** (dark `#26313B`; may become logo ink `#24302C` per `00_questions.md` Q9): left "CASA PRUMO" + section name; centre the section **dock** with 11 icons in this order: Цели, Заказы, Монтажи, Финансы, Команда, Маркетинг, Метрики, Соцсети, Партнёры, Рассылки, Отчёты (coloured rounded squares, label under, white dot under the active one); right: cash `R$ 8.430` + today's change `+R$ 980` (green/red), `Пн 07/12 · спринт, день 12 из 60`, clock, **gear** → Settings.
+- **Top bar** (dark `#26313B`; may become logo ink `#24302C` per `00_questions.md` Q9): left "CASA PRUMO" + section name; centre the section **dock** with Домой (H-01, owner and manager) and the 11 section icons in this order: Цели, Заказы, Монтажи, Финансы, Команда, Маркетинг, Метрики, Соцсети, Партнёры, Рассылки, Отчёты (coloured rounded squares, label under, white dot under the active one); right: cash `R$ 8.430` + today's change `+R$ 980` (green/red), `Пн 07/12 · спринт, день 12 из 60`, clock, **gear** → Settings.
   - Note: the brief (3.3) says "10 section icons", the mockups show 11 (Metrics added). Follow the mockups.
 - **City tabs** under the top bar: Все города · Блуменау · Балнеариу-Камбориу · then locked future cities (Итажаи, Итапема; Main.dc also shows Флорианополис) greyed with a lock and a tooltip with the launch condition (`OKR от 0,7 — сейчас 0,53 · прибыль за спринт > 0`). City selection is global and persists across sections. `ASSUMPTION`: show only the next stage's cities (Itajaí, Itapema) as locked; Florianópolis appears once they launch.
 - **RU | PT** switch at the right end of the city tab row.
-- **Footer:** ПОМОЩЬ [F1] · ЧАТ С ИИ [F2] · ПРОСТОЙ ВИД [V] · ДЕМО-ДАННЫЕ · ЗАКРЫТЬ [ESC]. Esc closes the topmost drawer/sheet/chat, then returns to Goals.
+- **Footer:** ПОМОЩЬ [F1] · ЧАТ С ИИ [F2] · ПРОСТОЙ ВИД [V] · ДЕМО-ДАННЫЕ · ЗАКРЫТЬ [ESC]. Esc closes the topmost drawer/sheet/chat, then returns to the role's home.
 - **"Обсудить цифры"** pill at bottom-right opens the AI chat panel (right side, ~380 px).
 - Keyboard: F1 help overlay, F2 chat, V plain view, Esc close, `/` focus search where a table has one.
 
 ### 4.2 Owner/manager on mobile (< 768 px)
 
 - Window becomes full-screen; no background map (`ASSUMPTION`: map only ≥ 768 px, for speed on 4G).
-- **Bottom tab bar:** Цели · Заказы · Монтажи · Финансы · Ещё. "Ещё" opens a sheet with the other 7 sections + Settings + language + role switcher (demo).
+- **Bottom tab bar:** Домой · Цели · Заказы · Монтажи · Финансы · Ещё, six equal buttons (H-01; a manager has no Финансы). "Ещё" opens a sheet with the other 7 sections + Settings + language + role switcher (demo).
 - Top bar compresses to: section name, cash, gear. Sprint day moves into the Goals screen. City tabs become a horizontally scrollable chip row.
 - Columns stack: **KPIs → main list → events/side cards**.
 - The chat pill becomes a round button above the bottom bar.
@@ -196,7 +197,17 @@ Route list (Next.js App Router, locale prefix omitted; `ASSUMPTION`: locale live
 
 ## 6. Owner / manager screens
 
-### S-01 Goals — OKRs and weekly tasks (owner home) · MOCKUP: Main · PHASE A
+### S-00 Home — the short summary · `GUESS` (owner, 28/12/2026: «показывать всю краткую сводку, которую необходимо иметь перед глазами»)
+
+Built in H-01. The owner and a manager land here. It is not a module of the role matrix: each block needs the view right of its section, and a closed section is not read at all. The contractor, the accountant and the installer keep the first page they have, which already is their summary (S-25, Finance → Сводка, Hoje).
+
+- **Требует внимания** (urgent first, each line opens the place where it is settled): cases past their answer time · Pix without an order (with the sum) · finished orders waiting for payment (the sum for the owner; red from the day after the work) · payouts due within 3 days (red when late) · paid orders without the installer's pay · jobs of today and tomorrow without building access · clients to remind of a quote · new leads without a quote · open cases. Nothing to do: «Срочного ничего нет».
+- **Figures:** cash now with today's change · income and profit of the month (both owner only) · leads this week · quotes waiting for an answer with their sum · conversion of the last 7 days with its counts (grey below 10 leads) · paid orders and average ticket of the sprint against their targets.
+- **Монтажи сегодня:** time, work, installer, city, status; how many tomorrow. **Спринт:** day, average score, the three key results furthest behind an even pace. **Мои задачи недели:** the person's own open tasks.
+- **One source:** the figures are counted by the sections' own functions (`src/features/home/summary.ts`), so Home and the section never differ. All cities together, as Goals. The server's health and backups stay in Settings and in the urgent Telegram messages.
+- **States:** default loading / error; empty: "Сводка появится, когда в панели будут первые заказы."
+
+### S-01 Goals — OKRs and weekly tasks · MOCKUP: Main · PHASE A
 
 **Layout** (checked against the rendered mockup PDF): two columns on top, tasks full-width below.
 - *Left — Sprint card:* `СПРИНТ 1 · 60 ДНЕЙ`, cities, day `12 из 60`, average OKR score `0,53` (target 0,7), the two launch conditions for Itajaí/Itapema with check/cross (`OKR от 0,7 — сейчас 0,53` ✗, `Прибыль за спринт — R$ 5.640` ✓), link "Карта городов". Below: *Finance week* card (revenue R$ 4.870, costs R$ 1.750, profit R$ 3.120).
@@ -380,6 +391,7 @@ Bottom sheet: title "Assistente", subtitle "Só sobre o seu trabalho: serviços,
 
 | Screen | Owner | Manager | Installer | Contractor | Accountant |
 |---|---|---|---|---|---|
+| Home S-00 | ✓ | ✓ (no money) | — | — | — |
 | Goals S-01–03 | ✓ | own tasks | — | own tasks | — |
 | First steps S-03a | ✓ | view | — | — | — |
 | Orders S-04–09 | ✓ | ✓ (no margin) | — | — | — |

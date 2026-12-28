@@ -1,0 +1,60 @@
+{
+  "home": {
+    "title": "Hoje, {weekday} {date}",
+    "allCities": "Todas as cidades",
+    "open": "Abrir",
+    "empty": "O resumo aparece quando o painel tiver os primeiros pedidos.",
+    "alerts": {
+      "label": "Precisa de atenção",
+      "none": "Nada urgente.",
+      "casesOverdue": "{count, plural, one {# caso passou do prazo de resposta} other {# casos passaram do prazo de resposta}}",
+      "unmatchedPix": "{count, plural, one {# Pix sem pedido} other {# Pix sem pedido}}",
+      "unpaid": "{count, plural, one {# pedido concluído aguarda pagamento} other {# pedidos concluídos aguardam pagamento}}",
+      "payoutsDue": "{count, plural, one {# repasse ao instalador nos próximos 3 dias} other {# repasses aos instaladores nos próximos 3 dias}}",
+      "unaccrued": "{count, plural, one {# pedido pago sem repasse calculado} other {# pedidos pagos sem repasse calculado}}",
+      "accessPending": "{count, plural, one {# serviço hoje ou amanhã sem liberação de acesso} other {# serviços hoje e amanhã sem liberação de acesso}}",
+      "followUps": "{count, plural, one {# cliente para lembrar do orçamento} other {# clientes para lembrar do orçamento}}",
+      "newLeads": "{count, plural, one {# novo contato aguarda orçamento} other {# novos contatos aguardam orçamento}}",
+      "casesOpen": "{count, plural, one {# caso aberto} other {# casos abertos}}"
+    },
+    "kpi": {
+      "cash": "Caixa agora",
+      "today": "{change} hoje",
+      "noOpening": "saldo inicial não informado",
+      "income": "Receita {range}",
+      "profit": "lucro {value}",
+      "leads": "Leads da semana",
+      "leadsDelta": "{delta, number, ::+!} vs. anterior",
+      "quotes": "Orçamentos sem resposta",
+      "quotesSum": "total {value}",
+      "conversion": "Conversão · 7 dias",
+      "ofLeads": "{agreed} de {leads}",
+      "fewData": "poucos dados",
+      "target": "meta {value}",
+      "paid": "Pagos no sprint",
+      "ticket": "Ticket médio · sprint"
+    },
+    "jobs": {
+      "label": "Serviços de hoje",
+      "none": "Nenhum serviço hoje.",
+      "tomorrow": "{count, plural, =0 {Nenhum serviço amanhã.} one {Amanhã: # serviço.} other {Amanhã: # serviços.}}",
+      "accessPending": "Aguardando acesso"
+    },
+    "sprint": {
+      "label": "Sprint {number}",
+      "preparation": "Preparação do sprint",
+      "day": "Dia",
+      "dayValue": "{day} de {length}",
+      "score": "nota média dos objetivos",
+      "behind": "Abaixo do ritmo: {count} de {total}",
+      "onPace": "Todos os resultados estão no ritmo.",
+      "noKeyResults": "Ainda não há resultados-chave."
+    },
+    "tasks": {
+      "label": "Minhas tarefas da semana",
+      "none": "Você não tem tarefas nesta semana.",
+      "done": "Todas as tarefas da semana estão prontas.",
+      "progress": "{done} de {total} prontas"
+    }
+  }
+}

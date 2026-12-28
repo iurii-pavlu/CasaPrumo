@@ -73,7 +73,7 @@ A **company management dashboard** for Casa Prumo: a **mobile-first web app** (P
 | Metrics | Lean Metrics: main metric of the sprint (OMTM), full funnel, leading indicators, channels, unit economics, threshold and anomaly alerts, experiments |
 | Reports | Planner reports, Worker reminders, alerts, Telegram link |
 
-Mobile navigation: bottom tab bar with Goals, Orders, Jobs, Finance + "More".
+Mobile navigation: bottom tab bar with Home, Goals, Orders, Jobs, Finance + "More".
 
 ### 3.2 Expansion stages (configurable, never hard-coded)
 
@@ -97,7 +97,7 @@ Reference: the interface style of business-sim games such as *Big Ambitions*. **
 | Zone | Content |
 |---|---|
 | Top-left | Company name + name of the open section |
-| Top-centre | 11 section icons with labels, coloured rounded squares, a dot under the active one. Mobile: bottom bar (Goals, Orders, Jobs, Finance, "More") |
+| Top-centre | Home (owner and manager, 28/12/2026) and 11 section icons with labels, coloured rounded squares, a dot under the active one. Mobile: bottom bar (Home, Goals, Orders, Jobs, Finance, "More") |
 | Top-right | Cash: R$ balance + today's change (green/red) · "Mon 07/12 · sprint, day 12 of 60" · clock |
 | City tabs | Blumenau, Balneário Camboriú, "All cities"; cities not yet launched greyed with a lock and the launch condition in a tooltip |
 | Footer | Help [F1] · AI chat [F2] · Plain view [V] · Close [Esc] · RU/PT switch |
@@ -106,7 +106,7 @@ Reference: the interface style of business-sim games such as *Big Ambitions*. **
 **Shared components:** card with small-caps header; events feed cards with a coloured border and a type label (blue = new lead, green = Pix received, amber = risk: KR behind or payment late, red = complaint, gold = 5★ review), each with a date and one action button; tabbed tables with sortable columns and trend arrows; KPI strip. On mobile the window is full-screen and columns stack: KPIs → main list → events.
 
 **Key screens (spec for Phase A):**
-- **Goals — OKRs and tasks (owner home).** Left: "Sprint" card (day x/60, average OKR score, the two launch conditions for new cities with checkmarks) + weekly finance summary. Centre: the 4 sprint objectives; each KR as a progress bar with now/target, score, confidence. Right: this week's tasks per person + "Plan from Planner (draft)" button.
+- **Goals — OKRs and tasks.** Left: "Sprint" card (day x/60, average OKR score, the two launch conditions for new cities with checkmarks) + weekly finance summary. Centre: the 4 sprint objectives; each KR as a progress bar with now/target, score, confidence. Right: this week's tasks per person + "Plan from Planner (draft)" button.
 - **Orders — clients and pipeline.** KPI strip (leads this week, lead→quote conversion, average ticket, paid orders). Tabs: Pipeline · Clients · Cases · Price test. Pipeline = 6 columns (new lead → … → lost); order card shows [BLU]/[BC], client, job, quote R$, source. Client drawer on the right: contacts, condo and building access, walls/ceiling, order history, marketing consent, buttons WhatsApp · Quote · Pix charge.
 - **Marketing — channels and events.** Left: city card (leads, conversion, average ticket, CAC this week) + "Website" block (GA4 sessions, WhatsApp clicks). Centre: events feed. Right: table with tabs Channels · Campaigns · Social: spend, leads, lead→quote %, orders, revenue, CAC, ROAS.
 - **Jobs — installer phone.** Language from the user's saved RU/PT switch (seed: PT-BR), big tap targets (≥ 48 px). "Hoje" screen: day route (time, condo, address, building-access status). Job screen: what to do, ceiling/wall type, anchors, checklist → **Iniciar serviço** (start time recorded) → after photos → **Finalizar** → Pix QR for the order amount → "Pago" arrives from the bank webhook. Bottom: the installer's monthly target (e.g. 11 / 30 jobs). Bottom-right: round button for the work-only AI chat.

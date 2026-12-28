@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./fixtures";
 
 const sections = [
+  ["Домой", "Сводка", "/home"],
   ["Цели", "Цели и задачи", "/goals"],
   ["Заказы", "Заказы и клиенты", "/orders"],
   ["Монтажи", "Монтажи", "/jobs"],
@@ -23,13 +24,14 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-test("opens Goals in the shell with the demo header numbers", async ({ page }) => {
+test("opens Home in the shell with the demo header numbers", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/");
-  await expect(page).toHaveURL(/\/goals$/);
-  await expect(page.getByTestId("section-title")).toHaveText("Цели и задачи");
-  await expect(page.getByText("R$ 8.430")).toBeVisible();
-  await expect(page.getByText("+R$ 980")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("section-title")).toHaveText("Сводка");
+  const cash = page.getByLabel("Касса", { exact: true });
+  await expect(cash).toContainText("R$ 8.430");
+  await expect(cash).toContainText("+R$ 980");
   expect(errors).toEqual([]);
 });
 
@@ -85,7 +87,7 @@ test("Discuss with AI opens the chat with the topic", async ({ page }) => {
 test.describe("desktop keyboard and plain view", () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) < 768, "footer and map are desktop-only");
 
-  test("F2 toggles chat, Esc closes it and then returns to Goals", async ({ page }) => {
+  test("F2 toggles chat, Esc closes it and then returns Home", async ({ page }) => {
     await page.goto("/metrics");
     await page.waitForLoadState("networkidle");
     await page.keyboard.press("F2");
@@ -93,7 +95,7 @@ test.describe("desktop keyboard and plain view", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("region", { name: "ИИ-помощник" })).toBeHidden();
     await page.keyboard.press("Escape");
-    await expect(page).toHaveURL(/\/goals$/);
+    await expect(page).toHaveURL(/\/home$/);
   });
 
   test("V turns on plain view without the map and remembers it", async ({ page }) => {
@@ -126,10 +128,10 @@ test.describe("phone navigation and roles", () => {
     return page.getByRole("navigation", { name: "Нижняя навигация" });
   }
 
-  test("the bottom bar shows four sections and Ещё holds the rest", async ({ page }) => {
+  test("the bottom bar shows Home, four sections and Ещё holds the rest", async ({ page }) => {
     await page.goto("/goals");
     await page.waitForLoadState("networkidle");
-    for (const label of ["Цели", "Заказы", "Монтажи", "Финансы", "Ещё"]) {
+    for (const label of ["Домой", "Цели", "Заказы", "Монтажи", "Финансы", "Ещё"]) {
       await expect(bottomBar(page).getByText(label, { exact: true })).toBeVisible();
     }
     await page.getByRole("button", { name: "Ещё" }).click();
@@ -181,7 +183,7 @@ test("serves the PWA manifest and icons", async ({ page, request }) => {
   const manifest = await request.get("/manifest.webmanifest");
   expect(manifest.ok()).toBe(true);
   const body = await manifest.json();
-  expect(body).toMatchObject({ name: "Casa Prumo", display: "standalone", start_url: "/goals" });
+  expect(body).toMatchObject({ name: "Casa Prumo", display: "standalone", start_url: "/home" });
   for (const icon of body.icons as { src: string }[]) {
     expect((await request.get(icon.src)).ok(), icon.src).toBe(true);
   }
