@@ -14,6 +14,7 @@
  * anything real, and it never writes to the database itself; the app books
  * what the mock bank reports, as it would for Banco Inter.
  */
+import { isLocalAppUrl } from "@/lib/env";
 import { readPixConfig } from "./config";
 import { InterMockAdapter } from "./mock-adapter";
 import { createFilePixStore, MOCK_DIR_VAR } from "./mock-file-store";
@@ -73,21 +74,6 @@ export function parsePixPayArgs(argv: readonly string[]): PixPayArgs {
   if (!noTxid && orderNumber === null) throw new Error("Give the order number, or --no-txid");
   if (noTxid && amountCents === null) throw new Error("A Pix with --no-txid needs --amount");
   return { orderNumber, amountCents, payerName, webhook };
-}
-
-/** Empty (the script's default, http://localhost:3000) or an http(s) address on this PC. */
-export function isLocalAppUrl(value: string | undefined): boolean {
-  if (!value) return true;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  return (
-    (url.protocol === "http:" || url.protocol === "https:") &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-  );
 }
 
 /** The stand-in bank in INTER_MOCK_DIR, or an Error saying why this run may not pay. */

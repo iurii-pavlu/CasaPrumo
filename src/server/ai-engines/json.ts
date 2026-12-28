@@ -1,4 +1,4 @@
-/** What the three adapters share: reading a provider's JSON without trusting its shape. */
+/** What the adapters share: reading a provider's JSON without trusting its shape. */
 import { AiEngineError, type AiEngineErrorCode } from "./errors";
 import type { AiRequest, AiTransport } from "./transport";
 
@@ -25,8 +25,14 @@ const byStatus: Record<number, AiEngineErrorCode> = {
   429: "RATE_LIMITED",
 };
 
-/** OpenAI answers 429 to an account with no money; waiting does not help there. */
-const NO_MONEY = new Set(["insufficient_quota", "billing_hard_limit_reached", "billing_error"]);
+/** OpenAI and Moonshot answer 429 to an account with no money; waiting does not help there. */
+const NO_MONEY = new Set([
+  "insufficient_quota",
+  "billing_hard_limit_reached",
+  "billing_error",
+  // Moonshot: no balance, also a 429.
+  "exceeded_current_quota_error",
+]);
 
 function refusal(who: string, status: number, body: unknown): AiEngineError {
   const error = isObject(body) && isObject(body.error) ? body.error : {};

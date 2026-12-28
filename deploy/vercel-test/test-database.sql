@@ -1918,11 +1918,54 @@ CREATE TABLE "public"."ai_connections" (
     "updated_by" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "provider" "text",
+    "cached_input_cents_per_mtok" integer,
+    "daily_cap_usd_cents" integer,
+    "last_test_at" timestamp with time zone,
+    "last_test_latency_ms" integer,
+    "last_test_error" "text",
+    CONSTRAINT "ai_connections_cached_price" CHECK ((("cached_input_cents_per_mtok" IS NULL) OR (("cached_input_cents_per_mtok" >= 0) AND ("cached_input_cents_per_mtok" <= "input_cents_per_mtok")))),
+    CONSTRAINT "ai_connections_daily_cap" CHECK (((("engine" IS NULL) = ("daily_cap_usd_cents" IS NOT NULL)) AND (("daily_cap_usd_cents" IS NULL) OR (("daily_cap_usd_cents" >= 1) AND ("daily_cap_usd_cents" <= 10000))))),
     CONSTRAINT "ai_connections_enabled" CHECK (((NOT "enabled") OR ("key_enc" IS NOT NULL))),
     CONSTRAINT "ai_connections_engine" CHECK ((("engine" IS NULL) OR ((((("engine")::"text" = 'chatgpt'::"text") AND ("type" = 'openai_responses'::"text")) OR ((("engine")::"text" = 'perplexity'::"text") AND ("type" = 'perplexity_agent'::"text"))) OR ((("engine")::"text" = 'claude'::"text") AND ("type" = 'anthropic_messages'::"text"))))),
     CONSTRAINT "ai_connections_key" CHECK (((("key_enc" IS NULL) = ("key_last4" IS NULL)) AND (("key_enc" IS NULL) OR (("key_enc" ~~ 'v1:%'::"text") AND ("char_length"("key_last4") = 4))))),
     CONSTRAINT "ai_connections_prices" CHECK ((LEAST("input_cents_per_mtok", "output_cents_per_mtok", "search_cents_per_k") >= 0)),
-    CONSTRAINT "ai_connections_type" CHECK (("type" = ANY (ARRAY['openai_responses'::"text", 'perplexity_agent'::"text", 'anthropic_messages'::"text"])))
+    CONSTRAINT "ai_connections_provider" CHECK (((("type" = 'openai_chat'::"text") = ("provider" IS NOT NULL)) AND (("provider" IS NULL) OR ("provider" = ANY (ARRAY['moonshot'::"text", 'deepseek'::"text"]))))),
+    CONSTRAINT "ai_connections_type" CHECK (("type" = ANY (ARRAY['openai_responses'::"text", 'perplexity_agent'::"text", 'anthropic_messages'::"text", 'openai_chat'::"text"])))
+);
+
+
+--
+-- Name: ai_routes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_routes" (
+    "use_case" "text" NOT NULL,
+    "connection_id" "uuid" NOT NULL,
+    "fallback_connection_id" "uuid",
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ai_routes_fallback" CHECK (("fallback_connection_id" <> "connection_id")),
+    CONSTRAINT "ai_routes_use_case" CHECK (("use_case" = ANY (ARRAY['plannerReports'::"text", 'ownerChat'::"text", 'contractorChat'::"text", 'installerChat'::"text", 'installerFilter'::"text", 'worker'::"text"])))
+);
+
+
+--
+-- Name: ai_usage_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE "public"."ai_usage_daily" (
+    "id" "uuid" DEFAULT "public"."uuid_generate_v7"() NOT NULL,
+    "date" "date" NOT NULL,
+    "connection_id" "uuid" NOT NULL,
+    "user_id" "uuid",
+    "model" "text" NOT NULL,
+    "questions" integer DEFAULT 0 NOT NULL,
+    "calls" integer DEFAULT 0 NOT NULL,
+    "tokens_in" bigint DEFAULT 0 NOT NULL,
+    "tokens_out" bigint DEFAULT 0 NOT NULL,
+    "cost_usd_micros" bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT "ai_usage_daily_counts" CHECK ((LEAST(("questions")::bigint, ("calls")::bigint, "tokens_in", "tokens_out", "cost_usd_micros") >= 0))
 );
 
 
@@ -3638,6 +3681,25 @@ CREATE TABLE "public"."users" (
 
 
 --
+-- Name: v_ai_usage; Type: VIEW; Schema: reporting; Owner: -
+--
+
+CREATE VIEW "reporting"."v_ai_usage" WITH ("security_barrier"='true') AS
+ SELECT "d"."date" AS "day",
+    "u"."name" AS "person",
+    "c"."name" AS "connection",
+    "d"."model",
+    "d"."questions",
+    "d"."calls",
+    "d"."tokens_in",
+    "d"."tokens_out",
+    "d"."cost_usd_micros"
+   FROM (("public"."ai_usage_daily" "d"
+     JOIN "public"."ai_connections" "c" ON (("c"."id" = "d"."connection_id")))
+     LEFT JOIN "public"."users" "u" ON (("u"."id" = "d"."user_id")));
+
+
+--
 -- Name: v_audit; Type: VIEW; Schema: reporting; Owner: -
 --
 
@@ -4449,7 +4511,8 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, 'c59dbde78502c00d72a4cbc87dcee0f8218923c4abae4dc0b39feca04665fbfb', 1798470955763);
+	(55, 'c59dbde78502c00d72a4cbc87dcee0f8218923c4abae4dc0b39feca04665fbfb', 1798470955763),
+	(56, '4a4cee5af4c3ce3a0833358f4bf35555542164d6b0a0379f7282649689020eff', 1798490570097);
 
 
 --
@@ -4570,6 +4633,18 @@ INSERT INTO "public"."ad_spend_daily" ("id", "campaign_id", "date", "spend_cents
 
 --
 -- Data for Name: ai_connections; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_routes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: ai_usage_daily; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -5516,7 +5591,7 @@ INSERT INTO "public"."users" ("id", "name", "email", "phone_e164", "role", "posi
 -- Name: __drizzle_migrations_id_seq; Type: SEQUENCE SET; Schema: drizzle; Owner: -
 --
 
-SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 55, true);
+SELECT pg_catalog.setval('"drizzle"."__drizzle_migrations_id_seq"', 56, true);
 
 
 --
@@ -5667,6 +5742,30 @@ ALTER TABLE ONLY "public"."ad_spend_daily"
 
 ALTER TABLE ONLY "public"."ai_connections"
     ADD CONSTRAINT "ai_connections_pkey" PRIMARY KEY ("id");
+
+
+--
+-- Name: ai_routes ai_routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_routes"
+    ADD CONSTRAINT "ai_routes_pkey" PRIMARY KEY ("use_case");
+
+
+--
+-- Name: ai_usage_daily ai_usage_daily_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_usage_daily"
+    ADD CONSTRAINT "ai_usage_daily_key" UNIQUE NULLS NOT DISTINCT ("date", "connection_id", "user_id", "model");
+
+
+--
+-- Name: ai_usage_daily ai_usage_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_usage_daily"
+    ADD CONSTRAINT "ai_usage_daily_pkey" PRIMARY KEY ("id");
 
 
 --
@@ -7623,6 +7722,46 @@ ALTER TABLE ONLY "public"."ai_connections"
 
 
 --
+-- Name: ai_routes ai_routes_connection_id_ai_connections_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_routes"
+    ADD CONSTRAINT "ai_routes_connection_id_ai_connections_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."ai_connections"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_routes ai_routes_fallback_connection_id_ai_connections_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_routes"
+    ADD CONSTRAINT "ai_routes_fallback_connection_id_ai_connections_id_fk" FOREIGN KEY ("fallback_connection_id") REFERENCES "public"."ai_connections"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_routes ai_routes_updated_by_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_routes"
+    ADD CONSTRAINT "ai_routes_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_usage_daily ai_usage_daily_connection_id_ai_connections_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_usage_daily"
+    ADD CONSTRAINT "ai_usage_daily_connection_id_ai_connections_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."ai_connections"("id") ON DELETE RESTRICT;
+
+
+--
+-- Name: ai_usage_daily ai_usage_daily_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY "public"."ai_usage_daily"
+    ADD CONSTRAINT "ai_usage_daily_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+--
 -- Name: ai_visibility_prompts ai_visibility_prompts_city_id_cities_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8768,6 +8907,46 @@ CREATE POLICY "ai_connections_read" ON "public"."ai_connections" FOR SELECT TO "
 --
 
 CREATE POLICY "ai_connections_write" ON "public"."ai_connections" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_routes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_routes" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_routes ai_routes_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_routes_read" ON "public"."ai_routes" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_routes ai_routes_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_routes_write" ON "public"."ai_routes" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_usage_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE "public"."ai_usage_daily" ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ai_usage_daily ai_usage_daily_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_usage_daily_read" ON "public"."ai_usage_daily" FOR SELECT TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['owner'::"text", 'system'::"text"]));
+
+
+--
+-- Name: ai_usage_daily ai_usage_daily_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "ai_usage_daily_write" ON "public"."ai_usage_daily" TO "casaprumo_app" USING ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"])) WITH CHECK ("public"."app_scope_in"(VARIADIC ARRAY['system'::"text"]));
 
 
 --
@@ -10092,6 +10271,20 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_connections" TO "casaprumo_app"
 
 
 --
+-- Name: TABLE "ai_routes"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."ai_routes" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "ai_usage_daily"; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."ai_usage_daily" TO "casaprumo_app";
+
+
+--
 -- Name: TABLE "ai_visibility_prompts"; Type: ACL; Schema: public; Owner: -
 --
 
@@ -10670,6 +10863,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."updater_state" TO "casaprum
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."users" TO "casaprumo_app";
+
+
+--
+-- Name: TABLE "v_ai_usage"; Type: ACL; Schema: reporting; Owner: -
+--
+
+GRANT SELECT ON TABLE "reporting"."v_ai_usage" TO "casaprumo_agent_owner";
 
 
 --

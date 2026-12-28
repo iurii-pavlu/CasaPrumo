@@ -198,6 +198,13 @@ export const reportingViews: readonly ReportingView[] = [
     period: "day",
     task: "C-07",
   },
+  {
+    name: "v_ai_usage",
+    row: "São Paulo day × person × AI connection × model: questions asked, calls made, tokens read and written, cost in millionths of a US dollar (cost_usd_micros); person empty for the server's own work",
+    roles: ["owner"],
+    period: "day",
+    task: "H-02",
+  },
 ];
 
 /** The PostgreSQL role an agent of `role` runs as. */
