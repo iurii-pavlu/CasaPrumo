@@ -120,25 +120,45 @@ async function liveRefundsOf(tx: DbExecutor, paymentId: string): Promise<number>
   return Number(row?.cents ?? 0);
 }
 
+/** The typed money a held devolução may be (S1d-5, S1d-6). */
+export interface TypedTwin {
+  /** The typed refund the message names: the one it most likely is, or the oldest of several. */
+  id: string;
+  refundedAt: Date;
+  /** That refund's amount; with several, what of them all no clash is matched to yet. */
+  amountCents: number;
+  /** Other typed refunds it may be instead (one refund found). */
+  others: number;
+  /**
+   * When no one typed refund is enough: all the typed refunds with something left, oldest first
+   * (several together are enough: the bank returned them as one sum; or `part`).
+   */
+  several: string[] | null;
+  /**
+   * All the typed money left is less than the devolução (S1d-6): it may be inside it, with other
+   * money; the owner matches the typed refunds and the rest is booked as the bank's, or says other money.
+   */
+  part: boolean;
+}
+
 /**
- * A live refund the owner typed on this payment whose part that no clash is matched to yet is at
- * least this amount (S1d-5): the bank's devolução may be that money, whole or in part. The one whose
- * unmatched part is exactly this amount comes first, then the oldest, so the owner's message names
- * the refund it most likely is; `others` counts the other refunds it may be. A false hold costs the
- * owner one press («другие деньги»); a false booking cannot be undone.
+ * The live refunds the owner typed on this payment and what of each no clash is matched to yet
+ * (`payment_refund_clash_matches`), oldest first.
  */
-async function typedTwin(
+export async function typedLeft(
   tx: DbExecutor,
   paymentId: string,
-  amountCents: number,
-): Promise<{ id: string; refundedAt: Date; amountCents: number; others: number } | null> {
-  const left = sql<number>`(${schema.paymentRefunds.amountCents} - coalesce((select sum(c.amount_cents)
-    from payment_refund_clashes c where c.resolved_refund_id = ${schema.paymentRefunds.id}), 0))`;
+): Promise<
+  { id: string; refundedAt: Date; amountCents: number; leftCents: number; method: string | null }[]
+> {
   const rows = await tx
     .select({
       id: schema.paymentRefunds.id,
       refundedAt: schema.paymentRefunds.refundedAt,
       amountCents: schema.paymentRefunds.amountCents,
+      method: schema.paymentRefunds.method,
+      matched: sql<string>`coalesce((select sum(m.amount_cents) from payment_refund_clash_matches m
+        where m.refund_id = payment_refunds.id and m.released_at is null), 0)::text`,
     })
     .from(schema.paymentRefunds)
     .where(
@@ -146,16 +166,53 @@ async function typedTwin(
         eq(schema.paymentRefunds.paymentId, paymentId),
         eq(schema.paymentRefunds.source, "owner"),
         isNull(schema.paymentRefunds.reversedAt),
-        sql`${left} >= ${amountCents}`,
       ),
     )
-    .orderBy(
-      sql`(${left} = ${amountCents}) desc`,
-      schema.paymentRefunds.refundedAt,
-      schema.paymentRefunds.id,
-    );
-  const [first] = rows;
-  return first ? { ...first, others: rows.length - 1 } : null;
+    .orderBy(schema.paymentRefunds.refundedAt, schema.paymentRefunds.id);
+  return rows.map((r) => ({
+    id: r.id,
+    refundedAt: r.refundedAt,
+    amountCents: Number(r.amountCents),
+    method: r.method,
+    leftCents: Number(r.amountCents) - Number(r.matched),
+  }));
+}
+
+/**
+ * The typed money a devolução that fits may be (S1d-5, S1d-6): a live refund the owner typed on this
+ * payment whose part that no clash is matched to yet is at least this amount (the one whose part is
+ * exactly this amount first, then the oldest, so the owner's message names the refund it most likely
+ * is), or, when no one refund is enough, all the typed refunds with something left: together they
+ * are enough (the bank returned them as one sum) or are a part of it (the rest is other money). Any
+ * typed money not matched yet may be in a devolução, so it is never booked without the owner's word.
+ * A false hold costs the owner one press («другие деньги»); a false booking cannot be undone.
+ */
+async function typedTwin(tx: DbExecutor, paymentId: string, amountCents: number): Promise<TypedTwin | null> {
+  const open = (await typedLeft(tx, paymentId)).filter((r) => r.leftCents > 0);
+  if (open.length === 0) return null;
+  const enough = open
+    .filter((r) => r.leftCents >= amountCents)
+    .sort((a, b) => Number(b.leftCents === amountCents) - Number(a.leftCents === amountCents));
+  const [one] = enough;
+  if (one)
+    return {
+      id: one.id,
+      refundedAt: one.refundedAt,
+      amountCents: one.amountCents,
+      others: open.length - 1,
+      several: null,
+      part: false,
+    };
+  // No one refund is enough: several together are, or all of them are a part of the devolução.
+  const total = open.reduce((sum, r) => sum + r.leftCents, 0);
+  return {
+    id: open[0]!.id,
+    refundedAt: open[0]!.refundedAt,
+    amountCents: total,
+    others: 0,
+    several: open.map((r) => r.id),
+    part: total < amountCents,
+  };
 }
 
 /** The devolução's instant: the bank's time when it sent one, kept between the Pix and now. */
@@ -186,16 +243,34 @@ const twinText = (
     typedOn: string;
     typedCents: number;
     others: number;
+    several: number;
+    part: boolean;
   },
   locale: BotLocale,
 ): string =>
-  locale === "ru"
-    ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
-        c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
-      }, а вы ${c.typedOn} записали вручную возврат на ${formatMoney(c.typedCents)}. Если это он, его часть${c.others > 0 ? " или другой ваш возврат по этому платежу" : ""}, отметьте это в том возврате. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
-    : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
-        c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
-      }, e você registrou à mão em ${c.typedOn} uma devolução de ${formatMoney(c.typedCents)}. Se é ela, parte dela${c.others > 0 ? " ou outra devolução sua deste pagamento" : ""}, marque isso nesse registro. Se é outro dinheiro, marque isso: o painel registra a do banco. Até lá ela não é lançada.`;
+  c.part
+    ? locale === "ru"
+      ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
+          c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
+        }, а вы с ${c.typedOn} записали вручную возвраты по этому платежу на ${formatMoney(c.typedCents)}. Если они входят в этот возврат банка, отметьте это: остальное панель запишет как возврат банка. Если это другие деньги, отметьте это: панель запишет возврат банка целиком. До ответа он не записан.`
+      : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
+          c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
+        }, e você registrou à mão desde ${c.typedOn} devoluções deste pagamento somando ${formatMoney(c.typedCents)}. Se elas fazem parte desta devolução do banco, marque isso: o painel lança o resto como devolução do banco. Se é outro dinheiro, marque isso: o painel lança a do banco inteira. Até lá ela não é lançada.`
+    : c.several > 1
+      ? locale === "ru"
+        ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
+            c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
+          }, а вы с ${c.typedOn} записали вручную ${c.several} возврата по этому платежу на ${formatMoney(c.typedCents)}. Если банк вернул их одной суммой, отметьте это в них. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
+        : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
+            c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
+          }, e você registrou à mão desde ${c.typedOn} ${c.several} devoluções deste pagamento, somando ${formatMoney(c.typedCents)}. Se o banco as devolveu numa soma só, marque isso nelas. Se é outro dinheiro, marque isso: o painel registra a do banco. Até lá ela não é lançada.`
+      : locale === "ru"
+        ? `Casa Prumo: банк вернул ${formatMoney(c.amountCents)} по Pix на ${formatMoney(c.paidCents)}${
+            c.orderNumber ? `, заказ ${c.orderNumber}` : ", Pix без заказа"
+          }, а вы ${c.typedOn} записали вручную возврат на ${formatMoney(c.typedCents)}. Если это он, его часть${c.others > 0 ? " или другой ваш возврат по этому платежу" : ""}, отметьте это в том возврате. Если это другие деньги, отметьте это: панель запишет возврат банка. До ответа он не записан.`
+        : `Casa Prumo: o banco devolveu ${formatMoney(c.amountCents)} do Pix de ${formatMoney(c.paidCents)}${
+            c.orderNumber ? `, pedido ${c.orderNumber}` : ", Pix sem pedido"
+          }, e você registrou à mão em ${c.typedOn} uma devolução de ${formatMoney(c.typedCents)}. Se é ela, parte dela${c.others > 0 ? " ou outra devolução sua deste pagamento" : ""}, marque isso nesse registro. Se é outro dinheiro, marque isso: o painel registra a do banco. Até lá ela não é lançada.`;
 
 /**
  * Writes the rows of the `DEVOLVIDO` refunds of `pix` that have none yet (and
@@ -207,7 +282,7 @@ const twinText = (
 export async function bookBankRefunds(
   tx: DbExecutor,
   audit: AuditRecorder,
-  pix: ReceivedPix,
+  pix: Pick<ReceivedPix, "e2eId" | "refunds">,
   payment: PaymentForRefunds,
   order: OrderForRefunds | null,
   now: Date,
@@ -390,15 +465,15 @@ export async function bookBankRefunds(
 async function keepClash(
   tx: DbExecutor,
   audit: AuditRecorder,
-  pix: ReceivedPix,
+  pix: Pick<ReceivedPix, "e2eId" | "refunds">,
   payment: PaymentForRefunds,
   label: string | null,
   refund: PixRefund,
   live: number,
   paymentStatus: string,
   now: Date,
-  /** The typed refund it may be, whole or a part (S1d-5); null for a devolução that does not fit. */
-  typed: { id: string; refundedAt: Date; amountCents: number; others: number } | null = null,
+  /** The typed money it may be, one refund or several (S1d-5, S1d-6); null when it does not fit. */
+  typed: TypedTwin | null = null,
 ): Promise<void> {
   const [clash] = await tx
     .insert(schema.paymentRefundClashes)
@@ -419,7 +494,7 @@ async function keepClash(
     summaryRu: typed
       ? `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
           label ? `заказа ${label}` : "без заказа"
-        }, а владелец записал вручную возврат на ${formatMoney(typed.amountCents)}: возврат банка не записан, ждёт ответа владельца, тот же ли это возврат или его часть`
+        }, а владелец записал вручную ${typed.several ? `${typed.several.length} возврата на ${formatMoney(typed.amountCents)}` : `возврат на ${formatMoney(typed.amountCents)}`}: возврат банка не записан, ждёт ответа владельца, те же ли это деньги`
       : `Банк вернул ${formatMoney(refund.amountCents)} по Pix на ${formatMoney(payment.amountCents)} ${
           label ? `заказа ${label}` : "без заказа"
         }, а возвраты по этому платежу уже ${formatMoney(live)}${
@@ -435,7 +510,10 @@ async function keepClash(
         liveRefundsCents: live,
         paymentCents: payment.amountCents,
         paymentStatus,
-        ...(typed && { sameAmountAsRefundId: typed.id, otherTypedRefunds: typed.others }),
+        ...(typed &&
+          (typed.several
+            ? { typedRefundIds: typed.several, typedPartOnly: typed.part }
+            : { sameAmountAsRefundId: typed.id, otherTypedRefunds: typed.others })),
       },
     },
   });
@@ -449,6 +527,8 @@ async function keepClash(
         typedOn: typed ? formatDayRu(typed.refundedAt) : "",
         typedCents: typed?.amountCents ?? 0,
         others: typed?.others ?? 0,
+        several: typed?.several?.length ?? 0,
+        part: typed?.part ?? false,
       };
       const ru = typed ? twinText(texts, "ru") : clashText(texts, "ru");
       const pt = typed ? twinText(texts, "pt-BR") : clashText(texts, "pt-BR");
