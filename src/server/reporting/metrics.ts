@@ -65,7 +65,8 @@ const channelSum = (column: "spend_cents" | "paid" | "revenue_cents"): Part => (
   view: "v_channel_performance",
   agg: "sum",
   column,
-  where: `${column} > 0`,
+  // A day entered as R$ 0 is known spend; a row with none entered is not.
+  where: column === "spend_cents" ? "spend_cents is not null" : `${column} > 0`,
   period: { column: "day", type: "date" },
   city: false,
   channel: true,

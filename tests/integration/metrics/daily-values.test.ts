@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { MetricKey } from "@/features/metrics/definitions";
-import { pct } from "@/features/metrics/logic";
+import { cacCents, pct } from "@/features/metrics/logic";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import type { DbExecutor } from "@/server/audit";
 import { metricsRefresh, metricsSnapshot } from "@/server/jobs/metric-values";
-import { daysOf } from "@/server/metrics/daily";
+import { daysOf, figureOf } from "@/server/metrics/daily";
 import { refreshMetricValues, snapshotMetricValues } from "@/server/metrics/values";
 import { queryMetrics } from "@/server/reporting/metrics";
 import { channelOfSource, loadMetricsData } from "@/server/repositories/db/metrics";
@@ -71,8 +71,7 @@ async function expectAsQueryMetrics(tx: DbExecutor, ranges: readonly Range[]) {
         const answer = await queryMetrics(inside(tx), owner, { metric, period, groupBy }, NOW);
         const total = (await stored(tx, metric, period, "all")).get("")!;
         expect([total.value, total.per], label).toEqual([answer.counts.value, answer.counts.per ?? null]);
-        // A day of spend entered as zero is an entry here and no row there; the amounts are the same.
-        if (metric !== "ad_spend") expect(total.n, label).toBe(answer.n);
+        expect(total.n, label).toBe(answer.n);
         const live = new Map(
           answer.groups!.map((g): [string, Sum] => [
             g.group,
@@ -144,6 +143,35 @@ describe("metric_values (C-13)", () => {
           paid: c.paid,
           revenue: c.revenueCents,
         });
+
+      // The CAC itself, where zero and not known differ: Maps entered R$ 0 and shows R$ 0, a referral
+      // has no spend entered and shows «—», on the screen, in query_metrics and from the stored rows.
+      const spent = await rows<{ source: string; numerator: number | null; per: number }>(
+        tx,
+        sql`select coalesce(channel::text, '') as source, sum(numerator)::float8 as numerator,
+                   sum(denominator)::float8 as per
+            from metric_values where metric_key = 'cac' and date between ${WEEK.from}::date and ${WEEK.to}::date
+            group by channel`,
+      );
+      const storedCac = Object.fromEntries(
+        spent.map((s) => [s.source, figureOf({ metric: "cac", numerator: s.numerator, denominator: s.per })]),
+      );
+      expect(storedCac).toMatchObject({ ig_ads: 5_000, google_maps: 0, referral: null, google_ads: null });
+      const live = await queryMetrics(
+        inside(tx),
+        personId,
+        { metric: "cac", period: WEEK, groupBy: "channel" },
+        NOW,
+      );
+      for (const g of live.groups!) expect(storedCac[g.group], g.group).toBe(g.value);
+      const shown = Object.fromEntries(screen.channels.map((c) => [c.channel, cacCents(c)]));
+      for (const [source, channel] of [
+        ["ig_ads", "metaWhatsapp"],
+        ["google_ads", "googleAds"],
+        ["google_maps", "googleMaps"],
+        ["referral", "referrals"],
+      ] as const)
+        expect(storedCac[source], source).toBe(shown[channel]);
 
       expect((await stored(tx, "lead_to_agreed_quote", WEEK, "all")).get("")).toMatchObject({
         value: screen.omtm.agreed,
@@ -258,6 +286,12 @@ describe("metric_values (C-13)", () => {
   it("keeps the number of cases, and tells zero from not known and from not counted", async () => {
     await inWorld(async (tx) => {
       await week(tx);
+      // Maps: R$ 0 entered for the day its order was paid.
+      await rows(
+        tx,
+        sql`insert into ad_spend_daily (campaign_id, date, spend_cents, source)
+            select id, '2027-03-15', 0, 'manual' from campaigns where code = 'TSD01'`,
+      );
       await snapshotMetricValues(tx, NIGHT);
       const read = (metric: MetricKey, day: string) =>
         rows<{ channel: string | null; numerator: string | null; value: string | null; n: number }>(
@@ -282,11 +316,18 @@ describe("metric_values (C-13)", () => {
       expect(await read("ad_spend", "2027-03-14")).toEqual([
         { channel: null, numerator: null, value: null, n: 0 },
       ]);
-      // 10/03: spend entered as zero is a zero, and never a CAC.
+      // 10/03: spend entered as zero is a zero; with no order paid that day there is no CAC.
       const maps = (await read("ad_spend", "2027-03-10")).find((r) => r.channel === "google_maps");
       expect(maps).toMatchObject({ numerator: "0", value: "0.00", n: 1 });
       const mapsCac = (await read("cac", "2027-03-10")).find((r) => r.channel === "google_maps");
       expect(mapsCac).toMatchObject({ numerator: "0", value: null });
+      // An order paid on a day with R$ 0 entered cost R$ 0; with none entered it is not known.
+      expect(await read("cac", "2027-03-15")).toEqual([
+        { channel: "google_maps", numerator: "0", value: "0.00", n: 1 },
+      ]);
+      expect(await read("cac", "2027-03-13")).toEqual([
+        { channel: "referral", numerator: null, value: null, n: 1 },
+      ]);
       // Every past day since the first one has every metric; a day before it was not counted.
       const perDay = await rows<{ metrics: number; days: number }>(
         tx,

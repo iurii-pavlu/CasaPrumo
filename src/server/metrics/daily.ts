@@ -101,15 +101,16 @@ export const metricsByDay: readonly MetricKey[] = [
 
 const unitOf = new Map(metricRegistry.map((m) => [m.key, m.unit]));
 
-/** The row's own figure in the metric's unit, rounded as `query_metrics` answers. */
+/**
+ * The row's own figure in the metric's unit, rounded as `query_metrics` answers. Spend entered as
+ * zero is a CAC of R$ 0; none entered is no CAC (`cacCents`).
+ */
 export function figureOf({
   metric,
   numerator,
   denominator,
 }: Pick<DayFigure, "metric" | "numerator" | "denominator">): number | null {
   if (numerator === null || denominator === 0) return null;
-  // Spend entered as zero gives no CAC, as on the screen: a customer never cost R$ 0.
-  if (metric === "cac" && numerator === 0) return null;
   return roundFigure(unitOf.get(metric)!, denominator === null ? numerator : numerator / denominator);
 }
 

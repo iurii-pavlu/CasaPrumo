@@ -44,12 +44,15 @@ export function pct(n: number, d: number): number | null {
   return d > 0 ? Math.round((n / d) * 100) : null;
 }
 
-/** Ad spend ÷ orders paid, whole centavos; null when no spend was entered or nobody paid (C-07). */
+/**
+ * Ad spend ÷ orders paid, whole centavos (C-07). Null when no spend was entered
+ * or nobody paid; spend entered as zero is a CAC of R$ 0.
+ */
 export function cacCents({ spendCents, paid }: Pick<CacFigure, "spendCents" | "paid">): number | null {
-  return spendCents && paid > 0 ? Math.round(spendCents / paid) : null;
+  return spendCents !== null && paid > 0 ? Math.round(spendCents / paid) : null;
 }
 
-/** How many times one order's margin covers a customer's cost; from the exact CAC, not the rounded one. */
+/** How many times one order's margin covers a customer's cost, from the exact CAC; null when it is unknown or zero. */
 export function marginToCac(
   marginCents: number,
   { spendCents, paid }: Pick<CacFigure, "spendCents" | "paid">,

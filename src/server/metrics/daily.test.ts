@@ -25,11 +25,11 @@ describe("daily metric values (C-13)", () => {
       ["cac", 20_001, 5, 4_000],
       ["roas", 230_000, 20_001, 11.5],
       ["order_margin", -150, 4, -37],
-      // No lead, no order paid, no spend entered, spend entered as zero.
+      // No lead, no order paid, no spend entered (not known), spend entered as zero (R$ 0).
       ["lead_to_agreed_quote", 1, 0, null],
       ["cac", 20_001, 0, null],
       ["cac", null, 2, null],
-      ["cac", 0, 2, null],
+      ["cac", 0, 2, 0],
       ["ad_spend", null, null, null],
       ["ad_spend", 0, null, 0],
     ] as const;

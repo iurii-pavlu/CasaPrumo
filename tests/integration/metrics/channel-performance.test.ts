@@ -26,6 +26,7 @@ describe("CAC per channel (C-07)", () => {
         expect(await groups("ad_spend", "channel")).toEqual({
           ig_ads: 15_000,
           google_ads: 3_000,
+          google_maps: 0,
           other: 2_001,
         });
 
@@ -35,15 +36,21 @@ describe("CAC per channel (C-07)", () => {
           n: 5,
           fewData: true,
         });
-        // Paid without spend, or spend without an order paid: not known, never R$ 0.
+        // Spend entered as zero is R$ 0; none entered, or no order paid, is not known.
         expect(await groups("cac", "channel")).toEqual({
           ig_ads: 5_000,
           google_ads: null,
-          google_maps: null,
+          google_maps: 0,
           other: null,
           referral: null,
         });
-        expect(await groups("cac", "campaign")).toEqual({ "": null, TSA01: 7_500, TSB01: null, TSC01: null });
+        expect(await groups("cac", "campaign")).toEqual({
+          "": null,
+          TSA01: 7_500,
+          TSB01: null,
+          TSC01: null,
+          TSD01: null,
+        });
 
         expect(await ask("roas")).toMatchObject({
           value: 11.5,
@@ -98,7 +105,7 @@ describe("CAC per channel (C-07)", () => {
         ["metaWhatsapp", 15_000, "2027-03-12", 4, 4, 3, 100_000, 5_000],
         ["instagramBot", null, null, 0, 0, 0, 0, null],
         ["googleAds", 3_000, "2027-03-11", 0, 0, 0, 0, null],
-        ["googleMaps", 0, "2027-03-10", 0, 0, 1, 70_000, null],
+        ["googleMaps", 0, "2027-03-10", 0, 0, 1, 70_000, 0],
         ["referrals", null, null, 1, 1, 1, 60_000, null],
         ["aiAssistants", null, null, 0, 0, 0, 0, null],
         ["partnersB2b", null, null, 0, 0, 0, 0, null],
@@ -123,7 +130,7 @@ describe("CAC per channel (C-07)", () => {
       expect(unit.channels.map((c) => [c.channel, cacCents(c)])).toEqual([
         ["metaWhatsapp", 5_000],
         ["googleAds", null],
-        ["googleMaps", null],
+        ["googleMaps", 0],
         ["other", null],
       ]);
       expect(cacCents(unit.blended)).toBe(4_000);
