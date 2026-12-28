@@ -18,7 +18,7 @@ export function AdSyncNotes({ platforms }: { platforms: readonly AdSyncStatus[] 
   const day = (instant: string) => formatDayMonth(localDateOf(instant));
   return (
     <div className="flex flex-col gap-2" data-testid="ad-sync">
-      {platforms.map(({ channel: id, last, stale, leftOut, error, unlinked }) => {
+      {platforms.map(({ channel: id, last, stale, leftOut, gone, missing, extra, error, unlinked }) => {
         const channel = t(`channels.${id}`);
         return (
           <div key={id} className="flex flex-col gap-2">
@@ -41,6 +41,23 @@ export function AdSyncNotes({ platforms }: { platforms: readonly AdSyncStatus[] 
               </p>
             )}
             {leftOut > 0 && <p className={warning}>{t("sync.leftOut", { channel, count: leftOut })}</p>}
+            {gone > 0 && (
+              <p className="text-xs text-muted-foreground">{t("sync.gone", { channel, count: gone })}</p>
+            )}
+            {missing && (
+              <p className={warning}>
+                {t("sync.missing", {
+                  channel,
+                  amount: formatMoney(missing.spendCents),
+                  days: missing.days,
+                })}
+              </p>
+            )}
+            {extra && (
+              <p className={warning}>
+                {t("sync.extra", { channel, amount: formatMoney(extra.spendCents), days: extra.days })}
+              </p>
+            )}
             {unlinked.length > 0 && (
               <div className={warning}>
                 <p className="font-semibold">{t("sync.unlinked", { channel })}</p>

@@ -88,11 +88,38 @@ export function linkCampaigns(
   });
 }
 
+type DayKey = Pick<SpendEntry, "campaignId" | "date">;
+
+/** Days on which the panel and the ad account disagree, and by how much in all. */
+export interface Difference {
+  cents: number;
+  dates: string[];
+}
+
 export interface SyncPlan {
-  /** Days that differ from what is saved. */
+  links: Link[];
+  /** Days to write: other figures, or the same ones that were typed or came from a CSV until now. */
   changed: SpendEntry[];
   /** Days left as they are, because the platform's figures for them cannot be used. */
-  leftOut: Pick<SpendEntry, "campaignId" | "date">[];
+  leftOut: DayKey[];
+  /** Days left as they are, because a campaign that spent on them is no longer in the report. */
+  gone: DayKey[];
+  /** The account spent more than the panel holds after this read (campaigns without a code aside). */
+  missing: Difference;
+  /** The panel holds more than the account spent. */
+  extra: Difference;
+}
+
+/** What one read has to go by. */
+export interface SyncInput {
+  report: AdsReport;
+  known: readonly KnownLink[];
+  campaigns: readonly (CampaignRef & { id: string })[];
+  channel: CsvChannel;
+  /** Every saved day of these campaigns in the range. */
+  saved: readonly SpendDay[];
+  range: AdsRange;
+  today: string;
 }
 
 /**
@@ -100,60 +127,89 @@ export interface SyncPlan {
  * left as it is when any part of its sum is unreadable, when it breaks the
  * rules of spend (more than R$ 100 000), or when a linked campaign that spent
  * on it before is missing from the report: a sum without it would be too low.
+ * A saved day the platform is silent about stays.
  *
- * A saved day the platform is silent about stays, with one exception: a day
- * the panel itself read is set to zero when its platform campaign now carries
- * another campaign's code, or the same money would count twice.
+ * Another code in the name moves the campaign's money: every day it reports
+ * leaves the old campaign, however it was entered there, as it is written to
+ * the new one, so no day counts twice. A move that cannot be done for all of
+ * its days waits: until then the campaign stays where it was, whole.
  */
-export function planSync(
-  report: AdsReport,
-  links: readonly Link[],
-  known: readonly KnownLink[],
-  saved: readonly SpendDay[],
-  range: AdsRange,
-  today: string,
-): SyncPlan {
+export function planSync(input: SyncInput): SyncPlan {
+  const { report, known, campaigns, channel, saved, range } = input;
+  const links = linkCampaigns(report, known, campaigns, channel);
+  for (;;) {
+    const days = daysFor(links, input);
+    const waiting = links.filter(
+      (l) =>
+        isMoved(l) &&
+        [...report.days, ...report.unreadable].some(
+          ({ externalId, date }) =>
+            externalId === l.externalId &&
+            [l.was!, l.campaignId!].some((campaignId) => {
+              const key = spendKey({ campaignId, date });
+              return days.leftOut.has(key) || days.gone.has(key);
+            }),
+        ),
+    );
+    if (waiting.length === 0) {
+      const { changed } = days;
+      return {
+        links,
+        changed,
+        leftOut: dayKeys(days.leftOut),
+        gone: dayKeys(days.gone),
+        ...compareWithAccount(report, links, saved, changed, range),
+      };
+    }
+    // Each round takes at least one move back, so this ends.
+    for (const link of waiting) link.campaignId = link.was;
+  }
+}
+
+const isMoved = (l: Link) => l.was !== null && l.was !== l.campaignId;
+
+const dayKeys = (keys: ReadonlySet<string>): DayKey[] =>
+  [...keys].sort().map((key) => {
+    const [campaignId, date] = key.split(" ") as [string, string];
+    return { campaignId, date };
+  });
+
+function daysFor(links: readonly Link[], { report, known, saved, range, today }: SyncInput) {
   const target = new Map(links.map((l) => [l.externalId, l.campaignId]));
   const entries = entriesOf(
     report.days.map((d) => ({ ...d, name: d.externalId })),
     target,
   );
-  const blocked = new Set<string>();
+  const leftOut = new Set<string>();
   for (const { externalId, date } of report.unreadable) {
     const campaignId = target.get(externalId);
-    if (campaignId) blocked.add(spendKey({ campaignId, date }));
+    if (campaignId) leftOut.add(spendKey({ campaignId, date }));
   }
-  for (const entry of entries) if (!isSpendEntry(entry, today)) blocked.add(spendKey(entry));
-  const byKey = new Map(entries.map((e) => [spendKey(e), e]));
+  for (const entry of entries) if (!isSpendEntry(entry, today)) leftOut.add(spendKey(entry));
+
+  const gone = new Set<string>();
   for (const { externalId, campaignId, lastSpendDay } of known) {
     if (!campaignId || lastSpendDay === null || lastSpendDay < range.from || target.has(externalId)) continue;
     for (const day of [...entries, ...saved.filter((d) => d.source === "api")])
       if (day.campaignId === campaignId && day.date >= range.from && day.date <= lastSpendDay)
-        blocked.add(spendKey(day));
+        gone.add(spendKey(day));
   }
 
-  const left = new Set(links.flatMap((l) => (l.was && l.was !== l.campaignId ? [l.was] : [])));
-  for (const day of saved)
-    if (
-      left.has(day.campaignId) &&
-      day.source === "api" &&
-      day.date >= range.from &&
-      day.date <= range.to &&
-      !byKey.has(spendKey(day))
-    )
-      byKey.set(spendKey(day), {
-        campaignId: day.campaignId,
-        date: day.date,
-        spendCents: 0,
-        impressions: 0,
-        clicks: 0,
-        conversations: 0,
-      });
-
   const before = new Map(saved.map((d) => [spendKey(d), d]));
-  const changed = [...byKey.values()].flatMap((entry) => {
-    if (blocked.has(spendKey(entry))) return [];
-    const old = before.get(spendKey(entry));
+  const byKey = new Map(entries.map((e) => [spendKey(e), e]));
+  const was = new Map(links.filter(isMoved).map((l) => [l.externalId, l.was!]));
+  for (const { externalId, date } of report.days) {
+    const campaignId = was.get(externalId);
+    if (!campaignId) continue;
+    const key = spendKey({ campaignId, date });
+    // Nothing else of the old campaign on that day: what it holds is the money that moved.
+    if (before.has(key) && !byKey.has(key))
+      byKey.set(key, { campaignId, date, spendCents: 0, impressions: 0, clicks: 0, conversations: 0 });
+  }
+
+  const changed = [...byKey].flatMap(([key, entry]) => {
+    if (leftOut.has(key) || gone.has(key)) return [];
+    const old = before.get(key);
     // A count the platform did not give does not wipe one that is known.
     const next: SpendEntry = {
       ...entry,
@@ -161,11 +217,37 @@ export function planSync(
       clicks: entry.clicks ?? old?.clicks ?? null,
       conversations: entry.conversations ?? old?.conversations ?? null,
     };
-    return old && sameFigures(old, next) ? [] : [next];
+    return old?.source === "api" && sameFigures(old, next) ? [] : [next];
   });
-  const leftOut = [...blocked].sort().map((key) => {
-    const [campaignId, date] = key.split(" ") as [string, string];
-    return { campaignId, date };
-  });
-  return { changed, leftOut };
+  return { changed, leftOut, gone };
+}
+
+/**
+ * The panel after the read against the account's own total of each day, which
+ * counts deleted campaigns too. A centavo a campaign may be rounding.
+ */
+function compareWithAccount(
+  report: AdsReport,
+  links: readonly Link[],
+  saved: readonly SpendDay[],
+  changed: readonly SpendEntry[],
+  range: AdsRange,
+): { missing: Difference; extra: Difference } {
+  const after = new Map([...saved, ...changed].map((d) => [spendKey(d), d]));
+  const unlinked = new Set(links.flatMap((l) => (l.campaignId === null ? [l.externalId] : [])));
+  const total = new Map(report.totals.map((t) => [t.date, t.spendCents]));
+  const missing: Difference = { cents: 0, dates: [] };
+  const extra: Difference = { cents: 0, dates: [] };
+  for (let date = range.from; date <= range.to; date = addDays(date, 1)) {
+    const rows = report.days.filter((d) => d.date === date);
+    const held =
+      [...after.values()].reduce((sum, d) => (d.date === date ? sum + d.spendCents : sum), 0) +
+      rows.reduce((sum, d) => (unlinked.has(d.externalId) ? sum + d.spendCents : sum), 0);
+    const difference = (total.get(date) ?? 0) - held;
+    if (Math.abs(difference) <= rows.length) continue;
+    const side = difference > 0 ? missing : extra;
+    side.cents += Math.abs(difference);
+    side.dates.push(date);
+  }
+  return { missing, extra };
 }

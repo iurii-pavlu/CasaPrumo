@@ -50,6 +50,31 @@ export const metaPage = (data: readonly unknown[], after?: string): AdsResponse 
   }),
 });
 
+export const metaAccount = (more: MetaRow = {}): AdsResponse => ({
+  status: 200,
+  body: JSON.stringify({ currency: "BRL", timezone_name: "America/Sao_Paulo", id: "act_1", ...more }),
+});
+
+export const metaTotal = (date: string, spend: string, more: MetaRow = {}): MetaRow => ({
+  account_currency: "BRL",
+  date_start: date,
+  date_stop: date,
+  spend,
+  ...more,
+});
+
+/**
+ * A whole read: the account, the campaigns on one page, the account's days.
+ * The totals are the readable campaigns' own sums unless given.
+ */
+export function metaRead(rows: readonly MetaRow[], totals?: readonly MetaRow[]): AdsResponse[] {
+  const sums = new Map<string, number>();
+  for (const { date_start: date, spend } of rows)
+    sums.set(String(date), (sums.get(String(date)) ?? 0) + Math.round((Number(spend) || 0) * 100));
+  const own = [...sums].map(([date, cents]) => metaTotal(date, (cents / 100).toFixed(2)));
+  return [metaAccount(), metaPage(rows), metaPage(totals ?? own)];
+}
+
 export const metaFailure = (status: number, code: number, message = "Meta's own words"): AdsResponse => ({
   status,
   body: JSON.stringify({ error: { message, type: "OAuthException", code, fbtrace_id: "A1" } }),

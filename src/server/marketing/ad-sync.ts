@@ -13,6 +13,7 @@ import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { spendKey, type AdSyncErrorCode, type CsvChannel } from "@/features/marketing/ad-spend";
 import { formatDate, localDateOf } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
 import { setRowScope, systemScope } from "@/server/access/rows";
 import { AdsError } from "@/server/ads/errors";
 import type { AdsPlatform } from "@/server/ads/types";
@@ -25,7 +26,7 @@ import {
 } from "@/server/audit";
 import { lockSpend, writeDays, type Campaign } from "./ad-spend";
 import { loadCampaignDays } from "./ad-spend-read";
-import { linkCampaigns, planSync, syncRange, type Link } from "./ad-sync-days";
+import { planSync, syncRange, type Link } from "./ad-sync-days";
 import { CHANNEL_RU } from "./campaigns";
 
 export interface SyncResult {
@@ -33,6 +34,9 @@ export interface SyncResult {
   to: string;
   changed: number;
   leftOut: number;
+  gone: number;
+  missingCents: number;
+  extraCents: number;
   unlinked: number;
 }
 
@@ -67,11 +71,12 @@ export async function syncAdSpend(
         .where(eq(schema.campaigns.channel, platform.channel));
       const byId = new Map(campaigns.map((c) => [c.id, c]));
       const known = await tx.select().from(links).where(eq(links.channel, platform.channel));
-      const linked = linkCampaigns(report, known, campaigns, platform.channel);
       const saved = await loadCampaignDays(tx, [...byId.keys()], range);
-      const plan = planSync(report, linked, known, saved, range, today);
+      const { channel } = platform;
+      const plan = planSync({ report, known, campaigns, channel, saved, range, today });
+      const { links: linked, missing, extra } = plan;
 
-      await saveLinks(tx, audit, platform.channel, linked, byId, now);
+      await saveLinks(tx, audit, channel, linked, byId, now);
       if (plan.changed.length > 0)
         await writeDays(tx, audit, {
           actorId: null,
@@ -81,10 +86,15 @@ export async function syncAdSpend(
           source: "api",
           now,
         });
-      await saveState(tx, platform.channel, {
+      await saveState(tx, channel, {
         lastOkAt: now,
         coveredThrough: range.to,
         leftOut: plan.leftOut.length,
+        goneDays: plan.gone.length,
+        missingCents: missing.cents,
+        missingDays: missing.dates.length,
+        extraCents: extra.cents,
+        extraDays: extra.dates.length,
         errorCode: null,
         errorAt: null,
         updatedAt: now,
@@ -94,27 +104,38 @@ export async function syncAdSpend(
         ...range,
         changed: plan.changed.length,
         leftOut: plan.leftOut.length,
+        gone: plan.gone.length,
+        missingCents: missing.cents,
+        extraCents: extra.cents,
         unlinked,
       };
+      const named = (days: typeof plan.gone) =>
+        days.slice(0, 50).map((d) => ({ campaign: byId.get(d.campaignId)?.code ?? null, date: d.date }));
+      const amiss =
+        result.leftOut > 0 ? "AD_DAYS_LEFT_OUT" : missing.cents + extra.cents > 0 ? "AD_SPEND_DIFFERS" : null;
       audit.record({
         section: "marketing",
         action: "job_run",
         entityType: "ad_platform_sync",
-        entityId: platform.channel,
+        entityId: channel,
         summaryRu:
-          `Расходы ${CHANNEL_RU[platform.channel]} прочитаны за ${formatDate(range.from)} – ${formatDate(range.to)}: ` +
+          `Расходы ${CHANNEL_RU[channel]} прочитаны за ${formatDate(range.from)} – ${formatDate(range.to)}: ` +
           `изменено дней ${result.changed}` +
           (result.leftOut > 0 ? `, оставлено как было ${result.leftOut}` : "") +
+          (result.gone > 0 ? `, сохранено дней пропавших кампаний ${result.gone}` : "") +
+          (missing.cents > 0 ? `, в панели меньше, чем в кабинете, на ${formatMoney(missing.cents)}` : "") +
+          (extra.cents > 0 ? `, в панели больше, чем в кабинете, на ${formatMoney(extra.cents)}` : "") +
           (unlinked > 0 ? `, кампаний без кода ${unlinked}` : ""),
         diff: {
           after: {
             ...result,
-            leftOut: plan.leftOut
-              .slice(0, 50)
-              .map((d) => ({ campaign: byId.get(d.campaignId)?.code ?? null, date: d.date })),
+            leftOut: named(plan.leftOut),
+            gone: named(plan.gone),
+            missingDates: missing.dates,
+            extraDates: extra.dates,
           },
         },
-        ...(result.leftOut > 0 && { result: "error" as const, errorCode: "AD_DAYS_LEFT_OUT" }),
+        ...(amiss && { result: "error" as const, errorCode: amiss }),
       });
       return result;
     });
@@ -174,6 +195,11 @@ export async function noteDisconnected(
       lastOkAt: null,
       coveredThrough: null,
       leftOut: 0,
+      goneDays: 0,
+      missingCents: 0,
+      missingDays: 0,
+      extraCents: 0,
+      extraDays: 0,
       errorCode: null,
       errorAt: null,
       updatedAt: now,

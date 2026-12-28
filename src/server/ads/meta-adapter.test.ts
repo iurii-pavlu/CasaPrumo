@@ -2,7 +2,16 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { readMetaAdsConfig } from "./config";
 import { AdsError } from "./errors";
-import { META_ENV, metaFailure, metaPage, metaRow, recorded } from "./fixtures/meta-insights";
+import {
+  META_ENV,
+  metaAccount,
+  metaFailure,
+  metaPage,
+  metaRead,
+  metaRow,
+  metaTotal,
+  recorded,
+} from "./fixtures/meta-insights";
 import { metaCents, MetaAdsAdapter } from "./meta-adapter";
 import { httpsGet, type AdsResponse } from "./transport";
 
@@ -50,7 +59,7 @@ describe("Meta Ads settings (C-20)", () => {
 
 describe("Meta Ads Insights (C-20)", () => {
   it("asks for each campaign and day, with the token in the header only and a timed proof", async () => {
-    const { report, asked } = read(metaPage([row()]));
+    const { report, asked } = read(...metaRead([row()]));
     expect(await report).toEqual({
       days: [
         {
@@ -64,9 +73,12 @@ describe("Meta Ads Insights (C-20)", () => {
         },
       ],
       unreadable: [],
+      totals: [{ date: "2027-01-14", spendCents: 3550 }],
     });
-    expect(asked).toHaveLength(1);
-    const url = new URL(asked[0]!.url);
+    expect(asked).toHaveLength(3);
+    const [account, url, total] = asked.map((r) => new URL(r.url)) as [URL, URL, URL];
+    expect(account.pathname).toBe("/v26.0/act_2000000000000002");
+    expect(account.searchParams.get("fields")).toBe("currency,timezone_name");
     expect(url.origin + url.pathname).toBe("https://graph.facebook.com/v26.0/act_2000000000000002/insights");
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       level: "campaign",
@@ -77,27 +89,54 @@ describe("Meta Ads Insights (C-20)", () => {
         .update("test-access-token|1800003600")
         .digest("hex"),
     });
-    expect(asked[0]!.headers.Authorization).toBe("Bearer test-access-token");
-    expect(asked[0]!.url).not.toMatch(/test-access-token|test-app-secret|access_token/);
+    // Without the filter Meta leaves archived campaigns out; the account's total must have none.
+    expect(url.searchParams.get("filtering")).toContain('"ARCHIVED"');
+    expect(total.searchParams.get("level")).toBe("account");
+    expect(total.searchParams.get("time_range")).toBe(url.searchParams.get("time_range"));
+    expect(total.searchParams.get("filtering")).toBeNull();
+    for (const request of asked) {
+      expect(request.headers.Authorization).toBe("Bearer test-access-token");
+      expect(request.url).not.toMatch(/test-access-token|test-app-secret|access_token/);
+    }
   });
 
   it("reads every page by its cursor, an empty one too, and never follows Meta's ready address", async () => {
     const { report, asked } = read(
+      metaAccount(),
       metaPage([row()], "C1"),
       metaPage([], "C2"),
       metaPage([metaRow("602", "Marca", "2027-01-13", "10")]),
+      metaPage([metaTotal("2027-01-14", "35.5")], "C1"),
+      metaPage([metaTotal("2027-01-13", "10")]),
     );
     expect((await report).days.map((d) => [d.externalId, d.spendCents])).toEqual([
       ["601", 3550],
       ["602", 1000],
     ]);
-    expect(asked.map((r) => new URL(r.url).searchParams.get("after"))).toEqual([null, "C1", "C2"]);
+    expect(asked.map((r) => new URL(r.url).searchParams.get("after"))).toEqual([
+      null,
+      null,
+      "C1",
+      "C2",
+      null,
+      "C1",
+    ]);
+    expect((await report).totals).toHaveLength(2);
     expect(asked.every((r) => !r.url.includes("access_token"))).toBe(true);
   });
 
   it("gives nothing when a later page fails or the pages go round", async () => {
-    expect((await failure(metaPage([row()], "C1"), metaFailure(500, 2))).code).toBe("UNAVAILABLE");
-    expect((await failure(metaPage([row()], "C1"), metaPage([], "C1"))).code).toBe("RESPONSE_INVALID");
+    const first = [metaAccount(), metaPage([row()], "C1")];
+    expect((await failure(...first, metaFailure(500, 2))).code).toBe("UNAVAILABLE");
+    expect((await failure(...first, metaPage([], "C1"))).code).toBe("RESPONSE_INVALID");
+    // Nor when the account's total cannot be had: the campaigns could not be compared with it.
+    expect((await failure(metaAccount(), metaPage([row()]), metaFailure(500, 2))).code).toBe("UNAVAILABLE");
+    for (const totals of [
+      [metaTotal("2027-01-14", "1,5")],
+      [metaTotal("2027-01-14", "1"), metaTotal("2027-01-14", "2")],
+      [metaTotal("2027-01-15", "1")],
+    ])
+      expect((await failure(...metaRead([row()], totals))).code).toBe("RESPONSE_INVALID");
   });
 
   it("tells the reasons apart and keeps none of Meta's words, which may hold the token", async () => {
@@ -124,22 +163,25 @@ describe("Meta Ads Insights (C-20)", () => {
   });
 
   it("refuses the whole answer when a row does not say whose, when or in which currency", async () => {
+    expect((await failure(metaAccount({ currency: "USD" }))).code).toBe("CURRENCY");
+    expect((await failure(metaAccount({ timezone_name: "Asia/Ho_Chi_Minh" }))).code).toBe("TIME_ZONE");
+    expect((await failure(metaAccount({ timezone_name: undefined }))).code).toBe("RESPONSE_INVALID");
     for (const more of [
       { campaign_id: undefined },
       { date_stop: "2027-01-15" },
       { date_start: "2027-01-15", date_stop: "2027-01-15" },
       { account_currency: undefined },
     ])
-      expect((await failure(metaPage([row(), row(more)]))).code, JSON.stringify(more)).toBe(
+      expect((await failure(...metaRead([row(), row(more)]))).code, JSON.stringify(more)).toBe(
         "RESPONSE_INVALID",
       );
-    expect((await failure(metaPage([row({ account_currency: "USD" })]))).code).toBe("CURRENCY");
+    expect((await failure(...metaRead([row({ account_currency: "USD" })]))).code).toBe("CURRENCY");
   });
 
   it("names a day whose figures cannot be read, and takes a left-out count as not known", async () => {
     const at = (date: string, more = {}) => metaRow("601", "IG05", date, "1", more);
     const { report } = read(
-      metaPage([
+      ...metaRead([
         at("2027-01-10", { spend: "1,50" }),
         at("2027-01-11", { impressions: "many" }),
         at("2027-01-12", { impressions: undefined, inline_link_clicks: undefined, actions: undefined }),

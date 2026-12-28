@@ -20,10 +20,20 @@ const day = (externalId: string, name: string, date: string, spendCents: number,
   conversations: null,
   ...more,
 });
-const report = (days: AdsDay[], unreadable: AdsReport["unreadable"] = []): AdsReport => ({
-  days,
-  unreadable,
-});
+/** The account's total is the campaigns' own sum unless given. */
+const report = (
+  days: AdsDay[],
+  unreadable: AdsReport["unreadable"] = [],
+  totals: Record<string, number> = {},
+): AdsReport => {
+  const sums: Record<string, number> = {};
+  for (const d of days) sums[d.date] = (sums[d.date] ?? 0) + d.spendCents;
+  return {
+    days,
+    unreadable,
+    totals: Object.entries({ ...sums, ...totals }).map(([date, spendCents]) => ({ date, spendCents })),
+  };
+};
 const saved = (campaignId: string, date: string, spendCents: number, more = {}): SpendDay => ({
   campaignId,
   date,
@@ -35,13 +45,15 @@ const saved = (campaignId: string, date: string, spendCents: number, more = {}):
   version: 1,
   ...more,
 });
+const run = (r: AdsReport, known: KnownLink[] = [], days: SpendDay[] = []) =>
+  planSync({ report: r, known, campaigns, channel: "meta", saved: days, range: RANGE, today: TODAY });
 const plan = (r: AdsReport, known: KnownLink[] = [], days: SpendDay[] = []) => {
-  const links = linkCampaigns(r, known, campaigns, "meta");
-  const { changed, leftOut } = planSync(r, links, known, days, RANGE, TODAY);
+  const { links, changed, leftOut, gone } = run(r, known, days);
   return {
     links: Object.fromEntries(links.map((l) => [l.externalId, l.campaignId])),
     changed: changed.map((d) => [d.campaignId, d.date, d.spendCents]),
     leftOut: leftOut.map((d) => `${d.campaignId} ${d.date}`),
+    gone: gone.map((d) => `${d.campaignId} ${d.date}`),
   };
 };
 
@@ -104,6 +116,7 @@ describe("what a read changes", () => {
       links: { 1: "c5", 2: "c5", 3: null },
       changed: [["c5", "2027-01-14", 1500]],
       leftOut: [],
+      gone: [],
     });
     const after = saved("c5", "2027-01-14", 1500, { impressions: 200, clicks: 10 });
     expect(plan(r, [], [after]).changed).toEqual([]);
@@ -114,10 +127,7 @@ describe("what a read changes", () => {
     const r = report([day("1", "IG05", "2027-01-14", 1000)]);
     expect(plan(r, [], [typed]).changed).toEqual([["c5", "2027-01-14", 1000]]);
     const counted = saved("c5", "2027-01-14", 900, { source: "manual", conversations: 4 });
-    const links = linkCampaigns(r, [], campaigns, "meta");
-    expect(planSync(r, links, [], [counted], RANGE, TODAY).changed).toMatchObject([
-      { spendCents: 1000, conversations: 4 },
-    ]);
+    expect(run(r, [], [counted]).changed).toMatchObject([{ spendCents: 1000, conversations: 4 }]);
   });
 
   it("leaves a day as it was when a part of its sum is unreadable or impossible", () => {
@@ -133,6 +143,7 @@ describe("what a read changes", () => {
       links: { 1: "c5", 2: "c5", 3: "c6" },
       changed: [["c5", "2027-01-13", 800]],
       leftOut: ["c5 2027-01-14", "c6 2027-01-14"],
+      gone: [],
     });
   });
 
@@ -141,25 +152,125 @@ describe("what a read changes", () => {
     const r = report([day("1", "IG05 A", "2027-01-12", 1000), day("1", "IG05 A", "2027-01-13", 1000)]);
     expect(plan(r, known, [saved("c5", "2027-01-12", 1500)])).toMatchObject({
       changed: [["c5", "2027-01-13", 1000]],
-      leftOut: ["c5 2027-01-12"],
+      leftOut: [],
+      gone: ["c5 2027-01-12"],
     });
     // Its last spend is older than the days read: nothing is missing.
     const old = [{ externalId: "2", campaignId: "c5", lastSpendDay: "2026-12-01" }];
-    expect(plan(r, old).leftOut).toEqual([]);
+    expect(plan(r, old).gone).toEqual([]);
   });
 
-  it("moves the money with the code: the same day is not counted for both campaigns", () => {
-    const known = [{ externalId: "1", campaignId: "c5", lastSpendDay: "2027-01-14" }];
-    const r = report([day("1", "IG06 Reels", "2027-01-14", 1000)]);
+  it("takes over a typed or CSV day that Meta confirms, once", () => {
+    const r = report([day("1", "IG05", "2027-01-14", 5000)]);
+    const csv = saved("c5", "2027-01-14", 5000, { source: "csv" });
+    expect(plan(r, [], [csv]).changed).toEqual([["c5", "2027-01-14", 5000]]);
+    expect(plan(r, [], [{ ...csv, source: "api" }]).changed).toEqual([]);
+  });
+});
+
+describe("a campaign that gets another code", () => {
+  const known = [{ externalId: "1", campaignId: "c5", lastSpendDay: "2027-01-14" }];
+  const r = report([day("1", "IG06 Reels", "2027-01-14", 5000)]);
+  /** What the panel holds after the read, per day of both campaigns. */
+  const held = (days: SpendDay[], of: AdsReport = r) => {
+    const after = new Map(days.map((d) => [`${d.campaignId} ${d.date}`, d.spendCents]));
+    for (const d of run(of, known, days).changed) after.set(`${d.campaignId} ${d.date}`, d.spendCents);
+    return Object.fromEntries(after);
+  };
+
+  it("takes its money along, however the day was entered: R$ 50 stays R$ 50", () => {
+    for (const day of [
+      saved("c5", "2027-01-14", 5000),
+      saved("c5", "2027-01-14", 5000, { source: "csv" }),
+      saved("c5", "2027-01-14", 5000, { source: "manual" }),
+      // Corrected by hand since the last read.
+      saved("c5", "2027-01-14", 6000, { source: "manual" }),
+    ])
+      expect(held([day]), `${day.source} ${day.spendCents}`).toEqual({
+        "c5 2027-01-14": 0,
+        "c6 2027-01-14": 5000,
+      });
+  });
+
+  it("leaves the days it does not report and the money of the others with the old code", () => {
     const days = [
-      saved("c5", "2027-01-14", 1000),
-      // Typed by a person, and a day older than the read: both stay.
+      saved("c5", "2027-01-14", 7000),
       saved("c5", "2027-01-13", 300, { source: "manual" }),
       saved("c5", "2026-12-01", 200),
     ];
-    expect(plan(r, known, days).changed.sort()).toEqual([
-      ["c5", "2027-01-14", 0],
-      ["c6", "2027-01-14", 1000],
+    const both = report([
+      day("1", "IG06 Reels", "2027-01-14", 5000),
+      day("2", "IG05 Outra", "2027-01-14", 2000),
     ]);
+    expect(held(days, both)).toEqual({
+      "c5 2027-01-14": 2000,
+      "c6 2027-01-14": 5000,
+      "c5 2027-01-13": 300,
+      "c5 2026-12-01": 200,
+    });
+  });
+
+  it("waits, whole, while one of its days cannot be read, so no money disappears or doubles", () => {
+    const days = [saved("c5", "2027-01-14", 5000), saved("c5", "2027-01-13", 1000)];
+    const half = report(
+      [day("1", "IG06 Reels", "2027-01-13", 1000)],
+      [{ externalId: "1", name: "IG06 Reels", date: "2027-01-14" }],
+    );
+    expect(plan(half, known, days)).toEqual({
+      links: { 1: "c5" },
+      changed: [],
+      leftOut: ["c5 2027-01-14"],
+      gone: [],
+    });
+    const whole = report([
+      day("1", "IG06 Reels", "2027-01-13", 1000),
+      day("1", "IG06 Reels", "2027-01-14", 5000),
+    ]);
+    expect(held(days, whole)).toEqual({
+      "c5 2027-01-13": 0,
+      "c5 2027-01-14": 0,
+      "c6 2027-01-13": 1000,
+      "c6 2027-01-14": 5000,
+    });
+  });
+});
+
+describe("the panel against the account's own total", () => {
+  const none = { cents: 0, dates: [] };
+
+  it("agrees when every campaign is there, one without a code too, and a centavo a campaign is rounding", () => {
+    const r = report([day("1", "IG05", "2027-01-14", 1000), day("2", "sem código", "2027-01-14", 300)], [], {
+      "2027-01-14": 1302,
+    });
+    expect(run(r)).toMatchObject({ missing: none, extra: none });
+  });
+
+  it("says what a deleted campaign spent, also on a day that lists no campaign at all", () => {
+    const r = report([day("1", "IG05", "2027-01-14", 1000)], [], {
+      "2027-01-14": 1500,
+      "2027-01-10": 700,
+    });
+    expect(run(r)).toMatchObject({
+      missing: { cents: 1200, dates: ["2027-01-10", "2027-01-14"] },
+      extra: none,
+    });
+  });
+
+  it("does not miss the spend the panel kept of a campaign that is gone", () => {
+    const known = [{ externalId: "2", campaignId: "c5", lastSpendDay: "2027-01-14" }];
+    const r = report([day("1", "IG05 A", "2027-01-14", 1000)], [], { "2027-01-14": 1500 });
+    expect(run(r, known, [saved("c5", "2027-01-14", 1500)])).toMatchObject({
+      changed: [],
+      missing: none,
+      extra: none,
+    });
+  });
+
+  it("says what was typed on top of the account's spend", () => {
+    const week = saved("c5", "2027-01-10", 15_000, { source: "manual" });
+    expect(run(report([day("1", "IG05", "2027-01-14", 15_000)]), [], [week])).toMatchObject({
+      missing: none,
+      extra: { cents: 15_000, dates: ["2027-01-10"] },
+    });
   });
 });

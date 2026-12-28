@@ -2,7 +2,16 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { readMetaAdsConfig } from "@/server/ads/config";
-import { META_ENV, metaFailure, metaPage, metaRow, recorded } from "@/server/ads/fixtures/meta-insights";
+import {
+  META_ENV,
+  metaAccount,
+  metaFailure,
+  metaPage,
+  metaRead,
+  metaRow,
+  metaTotal,
+  recorded,
+} from "@/server/ads/fixtures/meta-insights";
 import { MetaAdsAdapter } from "@/server/ads/meta-adapter";
 import type { AdsResponse } from "@/server/ads/transport";
 import { withAudit, type DbExecutor } from "@/server/audit";
@@ -89,18 +98,22 @@ describe("ad spend read from Meta (C-20)", () => {
       const books = await ledger();
       await type(tx, "IG03", "2027-01-13", "30");
       await type(tx, "IG03", "2027-01-12", "12");
-      const answer = metaPage([
+      const answer = metaRead([
         metaRow("601", "IG03 Cortinas", "2027-01-13", "35.5"),
         metaRow("602", "IG03 Reels", "2027-01-13", "4.5"),
         metaRow("601", "IG03 Cortinas", "2027-01-14", "20"),
         metaRow("603", "Sem código", "2027-01-14", "9.9"),
       ]);
 
-      expect(await sync(tx, NOW, answer)).toEqual({
+      expect(await sync(tx, NOW, ...answer)).toEqual({
         from: "2026-12-18",
         to: "2027-01-14",
         changed: 2,
         leftOut: 0,
+        gone: 0,
+        missingCents: 0,
+        // Typed for a day on which the account spent nothing.
+        extraCents: 1200,
         unlinked: 1,
       });
       const expected = [
@@ -124,13 +137,13 @@ describe("ad spend read from Meta (C-20)", () => {
         "Расход кампании Meta Ads «IG03 Reels» теперь считается за IG03",
       ]);
 
-      expect(await sync(tx, NOW, answer)).toMatchObject({ changed: 0 });
+      expect(await sync(tx, NOW, ...answer)).toMatchObject({ changed: 0 });
       expect(await daysOf(tx, "IG03")).toEqual(expected);
       expect(await journal(tx, "ad_spend")).toHaveLength(1);
       expect(await journal(tx, "campaign")).toHaveLength(2);
       expect((await journal(tx, "ad_platform_sync")).map((e) => e.summary_ru)).toEqual([
-        "Расходы Meta Ads прочитаны за 18/12/2026 – 14/01/2027: изменено дней 2, кампаний без кода 1",
-        "Расходы Meta Ads прочитаны за 18/12/2026 – 14/01/2027: изменено дней 0, кампаний без кода 1",
+        "Расходы Meta Ads прочитаны за 18/12/2026 – 14/01/2027: изменено дней 2, в панели больше, чем в кабинете, на R$ 12,00, кампаний без кода 1",
+        "Расходы Meta Ads прочитаны за 18/12/2026 – 14/01/2027: изменено дней 0, в панели больше, чем в кабинете, на R$ 12,00, кампаний без кода 1",
       ]);
 
       const [status] = (await screen(tx)).adSync;
@@ -138,6 +151,8 @@ describe("ad spend read from Meta (C-20)", () => {
         channel: "meta",
         last: { readAt: NOW.toISOString(), through: "2027-01-14" },
         leftOut: 0,
+        missing: null,
+        extra: { spendCents: 1200, days: 1 },
         error: null,
         unlinked: [{ name: "Sem código", spendCents: 990 }],
       });
@@ -149,7 +164,9 @@ describe("ad spend read from Meta (C-20)", () => {
       await type(tx, "IG03", "2027-01-14", "30");
       const first = metaPage([metaRow("601", "IG03", "2027-01-14", "35")], "C1");
       const fail = (now: Date) =>
-        expect(sync(tx, now, first, metaFailure(400, 190))).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+        expect(sync(tx, now, metaAccount(), first, metaFailure(400, 190))).rejects.toMatchObject({
+          code: "ACCESS_DENIED",
+        });
       await fail(NOW);
       await fail(new Date(NOW.getTime() + 600_000));
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 3000, "manual", 1]]);
@@ -161,7 +178,7 @@ describe("ad spend read from Meta (C-20)", () => {
         { result: "error", error_code: "ACCESS_DENIED" },
       ]);
 
-      await sync(tx, NEXT, metaPage([metaRow("601", "IG03", "2027-01-14", "35")]));
+      await sync(tx, NEXT, ...metaRead([metaRow("601", "IG03", "2027-01-14", "35")]));
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 3500, "api", 2]]);
       expect((await screen(tx)).adSync).toMatchObject([
         { last: { through: "2027-01-15" }, error: null, leftOut: 0 },
@@ -175,7 +192,7 @@ describe("ad spend read from Meta (C-20)", () => {
       const result = await sync(
         tx,
         NOW,
-        metaPage([
+        ...metaRead([
           metaRow("601", "IG03", "2027-01-13", "1,5"),
           metaRow("601", "IG03", "2027-01-14", "20"),
           metaRow("604", "IG04", "2027-01-14", "100000.01"),
@@ -196,11 +213,11 @@ describe("ad spend read from Meta (C-20)", () => {
 
   it("moves a campaign's money when it gets another code, so no day counts twice", async () => {
     await inWorld(async (tx) => {
-      const answer = (name: string) => metaPage([metaRow("601", name, "2027-01-14", "20")]);
-      await sync(tx, NOW, answer("IG03 Cortinas"));
-      await sync(tx, NOW, answer("Cortinas"));
+      const answer = (name: string) => metaRead([metaRow("601", name, "2027-01-14", "20")]);
+      await sync(tx, NOW, ...answer("IG03 Cortinas"));
+      await sync(tx, NOW, ...answer("Cortinas"));
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 2000, "api", 1]]);
-      await sync(tx, NOW, answer("IG04 Cortinas"));
+      await sync(tx, NOW, ...answer("IG04 Cortinas"));
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 0, "api", 2]]);
       expect(await daysOf(tx, "IG04")).toEqual([["2027-01-14", 2000, "api", 1]]);
       expect((await journal(tx, "campaign")).at(-1)!.summary_ru).toBe(
@@ -209,13 +226,63 @@ describe("ad spend read from Meta (C-20)", () => {
     });
   });
 
+  it("a day from a CSV that Meta confirms moves with the campaign's code: R$ 50 stays R$ 50", async () => {
+    await inWorld(async (tx) => {
+      await rows(
+        tx,
+        sql`insert into ad_spend_daily (campaign_id, date, spend_cents, impressions, clicks, conversations, source)
+            select id, '2027-01-14', 5000, 1000, 20, 3, 'csv' from campaigns where code = 'IG03'`,
+      );
+      const answer = (name: string) => metaRead([metaRow("601", name, "2027-01-14", "50")]);
+      expect(await sync(tx, NOW, ...answer("IG03 Cortinas"))).toMatchObject({ changed: 1 });
+      expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 5000, "api", 2]]);
+      expect(await sync(tx, NOW, ...answer("IG03 Cortinas"))).toMatchObject({ changed: 0 });
+      // Corrected by hand just before the campaign is renamed.
+      await type(tx, "IG03", "2027-01-14", "60", 2);
+      expect(await sync(tx, NOW, ...answer("IG04 Cortinas"))).toMatchObject({
+        extraCents: 0,
+        missingCents: 0,
+      });
+      expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 0, "api", 4]]);
+      expect(await daysOf(tx, "IG04")).toEqual([["2027-01-14", 5000, "api", 1]]);
+    });
+  });
+
+  it("says what the account spent and no campaign shows: a deleted campaign is not lost without a word", async () => {
+    await inWorld(async (tx) => {
+      const result = await sync(
+        tx,
+        NOW,
+        ...metaRead(
+          [metaRow("601", "IG03", "2027-01-14", "20")],
+          [metaTotal("2027-01-14", "35.5"), metaTotal("2027-01-12", "4")],
+        ),
+      );
+      expect(result).toMatchObject({ changed: 1, missingCents: 1950, extraCents: 0 });
+      expect((await screen(tx)).adSync).toMatchObject([{ missing: { spendCents: 1950, days: 2 } }]);
+      expect(await journal(tx, "ad_platform_sync")).toMatchObject([
+        {
+          result: "error",
+          error_code: "AD_SPEND_DIFFERS",
+          diff: { after: { missingDates: ["2027-01-12", "2027-01-14"] } },
+        },
+      ]);
+
+      // Gone from the next answer, still in the total: its saved day stays, and nothing is missing.
+      const next = await sync(tx, NOW, ...metaRead([], [metaTotal("2027-01-14", "20")]));
+      expect(next).toMatchObject({ changed: 0, gone: 1, missingCents: 0, extraCents: 0 });
+      expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 2000, "api", 1]]);
+      expect((await screen(tx)).adSync).toMatchObject([{ gone: 1, missing: null }]);
+    });
+  });
+
   it("a typed correction is saved and the next read puts the platform's figure back, both journalled", async () => {
     await inWorld(async (tx) => {
-      const answer = metaPage([metaRow("601", "IG03", "2027-01-14", "20")]);
-      await sync(tx, NOW, answer);
+      const answer = metaRead([metaRow("601", "IG03", "2027-01-14", "20")]);
+      await sync(tx, NOW, ...answer);
       await type(tx, "IG03", "2027-01-14", "25", 1);
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 2500, "manual", 2]]);
-      await sync(tx, NOW, answer);
+      await sync(tx, NOW, ...answer);
       expect(await daysOf(tx, "IG03")).toEqual([["2027-01-14", 2000, "api", 3]]);
       expect((await journal(tx, "ad_spend")).at(-1)!.diff["2027-01-14"]).toMatchObject({
         before: { spendCents: 2500, source: "manual" },
@@ -225,7 +292,7 @@ describe("ad spend read from Meta (C-20)", () => {
 
   it("days without delivery after a clean read do not make a channel's spend look late", async () => {
     await inWorld(async (tx) => {
-      await sync(tx, NOW, metaPage([metaRow("601", "IG03", "2027-01-10", "20")]));
+      await sync(tx, NOW, ...metaRead([metaRow("601", "IG03", "2027-01-10", "20")]));
       const through = async () => {
         const personId = await ownerOf(tx);
         return tx.transaction(async (inner) => {
@@ -235,11 +302,20 @@ describe("ad spend read from Meta (C-20)", () => {
         });
       };
       expect(await through()).toBe("2027-01-14");
-      // Spend of a campaign without a code is missing, so the channel is not complete.
+      // Spend the panel lacks, of a campaign without a code or a deleted one: the channel is not complete.
       await sync(
         tx,
         NOW,
-        metaPage([
+        ...metaRead(
+          [metaRow("601", "IG03", "2027-01-10", "20")],
+          [metaTotal("2027-01-10", "20"), metaTotal("2027-01-13", "7")],
+        ),
+      );
+      expect(await through()).toBe("2027-01-10");
+      await sync(
+        tx,
+        NOW,
+        ...metaRead([
           metaRow("601", "IG03", "2027-01-10", "20"),
           metaRow("603", "Sem código", "2027-01-12", "5"),
         ]),
@@ -270,7 +346,7 @@ describe("ad spend read from Meta (C-20)", () => {
 
   it("only the server writes the links and the state; an installer, a contractor and the accountant read none", async () => {
     await inWorld(async (tx, w) => {
-      await sync(tx, NOW, metaPage([metaRow("601", "IG03", "2027-01-14", "20")]));
+      await sync(tx, NOW, ...metaRead([metaRow("601", "IG03", "2027-01-14", "20")]));
       const as = async (
         role: "owner" | "manager" | "contractor" | "accountant" | "installer",
         id: string,

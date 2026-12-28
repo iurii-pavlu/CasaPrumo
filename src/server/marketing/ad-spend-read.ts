@@ -109,6 +109,9 @@ export async function loadAdSync(db: DbExecutor, now: Date): Promise<AdSyncStatu
         last: lastOkAt && coveredThrough ? { readAt: lastOkAt.toISOString(), through: coveredThrough } : null,
         stale: lastOkAt !== null && now.getTime() - lastOkAt.getTime() > STALE_HOURS * 3_600_000,
         leftOut: row.leftOut,
+        gone: row.goneDays,
+        missing: row.missingDays > 0 ? { spendCents: row.missingCents, days: row.missingDays } : null,
+        extra: row.extraDays > 0 ? { spendCents: row.extraCents, days: row.extraDays } : null,
         error:
           errorCode && errorAt
             ? {

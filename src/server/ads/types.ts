@@ -24,6 +24,8 @@ export type AdsUnreadableDay = Pick<AdsDay, "externalId" | "name" | "date">;
 
 export interface AdsReport {
   days: AdsDay[];
+  /** What the whole account spent, per day: also what no campaign of `days` stands for. A day without spend has none. */
+  totals: Pick<AdsDay, "date" | "spendCents">[];
   unreadable: AdsUnreadableDay[];
 }
 

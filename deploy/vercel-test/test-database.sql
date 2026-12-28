@@ -1905,11 +1905,16 @@ CREATE TABLE "public"."ad_platform_sync" (
     "last_ok_at" timestamp with time zone,
     "covered_through" "date",
     "left_out" integer DEFAULT 0 NOT NULL,
+    "gone_days" integer DEFAULT 0 NOT NULL,
+    "missing_cents" bigint DEFAULT 0 NOT NULL,
+    "missing_days" integer DEFAULT 0 NOT NULL,
+    "extra_cents" bigint DEFAULT 0 NOT NULL,
+    "extra_days" integer DEFAULT 0 NOT NULL,
     "error_code" "text",
     "error_at" timestamp with time zone,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "ad_platform_sync_counts" CHECK ((LEAST(("left_out")::bigint, ("gone_days")::bigint, "missing_cents", ("missing_days")::bigint, "extra_cents", ("extra_days")::bigint) >= 0)),
     CONSTRAINT "ad_platform_sync_error" CHECK ((("error_code" IS NULL) = ("error_at" IS NULL))),
-    CONSTRAINT "ad_platform_sync_left_out" CHECK (("left_out" >= 0)),
     CONSTRAINT "ad_platform_sync_ok" CHECK ((("last_ok_at" IS NULL) = ("covered_through" IS NULL)))
 );
 
@@ -4429,7 +4434,7 @@ INSERT INTO "drizzle"."__drizzle_migrations" ("id", "hash", "created_at") VALUES
 	(52, '32c38cb1532e9c6101403dfbfd0cd35ec100a398d576587a31dd31ac25fb53b2', 1798413953198),
 	(53, '06549851f62fd65d41e5e8bffcce8227bab922ec8cb4a1d3011159c5dc32782b', 1798415005279),
 	(54, '82ca18a159d3fc133a26e2fd259e59b7335ea167d658b0befa4761199bb4d93b', 1798416258995),
-	(55, 'c3a24b8dd560a138bd3689ee699ec4e113474a5e98f19e212dfbdb4ad8962a08', 1798419715407);
+	(55, '0b09d03e1f56f1eae574cca8936ae2f79a26c824541702c6894e17da99714727', 1798435051503);
 
 
 --

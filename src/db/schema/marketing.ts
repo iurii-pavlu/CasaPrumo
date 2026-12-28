@@ -152,6 +152,13 @@ export const adPlatformSync = pgTable(
     coveredThrough: date("covered_through"),
     /** Campaign-days that read left as they were, because their figures could not be used. */
     leftOut: integer("left_out").notNull().default(0),
+    /** Campaign-days kept because a campaign that spent on them is no longer in the platform's answer. */
+    goneDays: integer("gone_days").notNull().default(0),
+    /** The account's own total against the panel: what the panel lacks, and what it holds too much. */
+    missingCents: bigint("missing_cents", { mode: "number" }).notNull().default(0),
+    missingDays: integer("missing_days").notNull().default(0),
+    extraCents: bigint("extra_cents", { mode: "number" }).notNull().default(0),
+    extraDays: integer("extra_days").notNull().default(0),
     /** Set while the reads fail, empty again after a good one. Our own code, never the platform's words. */
     errorCode: text("error_code"),
     errorAt: instant("error_at"),
@@ -160,6 +167,9 @@ export const adPlatformSync = pgTable(
   (t) => [
     check("ad_platform_sync_ok", sql`(${t.lastOkAt} is null) = (${t.coveredThrough} is null)`),
     check("ad_platform_sync_error", sql`(${t.errorCode} is null) = (${t.errorAt} is null)`),
-    check("ad_platform_sync_left_out", sql`${t.leftOut} >= 0`),
+    check(
+      "ad_platform_sync_counts",
+      sql`least(${t.leftOut}, ${t.goneDays}, ${t.missingCents}, ${t.missingDays}, ${t.extraCents}, ${t.extraDays}) >= 0`,
+    ),
   ],
 );

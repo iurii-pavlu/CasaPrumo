@@ -232,12 +232,16 @@
           "RESPONSE_INVALID": "Não foi possível ler a resposta da plataforma, por isso nada foi gravado.",
           "CURRENCY": "A conta de anúncios não está em reais (BRL), e o painel calcula em reais.",
           "VERSION_RETIRED": "A plataforma desligou a versão antiga do acesso, é preciso atualizar o painel.",
-          "INTERNAL": "Erro no servidor do painel, registrado no log do servidor."
+          "INTERNAL": "Erro no servidor do painel, registrado no log do servidor.",
+          "TIME_ZONE": "O fuso horário da conta de anúncios não é São Paulo, e os dias não bateriam com os do painel."
         },
         "leftOut": "{channel}: dias com números ilegíveis: {count}. Neles ficou o que já estava gravado.",
         "unlinked": "{channel}: o gasto destas campanhas não entrou no painel",
         "unlinkedHint": "Coloque o código da campanha no nome dela na conta de anúncios, por exemplo «IG05 Cortinas». De manhã o gasto entra sozinho.",
-        "unnamed": "Sem nome"
+        "unnamed": "Sem nome",
+        "gone": "{channel}: dias em que o gasto anterior foi mantido, embora a campanha não exista mais na conta: {count}.",
+        "missing": "{channel}: o painel tem {amount} a menos que a conta de anúncios (dias: {days}). Em geral é uma campanha excluída. O custo por cliente parece menor do que é.",
+        "extra": "{channel}: o painel tem {amount} a mais que a conta de anúncios (dias: {days}). Confira os dias lançados à mão ou por CSV."
       }
     }
   }

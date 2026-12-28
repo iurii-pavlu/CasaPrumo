@@ -104,11 +104,15 @@ test("owner: sees that spend comes by itself, which campaign has no code, and wh
     await shoot(page, "day");
 
     await withOwnerDb((db) =>
-      db.query("update ad_platform_sync set error_code = 'ACCESS_DENIED', error_at = now(), left_out = 2"),
+      db.query(
+        "update ad_platform_sync set error_code = 'ACCESS_DENIED', error_at = now(), left_out = 2, gone_days = 1, missing_cents = 12050, missing_days = 3, extra_cents = 3000, extra_days = 1",
+      ),
     );
     await openTab();
     await expect(notes).toContainText("Доступ закрыт: ключ истёк");
     await expect(notes).toContainText("дней с нечитаемыми цифрами: 2");
+    await expect(notes).toContainText("на R$ 120,50 меньше, чем в рекламном кабинете (дней: 3)");
+    await expect(notes).toContainText("на R$ 30,00 больше, чем в рекламном кабинете (дней: 1)");
     await shoot(page, "failed");
   } finally {
     await cleanUp();

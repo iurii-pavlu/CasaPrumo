@@ -36,7 +36,8 @@ export function adsSpendSyncJob(meta: () => AdsPlatform | null = connectedMeta):
         return;
       }
       const result = await syncAdSpend(db, platform, { signal });
-      const level = result.leftOut > 0 || result.unlinked > 0 ? "warn" : "info";
+      const level =
+        result.leftOut + result.missingCents + result.extraCents + result.unlinked > 0 ? "warn" : "info";
       console[level === "warn" ? "warn" : "log"](
         JSON.stringify({ level, msg: "ad spend sync", platform: platform.channel, ...result }),
       );

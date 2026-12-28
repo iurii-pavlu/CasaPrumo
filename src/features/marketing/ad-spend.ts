@@ -32,6 +32,7 @@ export const adSyncErrorCodes = [
   "REQUEST_REFUSED",
   "RESPONSE_INVALID",
   "CURRENCY",
+  "TIME_ZONE",
   "VERSION_RETIRED",
   "INTERNAL",
 ] as const;
@@ -44,8 +45,12 @@ export interface AdSyncStatus {
   last: { readAt: string; through: string } | null;
   /** The last whole read is older than 26 hours (docs/BACKEND.md §20.3). */
   stale: boolean;
-  /** Campaign-days the last read left as they were. */
+  /** Campaign-days the last read left as they were: unreadable, or of a campaign gone from the platform. */
   leftOut: number;
+  gone: number;
+  /** What the account spent and the panel does not hold, and the other way round; null when they agree. */
+  missing: { spendCents: number; days: number } | null;
+  extra: { spendCents: number; days: number } | null;
   /** The reads fail since then; null once one went well. */
   error: { code: AdSyncErrorCode; at: string } | null;
   /** Platform campaigns that spent and carry no code of the panel: their spend is in no figure. */

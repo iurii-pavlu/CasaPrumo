@@ -1,6 +1,8 @@
 /**
- * Meta Ads through the Marketing API's Insights (C-20): one read of the ad
- * account per run, by campaign and day. Checked against Meta's documentation
+ * Meta Ads through the Marketing API's Insights (C-20). One run asks three
+ * things: the account's currency and time zone, the spend by campaign and day,
+ * and the account's own total per day, because Meta lists no deleted campaign
+ * while the total still counts it. Checked against Meta's documentation
  * on 28/12/2026; what could not be verified there is listed as UNVERIFIED in
  * docs/BACKEND.md §20.1 and is checked once at the switch-on.
  *
@@ -34,6 +36,18 @@ export const META_FIELDS = [
   "inline_link_clicks",
   "actions",
 ] as const;
+/**
+ * Without a filter Meta leaves archived campaigns out of a list by campaign.
+ * Deleted ones are not asked for: the account's total shows what they spent.
+ */
+const CAMPAIGN_FILTER = JSON.stringify([
+  {
+    field: "campaign.effective_status",
+    operator: "IN",
+    value: ["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"],
+  },
+]);
+const TIME_ZONE = "America/Sao_Paulo";
 /** «Messaging conversations started»: WhatsApp, Instagram Direct or Messenger. */
 const CONVERSATION = "onsite_conversion.messaging_conversation_started_7d";
 
@@ -98,17 +112,42 @@ export class MetaAdsAdapter implements AdsPlatform {
   }
 
   async dailySpend(range: AdsRange, signal?: AbortSignal): Promise<AdsReport> {
+    checkAccount(await this.#get("", { fields: "currency,timezone_name" }, signal));
+    const days = {
+      time_increment: "1",
+      time_range: JSON.stringify({ since: range.from, until: range.to }),
+      limit: String(META_PAGE_SIZE),
+    };
+    const campaigns = await this.#rows(
+      {
+        ...days,
+        level: "campaign",
+        fields: META_FIELDS.join(","),
+        filtering: CAMPAIGN_FILTER,
+        use_unified_attribution_setting: "true",
+      },
+      signal,
+    );
+    const account = await this.#rows(
+      { ...days, level: "account", fields: "account_currency,date_start,date_stop,spend" },
+      signal,
+    );
+    return { ...readRows(campaigns, range), totals: readTotals(account, range) };
+  }
+
+  /** Every page of one question to Insights. */
+  async #rows(question: Record<string, string>, signal?: AbortSignal): Promise<unknown[]> {
     const rows: unknown[] = [];
     const cursors = new Set<string>();
     let after: string | null = null;
     for (let page = 1; ; page += 1) {
       if (page > META_MAX_PAGES) throw invalid(`more than ${META_MAX_PAGES} pages`);
-      const body = await this.#page(range, after, signal);
+      const body = await this.#get("/insights", { ...question, ...(after ? { after } : {}) }, signal);
       if (!Array.isArray(body.data)) throw invalid("no list of rows");
       rows.push(...body.data);
       const paging = isObject(body.paging) ? body.paging : {};
       // A page may be short or empty and still have a next one: only «next» tells.
-      if (paging.next === undefined || paging.next === null) return readRows(rows, range);
+      if (paging.next === undefined || paging.next === null) return rows;
       after =
         isObject(paging.cursors) && typeof paging.cursors.after === "string" ? paging.cursors.after : null;
       if (!after || cursors.has(after)) throw invalid("the next page has no new cursor");
@@ -116,24 +155,19 @@ export class MetaAdsAdapter implements AdsPlatform {
     }
   }
 
-  async #page(range: AdsRange, after: string | null, signal?: AbortSignal): Promise<Json> {
+  /** One GET of the ad account («act_…») or of an edge of it. */
+  async #get(edge: string, question: Record<string, string>, signal?: AbortSignal): Promise<Json> {
     const { accountId, accessToken, appSecret } = this.#config;
     // Meta's timed proof (valid 5 minutes): a token without the app's secret is of no use.
     const time = Math.floor(this.#now().getTime() / 1000);
     const query = new URLSearchParams({
-      level: "campaign",
-      time_increment: "1",
-      time_range: JSON.stringify({ since: range.from, until: range.to }),
-      fields: META_FIELDS.join(","),
-      use_unified_attribution_setting: "true",
-      limit: String(META_PAGE_SIZE),
-      ...(after ? { after } : {}),
+      ...question,
       appsecret_proof: createHmac("sha256", appSecret).update(`${accessToken}|${time}`).digest("hex"),
       appsecret_time: String(time),
     });
     const { status, body: text } = await this.#transport(
       {
-        url: `${META_BASE_URL}/${META_API_VERSION}/act_${accountId}/insights?${query}`,
+        url: `${META_BASE_URL}/${META_API_VERSION}/act_${accountId}${edge}?${query}`,
         headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
       },
       signal,
@@ -150,25 +184,54 @@ export class MetaAdsAdapter implements AdsPlatform {
   }
 }
 
+const notInReais = () => new AdsError("CURRENCY", "The Meta ad account is not in BRL");
+
+/** Before anything else: figures in another currency, or cut into other days, are of no use. */
+function checkAccount({ currency, timezone_name: zone }: Json): void {
+  if (typeof currency !== "string" || typeof zone !== "string")
+    throw invalid("the account without its currency or time zone");
+  if (currency !== "BRL") throw notInReais();
+  if (zone !== TIME_ZONE) throw new AdsError("TIME_ZONE", `The Meta ad account is not in ${TIME_ZONE}`);
+}
+
+/** The one day of a row, which must be in reais; anything else makes the whole answer unusable. */
+function dayOf(row: Json, range: AdsRange): string {
+  const date = row.date_start;
+  if (typeof date !== "string" || !isCalendarDay(date) || row.date_stop !== date)
+    throw invalid("a row that is not one day");
+  if (date < range.from || date > range.to) throw invalid("a day that was not asked for");
+  if (typeof row.account_currency !== "string") throw invalid("a row without its currency");
+  if (row.account_currency !== "BRL") throw notInReais();
+  return date;
+}
+
+/** The account's spend per day. With one missing the campaigns could not be compared, so it refuses the answer. */
+function readTotals(rows: readonly unknown[], range: AdsRange): AdsReport["totals"] {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    if (!isObject(row)) throw invalid("a row that is not an object");
+    const date = dayOf(row, range);
+    const spendCents = metaCents(row.spend);
+    if (spendCents === null || (totals.has(date) && totals.get(date) !== spendCents))
+      throw invalid("a total of the account that cannot be read");
+    totals.set(date, spendCents);
+  }
+  return [...totals].map(([date, spendCents]) => ({ date, spendCents }));
+}
+
 /**
  * Money is not guessed: a row that does not say whose it is, which day, or in
  * which currency makes the whole answer unusable; a row whose figures cannot
  * be read is named, so only its campaign-day is left as it was.
  */
-function readRows(rows: readonly unknown[], range: AdsRange): AdsReport {
+function readRows(rows: readonly unknown[], range: AdsRange): Omit<AdsReport, "totals"> {
   const days = new Map<string, AdsDay>();
   const unreadable = new Map<string, AdsReport["unreadable"][number]>();
   for (const row of rows) {
     if (!isObject(row)) throw invalid("a row that is not an object");
     const externalId = numeric(row.campaign_id) ?? "";
     if (!/^\d{1,30}$/.test(externalId)) throw invalid("a row without its campaign");
-    const date = row.date_start;
-    if (typeof date !== "string" || !isCalendarDay(date) || row.date_stop !== date)
-      throw invalid("a row that is not one day");
-    if (date < range.from || date > range.to) throw invalid("a day that was not asked for");
-    if (typeof row.account_currency !== "string") throw invalid("a row without its currency");
-    if (row.account_currency !== "BRL") throw new AdsError("CURRENCY", "The Meta ad account is not in BRL");
-
+    const date = dayOf(row, range);
     const name = typeof row.campaign_name === "string" ? cutText(row.campaign_name, 400) : "";
     const key = `${externalId} ${date}`;
     const spendCents = metaCents(row.spend);

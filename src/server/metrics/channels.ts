@@ -67,8 +67,8 @@ export async function loadSourcePerformance(
     group by channel
     order by channel`);
   const covered = new Map(
-    (await loadAdSync(db, new Date())).flatMap(({ channel, last, leftOut, unlinked }) =>
-      last && leftOut === 0 && unlinked.length === 0
+    (await loadAdSync(db, new Date())).flatMap(({ channel, last, leftOut, missing, unlinked }) =>
+      last && leftOut === 0 && missing === null && unlinked.length === 0
         ? [[sourceOfCampaign(channel), last.through < to ? last.through : to] as const]
         : [],
     ),

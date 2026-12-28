@@ -1,5 +1,5 @@
 {
-  "id": "3eb2a70a-c585-434a-8b69-eb532be48fe4",
+  "id": "30052db7-19ff-485d-ad20-9659cc2b7ce5",
   "prevId": "d5ce6108-f473-4860-9c1e-7d5ccd02d55c",
   "version": "7",
   "dialect": "postgresql",
@@ -11723,6 +11723,41 @@
           "notNull": true,
           "default": 0
         },
+        "gone_days": {
+          "name": "gone_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "missing_cents": {
+          "name": "missing_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "missing_days": {
+          "name": "missing_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "extra_cents": {
+          "name": "extra_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "extra_days": {
+          "name": "extra_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "error_code": {
           "name": "error_code",
           "type": "text",
@@ -11757,9 +11792,9 @@
           "name": "ad_platform_sync_error",
           "value": "(\"ad_platform_sync\".\"error_code\" is null) = (\"ad_platform_sync\".\"error_at\" is null)"
         },
-        "ad_platform_sync_left_out": {
-          "name": "ad_platform_sync_left_out",
-          "value": "\"ad_platform_sync\".\"left_out\" >= 0"
+        "ad_platform_sync_counts": {
+          "name": "ad_platform_sync_counts",
+          "value": "least(\"ad_platform_sync\".\"left_out\", \"ad_platform_sync\".\"gone_days\", \"ad_platform_sync\".\"missing_cents\", \"ad_platform_sync\".\"missing_days\", \"ad_platform_sync\".\"extra_cents\", \"ad_platform_sync\".\"extra_days\") >= 0"
         }
       },
       "isRLSEnabled": false
