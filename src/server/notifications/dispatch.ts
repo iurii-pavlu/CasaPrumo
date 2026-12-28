@@ -61,6 +61,7 @@ const EVENT_RU: Partial<Record<ServerEvent, string>> = {
   pixAttention: "Pix: нужна проверка",
   booksMismatch: "сверка книг: расхождение",
   jobProblem: "фоновая задача не сработала",
+  humanRequested: "бот Instagram: просят человека",
 };
 
 export interface DispatchResult {

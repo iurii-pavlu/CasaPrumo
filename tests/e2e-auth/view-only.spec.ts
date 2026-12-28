@@ -105,4 +105,7 @@ test("manager with Orders view only: the quote and the orders list offer no chan
   await page.goto("/orders");
   await expect(page.getByTestId("read-only-note")).toBeVisible();
   await expect(page.getByRole("button", { name: /Новая заявка/ })).toHaveCount(0);
+  // The client's phone is shown, not offered to change (C-29).
+  await expect(page.getByTestId("client-phone")).toBeVisible();
+  await expect(page.getByTestId("change-phone")).toHaveCount(0);
 });

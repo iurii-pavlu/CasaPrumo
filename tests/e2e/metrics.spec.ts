@@ -9,6 +9,12 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
+/** Saved under test-results/screens for the PR (CI uploads the folder). */
+async function shoot(page: Page, name: string) {
+  const width = page.viewportSize()?.width ?? 0;
+  await page.screenshot({ path: `test-results/screens/c07-${name}-${width}.png`, fullPage: true });
+}
+
 async function openMetrics(page: Page) {
   await page.goto("/metrics");
   await page.waitForLoadState("networkidle");
@@ -76,6 +82,22 @@ test("every metrics tab renders with seed data", async ({ page }) => {
     await expect(page.getByTestId(testId)).toContainText(text);
   }
   expect(errors).toEqual([]);
+});
+
+test("unit economics: CAC with the orders behind it, and margin ÷ CAC (C-07)", async ({ page }) => {
+  await page.goto("/metrics?tab=unit");
+  const unit = page.getByTestId("metrics-tab-unit").getByTestId("unit-economics");
+  await expect(unit).toContainText("R$ 893 ÷ 7 оплаченных заказов · мало данных");
+  await expect(unit).toContainText("R$ 630 ÷ 3 оплаченных заказа · мало данных · лимит R$ 150");
+  await expect(unit).toContainText("1,7×, норма от 3×");
+  // Spend without a paid order: no CAC, and no ratio.
+  await expect(unit).toContainText("R$ 263 ÷ 0 оплаченных заказов");
+  await expect(unit).not.toContainText("÷ CAC Google Ads");
+  await shoot(page, "unit");
+  await page.goto("/metrics?tab=channels");
+  const channels = page.getByTestId("metrics-tab-channels").getByTestId("metrics-channels");
+  await expect(channels).toContainText("Серым: мало данных");
+  await shoot(page, "channels");
 });
 
 test("a threshold can be edited locally", async ({ page }) => {

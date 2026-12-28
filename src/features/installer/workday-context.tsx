@@ -15,7 +15,7 @@ import {
   type WorkdayAction,
 } from "./job-flow";
 
-type PhotoErrorCode =
+export type PhotoErrorCode =
   | "TOO_LARGE"
   | "UNSUPPORTED_IMAGE"
   | "NOT_AN_IMAGE"
@@ -36,7 +36,7 @@ export interface PhotoUpload {
 }
 
 /** Codes the photo upload answers (BACKEND §6), each with its message under `installer.photos.errors`. */
-const PHOTO_ERRORS: ReadonlySet<string> = new Set<PhotoErrorCode>([
+export const PHOTO_ERRORS: ReadonlySet<string> = new Set<PhotoErrorCode>([
   "TOO_LARGE",
   "UNSUPPORTED_IMAGE",
   "NOT_AN_IMAGE",
@@ -108,7 +108,9 @@ export function WorkdayProvider({ data, children }: { data: InstallerData; child
             ? { type: "finish" as const }
             : action.type === "toggleCheck" && job
               ? { type: "check" as const, item: action.item, checked: !job.checked.includes(action.item) }
-              : null;
+              : action.type === "photoConsent"
+                ? { type: "photoConsent" as const, answer: action.answer }
+                : null;
       // Moving between jobs stays on the screen; a payment is confirmed by the bank, never here.
       if (!command) {
         if (action.type === "next" || action.type === "select") localDispatch(action);

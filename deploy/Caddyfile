@@ -6,11 +6,12 @@
 {$CP_DOMAIN} {
 	encode zstd gzip
 
-	# Request size: job photos and ledger receipts take up to 15 MB of file plus the form (the app
-	# itself refuses more: BACKEND §10), so the proxy lets 16 MB through on those two routes only.
+	# Request size: job photos, measurement photos and ledger receipts take up to 15 MB of file plus
+	# the form (the app itself refuses more: BACKEND §10), so the proxy lets 16 MB through on those
+	# three routes only.
 	# Everything else is small (server actions are capped at 1 MB by Next.js, the Pix webhook at 1 MB).
-	@upload path_regexp upload ^/api/(jobs/[^/]+/photos|finance/ledger/[^/]+/receipt)$
-	@other not path_regexp other ^/api/(jobs/[^/]+/photos|finance/ledger/[^/]+/receipt)$
+	@upload path_regexp upload ^/api/(jobs/[^/]+/(measurements/)?photos|finance/ledger/[^/]+/receipt)$
+	@other not path_regexp other ^/api/(jobs/[^/]+/(measurements/)?photos|finance/ledger/[^/]+/receipt)$
 	request_body @upload {
 		max_size 16MB
 	}

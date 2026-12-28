@@ -50,7 +50,7 @@ tests/e2e/                       Playwright smoke tests
 |---|---|---|---|
 | **A** Clickable prototype | Slice A1 (A-01…A-18): foundation + screens with mockups; slice A2 (A-19…A-36): all remaining screens and roles. RU + PT-BR, mobile + desktop, demo data, no backend | 36 | A1: owner and installer tried it on their phones (A-18). Phase A: full checklist signed (A-36) |
 | **B** Core | DB, auth/RBAC, Orders, Goals, Jobs, Ledger, Inter Pix, wa.me, Telegram, 5 priority features, journal, backups, agent data layer, partner commissions, in-app updates, server health; install runbook rehearsed on a clean machine, money-path review, launch OKRs; production VPS in Brazil at the end | 49 | Full order lifecycle works end to end (locally on mocks, then one real Pix on the VPS); restore from backup rehearsed; install runbook rehearsed on a clean machine; money-path review closed. No ClickUp migration (owner, Q12) |
-| **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | 28 (`docs/plans/phase-c.md`) | CAC per channel calculated automatically |
+| **C** Marketing & metrics | GA4, Meta/Google Ads spend, attribution, ManyChat, AI visibility, Metrics, contractor panel, reports | 30 (`docs/plans/phase-c.md`) | CAC per channel calculated automatically |
 | **D** Finance & Social | Payroll, taxes, accountant package, social publishing and stats | ~20 (epics) | First accountant package sent from the panel |
 | **E** Agents | Planner, Worker, anomaly explanations, experiment drafts, WhatsApp Cloud API | ~15 (epics) | Starts after 4–6 weeks of real data |
 

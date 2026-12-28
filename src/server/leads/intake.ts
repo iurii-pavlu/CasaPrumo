@@ -12,13 +12,17 @@
  *   and the order to that client and changes neither its name nor its city;
  *   a new phone creates the client. Two intakes of the same new phone at once
  *   meet at the unique key (`on conflict do nothing`), so both end on one
- *   client. A phone of an erased client (LGPD) is refused (`CLIENT_ERASED`):
- *   its row only keeps the key.
+ *   client; a client whose phone changes at this very moment (C-29) no longer
+ *   has it, so the lead is tried again and makes a new client. A phone of an
+ *   erased client (LGPD) is refused (`CLIENT_ERASED`): its row only keeps the
+ *   key.
  * - Consent to mailings (invariant 5) is kept with its time and source
  *   (`leadForm`) when the form says so; a known client who had none gains it.
  *   An unticked box never takes an earlier consent away.
  * - A `leads` row (source, campaign code, first message now, `open`) and an
- *   order in «Новая заявка» linked to it, with the task as its title.
+ *   order in «Новая заявка» linked to it, with the task as its title. The code
+ *   ties the lead to its campaign (C-01, `campaigns.code`), closed or not; when
+ *   the form left the source at "other", the campaign's channel gives it.
  * - The journal names the order, the city, the source and the campaign code;
  *   the client's name, phone and task text stay out of it (they are personal
  *   data and stay in their own rows).
@@ -29,6 +33,7 @@
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { leadSources, type LeadSource } from "@/demo/leads";
+import { sourceOfCampaign } from "@/features/marketing/campaign-logic";
 import { parseLeadDraft, type LeadDraft, type LeadDraftErrors } from "@/features/orders/new-lead";
 import { rowScopeOf, setRowScope } from "@/server/access/rows";
 import { recordLeadSteps } from "@/server/metrics/events";
@@ -88,6 +93,14 @@ export async function intakeLead(
   const parsed = parseLeadDraft(draft);
   if (!parsed.ok) throw new LeadIntakeError("INVALID", "The form does not parse", parsed.errors);
   const lead = parsed.value;
+  // An unknown code is kept as typed: its campaign may be entered later.
+  const [campaign] = lead.campaignCode
+    ? await tx
+        .select({ id: schema.campaigns.id, channel: schema.campaigns.channel })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.code, lead.campaignCode))
+    : [];
+  if (campaign && lead.source === "other") lead.source = sourceOfCampaign(campaign.channel);
 
   const [city] = await tx
     .select({ id: schema.cities.id, name: schema.cities.name })
@@ -98,20 +111,39 @@ export async function intakeLead(
   const consent = lead.consent
     ? { marketingConsent: true, consentAt: now, consentSource: "leadForm" as const }
     : { marketingConsent: false, consentAt: null, consentSource: null };
-  const [created] = await tx
-    .insert(schema.clients)
-    .values({
-      name: lead.name,
-      phoneE164: lead.phoneE164,
-      cityId: city.id,
-      district: lead.district,
-      source: lead.source,
-      campaignCode: lead.campaignCode,
-      channel: lead.source === "partner" ? "B2B" : "B2C",
-      ...consent,
-    })
-    .onConflictDoNothing({ target: schema.clients.phoneE164 })
-    .returning({ id: schema.clients.id });
+  const newClient = () =>
+    tx
+      .insert(schema.clients)
+      .values({
+        name: lead.name,
+        phoneE164: lead.phoneE164,
+        cityId: city.id,
+        district: lead.district,
+        source: lead.source,
+        campaignCode: lead.campaignCode,
+        channel: lead.source === "partner" ? "B2B" : "B2C",
+        ...consent,
+      })
+      .onConflictDoNothing({ target: schema.clients.phoneE164 })
+      .returning({ id: schema.clients.id });
+  const clientOfPhone = () =>
+    tx
+      .select({
+        id: schema.clients.id,
+        deletedAt: schema.clients.deletedAt,
+        marketingConsent: schema.clients.marketingConsent,
+      })
+      .from(schema.clients)
+      .where(eq(schema.clients.phoneE164, lead.phoneE164))
+      .for("update");
+  let created: Awaited<ReturnType<typeof newClient>>[number] | undefined;
+  let known: Awaited<ReturnType<typeof clientOfPhone>>[number] | undefined;
+  // Once is enough, unless the phone's client got another number while this waited for its row
+  // (C-29): then the number is free, or has a new holder, and it is tried again.
+  for (let attempt = 0; !created && !known && attempt < 4; attempt++) {
+    [created] = await newClient();
+    if (!created) [known] = await clientOfPhone();
+  }
 
   let clientId: string;
   let consentAdded = false;
@@ -133,15 +165,6 @@ export async function intakeLead(
       },
     });
   } else {
-    const [known] = await tx
-      .select({
-        id: schema.clients.id,
-        deletedAt: schema.clients.deletedAt,
-        marketingConsent: schema.clients.marketingConsent,
-      })
-      .from(schema.clients)
-      .where(eq(schema.clients.phoneE164, lead.phoneE164))
-      .for("update");
     if (!known) throw new Error("The client's phone is taken but the row cannot be read");
     if (known.deletedAt !== null)
       throw new LeadIntakeError("CLIENT_ERASED", "This phone belongs to an erased client", {
@@ -185,7 +208,15 @@ export async function intakeLead(
     entityType: "lead",
     entityId: leadRow.id,
     summaryRu: `Заявка: ${sourceRu}`,
-    diff: { after: { clientId, source: lead.source, campaignCode: lead.campaignCode, status: "open" } },
+    diff: {
+      after: {
+        clientId,
+        source: lead.source,
+        campaignCode: lead.campaignCode,
+        campaignId: campaign?.id ?? null,
+        status: "open",
+      },
+    },
   });
 
   const [order] = await tx

@@ -56,6 +56,8 @@ export interface Client {
   channel: Channel;
   /** Masked demo phone, never a real number. */
   phoneMasked: string;
+  /** With the database: the version named back when the client's phone changes (C-29). */
+  version?: string;
   /** `clients.marketing_consent`; absent means no consent (LGPD default). */
   marketingConsent?: boolean;
 }

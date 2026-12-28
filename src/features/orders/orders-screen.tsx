@@ -16,7 +16,7 @@ import { DiscussButton } from "@/components/shell/discuss-button";
 import { usePlainView } from "@/components/shell/plain-view";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Drawer } from "@/components/blocks/drawer";
+import { Drawer, useOpenOnArrival } from "@/components/blocks/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { caseSlaHours, type ServiceCase } from "@/demo/cases";
 import type { FollowUp } from "@/demo/leads";
@@ -30,6 +30,8 @@ import { answerCaseAction, resolveCaseAction } from "./case-actions";
 import { markAnswered, openCaseCount, resolveCase } from "./cases";
 import type { OpenedCase } from "./new-case-sheet";
 import { ClientPanel } from "./client-panel";
+import { changeClientPhoneAction } from "./client-phone-actions";
+import type { SavePhoneOutcome } from "./client-phone-sheet";
 import type { OrderPaymentState, OrdersData } from "./data";
 import { followUpRepliedAction, openFollowUpAction } from "./follow-up-actions";
 import { followUpQueue, markReplied, markSent } from "./follow-ups";
@@ -41,6 +43,7 @@ import {
   findDuplicate,
   formErrorsOf,
   leadDraftOf,
+  maskPhone,
   normalisePhone,
   type NewLeadForm,
 } from "./new-lead";
@@ -83,6 +86,9 @@ const AgreementSheet = dynamic(() => import("./agreement-sheet").then((mod) => m
   ssr: false,
 });
 const AmountSheet = dynamic(() => import("./agreement-sheet").then((mod) => mod.AmountSheet), {
+  ssr: false,
+});
+const ClientPhoneSheet = dynamic(() => import("./client-phone-sheet").then((mod) => mod.ClientPhoneSheet), {
   ssr: false,
 });
 const PixSheet = dynamic(() => import("./pix-sheet").then((mod) => mod.PixSheet), { ssr: false });
@@ -159,10 +165,14 @@ export function OrdersScreen({
   const [clientList, setClientList] = useState<Client[]>(() => [...data.clients]);
   const [newProfiles, setNewProfiles] = useState<Record<string, ClientProfile>>({});
   const [leadOpen, setLeadOpen] = useState(newLeadOpen);
+  const sheetOnArrival = useOpenOnArrival(sheetOpen);
+  const leadOnArrival = useOpenOnArrival(leadOpen);
   const [followUps, setFollowUps] = useState<FollowUp[]>(() => [...data.followUps]);
   const [handledToday, setHandledToday] = useState<ReadonlySet<string>>(() => new Set());
   const [segment, setSegment] = useState<SegmentFilters>(emptySegment);
   const [lgpdDialog, setLgpdDialog] = useState<{ kind: "export" | "erase"; clientId: string } | null>(null);
+  /** «Изменить телефон» open for this client (C-29). */
+  const [phoneFor, setPhoneFor] = useState<string | null>(null);
   const [cases, setCases] = useState<ServiceCase[]>(() => [...data.cases]);
   // After a save on the server the page reloads its data (router.refresh): take the server's
   // board, clients, cases and follow-ups again, so a new lead or another device's change shows.
@@ -381,6 +391,40 @@ export function OrdersScreen({
     const name = lgpdClient?.firstName ?? "";
     setLgpdDialog(null);
     toast(t("lgpd.erasePhaseA", { name }));
+  };
+
+  const phoneClient = phoneFor ? clientById.get(phoneFor) : undefined;
+  /** Saves the client's new phone (C-29): on the server, or in the demo on this page only. */
+  const savePhone = async (client: Client, phone: string): Promise<SavePhoneOutcome> => {
+    const refuse = (message: string): SavePhoneOutcome => ({ ok: false, field: null, message });
+    if (data.onServer) {
+      const result = await changeClientPhoneAction(client.id, phone, client.version ?? "").catch(() => ({
+        status: "error" as const,
+      }));
+      if (result.status === "invalid") return { ok: false, field: result.field };
+      if (result.status === "taken") return refuse(t("clientPhone.failed.taken", { name: result.name }));
+      if (result.status !== "ok") {
+        // Someone else changed the client: show their version behind the sheet.
+        if (result.status === "stale" || result.status === "not_found") router.refresh();
+        return refuse(t(`clientPhone.failed.${result.status === "demo" ? "error" : result.status}`));
+      }
+      router.refresh();
+    } else {
+      const digits = normalisePhone(phone);
+      if (!digits) return { ok: false, field: "invalid" };
+      const holder = findDuplicate(digits, clientList);
+      if (holder?.id === client.id) return refuse(t("clientPhone.failed.unchanged"));
+      if (holder) return refuse(t("clientPhone.failed.taken", { name: holder.firstName }));
+      setClientList((list) =>
+        list.map((c) => (c.id === client.id ? { ...c, phoneMasked: maskPhone(digits) } : c)),
+      );
+    }
+    setPhoneFor(null);
+    toast(
+      t("clientPhone.saved", { name: client.firstName }),
+      data.onServer ? undefined : { description: t("clientPhone.savedDemo") },
+    );
+    return { ok: true };
   };
 
   // The panel follows the filters: a client outside the selected city is not shown.
@@ -682,11 +726,21 @@ export function OrdersScreen({
               }
             : undefined
         }
+        photoConsent={
+          data.photoConsents && (role === "owner" || role === "manager")
+            ? { consent: data.photoConsents[selectedOrder.number] ?? null, readOnly: !canEdit }
+            : undefined
+        }
         onRecordPayment={canEdit && role === "owner" ? () => setPaymentFor(selectedOrder.number) : undefined}
         agreement={data.agreements?.[selectedOrder.number]}
         onAgree={canEdit ? () => setAgreeFor(selectedOrder.number) : undefined}
         // An agreed amount is the owner's to change (owner's decision of 22/12/2026).
         onChangeAmount={canEdit && role === "owner" ? () => setAmountFor(selectedOrder.number) : undefined}
+        onChangePhone={
+          canEdit && (role === "owner" || role === "manager")
+            ? () => setPhoneFor(selectedClient.id)
+            : undefined
+        }
         onClose={desktop ? () => setSelected(null) : undefined}
         lgpd={
           canManageClientData(role)
@@ -855,7 +909,12 @@ export function OrdersScreen({
         </div>
 
         {!desktop && selectedClient && (
-          <Drawer open={sheetOpen} onOpenChange={setSheetOpen} title={t("drawer.label")}>
+          <Drawer
+            open={sheetOpen}
+            onOpenChange={setSheetOpen}
+            title={t("drawer.label")}
+            openOnArrival={sheetOnArrival}
+          >
             {panel}
           </Drawer>
         )}
@@ -906,6 +965,15 @@ export function OrdersScreen({
           </Drawer>
         )}
         <PixSheet order={pixOrder} onClose={() => setPixFor(null)} />
+        {phoneClient && (
+          <ClientPhoneSheet
+            key={phoneClient.id}
+            name={phoneClient.firstName}
+            phoneMasked={phoneClient.phoneMasked}
+            onSave={(phone) => savePhone(phoneClient, phone)}
+            onClose={() => setPhoneFor(null)}
+          />
+        )}
         {newCaseOpen && (
           <NewCaseSheet
             options={caseOrderOptions}
@@ -956,7 +1024,9 @@ export function OrdersScreen({
         <NewLeadSheet
           open={leadOpen}
           onOpenChange={onLeadOpenChange}
+          openOnArrival={leadOnArrival}
           clients={clientList}
+          campaigns={data.campaigns}
           defaultCityId={city === "all" ? "blumenau" : city}
           onSave={saveLead}
         />

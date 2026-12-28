@@ -17,7 +17,9 @@ import {
   type PhotoKind,
   type WorkdayAction,
 } from "./job-flow";
+import { MeasureSheet } from "./measure-sheet";
 import { JobPhotos } from "./job-photos";
+import { PhotoConsentQuestion } from "./photo-consent-question";
 import { PixChargePanel } from "./pix-charge";
 import { PixQrPlaceholder } from "./pix-qr-placeholder";
 import type { PhotoUpload } from "./workday-context";
@@ -80,6 +82,8 @@ export function CurrentJobCard({
       onFiles={onPhotos}
     />
   );
+  // C-08: measured between «У клиента» (Start) and Finish; before and after, only shown.
+  const measure = <MeasureSheet job={job} canMeasure={progress.status === "running"} />;
   const missing = missingChecklist(progress);
   const [pixRetried, setPixRetried] = useState(false);
 
@@ -131,6 +135,7 @@ export function CurrentJobCard({
 
       {progress.status === "ready" && (
         <>
+          {measure}
           {!demo && <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>}
           {beforePhotos}
           <Button
@@ -151,6 +156,7 @@ export function CurrentJobCard({
             <Clock className="size-[18px] text-primary" aria-hidden="true" />
             {t("running", { time: formatClock(progress.startedAt ?? now()) })}
           </div>
+          {measure}
           {demo ? (
             <>
               <span className="text-xs text-muted-foreground">{t("photosBeforeHint")}</span>
@@ -183,6 +189,12 @@ export function CurrentJobCard({
               />
             </>
           )}
+          <PhotoConsentQuestion
+            answer={progress.photoConsent ?? null}
+            locked={progress.photoConsentLocked ?? false}
+            disabled={busy}
+            onAnswer={(answer) => dispatch({ type: "photoConsent", answer })}
+          />
           <Button
             size="touch"
             variant="success"
@@ -201,6 +213,8 @@ export function CurrentJobCard({
           )}
         </>
       )}
+
+      {(progress.status === "awaitingPayment" || progress.status === "paid") && measure}
 
       {progress.status === "awaitingPayment" && !demo && (
         <PixChargePanel

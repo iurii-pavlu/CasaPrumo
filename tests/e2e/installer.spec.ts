@@ -32,6 +32,11 @@ test.describe("installer app", () => {
 
     await job.getByLabel("Фото до и после").check();
     await expect(finish).toBeEnabled();
+    // C-03: the question about the photos never blocks Finish; the answer shows at once.
+    const consent = job.getByTestId("photo-consent");
+    await expect(consent).toHaveAttribute("data-answer", "none");
+    await consent.getByLabel("Да, без имени и адреса").check();
+    await expect(consent).toHaveAttribute("data-answer", "anonymous");
     await finish.click();
 
     await expect(job.getByText("Ожидаем оплату…")).toBeVisible();
@@ -40,6 +45,85 @@ test.describe("installer app", () => {
 
     await job.getByRole("button", { name: "Следующий заказ" }).click();
     await expect(page.getByTestId("current-job")).toContainText("Cláudia");
+    expect(errors).toEqual([]);
+  });
+
+  test("measures one field at a time, as the tape types, and shows what is stored (C-08)", async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await page.goto("/m");
+    await page.waitForLoadState("networkidle");
+    const job = page.getByTestId("current-job");
+    // Measuring starts at the client's.
+    await expect(job.getByTestId("measure-open")).toHaveCount(0);
+    await job.getByRole("button", { name: "Я у клиента, начать работу" }).click();
+    await job.getByTestId("measure-open").click();
+    const sheet = page.getByTestId("measure-sheet");
+    await sheet.getByRole("button", { name: "Новый замер" }).click();
+    // «2 trilhos no cortineiro» is about curtains.
+    await expect(sheet.getByRole("button", { name: "Шторы и жалюзи" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await sheet.getByLabel("Какое окно, стена или комната").fill("Sala, janela 1");
+    await page.keyboard.press("Enter");
+
+    // From here on the keys go to the page, as a Bluetooth tape sends them: the form holds the focus.
+    const field = sheet.getByTestId("measure-field");
+    const on = (key: string) => expect(field).toHaveAttribute("data-field", key);
+    await on("largura-do-vao");
+    await page.keyboard.type("185,55");
+    await expect(sheet.getByTestId("measure-preview")).toContainText("≈ 1856 мм");
+    await page.screenshot({ path: "test-results/screens/c08-field-demo-390.png" });
+    await page.keyboard.press("Enter");
+    await on("altura-do-vao");
+    await expect(sheet.getByTestId("measure-last")).toContainText("185,6 см · записано 1856 мм, округлено");
+    // A tape set to mm: the unit stays for the next «cm» fields; Tab works like Enter.
+    await sheet.getByRole("button", { name: "мм", exact: true }).click();
+    await page.keyboard.type("2.400");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByTestId("measure-problem")).toContainText("тысячи, дробь или метры");
+    // Measured again after a refusal: the new value replaces the refused one, it is not added to it.
+    await page.keyboard.type("2.400");
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2.400");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByTestId("measure-problem")).toBeVisible();
+    // By hand the refused value can still be corrected in place: the point goes, the digits stay.
+    for (const key of ["Home", "ArrowRight", "Delete"]) await page.keyboard.press(key);
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2400");
+    await page.keyboard.press("Tab");
+    await on("piso-ao-teto");
+    await expect(sheet.getByRole("button", { name: "мм", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Enter on an empty field stays there; the button skips it.
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByTestId("measure-problem")).toContainText("Впишите размер");
+    await sheet.getByRole("button", { name: "Пропустить" }).click();
+    await on("folga-esquerda");
+
+    // Back to a stored value: it is selected, so what is typed replaces it.
+    await sheet.getByTestId("measure-last").click();
+    await on("altura-do-vao");
+    await expect(sheet.getByTestId("measure-value")).toHaveValue("2400");
+    await page.keyboard.type("2410");
+    await sheet.getByRole("button", { name: "Закрыть замеры" }).click();
+    await expect(sheet).toHaveCount(0);
+
+    // Closing stored it. The set is on the card and opens again.
+    await expect(job.getByTestId("measure-open")).toContainText("1 место");
+    await job.getByTestId("measure-open").click();
+    await on("altura-do-vao");
+    await sheet.getByRole("button", { name: "Назад" }).click();
+    await on("largura-do-vao");
+    await sheet.getByRole("button", { name: "К списку замеров" }).click();
+    const set = sheet.getByTestId("measure-set");
+    await expect(set).toContainText("Sala, janela 1");
+    await expect(set).toContainText("185,6 см");
+    await expect(set).toContainText("2410 мм");
+    await expect(set.getByRole("button", { name: "Продолжить: 2 из 8" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -130,6 +214,26 @@ test.describe("installer assistant and tabs", () => {
     await expect(page.getByTestId("profile-payout")).toContainText("05/01/2027");
     await expect(page.getByText("R$ 8.430")).toHaveCount(0);
   });
+});
+
+test("opens the measurement form at both widths (C-08)", async ({ page }) => {
+  await page.goto("/m");
+  await page.waitForLoadState("networkidle");
+  const width = page.viewportSize()?.width ?? 0;
+  const job = page.getByTestId("current-job");
+  await job.getByRole("button", { name: "Начать работу" }).click();
+  await job.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/screens/c08-card-demo-${width}.png` });
+  await job.getByTestId("measure-open").click();
+  const sheet = page.getByTestId("measure-sheet");
+  await sheet.getByRole("button", { name: "Новый замер" }).click();
+  await page.screenshot({ path: `test-results/screens/c08-start-demo-${width}.png` });
+  await sheet.getByRole("button", { name: "Начать замер" }).click();
+  await expect(sheet.getByTestId("measure-value")).toBeFocused();
+  // Every field and unit fits: nothing sticks out sideways.
+  const over = await sheet.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `test-results/screens/c08-form-demo-${width}.png` });
 });
 
 test("renders the installer app as a phone column on a desktop", async ({ page }) => {

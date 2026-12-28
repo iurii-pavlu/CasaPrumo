@@ -3,10 +3,8 @@ import { apiError, isCrossSite, routeActor } from "@/server/access";
 import { AccessDenied, authorize } from "@/server/access/guard";
 import { auditContextFromRequest } from "@/server/audit/context";
 import { errorLabel } from "@/server/auth";
-import { fileStorage } from "@/server/files";
-import { ImageError, prepareImage } from "@/server/files/images";
-import { readCappedForm, UploadError } from "@/server/files/upload";
 import { JobFlowError } from "@/server/installer/errors";
+import { receivePhoto } from "@/server/installer/photo-upload";
 import { addJobPhoto, isPhotoKind } from "@/server/installer/photos";
 import { appDb, dataSource } from "@/server/repositories";
 
@@ -35,31 +33,17 @@ export async function POST(request: NextRequest, { params }: RouteContext<"/api/
   if (viewer.role !== "installer" && viewer.role !== "owner")
     return apiError(403, "FORBIDDEN", "Only installers add job photos.");
 
-  const storage = fileStorage();
-  if (!storage) return apiError(503, "FILE_STORAGE_OFF", "File storage is not set up (S3_* in .env).");
-
   const { id } = await params;
-  let form: FormData;
-  try {
-    form = await readCappedForm(request);
-  } catch (error) {
-    if (!(error instanceof UploadError)) throw error;
-    return error.code === "TOO_LARGE"
-      ? apiError(413, "TOO_LARGE", "The photo is over 15 MB.")
-      : apiError(400, "BAD_FORM", error.message);
-  }
-  const kind = form.get("kind");
-  const file = form.get("file");
-  if (!isPhotoKind(kind) || !(file instanceof File) || id.length > 64)
-    return apiError(400, "INVALID_INPUT", "Send kind (before or after) and one file.");
-
-  let image;
-  try {
-    image = await prepareImage(new Uint8Array(await file.arrayBuffer()));
-  } catch (error) {
-    if (!(error instanceof ImageError)) throw error;
-    return apiError(error.code === "TOO_LARGE" ? 413 : 415, error.code, error.message);
-  }
+  const upload = await receivePhoto(
+    request,
+    (form) => {
+      const kind = form.get("kind");
+      return isPhotoKind(kind) && id.length <= 64 ? kind : null;
+    },
+    "Send kind (before or after) and one file.",
+  );
+  if (upload.refused) return upload.refused;
+  const { storage, target: kind, image } = upload;
 
   try {
     const added = await addJobPhoto(

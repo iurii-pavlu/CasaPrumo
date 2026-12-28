@@ -9,10 +9,15 @@ import { refusalReasons } from "@/demo/orders-board";
 import { partnerStatuses, partnerTypes } from "@/demo/partners";
 import { priceTestSteps } from "@/demo/price-test";
 import { locales } from "@/i18n/config";
+import { aiEngines, aiPromptLangs, aiPromptSegments } from "@/lib/ai-visibility";
+import { measurementJobTypes, measurementUnits } from "@/lib/measurements";
 import { roles, shellPages } from "@/lib/permissions";
 import {
+  aiEngine,
+  aiPromptLang,
   appModule,
   caseStatus,
+  clientChannel,
   contractorWork,
   caseType,
   followUpKind,
@@ -23,6 +28,8 @@ import {
   ledgerCategory,
   ledgerType,
   leadSource,
+  measurementJobType,
+  measurementUnit,
   orderStatus,
   partnerStatus,
   partnerType,
@@ -36,6 +43,12 @@ import {
 
 // The database enums and the app's lists must not drift apart (B-02, B-04, B-05a, B-05b).
 describe("database enums", () => {
+  it("the AI visibility enums have the lists of the check form (C-21)", () => {
+    expect(aiEngine.enumValues).toEqual(aiEngines);
+    expect(aiPromptLang.enumValues).toEqual(aiPromptLangs);
+    expect(clientChannel.enumValues).toEqual(aiPromptSegments);
+  });
+
   it("contractor_work has the app's kinds of contractor work", () => {
     const kinds: readonly ContractorWork[] = ["ads", "content"];
     expect(contractorWork.enumValues).toEqual(kinds);
@@ -51,6 +64,11 @@ describe("database enums", () => {
 
   it("user_locale has the app's languages", () => {
     expect(userLocale.enumValues).toEqual(locales);
+  });
+
+  it("measurement_job_type and measurement_unit match the measurement templates", () => {
+    expect(measurementJobType.enumValues).toEqual(measurementJobTypes);
+    expect(measurementUnit.enumValues).toEqual(measurementUnits);
   });
 
   it("lead_source has the sources of the new-lead form", () => {

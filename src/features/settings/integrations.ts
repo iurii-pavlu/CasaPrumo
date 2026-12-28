@@ -76,7 +76,7 @@ export const integrations: readonly Integration[] = [
       v("GBP_ACCOUNT_ID", false),
     ],
   },
-  { id: "manychat", task: "C3", envVars: [v("MANYCHAT_WEBHOOK_SECRET")] },
+  { id: "manychat", task: "C-09", envVars: [v("MANYCHAT_WEBHOOK_SECRET")] },
   {
     id: "tiktok",
     task: "D5",

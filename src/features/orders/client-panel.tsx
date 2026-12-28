@@ -15,6 +15,8 @@ import { formatDate } from "@/lib/dates";
 import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import type { OrderAgreement, OrderPaymentState } from "./data";
 import { quoteHref, type BoardOrder } from "./logic";
+import type { PhotoConsent } from "@/features/photo-consent/consent";
+import { PhotoConsentField } from "./photo-consent-field";
 import { TravelDistanceField } from "./travel-distance-field";
 
 interface Props {
@@ -34,10 +36,14 @@ interface Props {
   onRecordPayment?: () => void;
   /** Close button; the mobile sheet has its own. */
   onClose?: () => void;
+  /** «Изменить» next to the phone (C-29): the owner and a manager who may edit Orders. */
+  onChangePhone?: () => void;
   /** LGPD actions (owner only): data export and erasure on request. */
   lgpd?: { onExport: () => void; onErase: () => void };
   /** The order's distance for the fuel (B-49b, owner and manager, database only). */
   travel?: { origin: string; metres: number | null; destination: string | null; readOnly: boolean };
+  /** The client's answer about job photos in marketing (C-03, owner and manager); null: not asked. */
+  photoConsent?: { consent: PhotoConsent | null; readOnly: boolean };
   /** What the client agreed to (B1b); with the database, for the owner and a manager. */
   agreement?: OrderAgreement;
   /** «Клиент согласился». */
@@ -62,9 +68,11 @@ export function ClientPanel({
   onClose,
   lgpd,
   travel,
+  photoConsent,
   agreement,
   onAgree,
   onChangeAmount,
+  onChangePhone,
 }: Props) {
   const t = useTranslations("orders");
   const tCities = useTranslations("cities");
@@ -90,7 +98,27 @@ export function ClientPanel({
         value: (profile.ceilingCm / 100).toLocaleString(locale, { minimumFractionDigits: 2 }),
       }),
     });
-  rows.push({ label: t("drawer.phone"), value: <span className="tabular-nums">{client.phoneMasked}</span> });
+  rows.push({
+    label: t("drawer.phone"),
+    value: (
+      <span className="flex flex-wrap items-center justify-end gap-x-2">
+        <span className="tabular-nums" data-testid="client-phone">
+          {client.phoneMasked}
+        </span>
+        {onChangePhone && (
+          <Button
+            variant="link"
+            onClick={onChangePhone}
+            className="-my-2 min-h-11 px-0 text-[13px]"
+            aria-label={t("clientPhone.changeLabel")}
+            data-testid="change-phone"
+          >
+            {t("clientPhone.change")}
+          </Button>
+        )}
+      </span>
+    ),
+  });
   rows.push({ label: t("drawer.source"), value: (profile.source ?? order.source)[locale] });
   if (profile.consentSince !== undefined)
     rows.push({
@@ -202,6 +230,15 @@ export function ClientPanel({
           metres={travel.metres}
           destination={travel.destination}
           readOnly={travel.readOnly}
+        />
+      )}
+
+      {photoConsent && (
+        <PhotoConsentField
+          key={`photo-consent-${order.number}`}
+          orderNumber={order.number}
+          consent={photoConsent.consent}
+          readOnly={photoConsent.readOnly}
         />
       )}
 

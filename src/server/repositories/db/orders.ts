@@ -14,7 +14,10 @@ import { orderStatuses, type Client, type Order, type OrderStatus } from "@/demo
 import type { OrderAgreement, OrderPaymentState, OrdersData, VisitPerson } from "@/features/orders/data";
 import type { DbExecutor } from "@/server/audit/types";
 import { caseJournal, type CaseJournalEvent } from "@/server/cases/service";
+import { clientVersionOf } from "@/server/clients/phone";
+import { loadCampaignRefs } from "@/server/marketing/campaigns";
 import { receivedByOrder } from "@/server/payments/received";
+import { loadPhotoConsents } from "@/server/photo-consent/service";
 import { DEFAULT_FUEL_ORIGIN, loadFuelSettings } from "@/server/settings/fuel";
 import {
   citySlugs,
@@ -60,7 +63,7 @@ const isClientTag = (tag: string): tag is ClientTag => (clientTags as readonly s
  */
 export async function loadOrdersData(
   db: DbExecutor,
-  options: { payments?: boolean; agreements?: boolean } = {},
+  options: { payments?: boolean; agreements?: boolean; photoConsents?: boolean } = {},
 ): Promise<OrdersData> {
   const [cities, people] = await Promise.all([citySlugs(db), peopleOf(db)]);
   const cityNames = new Map(
@@ -132,6 +135,7 @@ export async function loadOrdersData(
     ...(c.district && { district: c.district }),
     channel: c.channel,
     phoneMasked: displayPhone(c.phoneE164),
+    version: clientVersionOf(c),
     marketingConsent: c.marketingConsent,
   }));
 
@@ -315,12 +319,14 @@ export async function loadOrdersData(
     refusalReasons,
     // The «next step» lines are demo text; the database has no such field yet (B-14, B-18).
     cardLines: {},
+    campaigns: await loadCampaignRefs(db),
     people,
     onServer: true,
     payments,
     travel: { origin: await fuelOriginOf(db), orders: travelOrders },
     agreements,
     visitPeople,
+    ...(options.photoConsents && { photoConsents: await loadPhotoConsents(db) }),
   };
 }
 

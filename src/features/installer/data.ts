@@ -6,8 +6,10 @@
  */
 import { company } from "@/demo/company";
 import { installerAgenda, installerJobsToday, installerProfile } from "@/demo/installer";
+import { defaultMeasurementTemplates } from "@/lib/measurements";
 import type { InstallerAgendaJob, InstallerJob, InstallerSkillId } from "@/demo/types";
 import { createWorkday, MIN_PHOTOS_AFTER, type JobProgress } from "./job-flow";
+import type { PhoneMeasurements } from "./measure-form";
 
 export interface InstallerProfileView {
   /** The signed-in person's name; null in the demo ("Мастер 1"). */
@@ -55,6 +57,8 @@ export interface InstallerData {
   /** Today's jobs in route order (a job started earlier and not finished comes too). */
   jobs: InstallerJob[];
   progress: Record<string, JobProgress>;
+  /** What was measured on the orders of today's jobs, and the forms to measure with (C-08). */
+  measurements: PhoneMeasurements;
   /** The next 7 days after today. */
   agenda: InstallerAgendaJob[];
   /**
@@ -80,6 +84,8 @@ export const demoInstallerData: InstallerData = {
     "vacuum",
     "floorProtection",
   ]).jobs,
+  // Measured on the device only, until the page is reloaded.
+  measurements: { templates: defaultMeasurementTemplates, byJob: {} },
   agenda: [...installerAgenda],
   doneThisMonth: installerProfile.monthlyTarget.done,
   minPhotosAfter: MIN_PHOTOS_AFTER,
