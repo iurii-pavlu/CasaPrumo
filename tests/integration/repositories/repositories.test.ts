@@ -4,7 +4,7 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { seedDemo } from "@/db/seed/demo";
-import { ledgerEntries as demoLedger, payouts as demoPayouts } from "@/demo/finance";
+import { financePeriods, ledgerEntries as demoLedger, payouts as demoPayouts } from "@/demo/finance";
 import { scheduledJobs } from "@/demo/jobs";
 import { clients as demoClients, orders as demoOrders } from "@/demo/orders";
 import { auditContextFromRequest, auditedExport, type DbExecutor } from "@/server/audit";
@@ -465,12 +465,13 @@ describe("database repositories", () => {
   it("read Reports: the same orders and ledger as Finance", () =>
     seeded(async (tx) => {
       const repos = dbRepositories(tx, systemScope);
-      const reports = await repos.reports.load();
+      const reports = await repos.reports.load({ type: "pnl", range: financePeriods.week });
       const finance = await repos.finance.load();
       expect(reports.ledger).toEqual(finance.ledger);
       expect(reports.orders).toEqual(finance.orders);
       expect(reports.ledger.length).toBe(demoLedger.length);
-      expect(reports.campaigns.length).toBeGreaterThan(0);
+      expect(reports.payouts).toEqual(finance.payouts);
+      expect((await repos.reports.calendar()).periods).toMatchObject(finance.calendar.periods);
     }));
 
   it("journal the ledger and accountant package exports", () =>
@@ -533,9 +534,12 @@ describe("database repositories", () => {
         { section: "reports", entityType: "report", fileName, format: "csv" },
         async (inner) =>
           reportFile(
-            await dbRepositories(inner, systemScope).reports.load(),
+            await dbRepositories(inner, systemScope).reports.load({
+              type: "pnl",
+              range: financePeriods.week,
+            }),
             "accountant",
-            { type: "pnl", period: "week", city: "all" },
+            { type: "pnl", period: "week", range: financePeriods.week, city: "all" },
             "ru",
           )!,
       );

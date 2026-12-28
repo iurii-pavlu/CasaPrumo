@@ -10,6 +10,7 @@ import { clientRecords, orderServices } from "@/demo/clients";
 import { company, people } from "@/demo/company";
 import {
   accountantPackages,
+  financePeriods,
   ledgerEntries,
   nfseByOrder,
   payModels,
@@ -71,7 +72,8 @@ import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
 import type { PartnersData } from "@/features/partners/data";
 import type { QuoteSource } from "@/features/quote/data";
-import type { ReportsData } from "@/features/reports/data";
+import type { ChannelFigures, ReportSources } from "@/features/reports/builder-logic";
+import { lastMonthOf, type ReportCalendar } from "@/features/reports/period";
 import type { JournalData } from "@/features/reports/journal-data";
 import { journalDays } from "@/features/reports/journal-logic";
 import { localDate } from "@/features/backups/logic";
@@ -269,7 +271,42 @@ export const demoSocialData: SocialData = {
   period: marketingPeriod,
 };
 
-const reportsData: ReportsData = { orders, clients, ledger: ledgerEntries, people, campaigns };
+const reportCalendar: ReportCalendar = {
+  today: company.today,
+  periods: { ...financePeriods, lastMonth: lastMonthOf(company.today) },
+  adWeekOnly: true,
+};
+
+/** The Marketing week of each channel and city, under the channel names of Metrics. */
+const demoChannelFigures: ChannelFigures[] = channelWeeks.map(({ channel, spendCents, ...week }) => ({
+  ...week,
+  channel: channel === "meta" ? "metaWhatsapp" : channel,
+  spendCents,
+  spendThrough: spendCents === null ? null : marketingPeriod.to,
+}));
+
+/** What the report builder sums in the demo; the ad figures are of the Marketing week alone. */
+export const demoReportSources: ReportSources = {
+  today: company.today,
+  orders,
+  clients,
+  ledger: ledgerEntries,
+  people,
+  payouts,
+  team: ledgerEntries.flatMap((e) =>
+    e.type === "income" && e.orderNumber && e.personId
+      ? [{ orderNumber: e.orderNumber, personId: e.personId }]
+      : [],
+  ),
+  channels: demoChannelFigures,
+  campaigns: campaigns.map(({ contractorId, channel, ...c }) => ({
+    ...c,
+    channel: campaignChannelOf(channel),
+    spendThrough: marketingPeriod.to,
+    contractor: people.find((p) => p.id === contractorId)!.displayName,
+  })),
+  adWeekOnly: true,
+};
 
 /** Журнал и копии in the demo: every demo day at once; the screen filters by day and role. */
 function demoJournal(askedDay: string | null): JournalData {
@@ -315,7 +352,11 @@ export const demoRepositories: Repositories = {
   marketing: { load: async () => demoMarketingData },
   portfolio: { load: async () => demoPortfolio },
   social: { load: async () => demoSocialData },
-  reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
+  reports: {
+    calendar: async () => reportCalendar,
+    load: async () => demoReportSources,
+    journal: async (day) => demoJournal(day ?? null),
+  },
   settings: {
     company: async () => null,
     fuel: async () => null,

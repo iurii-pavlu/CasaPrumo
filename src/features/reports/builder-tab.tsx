@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useCityFilter, type CityFilter } from "@/components/shell/city-filter";
@@ -9,37 +10,41 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cities } from "@/demo/company";
 import type { Role } from "@/demo/types";
-import { shortRange } from "@/features/finance/logic";
+import type { Period } from "@/features/finance/logic";
+import { MIN_N } from "@/features/metrics/logic";
+import { formatDate } from "@/lib/dates";
 import { downloadFromServer } from "@/lib/download";
+import { cn } from "@/lib/utils";
 import {
-  normalizeSpec,
   periodsFor,
   reportFileName,
-  reportTypes,
+  reportQuery,
   type Report,
   type ReportSpec,
   type ReportType,
 } from "./builder-logic";
-import { reportFor } from "./report-access";
+import { EARLIEST_REPORT_DAY, isReportRange, rangeLabel, type ReportPeriodId } from "./period";
+import { reportTypesFor } from "./report-access";
 import { useReportsData } from "./reports-context";
 import { ReportTable, useReportLabels } from "./report-table";
 
 const selectClass =
   "min-h-9 rounded-lg border border-input bg-white px-2.5 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-primary";
 
-/** Query of the print page for a report. */
-export function printHref(spec: ReportSpec): string {
-  return `/print/report?${new URLSearchParams({ type: spec.type, period: spec.period, city: spec.city })}`;
-}
-
 /** Notes under a report (source, cash basis, city scope). */
-export function ReportNotes({ report }: { report: Report }) {
+export function ReportNotes({ report, today }: { report: Report; today: string }) {
   const t = useTranslations("reports.builder");
   if (report.notes.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="report-notes">
       {report.notes.map((n) => (
-        <li key={n}>{t(`notes.${n}`, { range: shortRange(report.range) })}</li>
+        <li key={n.id}>
+          {t(`notes.${n.id}`, {
+            range: rangeLabel(report.spec.range, today),
+            date: n.date ? formatDate(n.date) : "",
+            min: MIN_N,
+          })}
+        </li>
       ))}
     </ul>
   );
@@ -47,34 +52,64 @@ export function ReportNotes({ report }: { report: Report }) {
 
 /**
  * Отчёты (S-22, docs/PLANNER_DEV.md §5.13): type, period and city → a
- * preview table → CSV or PDF. Static in Phase A; the Planner comment comes
- * with the AI in Phase E. Built only through `reportFor(role)`.
+ * preview table → CSV or PDF. The server builds the table (C-18): type and
+ * period live in the address, and the city is the one of the city tabs. The
+ * Planner comment comes with the AI in Phase E.
  */
 export function BuilderTab({ role }: { role: Role }) {
   const t = useTranslations("reports.builder");
   const labels = useReportLabels();
+  const { calendar, spec: built, reports } = useReportsData();
   const [city, setCity] = useCityFilter();
-  const [type, setType] = useState<ReportType>("pnl");
-  const [period, setPeriod] = useState<ReportSpec["period"]>("week");
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [pending, startTransition] = useTransition();
+  // What was chosen shows at once; the table follows when the server has built it.
+  const [asked, setAsked] = useOptimistic(built);
+  const [days, setDays] = useState<Period>(built.range);
   const id = useId();
-  // A type offers only the periods it has dated records for (contractors: the campaign week).
-  const spec: ReportSpec = normalizeSpec({ type, period, city });
-  const sources = useReportsData();
-  const report = reportFor(role, spec, sources);
-  if (!report) return null;
+
+  const report = reports[role]?.[city] ?? null;
+
+  const ask = (type: ReportType, period: ReportPeriodId, range: Period) => {
+    const periods = periodsFor(type, calendar);
+    const settled = periods.includes(period) ? period : periods[0]!;
+    const next = {
+      type,
+      period: settled,
+      range: settled === "custom" ? range : calendar.periods[settled],
+    };
+    startTransition(() => {
+      setAsked(next);
+      const query = new URLSearchParams(params);
+      for (const key of ["type", "period", "from", "to"]) query.delete(key);
+      query.set("tab", "builder");
+      // The city is the tabs' own choice, kept on this device, and not part of the address.
+      for (const [key, value] of reportQuery({ ...next, city })) if (key !== "city") query.set(key, value);
+      router.replace(`${pathname}?${query}`, { scroll: false });
+    });
+  };
+  const choosePeriod = (period: ReportPeriodId) => {
+    // Own days start from the ones on the screen.
+    if (period === "custom") setDays(asked.range);
+    ask(asked.type, period, asked.range);
+  };
+  const daysOk = isReportRange(days, calendar.today);
+  const chooseDays = (next: Period) => {
+    setDays(next);
+    if (isReportRange(next, calendar.today)) ask(asked.type, "custom", next);
+  };
 
   // The server builds the file and journals the export (B-06c); the screen only previews.
-  const download = () => {
-    const file = reportFileName(report);
-    const query = new URLSearchParams({
-      type: report.spec.type,
-      period: report.spec.period,
-      city: report.spec.city,
-    });
-    downloadFromServer(`/api/exports/report?${query}`, file)
+  const download = (spec: ReportSpec) => {
+    const file = reportFileName(spec);
+    downloadFromServer(`/api/exports/report?${reportQuery(spec)}`, file)
       .then(() => toast(t("downloaded", { file })))
       .catch(() => toast.error(t("downloadFailed")));
   };
+  /** The files are of the table on the screen, so they wait for it. */
+  const ready = report !== null && !pending && (asked.period !== "custom" || daysOk);
 
   return (
     <div className="flex flex-col gap-4" data-testid="report-builder">
@@ -86,10 +121,10 @@ export function BuilderTab({ role }: { role: Role }) {
             <select
               id={`${id}-type`}
               className={selectClass}
-              value={type}
-              onChange={(e) => setType(e.target.value as ReportType)}
+              value={asked.type}
+              onChange={(e) => ask(e.target.value as ReportType, asked.period, asked.range)}
             >
-              {reportTypes.map((r) => (
+              {reportTypesFor(role).map((r) => (
                 <option key={r} value={r}>
                   {labels.type(r)}
                 </option>
@@ -101,16 +136,33 @@ export function BuilderTab({ role }: { role: Role }) {
             <select
               id={`${id}-period`}
               className={selectClass}
-              value={spec.period}
-              onChange={(e) => setPeriod(e.target.value as ReportSpec["period"])}
+              value={asked.period}
+              onChange={(e) => choosePeriod(e.target.value as ReportPeriodId)}
             >
-              {periodsFor(type).map((p) => (
+              {periodsFor(asked.type, calendar).map((p) => (
                 <option key={p} value={p}>
-                  {labels.period({ ...spec, period: p })}
+                  {labels.period(p, calendar)}
                 </option>
               ))}
             </select>
           </div>
+          {asked.period === "custom" &&
+            (["from", "to"] as const).map((end) => (
+              <div key={end} className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
+                <label htmlFor={`${id}-${end}`}>{t(end)}</label>
+                <input
+                  id={`${id}-${end}`}
+                  type="date"
+                  className={selectClass}
+                  min={EARLIEST_REPORT_DAY}
+                  max={calendar.today}
+                  value={days[end]}
+                  aria-invalid={!daysOk}
+                  aria-describedby={daysOk ? undefined : `${id}-days`}
+                  onChange={(e) => chooseDays({ ...days, [end]: e.target.value })}
+                />
+              </div>
+            ))}
           <div className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
             <label htmlFor={`${id}-city`}>{t("city")}</label>
             <select
@@ -130,14 +182,32 @@ export function BuilderTab({ role }: { role: Role }) {
             </select>
           </div>
           <div className="flex flex-wrap gap-2 sm:ml-auto">
-            <Button variant="outline" size="sm" onClick={download}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!ready}
+              onClick={() => report && download(report.spec)}
+            >
               {t("csv")}
             </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={printHref(spec)}>{t("pdf")}</Link>
-            </Button>
+            {ready ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/print/report?${reportQuery(report.spec)}`} prefetch={false}>
+                  {t("pdf")}
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                {t("pdf")}
+              </Button>
+            )}
           </div>
         </div>
+        {asked.period === "custom" && !daysOk && (
+          <p id={`${id}-days`} role="alert" className="text-[13px] text-destructive">
+            {t("badDays")}
+          </p>
+        )}
         <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
           <input type="checkbox" disabled className="mt-0.5 size-4" />
           <span>
@@ -146,27 +216,33 @@ export function BuilderTab({ role }: { role: Role }) {
         </label>
       </Card>
 
-      <Card className="gap-0 overflow-hidden py-0" data-testid="report-preview">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
-          <h2 className="font-semibold">{labels.type(type)}</h2>
-          <p className="text-[13px] text-muted-foreground" data-testid="report-caption">
-            {t("preview", { range: shortRange(report.range) })} · {labels.city(city)} ·{" "}
-            {t("rows", { count: report.rows.length })}
-          </p>
-        </div>
-        {report.rows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground" data-testid="report-empty">
-            {t("nothing")}
-          </p>
-        ) : (
-          <ReportTable report={report} />
-        )}
-        {report.notes.length > 0 && (
-          <div className="border-t border-border px-4 py-3">
-            <ReportNotes report={report} />
+      {report && (
+        <Card
+          className={cn("gap-0 overflow-hidden py-0", pending && "opacity-60")}
+          data-testid="report-preview"
+          aria-busy={pending}
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
+            <h2 className="font-semibold">{labels.type(report.spec.type)}</h2>
+            <p className="text-[13px] text-muted-foreground" data-testid="report-caption">
+              {t("preview", { range: rangeLabel(report.spec.range, calendar.today) })} ·{" "}
+              {labels.city(report.spec.city)} · {t("rows", { count: report.rows.length })}
+            </p>
           </div>
-        )}
-      </Card>
+          {report.rows.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted-foreground" data-testid="report-empty">
+              {t("nothing")}
+            </p>
+          ) : (
+            <ReportTable report={report} />
+          )}
+          {report.notes.length > 0 && (
+            <div className="border-t border-border px-4 py-3">
+              <ReportNotes report={report} today={calendar.today} />
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

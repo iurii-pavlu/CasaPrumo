@@ -73,6 +73,51 @@ export async function loadSourcePerformance(
   }));
 }
 
+/** One channel × campaign code × city over the period, for the report builder (C-18). */
+export interface CampaignPerformance {
+  source: LeadSource | null;
+  /** The campaign's code; null for what came by none. */
+  code: string | null;
+  /** City slug; null for a campaign of every city and an event whose city is not known. */
+  city: string | null;
+  spendCents: number | null;
+  spendThrough: string | null;
+  leads: number;
+  quotes: number;
+  paid: number;
+  revenueCents: number;
+}
+
+/** The figures of `loadSourcePerformance`, from the same view, kept apart by campaign and city. */
+export async function loadCampaignPerformance(
+  db: DbExecutor,
+  { from, to }: DayRange,
+): Promise<CampaignPerformance[]> {
+  const { rows } = await db.execute<Record<string, string | null>>(sql`
+    select channel as source, campaign_code as code, city,
+           sum(spend_cents) filter (where day >= ${from}::date) as spend,
+           (max(day) filter (where spend_cents is not null))::text as through,
+           coalesce(sum(leads) filter (where day >= ${from}::date), 0) as leads,
+           coalesce(sum(quotes) filter (where day >= ${from}::date), 0) as quotes,
+           coalesce(sum(paid) filter (where day >= ${from}::date), 0) as paid,
+           coalesce(sum(revenue_cents) filter (where day >= ${from}::date), 0) as revenue
+    from reporting.v_channel_performance
+    where day <= ${to}::date
+    group by channel, campaign_code, city
+    order by channel, campaign_code, city`);
+  return rows.map((r) => ({
+    source: r.source as LeadSource | null,
+    code: r.code,
+    city: r.city,
+    spendCents: r.spend === null ? null : Number(r.spend),
+    spendThrough: r.through,
+    leads: Number(r.leads),
+    quotes: Number(r.quotes),
+    paid: Number(r.paid),
+    revenueCents: Number(r.revenue),
+  }));
+}
+
 /**
  * The average order of the period from the margin snapshots (`order_margins`,
  * §4.5); null when no paid order has one. The owner's alone: the table's row

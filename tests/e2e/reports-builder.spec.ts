@@ -51,7 +51,7 @@ test("type, period and city change the preview", async ({ page }) => {
   await expect(page.getByTestId("report-totals")).toContainText("Итого: 7 заказов");
   await page.getByLabel("Город", { exact: true }).selectOption("blumenau");
   await expect(page.getByTestId("report-caption")).toContainText("Блуменау");
-  await expect(page.getByTestId("report-notes")).toContainText("только операции этого города");
+  await expect(page.getByTestId("report-notes")).toContainText("согласованная цена заказов");
 
   // Campaign figures exist only for the week: the period list offers just that week.
   await page.getByLabel("Тип отчёта", { exact: true }).selectOption("contractors");
@@ -77,7 +77,42 @@ test("downloads the previewed report as CSV", async ({ page }) => {
   expect(lines.at(-1)).toBe("Прибыль;3120,00");
 });
 
-test("PDF opens a printable page", async ({ page }) => {
+test("ads report: spend, orders and CAC of the channels, as Marketing", async ({ page }) => {
+  const errors = collectErrors(page);
+  await open(page, "/reports?tab=builder&type=ads");
+  const totals = page.getByTestId("report-totals");
+  // R$ 600 over 6 paid orders of the Marketing week.
+  await expect(totals).toContainText("R$ 600,00");
+  await expect(totals).toContainText("R$ 100,00");
+  await expect(page.getByTestId("report-notes")).toContainText("данных мало");
+  await shoot(page, "builder-ads");
+  expect(errors).toEqual([]);
+});
+
+test("own days: the table and the file follow them, a wrong order is refused", async ({ page }) => {
+  await open(page, "/reports?tab=builder");
+  await page.getByLabel("Период", { exact: true }).selectOption("custom");
+  await expect(page).toHaveURL(/period=custom&from=2026-11-30&to=2026-12-06/);
+  await page.getByLabel("С", { exact: true }).fill("2026-11-26");
+  await expect(page.getByTestId("report-caption")).toContainText("26/11–06/12");
+  const csv = page.getByRole("button", { name: "Скачать CSV" });
+  await page.getByLabel("По", { exact: true }).fill("2026-11-25");
+  await expect(page.getByText("Выберите дни по порядку")).toBeVisible();
+  await expect(csv).toBeDisabled();
+  await page.getByLabel("По", { exact: true }).fill("2026-12-07");
+  // The sprint's days: its profit, as on Goals.
+  await expect(page.getByTestId("report-totals")).toContainText("R$ 5.640,00");
+  await shoot(page, "builder-own-days");
+  const [download] = await Promise.all([page.waitForEvent("download"), csv.click()]);
+  expect(download.suggestedFilename()).toBe("casa-prumo-pnl-2026-11-26-2026-12-07-all.csv");
+});
+
+test("PDF: the page prints only after the server has recorded the export", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { printed: string[] };
+    w.printed = [];
+    window.print = () => void w.printed.push(document.title);
+  });
   await open(page, "/reports?tab=builder");
   await page.getByLabel("Тип отчёта", { exact: true }).selectOption("channels");
   await page.getByRole("link", { name: "PDF (печать)" }).click();
@@ -85,8 +120,25 @@ test("PDF opens a printable page", async ({ page }) => {
   const doc = page.getByTestId("report-print");
   await expect(doc).toContainText("CASA PRUMO");
   await expect(doc).toContainText("Каналы");
-  await expect(page.getByRole("button", { name: "Печать / сохранить в PDF" })).toBeVisible();
+  await expect(doc).toContainText("30/11/2026–06/12/2026");
   await shoot(page, "print");
+
+  // The browser's own print command, before the button: no figures on paper.
+  await page.emulateMedia({ media: "print" });
+  await expect(doc).toBeHidden();
+  await expect(page.getByTestId("report-print-first")).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+
+  const asked = page.waitForResponse((r) => r.url().includes("/api/exports/report?"));
+  await page.getByRole("button", { name: "Печать / сохранить в PDF" }).click();
+  expect((await asked).url()).toContain("format=pdf");
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { printed: string[] }).printed))
+    .toEqual(["casa-prumo-channels-2026-11-30-2026-12-06-all"]);
+  await page.emulateMedia({ media: "print" });
+  await expect(doc).toBeVisible();
+  await expect(page.getByTestId("report-print-first")).toBeHidden();
+  await shoot(page, "print-paper");
 });
 
 test("AI usage: December against the daily cap", async ({ page }) => {
@@ -121,6 +173,17 @@ test("the accountant builds and exports reports", async ({ page, context }) => {
   await open(page, "/reports");
   await expect(page.getByTestId("report-builder")).toBeVisible();
   await expect(page.getByRole("button", { name: "Скачать CSV" })).toBeVisible();
+  // No ad figures: Marketing is closed to the accountant.
+  await expect(page.getByLabel("Тип отчёта", { exact: true }).locator("option")).toHaveText([
+    "Прибыли и убытки (P&L)",
+    "Заказы",
+    "Каналы: доходы и расходы",
+    "Мастера",
+  ]);
+  await page.getByLabel("Тип отчёта", { exact: true }).selectOption("orders");
+  await expect(page.getByTestId("report-caption")).toContainText("30/11–06/12");
+  await expect(page.getByTestId("report-table")).toContainText("Клиент");
+  await expect(page.getByTestId("report-table")).not.toContainText("Источник");
   await open(page, "/print/report?type=pnl&period=sprint&city=all");
   await expect(page.getByTestId("report-print")).toContainText("R$ 5.640,00");
 });

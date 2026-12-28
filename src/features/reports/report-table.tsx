@@ -14,19 +14,17 @@ import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Cell, ColumnKind, Report, TextRef } from "./builder-logic";
+import { ratioText, type Cell, type ColumnKind, type Report, type TextRef } from "./builder-logic";
 import { reportLabels, type FullTranslate, type ReportLabels } from "./report-labels";
-import { useReportsData } from "./reports-context";
 
 /** The report's words in the reader's language (see `reportLabels`). */
 export function useReportLabels(): ReportLabels {
   const t = useTranslations();
   const locale = useLocale() as Locale;
-  const { people } = useReportsData();
-  return reportLabels(t as unknown as FullTranslate, locale, people);
+  return reportLabels(t as unknown as FullTranslate, locale);
 }
 
-const numeric: readonly ColumnKind[] = ["money", "count"];
+const numeric: readonly ColumnKind[] = ["money", "count", "ratio"];
 
 function CellText({ kind, cell, text }: { kind: ColumnKind; cell: Cell; text: (ref: TextRef) => string }) {
   if (cell === null || cell === undefined) return <>—</>;
@@ -38,7 +36,7 @@ function CellText({ kind, cell, text }: { kind: ColumnKind; cell: Cell; text: (r
           {formatMoney(Math.abs(cell))}
         </span>
       );
-    return <>{cell}</>;
+    return <>{kind === "ratio" ? ratioText(cell) : cell}</>;
   }
   if (typeof cell === "string") return <>{kind === "date" ? formatDate(cell) : cell}</>;
   return <>{text(cell)}</>;
@@ -51,7 +49,10 @@ export function ReportTable({ report, className }: { report: Report; className?:
     cn(numeric.includes(kind) && "text-right tabular-nums", i === 0 && "pl-4", "last:pr-4");
   return (
     <div className={cn("overflow-x-auto", className)}>
-      <Table data-testid="report-table" className="text-[13px]">
+      <Table
+        data-testid="report-table"
+        className="text-[13px] print:text-[11px] print:[&_td]:whitespace-normal print:[&_th]:whitespace-normal"
+      >
         <TableHeader>
           <TableRow>
             {report.columns.map((c, i) => (
