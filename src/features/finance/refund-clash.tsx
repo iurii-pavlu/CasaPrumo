@@ -118,6 +118,9 @@ function ClashDrawer({
   const doubles = clashDoubles(clash);
   const toggle = (id: string, on: boolean) => {
     setPicks((prev) => (on ? [...prev, id] : prev.filter((p) => p !== id)));
+    // An answer given about another pick (its rest, its method) never carries over to this one.
+    setRestIsOther(false);
+    setWasPix(false);
     setError(null);
   };
 
@@ -145,7 +148,12 @@ function ClashDrawer({
       router.refresh();
       return;
     }
-    toast.error(tMoney(`status.${result.status}`));
+    toast.error(
+      // The form checked the pick; refused with a rest, it is the rest that does not fit.
+      answer === "mine" && restIsOther && restCents > 0 && result.status === "not_matchable"
+        ? t("restNoRoom")
+        : tMoney(`status.${result.status}`),
+    );
   };
 
   const save = async () => {
@@ -165,6 +173,7 @@ function ClashDrawer({
               parts.map((p) => p.candidate.id),
               wasPix && anyNotPix,
               restIsOther && restCents > 0,
+              restIsOther && restCents > 0 ? restCents : 0,
             )
           : await otherMoneyAction(clash.id, clash.amountCents);
     } catch {

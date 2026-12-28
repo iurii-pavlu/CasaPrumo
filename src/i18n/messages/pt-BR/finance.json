@@ -608,7 +608,8 @@
       "restToday": "Ele será registrado como devolução do banco com a data de hoje (o banco não enviou a data), com a linha negativa nos livros, e o pedido passa a ter menos dinheiro recebido.",
       "doubleSum": "Você registrou neste pagamento {count, plural, one {# devolução} other {# devoluções}} somando {amount}. Nenhuma cobre esse valor sozinha, mas juntas ou em parte podem ser esse dinheiro. Se for o caso, escolha «É a minha devolução»: senão elas contam duas vezes.",
       "confirmMineRest": "Associar e registrar o restante de {rest}",
-      "doneRest": "Devolução do banco associada às suas, o restante registrado como devolução do banco"
+      "doneRest": "Devolução do banco associada às suas, o restante registrado como devolução do banco",
+      "restNoRoom": "O restante não cabe ao lado das outras devoluções deste pagamento. Marque mais uma devolução sua ou cancele a devolução registrada por engano na linha negativa dela."
     }
   }
 }

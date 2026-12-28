@@ -156,6 +156,37 @@ test("owner: gives money back, cancels the refund and the payment on the server"
       [clashed.paymentId],
     ),
   );
+  // S1e-2h: a bigger bank refund of R$ 40,00 on the same Pix: the typed R$ 30,00 is only a part of
+  // it, so the form offers the rest as other money, with its amount and day, before the press.
+  const [bigger] = await withOwnerDb(
+    async (db) =>
+      (
+        await db.query<{ id: string }>(
+          `insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+           values ($1, 'E2E-S1E2C', 'D-S1E2H', 4000, 3000, now()) returning id`,
+          [clashed.paymentId],
+        )
+      ).rows,
+  );
+  await page.reload();
+  await page
+    .getByTestId(`refund-clash-${bigger!.id}`)
+    .getByRole("button", { name: "Это мой возврат", exact: true })
+    .click();
+  const partly = page.getByTestId("clash-mine-form");
+  await partly.getByRole("checkbox", { name: /R\$ 30,00/ }).check();
+  await expect(page.getByTestId("clash-parts")).toContainText("R$ 30,00 из возврата от");
+  await expect(partly).toContainText("Остаток R$ 10,00 — это другие деньги");
+  await page.getByTestId("clash-rest-other").check();
+  await expect(partly.getByRole("button", { name: "Сопоставить и записать остаток R$ 10,00" })).toBeVisible();
+  await shoot(page, "clash-rest");
+  // Ticking another refund resets the answer about the rest.
+  await partly.getByRole("checkbox", { name: /R\$ 30,00/ }).uncheck();
+  await partly.getByRole("checkbox", { name: /R\$ 30,00/ }).check();
+  await expect(page.getByTestId("clash-rest-other")).not.toBeChecked();
+  await partly.getByRole("button", { name: "Закрыть" }).click();
+  // Test data only: the rest would need the Pix's own EndToEndId at the bank, which this payment has not.
+  await withOwnerDb((db) => db.query("delete from payment_refund_clashes where id = $1", [bigger!.id]));
   await page.reload();
   const card = page.getByTestId("refund-clashes");
   await expect(card).toContainText("R$ 30,00");

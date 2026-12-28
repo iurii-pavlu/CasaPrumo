@@ -19,6 +19,7 @@ import { reconcileReceivedPix, reconcileWindow } from "@/server/payments/reconci
 import type { PixProvider } from "@/server/payments/types";
 import { parseReceivedPix } from "@/server/payments/webhook";
 import type { PixRefund, ReceivedPix } from "@/server/payments/types";
+import { matchClashAsShown } from "@/server/payments/clash-shown";
 import { loadFinanceData } from "@/server/repositories/db/finance";
 import { localDate } from "@/server/repositories/db/shared";
 import { asOwner, inWorld, orderStatusOf, readyToFinish, run, type World } from "../installer/world";
@@ -1137,7 +1138,17 @@ describe("bank refunds (S1d, rule 5)", () => {
         const request = { clashId: clash!.id, refundId: typed, expectedAmountCents: 15_000 };
         // The typed R$ 100,00 alone is not the R$ 150,00: the owner has to say the rest is other money.
         expect(await codeOf(matchIt(tx, p.ownerId, request))).toBe("NOT_MATCHABLE");
-        const done = await matchIt(tx, p.ownerId, { ...request, restIsOther: true });
+        // S1e-2h: a rest other than the one the screen showed is stale, and nothing is written.
+        const asShown = (rest: number) =>
+          withAudit(tx, ownerCtx(p.ownerId), (inner, audit) =>
+            matchClashAsShown(inner, audit, p.ownerId, { ...request, restIsOther: true }, rest),
+          );
+        expect(await codeOf(asShown(3_000))).toBe("STALE");
+        expect(await matchesOf(tx, clash!.id)).toEqual([]);
+        expect(await liveOf(tx, p.paymentId)).toEqual([
+          { source: "owner", amount_cents: "10000", bank_refund_id: null },
+        ]);
+        const done = await asShown(5_000);
         expect(done).toMatchObject({
           parts: [{ refundId: typed, amountCents: 10_000 }],
           rest: { amountCents: 5_000 },
