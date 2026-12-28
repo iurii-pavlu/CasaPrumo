@@ -53,7 +53,8 @@
     "drawer": {
       "competitors": "Quem mais é recomendado",
       "plan": "Plano do canal «Assistentes de IA»",
-      "answers": "Respostas dos assistentes"
+      "answers": "Respostas dos assistentes",
+      "autoAnswers": "Respostas da verificação automática"
     },
     "demoNote": "No protótipo os nomes das empresas são fictícios.",
     "named": "nos citou",
@@ -72,7 +73,8 @@
       "stale": "A pergunta foi alterada em outra janela. A lista foi atualizada",
       "notFound": "Este registro não existe mais. Atualize a página",
       "invalid": "Confira os campos",
-      "error": "Não foi salvo. Tente de novo"
+      "error": "Não foi salvo. Tente de novo",
+      "masterKey": "O servidor não tem SECRETS_MASTER_KEY, por isso a chave não pode ser salva"
     },
     "errors": {
       "required": "Preencha o campo",
@@ -151,6 +153,77 @@
       "save": "Salvar",
       "turnOff": "Não perguntar mais",
       "turnOn": "Voltar a perguntar"
+    },
+    "auto": {
+      "badge": "auto",
+      "title": "Verificação automática · semana de {date}",
+      "titleEmpty": "Verificação automática",
+      "incomplete": "incompleta",
+      "running": "em andamento",
+      "emptyOff": "Desligada: nenhum assistente está ligado. Para isso é preciso a chave dele. A verificação no celular funciona sem ela.",
+      "emptyOn": "Ligados: {names}. A primeira verificação será na segunda-feira às 06:00.",
+      "emptyManager": "Ainda não houve verificação automática. Quem liga é o proprietário.",
+      "setUp": "Configurar a verificação automática",
+      "noAnswers": "Nenhuma resposta nesta semana.",
+      "off": "desligado",
+      "nextTime": "a partir da próxima",
+      "phoneOnly": "só no celular",
+      "missing": "Sem resposta: {n} de {d}.",
+      "often": "Os mais recomendados: {names}",
+      "caveat": "Quem pergunta é um programa, não uma pessoa no aplicativo, então as respostas podem ser diferentes. Estes números não se somam aos do celular.",
+      "answers": "Respostas da verificação automática",
+      "sources": "Fontes:",
+      "removeBody": "Ele sai dos números. No diário fica uma linha. Nesta semana o assistente não será perguntado de novo.",
+      "stop": {
+        "cost_cap": "O limite de gastos da semana acabou antes das perguntas: {n} de {d} respostas.",
+        "cost_unexpected": "A verificação parou: uma resposta custou mais do que o esperado. {n} de {d} respostas."
+      },
+      "errors": {
+        "accessDenied": "A chave não foi aceita.",
+        "billing": "A conta na empresa do assistente está sem saldo.",
+        "rateLimited": "A empresa do assistente limitou os pedidos.",
+        "modelUnknown": "O modelo não está mais disponível.",
+        "keyUnreadable": "A chave salva não pode ser lida, digite de novo.",
+        "incomplete": "O assistente não deu uma resposta completa.",
+        "unavailable": "O assistente não respondeu."
+      }
+    },
+    "autoSettings": {
+      "title": "Verificação automática semanal",
+      "note": "Às segundas-feiras às 06:00 o painel faz estas perguntas aos assistentes que você ligou. Cada um precisa de uma chave de API da empresa dele, e os pedidos são pagos. Sem chave, o assistente fica desligado.",
+      "demo": "Na demonstração não se digitam chaves, e a verificação automática fica desligada.",
+      "noKey": "desligado, sem chave",
+      "offBadge": "desligado",
+      "onBadge": "ligado",
+      "key": "Chave {mask}",
+      "model": "Modelo {model}",
+      "prices": "{input} por 1 milhão de tokens da pergunta, {output} por 1 milhão de tokens da resposta, {search} por 1000 buscas",
+      "addKey": "Digitar a chave",
+      "replaceKey": "Trocar a chave",
+      "removeKey": "Excluir a chave",
+      "turnOn": "Ligar",
+      "turnOff": "Desligar",
+      "geminiBadge": "só no celular",
+      "gemini": "O Google não permite que programas coletem e analisem essas respostas. Registre-as à mão em «Métricas».",
+      "keyTitle": "Chave de {name}",
+      "keyNote": "A chave é guardada criptografada; depois de salvar, só os 4 últimos caracteres aparecem.",
+      "keyLabel": "Chave de API",
+      "keyHint": "A chave sozinha não liga nada: depois de salvar, toque em «Ligar». Se ela funciona, a primeira verificação mostra.",
+      "keyInvalid": "Isto não parece uma chave: cole-a inteira, sem espaços",
+      "keyOther": "Esta chave é de outro assistente",
+      "save": "Salvar",
+      "saved": "Chave salva",
+      "removed": "Chave excluída",
+      "turnedOn": "{name}: ligado",
+      "turnedOff": "{name}: desligado",
+      "removeTitle": "Excluir a chave de {name}?",
+      "removeBody": "O assistente deixa de ser perguntado. Para voltar, será preciso digitar a chave de novo. As respostas anteriores ficam.",
+      "cancel": "Cancelar",
+      "cap": "Limite por semana, US$",
+      "capHint": "Antes de cada pergunta o painel confere se ela cabe no limite. Se não couber, a verificação para.",
+      "capInvalid": "Um valor de 0,01 a 100, por exemplo 3 ou 2,50",
+      "capSaved": "Limite salvo",
+      "lastWeek": "Verificação da semana de {date}: {cost}"
     }
   }
 }

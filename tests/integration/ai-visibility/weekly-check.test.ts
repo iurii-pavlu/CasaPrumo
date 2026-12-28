@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { AiAnswer } from "@/lib/ai-visibility";
 import { rowScopeOf, setRowScope, systemScope, withRowScope } from "@/server/access/rows";
 import { ClaudeAssistant } from "@/server/ai-engines/claude";
-import { API_KEY_PURPOSE, connectedAssistants, enginePresets } from "@/server/ai-engines/connections";
+import { API_KEY_PURPOSE, connectedAssistants } from "@/server/ai-engines/connections";
 import { ANSWER, claudeAnswer, openAiAnswer, recorded } from "@/server/ai-engines/fixtures";
 import { OpenAiAssistant } from "@/server/ai-engines/openai";
+import { enginePresets } from "@/server/ai-engines/presets";
 import type { AiAssistant } from "@/server/ai-engines/types";
 import { recordCheck, removeCheck } from "@/server/ai-visibility/checks";
 import { loadAiVisibility } from "@/server/ai-visibility/load";
@@ -294,7 +295,17 @@ describe("the weekly check of AI assistants (C-25)", () => {
           MONDAY,
         ),
       );
-      expect((await read()).round!.answers.map((x: AiAnswer) => x.engine)).toEqual(["gemini"]);
+      const { round, auto } = await read();
+      expect(round!.answers.map((x: AiAnswer) => x.engine)).toEqual(["gemini"]);
+      expect(auto).toMatchObject({
+        week: { weekStart: "2026-12-28", status: "complete", stopReason: null },
+        previous: null,
+      });
+      expect(auto.week!.engines).toEqual([
+        { engine: "chatgpt", mentions: 1, answers: 1, planned: 1, error: null },
+        { engine: "claude", mentions: 1, answers: 1, planned: 1, error: null },
+      ]);
+      expect(auto.week!.answers.every((x) => x.cited!.length > 0 && !x.hasScreenshot)).toBe(true);
 
       const [{ id }] = await rows<{ id: string }>(
         tx,
@@ -303,6 +314,18 @@ describe("the weekly check of AI assistants (C-25)", () => {
       await as(tx, owner, (i, a) => removeCheck(i, a, owner, id));
       await check(tx, assistants);
       expect(assistants.calls()).toBe(2);
+      expect((await read()).auto.week!.engines[0]).toMatchObject({
+        engine: "chatgpt",
+        answers: 0,
+        planned: 1,
+      });
+
+      // The next week compares itself with this one.
+      await check(tx, assistants, weeksLater(1));
+      expect((await read()).auto).toMatchObject({
+        week: { weekStart: "2027-01-04" },
+        previous: { weekStart: "2026-12-28", mentions: 1, answers: 1 },
+      });
     });
   });
 

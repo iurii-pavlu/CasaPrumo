@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   AI_LIMITS,
   emptyReadiness,
+  formatUsd,
+  keyProblem,
+  parseCapUsd,
   parseCheckForm,
   parseCompetitors,
   parsePromptForm,
@@ -193,5 +196,24 @@ describe("readinessRows", () => {
     expect(reviews(15, 15).map((r) => r.done)).toEqual([null, "2027-01-10", true, null, null, null]);
     expect(reviews(14, 15)[2]).toEqual({ id: "reviews", done: false });
     expect(reviews(99, null)[2]).toEqual({ id: "reviews", done: false });
+  });
+});
+
+describe("the weekly check's settings (C-25)", () => {
+  it("reads the budget with a comma or a point, and nothing outside US$ 0,01 to 100", () => {
+    expect(["3", " 2,50 ", "2.5", "0,01", "100"].map(parseCapUsd)).toEqual([300, 250, 250, 1, 10_000]);
+    expect(["", "0", "100,01", "-3", "2,555", "1e2", "US$ 3"].map(parseCapUsd)).toEqual(Array(7).fill(null));
+    expect(formatUsd(250)).toBe("US$ 2,50");
+  });
+
+  it("refuses what cannot be a key and a key of another company", () => {
+    expect(keyProblem("chatgpt", "example-key-not-real-abcd")).toBeNull();
+    expect(keyProblem("chatgpt", "short")).toBe("invalid");
+    expect(keyProblem("chatgpt", "example key not real abcd")).toBe("invalid");
+    expect(keyProblem("chatgpt", "example-key-not-real-abcd\nX: y")).toBe("invalid");
+    expect(keyProblem("chatgpt", "sk-ant-example-not-real")).toBe("otherAssistant");
+    expect(keyProblem("claude", "sk-ant-example-not-real")).toBeNull();
+    expect(keyProblem("claude", "pplx-example-not-real")).toBe("otherAssistant");
+    expect(keyProblem("perplexity", "sk-example-not-real-0000")).toBe("otherAssistant");
   });
 });

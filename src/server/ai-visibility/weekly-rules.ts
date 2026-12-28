@@ -8,8 +8,6 @@ import { localDateOf } from "@/lib/dates";
 
 /** `settings.key` of the budget of one week's check, in US cents. */
 export const AI_CHECK_CAP_KEY = "marketing.ai_check_cap_usd_cents";
-/** US$ 3, the owner's decision of 27/12/2026 (docs/plans/phase-c.md §7.5). */
-export const DEFAULT_CAP_USD_CENTS = 300;
 export const MICROS_PER_CENT = 10_000;
 
 /** The Monday of an instant's São Paulo week, as an ISO date. */
