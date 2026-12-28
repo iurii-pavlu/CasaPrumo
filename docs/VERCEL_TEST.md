@@ -18,7 +18,7 @@ Not available on Vercel, and why:
 
 | Feature | Why | What the panel does |
 | --- | --- | --- |
-| Background jobs: Telegram messages, reminders, review requests, Pix reconciliation, nightly journal file, margin recompute | no worker process (`npm run worker`) | jobs are never run; nothing is sent |
+| Background jobs: Telegram messages, reminders, review requests, Pix reconciliation, nightly journal file, margin recompute, daily metric values | no worker process (`npm run worker`) | jobs are never run; nothing is sent; Metrics counts its numbers live, only `metric_values` stays empty |
 | Photos, quote PDFs, receipts | no file storage (`S3_*`) | answers «file storage is not set up» |
 | E-mail (password reset, invitations) | no mailbox (`SMTP_*`) | held, never sent; copy invitation links from Settings → Users |
 | Backups, restore test, updates | no Docker, no backup helper, no updater agent | Settings → «Резервные копии» and the updates on «Сервер и обновления» show the example and a notice; the server health there says «нет данных» (the worker records it, B-44) |

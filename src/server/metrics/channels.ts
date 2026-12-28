@@ -8,7 +8,7 @@
  * the view applies the row scope of the transaction, so call these inside
  * `withRowScope`.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { OrderMarginAverage } from "@/features/metrics/data";
 import type { DbExecutor } from "@/server/audit/types";
@@ -73,48 +73,70 @@ export async function loadSourcePerformance(
   }));
 }
 
+/** The exact sums of the margin snapshots of the orders paid on one São Paulo day in one city. */
+export interface MarginDay {
+  day: string;
+  cityId: string | null;
+  /** Orders with a snapshot. */
+  orders: number;
+  revenueCents: number;
+  installerCents: number;
+  consumablesCents: number;
+  travelCents: number;
+  taxCents: number;
+  /** Before ads: the CAC stands against it, so an ad cost inside the margin would count twice. */
+  marginCents: number;
+}
+
 /**
- * The average order of the period from the margin snapshots (`order_margins`,
- * §4.5); null when no paid order has one. The owner's alone: the table's row
- * security gives anyone else no row.
+ * The margin snapshots (`order_margins`, §4.5) of the orders paid in the
+ * period. The owner's and the server's alone: the table's row security gives
+ * anyone else no row.
  */
-export async function loadAverageMargin(
-  db: DbExecutor,
-  { from, to }: DayRange,
-): Promise<OrderMarginAverage | null> {
+export async function loadMarginDays(db: DbExecutor, { from, to }: DayRange): Promise<MarginDay[]> {
   const m = schema.orderMargins;
-  const part = (key: string) =>
-    sql<string>`coalesce(sum((${m.breakdown} ->> ${sql.raw(`'${key}'`)})::bigint), 0)`;
-  const [row] = await db
+  const o = schema.orders;
+  const total = (value: SQL) => sql<string>`coalesce(sum(${value}), 0)`.mapWith(Number);
+  const part = (key: string) => sql`(${m.breakdown} ->> ${sql.raw(`'${key}'`)})::bigint`;
+  const day = sql<string>`(${o.paidAt} at time zone 'America/Sao_Paulo')::date::text`;
+  return db
     .select({
+      day,
+      cityId: o.cityId,
       orders: sql<number>`count(*)::int`,
-      revenue: sql<string>`coalesce(sum(${m.revenueCents}), 0)`,
-      installer: part("installerCents"),
-      consumables: part("consumablesCents"),
-      travel: part("travelCostCents"),
-      tax: part("taxCents"),
-      ads: part("adCostCents"),
-      margin: sql<string>`coalesce(sum(${m.marginCents}), 0)`,
+      revenueCents: total(sql`${m.revenueCents}`),
+      installerCents: total(part("installerCents")),
+      consumablesCents: total(part("consumablesCents")),
+      travelCents: total(part("travelCostCents")),
+      taxCents: total(part("taxCents")),
+      marginCents: total(sql`${m.marginCents} + coalesce(${part("adCostCents")}, 0)`),
     })
     .from(m)
-    .innerJoin(schema.orders, eq(schema.orders.id, m.orderId))
+    .innerJoin(o, eq(o.id, m.orderId))
     .where(
       and(
-        isNull(schema.orders.deletedAt),
-        eq(schema.orders.status, "paid"),
-        sql`(${schema.orders.paidAt} at time zone 'America/Sao_Paulo')::date between ${from}::date and ${to}::date`,
+        isNull(o.deletedAt),
+        eq(o.status, "paid"),
+        sql`(${o.paidAt} at time zone 'America/Sao_Paulo')::date between ${from}::date and ${to}::date`,
       ),
-    );
-  if (!row || row.orders === 0) return null;
-  const average = (total: string) => Math.round(Number(total) / row.orders);
+    )
+    .groupBy(day, o.cityId);
+}
+
+/** The average order of the period from the margin snapshots; null when no paid order has one. */
+export async function loadAverageMargin(db: DbExecutor, range: DayRange): Promise<OrderMarginAverage | null> {
+  const days = await loadMarginDays(db, range);
+  const orders = days.reduce((total, d) => total + d.orders, 0);
+  if (orders === 0) return null;
+  const average = (key: Exclude<keyof MarginDay, "day" | "cityId" | "orders">) =>
+    Math.round(days.reduce((total, d) => total + d[key], 0) / orders);
   return {
-    orders: row.orders,
-    revenueCents: average(row.revenue),
-    installerCents: average(row.installer),
-    consumablesCents: average(row.consumables),
-    travelCents: average(row.travel),
-    taxCents: average(row.tax),
-    // Before ads: the CAC stands against it, so an ad cost inside the margin would count twice.
-    marginCents: Math.round((Number(row.margin) + Number(row.ads)) / row.orders),
+    orders,
+    revenueCents: average("revenueCents"),
+    installerCents: average("installerCents"),
+    consumablesCents: average("consumablesCents"),
+    travelCents: average("travelCents"),
+    taxCents: average("taxCents"),
+    marginCents: average("marginCents"),
   };
 }

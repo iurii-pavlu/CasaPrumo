@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { auditChainCheck } from "./audit-chain-check";
 import { restoreTest, restoreTestJob } from "./backups";
+import { marginRecalc } from "./margin";
+import { metricsRefresh, metricsSnapshot } from "./metric-values";
 import { notificationDispatch } from "./notifications";
 import { pixReconcile } from "./pix-reconcile";
 import { assertValidJobs, jobs } from "./registry";
@@ -40,6 +42,18 @@ describe("job registry (B-07)", () => {
     expect(jobs).toContain(notificationDispatch);
     expect(notificationDispatch.schedule).toBe("* * * * *");
     expect(notificationDispatch.retryLimit).toBe(0);
+  });
+
+  it("writes the metric values every 15 minutes and at 02:45, after the margins (BACKEND §5, C-13)", () => {
+    expect(jobs).toContain(metricsRefresh);
+    expect(metricsRefresh).toMatchObject({
+      name: "metrics_refresh",
+      schedule: "*/15 * * * *",
+      retryLimit: 0,
+    });
+    expect(jobs).toContain(metricsSnapshot);
+    expect(metricsSnapshot).toMatchObject({ name: "metrics_snapshot", schedule: "45 2 * * *" });
+    expect(marginRecalc.schedule).toBe("30 2 * * *");
   });
 
   it("has the restore test on Sundays at 04:00, running on the first Sunday only (BACKEND §5, B-37a)", async () => {

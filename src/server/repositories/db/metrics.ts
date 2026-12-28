@@ -18,7 +18,7 @@
  * Alerts, AI visibility, experiments, data sources and thresholds have no
  * table before their Phase C tasks: they stay on the demo set.
  */
-import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, lt } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { MetricsChannel, MetricsChannelId } from "@/demo/metrics";
 import type { Funnel } from "@/demo/types";
@@ -38,6 +38,7 @@ import {
   type LeadSource,
   type SourcePerformance,
 } from "@/server/metrics/channels";
+import { loadFunnelDays } from "@/server/metrics/daily";
 import { loadMetricDefinitions } from "@/server/metrics/definitions";
 import { demoMetricsData } from "../demo";
 import { currentSprint, krScreenValue } from "./goals";
@@ -261,20 +262,12 @@ export async function loadMetricsData(
   const today = localDate(now);
   // Trend days need the 6 days before the first one, and the change the week before this one.
   const firstDay = addDays(today, -(TREND_DAYS - 1 + 6));
-  const day = sql<string>`to_char(${schema.metricEvents.ts} at time zone 'America/Sao_Paulo', 'YYYY-MM-DD')`;
-  const dayRows = await db
-    .select({ day, stage: schema.metricEvents.stage, n: count() })
-    .from(schema.metricEvents)
-    .where(
-      and(
-        inArray(schema.metricEvents.stage, ["lead_qualified", "quote_accepted"]),
-        gte(schema.metricEvents.ts, new Date(`${firstDay}T00:00:00-03:00`)),
-        lt(schema.metricEvents.ts, now),
-      ),
-    )
-    .groupBy(day, schema.metricEvents.stage);
+  const steps = await loadFunnelDays(db, { from: firstDay, to: today }, now, [
+    "lead_qualified",
+    "quote_accepted",
+  ]);
   const days = new Map<string, DayCounts>();
-  for (const row of dayRows) {
+  for (const row of steps) {
     const d = days.get(row.day) ?? { day: row.day, leads: 0, agreed: 0 };
     if (row.stage === "lead_qualified") d.leads += row.n;
     else d.agreed += row.n;

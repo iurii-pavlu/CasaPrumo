@@ -12,15 +12,17 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   numeric,
   pgTable,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, id, instant } from "./columns";
+import { createdAt, id, instant, updatedAt } from "./columns";
 import {
   funnelStage,
   leadSource,
@@ -103,5 +105,46 @@ export const metricDefinitions = pgTable(
   (t) => [
     check("metric_definitions_key", sql`${t.key} ~ '^[a-z][a-z0-9_]{1,39}$'`),
     check("metric_definitions_min_n", sql`${t.minN} > 0`),
+  ],
+);
+
+/**
+ * What each metric was on each São Paulo day (C-13, docs/BACKEND.md §20.1),
+ * written by the jobs `metrics_refresh` and `metrics_snapshot` with the
+ * calculation the Metrics screen shows live.
+ *
+ * One row per metric, day, city and channel that had something. The rows of a
+ * day add up: the figure of a day, a week, a city or a channel is
+ * sum(numerator) ÷ sum(denominator) over its rows, never an average of
+ * `value`. Every counted day has a row, a zero one when nothing happened, so a
+ * day without rows was not counted.
+ */
+export const metricValues = pgTable(
+  "metric_values",
+  {
+    metricKey: text("metric_key")
+      .notNull()
+      .references(() => metricDefinitions.key, { onDelete: "restrict" }),
+    date: date("date").notNull(),
+    /** Null: belongs to no one city, or the metric is not counted by city (ad spend, CAC). */
+    cityId: uuid("city_id").references(() => cities.id, { onDelete: "restrict" }),
+    /** Null: no source named, or the metric is not counted by channel. */
+    channel: leadSource("channel"),
+    /** Centavos or a count. Null: not known (no ad spend was entered), which is not zero. */
+    numerator: bigint("numerator", { mode: "number" }),
+    /** Null for a plain count or sum. */
+    denominator: bigint("denominator", { mode: "number" }),
+    /** This row's own figure in the metric's unit; null when not known or without a denominator. */
+    value: numeric("value", { precision: 16, scale: 2, mode: "number" }),
+    /** The cases behind it: below the metric's `min_n` the figure is not trusted (§20.1). */
+    n: integer("n").notNull(),
+    /** When the row last changed; a run that finds the same figures leaves it. */
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("metric_values_key").on(t.metricKey, t.date, t.cityId, t.channel).nullsNotDistinct(),
+    index("metric_values_date_idx").on(t.date),
+    check("metric_values_n", sql`${t.n} >= 0`),
+    check("metric_values_denominator", sql`${t.denominator} >= 0`),
   ],
 );
