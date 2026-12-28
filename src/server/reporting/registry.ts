@@ -191,6 +191,13 @@ export const reportingViews: readonly ReportingView[] = [
     period: "started_at",
     task: "B-41b",
   },
+  {
+    name: "v_channel_performance",
+    row: "São Paulo day × channel (lead source) × campaign code × city: ad spend (empty where none was entered), dialogs, leads, quotes sent, agreed, orders paid and their agreed amount; every column adds up. CAC = sum(spend_cents) / sum(paid) and ROAS = sum(revenue_cents) / sum(spend_cents) over the rows asked about, never an average of daily ratios; a city empty on a spend row is a campaign of every city",
+    roles: ["owner", "manager"],
+    period: "day",
+    task: "C-07",
+  },
 ];
 
 /** The PostgreSQL role an agent of `role` runs as. */

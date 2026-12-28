@@ -19,28 +19,42 @@ const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2 });
 const db = drizzle({ client: pool, schema });
 afterAll(() => pool.end());
 
-/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031). */
+/** Every table that has row-level security: migration 0013 and the ones added since (refunds: 0031, measurements: 0048). */
 const RLS_TABLES = [
+  "ad_csv_columns",
+  "ad_spend_daily",
   "ai_visibility_prompts",
   "ai_visibility_runs",
+  "bot_conversations",
+  "bot_step_events",
+  "campaigns",
   "cases",
+  "checkins",
   "clients",
   "follow_ups",
   "jobs",
+  "key_results",
   "leads",
   "ledger_entries",
+  "measurement_sets",
+  "measurements",
   "message_queue",
   "notification_outbox",
   "notification_rules",
+  "objectives",
   "order_installers",
   "order_margins",
+  "order_photo_consents",
   "orders",
+  "overpayments",
   "partner_commissions",
   "partners",
   "pay_models",
+  "payment_refund_clashes",
   "payment_refunds",
   "payments",
   "payout_accruals",
+  "payout_adjustments",
   "payouts",
   "pix_charges",
   "quote_items",
@@ -48,6 +62,7 @@ const RLS_TABLES = [
   "review_requests",
   "reviews",
   "server_metrics",
+  "sprints",
   "stock_movements",
   "tasks",
   "tool_assignments",
@@ -56,6 +71,15 @@ const RLS_TABLES = [
   "updater_requests",
   "updater_state",
 ];
+
+/** Tables with one policy per command instead of a write policy for all of them (C-05). */
+const PER_COMMAND: Record<string, string[]> = {
+  sprints: ["delete", "insert", "read", "update"],
+  objectives: ["delete", "insert", "read", "update"],
+  key_results: ["delete", "insert", "read", "update"],
+  // History: nobody changes or deletes a check-in.
+  checkins: ["insert", "read"],
+};
 
 interface People {
   owner: string;
@@ -164,7 +188,7 @@ const person = (role: "owner" | "manager" | "accountant" | "installer" | "contra
   rowScopeOf({ role, personId });
 
 describe("row-level security (B-11)", () => {
-  it("is on for exactly the expected tables, each with a read and a write policy", async () => {
+  it("is on for exactly the expected tables, each with a read policy and its write policies", async () => {
     const { rows } = await db.execute<{ relname: string; policies: string[] }>(
       sql`select c.relname, array(select p.polname::text from pg_policy p where p.polrelid = c.oid order by 1) as policies
           from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -173,7 +197,9 @@ describe("row-level security (B-11)", () => {
     );
     expect(rows.map((r) => r.relname)).toEqual(RLS_TABLES);
     for (const { relname, policies } of rows) {
-      expect(policies, relname).toEqual([`${relname}_read`, `${relname}_write`]);
+      expect(policies, relname).toEqual(
+        (PER_COMMAND[relname] ?? ["read", "write"]).map((command) => `${relname}_${command}`),
+      );
     }
   });
 

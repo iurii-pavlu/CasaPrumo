@@ -577,6 +577,31 @@ describe("nightly books check (B-47 S4)", () => {
       expect(await issues()).toEqual([{ kind: "commission_amount", id: c }]);
     }));
 
+  it("lists an overpayment the owner has not decided for 30 days (S1c)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const overpaid = async (days: number) =>
+        one(
+          tx,
+          sql`insert into overpayments (order_id, kind, user_id, payment_id, paid_cents, amount_cents, created_at)
+              values (${b.a}, 'installer', ${b.installer}, ${b.payment}, 30000, 30000, now() - make_interval(days => ${days}))
+              returning id`,
+        );
+      const old = await overpaid(31);
+      // A closed one is settled: a newer open one for the same share may follow it.
+      await tx.execute(
+        sql`update overpayments set status = 'closed', reason = 'заказ оплачен снова' where id = ${old}`,
+      );
+      const recent = await overpaid(29);
+      expect((await checkBooks(tx)).byKind.overpayment_open ?? 0).toBe(0);
+      await tx.execute(
+        sql`update overpayments set created_at = now() - interval '31 days' where id = ${recent}`,
+      );
+      const check = await checkBooks(tx);
+      expect(check.byKind.overpayment_open).toBe(1);
+      expect(check.issues).toContainEqual({ kind: "overpayment_open", id: recent });
+    }));
+
   it("lists a bank refund the owner has not decided for 7 days (S1f)", () =>
     rolledBack(async (tx) => {
       const b = await books(tx);
@@ -596,6 +621,23 @@ describe("nightly books check (B-47 S4)", () => {
       expect(check.byKind.refund_undecided).toBe(1);
       expect(check.issues).toContainEqual({ kind: "refund_undecided", id: old });
       expect(check.issues).not.toContainEqual({ kind: "refund_undecided", id: settled });
+    }));
+
+  it("lists a bank refund that waits as a clash for 7 days (S1d)", () =>
+    rolledBack(async (tx) => {
+      const b = await books(tx);
+      const clash = async (key: string, days: number) =>
+        one(
+          tx,
+          sql`insert into payment_refund_clashes (payment_id, e2e_id, bank_refund_id, amount_cents, live_refunds_cents, detected_at)
+              values (${b.payment}, 'E00000000202612271500CLASH00001', ${key}, 1000, 45000, now() - make_interval(days => ${days}))
+              returning id`,
+        );
+      await clash("D-recent", 6);
+      const old = await clash("D-old", 8);
+      const check = await checkBooks(tx);
+      expect(check.byKind.refund_clash).toBe(1);
+      expect(check.issues).toContainEqual({ kind: "refund_clash", id: old });
     }));
 
   it("a paid commission whose payment was cancelled and recorded again is clean once the order is paid again (S1f)", () =>

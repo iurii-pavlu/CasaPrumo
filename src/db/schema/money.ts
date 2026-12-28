@@ -37,6 +37,8 @@ import {
   commissionStatus,
   ledgerCategory,
   ledgerType,
+  overpaymentKind,
+  overpaymentStatus,
   paymentMethod,
   paymentStatus,
   payModelType,
@@ -214,7 +216,8 @@ export const paymentRefunds = pgTable(
   (t) => [
     index("payment_refunds_payment_idx").on(t.paymentId),
     index("payment_refunds_order_idx").on(t.orderId),
-    uniqueIndex("payment_refunds_bank_refund_key").on(t.bankRefundId),
+    // The devolução's id is chosen by whoever asks for it: unique per Pix, not across the bank (S1d review).
+    uniqueIndex("payment_refunds_bank_refund_key").on(t.paymentId, t.bankRefundId),
     foreignKey({
       name: "payment_refunds_payment_fk",
       columns: [t.paymentId, t.orderId],
@@ -252,6 +255,50 @@ export const paymentRefunds = pgTable(
         and (${t.orderId} is not null or ${t.orderAction} is not distinct from 'none' or ${t.reversedAt} is not null)`,
     ),
     check("payment_refunds_reason", sql`${t.reason} is null or length(trim(${t.reason})) between 5 and 300`),
+  ],
+);
+
+/**
+ * A devolução the bank reports that does not fit its Pix (S1d, docs/plans/s1-refunds.md
+ * § "One refund, two sources"): the payment's live refunds plus this one would be more than the
+ * Pix, usually because the owner also typed the same money as an ordinary refund. The booking
+ * never stops for it: the devolução gets no `payment_refunds` row, the owner is told, and this
+ * row waits until the devolução fits (the owner cancels the typed refund) and is booked.
+ * Written by the server only.
+ */
+export const paymentRefundClashes = pgTable(
+  "payment_refund_clashes",
+  {
+    id: id(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    /** The Pix's EndToEndId: the bank's record is read again by it. */
+    e2eId: text("e2e_id").notNull(),
+    /** The devolução's id in the bank's record; one waiting row per devolução. */
+    bankRefundId: text("bank_refund_id").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    /** The payment's live refunds when the clash was found. */
+    liveRefundsCents: bigint("live_refunds_cents", { mode: "number" }).notNull(),
+    detectedAt: instant("detected_at").notNull(),
+    /** Set when the devolução was booked after all: its `payment_refunds` row. */
+    resolvedAt: instant("resolved_at"),
+    resolvedRefundId: uuid("resolved_refund_id").references(() => paymentRefunds.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payment_refund_clashes_bank_refund_key").on(t.paymentId, t.bankRefundId),
+    index("payment_refund_clashes_open_idx")
+      .on(t.paymentId)
+      .where(sql`${t.resolvedAt} is null`),
+    check("payment_refund_clashes_amount_positive", sql`${t.amountCents} > 0 and ${t.liveRefundsCents} >= 0`),
+    check(
+      "payment_refund_clashes_resolved",
+      sql`(${t.resolvedAt} is null) = (${t.resolvedRefundId} is null)`,
+    ),
   ],
 );
 
@@ -452,6 +499,10 @@ export const partnerCommissions = pgTable(
     }),
     /** S1b: the refund an automatic correction was made for; null on every other row. */
     refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
+    /** S1c-2: a correction that withholds an overpayment, or gives part of it back. */
+    overpaymentId: uuid("overpayment_id").references((): AnyPgColumn => overpayments.id, {
+      onDelete: "restrict",
+    }),
     paidAt: instant("paid_at"),
     method: paymentMethod("method"),
     proofFileId: uuid("proof_file_id").references(() => files.id, { onDelete: "restrict" }),
@@ -483,6 +534,10 @@ export const partnerCommissions = pgTable(
       sql`${t.cancelledByPaymentId} is null or ${t.status} = 'cancelled'`,
     ),
     check("partner_commissions_refund", sql`${t.refundId} is null or ${t.kind} = 'correction'`),
+    check(
+      "partner_commissions_overpayment",
+      sql`${t.overpaymentId} is null or (${t.kind} = 'correction' and ${t.refundId} is null)`,
+    ),
     check("partner_commissions_top_up_payment", sql`(${t.kind} = 'top_up') = (${t.paymentId} is not null)`),
     check("partner_commissions_base", sql`${t.baseCents} >= 0`),
     check("partner_commissions_rate", sql`${t.rateBp} between 0 and 10000`),
@@ -570,5 +625,96 @@ export const ledgerEntries = pgTable(
       "ledger_entries_payout_expense",
       sql`${t.payoutId} is null or (${t.type} = 'expense' and ${t.category} = 'payouts')`,
     ),
+  ],
+);
+
+/**
+ * S1c: what was paid out for an order's share that is no longer owed (docs/plans/s1-refunds.md
+ * § "Overpayments"). One row per share (an installer, or the order's partner) while it is open or
+ * withheld; `paid_cents` is what was paid for the share (a partner's paid rows plus the owner's
+ * corrections kept with them), `amount_cents` what of it is not owed now. Written by the server
+ * when an order stops being paid with shares already paid out; recomputed when the order is paid
+ * again, and closed once nothing of it is overpaid. One open row per share; the owner's decisions (withheld,
+ * waived) stand beside it and only ever go down (S1c-2). Read by the owner and the accountant (an
+ * installer his own); written by the owner and the server; never deleted.
+ */
+export const overpayments = pgTable(
+  "overpayments",
+  {
+    id: id(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "restrict" }),
+    kind: overpaymentKind("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "restrict" }),
+    partnerId: uuid("partner_id").references(() => partners.id, { onDelete: "restrict" }),
+    /** The payment that stopped paying the order: cancelled as a mistake, or refunded. */
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    /** The refund that did it, when it was a refund. */
+    refundId: uuid("refund_id").references(() => paymentRefunds.id, { onDelete: "restrict" }),
+    paidCents: bigint("paid_cents", { mode: "number" }).notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    status: overpaymentStatus("status").notNull().default("open"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "restrict" }),
+    decidedAt: instant("decided_at"),
+    /** The owner's reason (withheld, waived), or why it closed. */
+    reason: text("reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("overpayments_live_share")
+      .on(t.orderId, t.kind, sql`coalesce(${t.userId}, ${t.partnerId})`)
+      .where(sql`${t.status} = 'open'`),
+    index("overpayments_status_idx").on(t.status, t.createdAt),
+    check(
+      "overpayments_share",
+      sql`case ${t.kind} when 'installer' then ${t.userId} is not null and ${t.partnerId} is null
+        else ${t.partnerId} is not null and ${t.userId} is null end`,
+    ),
+    check("overpayments_amount", sql`${t.amountCents} > 0 and ${t.amountCents} <= ${t.paidCents}`),
+    check(
+      "overpayments_decided",
+      sql`(${t.decidedBy} is null) = (${t.decidedAt} is null)
+        and (${t.status} not in ('withheld', 'waived') or ${t.decidedBy} is not null)
+        and (${t.status} <> 'open' or (${t.decidedBy} is null and ${t.reason} is null))
+        and (${t.status} = 'open' or ${t.reason} is not null)
+        and (${t.reason} is null or length(trim(${t.reason})) between 5 and 300)`,
+    ),
+  ],
+);
+
+/**
+ * S1c-2: a change to an installer's payout that is not an order's accrual: an overpayment withheld
+ * (below 0) or the part of a withheld one given back once the order owes it again (above 0). A
+ * payout's amount is its accruals plus its adjustments. Read and written as `payout_accruals`;
+ * never deleted.
+ */
+export const payoutAdjustments = pgTable(
+  "payout_adjustments",
+  {
+    id: id(),
+    payoutId: uuid("payout_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    overpaymentId: uuid("overpayment_id")
+      .notNull()
+      .references(() => overpayments.id, { onDelete: "restrict" }),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payout_adjustments_payout_idx").on(t.payoutId),
+    index("payout_adjustments_overpayment_idx").on(t.overpaymentId),
+    foreignKey({
+      name: "payout_adjustments_payout_fk",
+      columns: [t.payoutId, t.userId],
+      foreignColumns: [payouts.id, payouts.userId],
+    }).onDelete("restrict"),
+    check("payout_adjustments_amount", sql`${t.amountCents} <> 0`),
+    check("payout_adjustments_reason", sql`length(trim(${t.reason})) between 5 and 300`),
   ],
 );

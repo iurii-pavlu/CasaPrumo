@@ -4,6 +4,7 @@
  * (the prototype, the e2e tests, a PC without Docker), so every screen reads
  * one shape whatever the source.
  */
+import { adSpendDays } from "@/demo/ad-spend";
 import { serviceCases } from "@/demo/cases";
 import { clientRecords, orderServices } from "@/demo/clients";
 import { company, people } from "@/demo/company";
@@ -52,6 +53,7 @@ import { cardLines, clientProfiles, defaultSelectedClientId } from "@/demo/order
 import { clientPartner, partners } from "@/demo/partners";
 import { demoCommissions } from "@/features/partners/commissions";
 import { quoteStepByOrder, seedRefusalReasons } from "@/demo/price-test";
+import { demoPhotoConsents, demoPortfolio } from "@/demo/portfolio";
 import { quotes, travelByCity } from "@/demo/quotes";
 import { toolRecords } from "@/demo/stock";
 import { teamMembers } from "@/demo/team";
@@ -62,6 +64,8 @@ import { orderKrWeekValues } from "@/features/goals/planner-logic";
 import { demoOrdersKpi } from "@/features/orders/kpi";
 import type { JobsData } from "@/features/jobs/data";
 import type { MailingData } from "@/features/mailing/data";
+import type { SpendDay } from "@/features/marketing/ad-spend";
+import { campaignChannelOf, type CampaignRow } from "@/features/marketing/campaign-logic";
 import type { MarketingData } from "@/features/marketing/data";
 import type { MetricsData } from "@/features/metrics/data";
 import type { OrdersData } from "@/features/orders/data";
@@ -91,9 +95,11 @@ const ordersData: OrdersData = {
   quoteStepByOrder,
   refusalReasons: seedRefusalReasons,
   cardLines,
+  campaigns: campaigns.map((c) => ({ code: c.code, name: c.name, channel: campaignChannelOf(c.channel) })),
   people,
   onServer: false,
   payments: {},
+  photoConsents: demoPhotoConsents,
 };
 
 const jobsData: JobsData = {
@@ -185,7 +191,8 @@ const mailingData: MailingData = {
 
 /**
  * Metrics of the demo. The database repository counts the funnel, the OMTM, the
- * channels (B-34) and the AI visibility card (C-21) itself and reuses the rest.
+ * channels, unit economics (B-34, C-07) and the AI visibility card (C-21) itself
+ * and reuses the rest.
  */
 export const demoMetricsData: MetricsData = {
   funnel: funnel7d,
@@ -204,13 +211,51 @@ export const demoMetricsData: MetricsData = {
   closedAlerts,
 };
 
-/** Ad spend, campaigns, site visits and social reach: no tables before Phase C, so both sources serve these. */
+const demoCampaignRows: CampaignRow[] = campaigns.map((c) => ({
+  id: c.code,
+  code: c.code,
+  name: c.name,
+  channel: campaignChannelOf(c.channel),
+  cityId: c.cityId,
+  contractorId: c.contractorId,
+  active: c.status === "active",
+  leads: c.leads,
+  spendCents: c.spendCents,
+  lastSpend: {
+    date: marketingPeriod.to,
+    savedAt: new Date(`${marketingPeriod.to}T20:00:00-03:00`).toISOString(),
+    source: "manual",
+  },
+}));
+
+const demoSpendDays: SpendDay[] = adSpendDays
+  .map(({ code, ...d }) => ({
+    ...d,
+    campaignId: code,
+    conversations: null,
+    source: "manual" as const,
+    version: 1,
+  }))
+  .sort((a, b) => b.date.localeCompare(a.date));
+
+/**
+ * Channels, site visits and social reach: no tables yet, so both sources serve these. With the
+ * database the campaigns and their spend are the real ones (`dbRepositories`, C-01, C-04).
+ */
 export const demoMarketingData: MarketingData = {
   period: marketingPeriod,
   channelWeeks,
   siteWeeks,
   events: marketingEvents,
-  campaigns,
+  campaigns: demoCampaignRows,
+  spendDays: demoSpendDays,
+  csvColumns: {},
+  contractors: people
+    .filter((p) => p.role === "contractor" && p.work?.includes("ads"))
+    .map((p) => ({ id: p.id, name: p.displayName, active: true })),
+  // Invented: no such number is given out.
+  whatsappDigits: "5547900000000",
+  onServer: false,
   socialWeek,
 };
 
@@ -268,13 +313,16 @@ export const demoRepositories: Repositories = {
   mailing: { load: async () => mailingData },
   metrics: { load: async () => demoMetricsData },
   marketing: { load: async () => demoMarketingData },
+  portfolio: { load: async () => demoPortfolio },
   social: { load: async () => demoSocialData },
   reports: { load: async () => reportsData, journal: async (day) => demoJournal(day ?? null) },
   settings: {
     company: async () => null,
     fuel: async () => null,
+    workCalendar: async () => null,
     priceList: async () => null,
     legal: async () => null,
+    measurementTemplates: async () => null,
     reviewRules: async () => null,
     serverHealth: async () => null,
     serverUpdates: async () => null,

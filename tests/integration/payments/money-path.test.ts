@@ -533,10 +533,12 @@ describe("the whole money path (B-47)", () => {
       await typed("expense", "consumables", EXPENSE, "Buchas e parafusos");
       await typed("investment", "tools", INVESTMENT, "Furadeira");
 
-      // ==== The bank reports a refund on A's Pix: journalled once, the money is not touched (finding S1) ====
+      // ==== The bank reports a refund in processing on A's Pix: journalled once, the money is not touched ====
+      // (A refund the bank reports done is booked as money that went back since S1d, rule 5:
+      // tests/integration/payments/bank-refunds.test.ts. These figures were worked out by hand without one.)
       const refunded: ReceivedPix = {
         ...store.getPix(paidA.pix.e2eId)!,
-        refunds: [{ id: "devolucao1", amountCents: 10_000, status: "DEVOLVIDO" }],
+        refunds: [{ id: "devolucao1", amountCents: 10_000, status: "EM_PROCESSAMENTO" }],
       };
       store.putPix(refunded);
       expect((await webhook(paidA.webhookBody)).booked[0]!.outcome).toMatchObject({

@@ -255,7 +255,7 @@ export async function moveOrder(
  * owner, with the refusal as its reason when it has none. A manager cannot take that decision
  * (`REFUND_DECISION`): the owner decides refunds.
  */
-async function closeOrderRefunds(
+export async function closeOrderRefunds(
   tx: DbExecutor,
   audit: AuditRecorder,
   role: string,

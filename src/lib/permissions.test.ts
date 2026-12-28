@@ -6,6 +6,7 @@ import {
   canOpenPage,
   canManageUsers,
   canApprovePlannerDrafts,
+  canDownloadPortfolio,
   canSeeFridayReview,
   moduleAccess,
   pagesFor,
@@ -61,6 +62,10 @@ describe("role matrix (docs/03_screens.md §8)", () => {
   it("shows the journal and backups to the owner only; the accountant opens Reports for exports", () => {
     for (const role of roles) expect(canSeeJournal(role), role).toBe(role === "owner");
     expect(canAccess("accountant", "reports")).toBe(true);
+  });
+
+  it("lets only the owner take a client's photo out of the panel (C-03)", () => {
+    for (const role of roles) expect(canDownloadPortfolio(role), role).toBe(role === "owner");
   });
 
   it("gives the contractor no client, finance or company-wide marketing sections", () => {
@@ -168,16 +173,15 @@ describe("permission matrix role × module × view/edit/export (Settings → П�
     expect(accessScope("accountant", "reports")).toBe("exportsOnly");
   });
 
-  it("lets the manager change orders, schedule, partners and messaging only (PLANNER_DEV §4)", () => {
+  it("lets the manager change orders, schedule, campaigns, partners and messaging only (PLANNER_DEV §4, C-01)", () => {
     expect(moduleAccess("manager", "orders")).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("manager", "orders")).toBe("noMargin");
     expect(moduleAccess("manager", "metrics")).toEqual({ view: true, edit: false, export: false });
-    for (const page of ["jobs", "partners", "mailing"] as const)
+    for (const page of ["jobs", "marketing", "partners", "mailing"] as const)
       expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: true, export: false });
     expect(accessScope("manager", "partners")).toBe("noTerms");
     expect(accessScope("manager", "goals")).toBe("ownTasks");
-    for (const page of ["marketing", "social"] as const)
-      expect(moduleAccess("manager", page), page).toEqual({ view: true, edit: false, export: false });
+    expect(moduleAccess("manager", "social")).toEqual({ view: true, edit: false, export: false });
   });
 
   it("gives the installer nothing in the owner shell and the contractor own tasks, campaigns and posts only", () => {

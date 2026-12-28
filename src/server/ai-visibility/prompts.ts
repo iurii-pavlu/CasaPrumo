@@ -1,6 +1,6 @@
 /**
  * The questions asked to AI assistants (C-21, docs/BACKEND.md §22.1), the owner's: Settings →
- * «Маркетинг». A question is added, reworded or switched off, never deleted (migration 0042), and
+ * «Маркетинг». A question is added, reworded or switched off, never deleted (migration 0053), and
  * every change has its journal entry in the same transaction (invariant 7).
  */
 import { asc, eq, sql } from "drizzle-orm";

@@ -17,7 +17,7 @@ Ends on 09/01/2027, the day before the 60-day sprint.
 | KR | Key result | Target | Unit | How it is counted | Source |
 |---|---|---|---|---|---|
 | P1.1 | Contact channels that work: WhatsApp Business with the greeting, the Instagram profile, the Google Business Profile | 3 | channels | Owner: a channel counts once a test message or call from another phone reaches us through it | Owner's launch list |
-| P1.2 | Finished works in the portfolio, with photos before and after | 5 | works | Owner: works published, with the client's consent | Owner's launch list: 3–5, the upper number taken |
+| P1.2 | Finished works in the portfolio, with photos before and after | 5 | works | Owner: works published, with the client's consent. Marketing → «Портфолио» shows the count to enter: finished works with consent and photos before and after (C-03) | Owner's launch list: 3–5, the upper number taken |
 | P1.3 | Designers and curtain shops on the list to contact | 30 | partners | Panel: partners entered in Partners, any status (new count, B-51b) | Owner's launch list: 20–30, the upper number taken |
 
 ### P2. We can go to a job and do it to our standard

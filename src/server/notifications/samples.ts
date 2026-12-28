@@ -8,6 +8,7 @@ import { booksAlertTexts } from "@/server/finance/books-check";
 import { newDeviceText } from "@/server/auth/new-device-alert";
 import { alertText } from "@/server/backups/alerts";
 import { morningDigestText } from "@/server/digest/morning";
+import { humanRequestedText } from "@/server/bot/human-alert";
 import { chainBreakTexts } from "@/server/jobs/audit-chain-check";
 import { jobProblemTexts } from "@/server/jobs/job-alerts";
 import { newLeadText } from "@/server/leads/lead-alert";
@@ -211,6 +212,16 @@ export function notificationSamples(): NotificationSample[] {
       text: jobProblemTexts([
         { kind: "missed", job: "margin_recalc", dueAt: new Date("2026-12-21T05:30:00Z") },
       ]),
+    },
+    {
+      event: "humanRequested",
+      label: "в боте Instagram просят человека (срочно в рабочее время)",
+      text: both((l) =>
+        humanRequestedText(
+          { at: new Date("2026-12-21T17:40:00Z"), city: { slug: "blumenau", name: "Blumenau" } },
+          l,
+        ),
+      ),
     },
   ];
   return samples.map((s) => ({
