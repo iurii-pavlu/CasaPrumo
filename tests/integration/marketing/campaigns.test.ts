@@ -208,7 +208,7 @@ describe("campaigns on the server (C-01)", () => {
     });
   });
 
-  it("the app's login cannot change a code or delete a campaign; a contractor, an installer and the accountant see none", async () => {
+  it("the app's login cannot change a code or delete a campaign; a contractor sees own ones only, an installer and the accountant none", async () => {
     await inWorld(async (tx, w) => {
       const owner = await personOf(tx, "owner");
       const contractor = await personOf(tx, "contractor");
@@ -216,8 +216,18 @@ describe("campaigns on the server (C-01)", () => {
         "42501",
       );
       expect(await denied(tx, owner, sql`delete from campaigns where code = 'IG03'`)).toBe("42501");
+      // C-15: one campaign is taken away from the contractor and leaves their sight.
+      await rows(tx, sql`update campaigns set contractor_id = null where code = 'IG03'`);
+      const own = await rows<{ code: string }>(
+        tx,
+        sql`select code from campaigns where contractor_id = ${contractor} order by code`,
+      );
+      expect(own.length).toBeGreaterThan(0);
+      await tx.transaction(async (inner) => {
+        await setRowScope(inner, rowScopeOf({ role: "contractor", personId: contractor }));
+        expect((await inner.execute(sql`select code from campaigns order by code`)).rows).toEqual(own);
+      });
       for (const [role, personId] of [
-        ["contractor", contractor],
         ["installer", w.installerA],
         ["accountant", await personOf(tx, "accountant")],
       ] as const)

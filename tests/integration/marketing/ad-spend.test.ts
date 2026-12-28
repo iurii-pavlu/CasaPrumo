@@ -246,7 +246,7 @@ describe("ad spend on the server (C-04)", () => {
     });
   });
 
-  it("the database itself keeps one row a day, refuses a delete, and hides spend from every other role", async () => {
+  it("the database itself keeps one row a day, refuses a delete, shows a contractor own spend only and hides it from the other roles", async () => {
     await inWorld(async (tx, w) => {
       const owner = await personOf(tx, "owner");
       const id = await campaignOf(tx, "IG03");
@@ -269,8 +269,21 @@ describe("ad spend on the server (C-04)", () => {
       expect(await code(sql`update ad_spend_daily set date = '2026-01-01' where campaign_id = ${id}`)).toBe(
         "42501",
       );
+      // C-15: own campaigns' days for a contractor, nothing of a campaign without them.
+      const contractor = await personOf(tx, "contractor");
+      await rows(tx, sql`update campaigns set contractor_id = null where id = ${id}`);
+      const own = await rows<{ id: string }>(
+        tx,
+        sql`select a.id from ad_spend_daily a join campaigns c on c.id = a.campaign_id
+            where c.contractor_id = ${contractor} order by a.id`,
+      );
+      expect(own.length).toBeGreaterThan(0);
+      await tx.transaction(async (inner) => {
+        await setRowScope(inner, rowScopeOf({ role: "contractor", personId: contractor }));
+        expect((await inner.execute(sql`select id from ad_spend_daily order by id`)).rows).toEqual(own);
+        expect((await inner.execute(sql`select channel from ad_csv_columns`)).rows).toEqual([]);
+      });
       for (const [role, personId] of [
-        ["contractor", await personOf(tx, "contractor")],
         ["accountant", await personOf(tx, "accountant")],
         ["installer", w.installerA],
       ] as const)
